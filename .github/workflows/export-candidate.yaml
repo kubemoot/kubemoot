@@ -119,9 +119,6 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - name: Install crane
-        run: bash .github/scripts/install-crane.sh
-
       # One helm for every export. helm 3.19 pulls from Harbor with --insecure-skip-tls-verify; the
       # Harbor push combination of the publish job stays helm v3.14.0 there.
       - name: Install Helm
@@ -130,14 +127,16 @@ jobs:
           version: 'v3.19.0'
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+
+      - name: Install crane
+        run: bash "${BUILD_IMAGE_DIR}/install-crane.sh"
 
       - name: Test the export scripts and the scripts the quickstart runs from the export
         if: ${{ inputs.run_tests }}
         run: |
           bash .github/scripts/test-quickstart-images.sh
           bash .github/scripts/test-export-quickstart-candidate.sh
-          bash .github/scripts/test-install-crane.sh
           bash .github/scripts/test-quickstart-released.sh
           bash .github/scripts/test-quickstart-rehearsal-registry.sh
 

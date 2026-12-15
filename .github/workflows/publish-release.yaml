@@ -396,9 +396,6 @@ jobs:
           fetch-depth: 0
           filter: blob:none
 
-      - name: Install crane
-        run: bash .github/scripts/install-crane.sh
-
       - name: Install Helm
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
@@ -412,10 +409,12 @@ jobs:
       - name: Set up the release helpers
         uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
 
+      - name: Install crane
+        run: bash "${BUILD_IMAGE_DIR}/install-crane.sh"
+
       - name: Test the release scripts
         run: |
           bash .github/scripts/test-publish-release.sh
-          bash .github/scripts/test-install-crane.sh
           bash .github/scripts/test-release-status.sh
           bash .github/scripts/test-dispatch-clients.sh
           bash .github/scripts/test-release-status-issue.sh

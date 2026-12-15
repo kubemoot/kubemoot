@@ -433,6 +433,10 @@ jobs:
         with:
           cluster_name: kubemoot
 
+      - name: Set up the release helpers
+        if: inputs.rehearsal_artifact != ''
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
+
       - name: Serve the candidate from a registry
         # A rehearsal only. The registry holds the candidate where the release registry would
         # hold the published chart and images, and the kind nodes are told to pull from it.
@@ -442,7 +446,7 @@ jobs:
           REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
         run: |
           set -euo pipefail
-          bash .ci/.github/scripts/install-crane.sh
+          bash "${BUILD_IMAGE_DIR}/install-crane.sh"
           bash .ci/.github/scripts/quickstart-rehearsal-registry.sh serve "${RUNNER_TEMP}/rehearsal"
           bash .ci/.github/scripts/quickstart-rehearsal-registry.sh trust kubemoot
 
