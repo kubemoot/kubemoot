@@ -148,6 +148,12 @@ check "a missing tag is undecidable" 2 "$(pins_status $'indexer 9.9.9')"
 check "the missing-tag line names the fetch" 1 "$(grep -c 'git fetch --tags' "${work}/err")"
 check "no pins is current" 0 "$(pins_status "")"
 check "public-registry dashboard pins are skipped" 0 "$(pins_status $'dashboard/indexer 1.0.0\ndashboard/ghost 1.0.0')"
+# The kind column: stale_pin_records says what each line is, so no caller reads the English text.
+records_of() { stale_pin_records "$(tip)" "$1" 2>&1 || true; }
+check "a pin that is behind is a stale record" "stale" "$(records_of $'kubemoot-operator 0.357.0-rc.27' | cut -f1)"
+check "an undecidable pin is a problem record" "problem" "$(records_of $'ghost 1.0.0' | cut -f1)"
+check "a current pin has no record" "" "$(records_of $'indexer 1.0.0-rc.1')"
+check "stale_pins strips the kind column" "0" "$(stale_pins "$(tip)" $'ghost 1.0.0' 2>&1 | grep -c "$(printf '\t')")"
 check "stale and undecidable together report undecidable" 2 "$(pins_status $'kubemoot-operator 0.357.0-rc.29\nghost 1.0.0')"
 check "both lines are reported" 2 "$(grep -c 'kubemoot-operator 0.357.0-rc.29: \|^ghost' "${work}/err")"
 

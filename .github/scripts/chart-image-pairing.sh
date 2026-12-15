@@ -116,14 +116,17 @@ commit_touches() {
   [ -n "$matched" ] && echo "yes" || echo "no"
 }
 
-# stale_pins COMMIT PINS: for every "NAME VERSION" line of PINS (a "dashboard/NAME" line
+# pin_problem TEXT: a record of stale_pin_records the rule could not decide.
+pin_problem() { printf 'problem\t%s\n' "$1"; }
+
+# stale_pin_records COMMIT PINS: for every "NAME VERSION" line of PINS (a "dashboard/NAME" line
 # is a public-registry final the filter does not apply to, and is skipped) prints
-# "NAME VERSION: N commit(s) after <tag commit> touch its sources; ..." with the command
+# "stale<TAB>NAME VERSION: N commit(s) after <tag commit> touch its sources; ..." with the command
 # that builds it, when a commit between the tagged commit and COMMIT touches the
 # component's path filter. Returns 1, printing why instead, when the rule cannot be
-# decided for some pin. Every git call is checked: a failure is "undecidable", never
-# "current".
-stale_pins() {
+# decided for some pin (each such line is "problem<TAB>TEXT"). Every git call is checked:
+# a failure is "undecidable", never "current".
+stale_pin_records() {
   local commit="$1" name version tag tagged workflow commits count c answer filter status=0
   while read -r name version; do
     [ -n "$name" ] || continue
@@ -131,14 +134,14 @@ stale_pins() {
     workflow="$(component_workflow "$name")"
     tag="$(component_tag_prefix "$name")${version}"
     if ! tagged=$(git rev-parse -q --verify "refs/tags/${tag}^{commit}"); then
-      echo "${name}: no tag ${tag} (fetch the tags: git fetch --tags)"
+      pin_problem "${name}: no tag ${tag} (fetch the tags: git fetch --tags)"
       status=1
       continue
     fi
-    filter=$(filter_at "$commit" "$name") || { echo "${name}: ${filter:-no ${workflow} at ${commit}}"; status=1; continue; }
-    [ -n "$filter" ] || { echo "${name}: no on.push.paths filter in ${workflow} at ${commit}"; status=1; continue; }
+    filter=$(filter_at "$commit" "$name") || { pin_problem "${name}: ${filter:-no ${workflow} at ${commit}}"; status=1; continue; }
+    [ -n "$filter" ] || { pin_problem "${name}: no on.push.paths filter in ${workflow} at ${commit}"; status=1; continue; }
     if ! commits=$(git rev-list "${tagged}..${commit}"); then
-      echo "${name}: cannot list the commits ${tagged}..${commit}"
+      pin_problem "${name}: cannot list the commits ${tagged}..${commit}"
       status=1
       continue
     fi
@@ -146,18 +149,29 @@ stale_pins() {
     while read -r c; do
       [ -n "$c" ] || continue
       if ! answer=$(commit_touches "$c" "$name"); then
-        echo "${name}: ${answer}"
+        pin_problem "${name}: ${answer}"
         status=1
         continue 2
       fi
       [ "$answer" != "yes" ] || count=$((count + 1))
     done <<<"$commits"
-    [[ $count =~ ^[0-9]+$ ]] || { echo "${name}: no commit count"; status=1; continue; }
+    [[ $count =~ ^[0-9]+$ ]] || { pin_problem "${name}: no commit count"; status=1; continue; }
     if [ "$count" -gt 0 ]; then
-      echo "${name} ${version}: ${count} commit(s) after ${tagged} touch its sources; build it: gh workflow run ${workflow} -f force_release=true"
+      printf 'stale\t%s\n' "${name} ${version}: ${count} commit(s) after ${tagged} touch its sources; build it: gh workflow run ${workflow} -f force_release=true"
     fi
   done <<<"$2"
   return "$status"
+}
+
+# pin_records_text RECORDS: the records of stale_pin_records without the kind column.
+pin_records_text() { printf '%s\n' "$1" | sed 's/^[a-z]*\t//'; }
+
+# stale_pins COMMIT PINS: stale_pin_records without the kind column, the lines a person reads.
+stale_pins() {
+  local out rc=0
+  out=$(stale_pin_records "$@") || rc=$?
+  [ -z "$out" ] || pin_records_text "$out"
+  return "$rc"
 }
 
 # pins_are_current COMMIT PINS: 0 when stale_pins finds nothing; otherwise the lines it

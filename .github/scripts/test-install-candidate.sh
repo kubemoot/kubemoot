@@ -82,12 +82,14 @@ tag_chart() {
   g tag -a "${2:-operator-chart-v0.1.0-rc.1}" -m "Operator chart candidate"$'\n\n'"$body" HEAD
 }
 # runs WORKFLOW [STATUS[:EVENT[:COMMIT]]...]: the runs of a workflow, newest first (EVENT defaults to push;
-# COMMIT is head, the default, older, or newer than the checked-out commit).
+# COMMIT is head, the default, older, or newer than the checked-out commit; a fourth field is the hour of the
+# run on 2026-01-01, default 00).
 runs() {
-  local spec status event commit sha conclusion out="[" file="$1"
+  local spec status event commit when sha conclusion out="[" file="$1"
   shift
   for spec in "$@"; do
-    IFS=: read -r status event commit <<<"$spec"
+    IFS=: read -r status event commit when <<<"$spec"
+    when="2026-01-01T${when:-00}:00:00Z"
     case "${commit:-head}" in
       head) sha=$(git -C "$repo" rev-parse HEAD) ;;
       older) sha=$(git -C "$repo" rev-parse HEAD~1) ;;
@@ -95,7 +97,7 @@ runs() {
     esac
     conclusion=null
     [ "$status" != completed ] || conclusion="\"${CONCLUSION:-success}\""
-    out="${out}{\"status\":\"${status}\",\"event\":\"${event:-push}\",\"headSha\":\"${sha}\",\"conclusion\":${conclusion},\"url\":\"https://runs.test/${file}/${#out}\"},"
+    out="${out}{\"status\":\"${status}\",\"event\":\"${event:-push}\",\"headSha\":\"${sha}\",\"conclusion\":${conclusion},\"createdAt\":\"${when}\",\"updatedAt\":\"${when}\",\"url\":\"https://runs.test/${file}/${#out}\"},"
   done
   echo "${out%,}]" | sed 's/\[\]/[]/;s/,\]/]/' > "${work}/state/${file}.json"
 }
@@ -117,7 +119,7 @@ setup() {
   tag_chart "$PINS"
 }
 run() {
-  (cd "$repo" && PATH="${work}/bin:${PATH}" GH_REPO=o/r INSTALL_CANDIDATE_POLL=0 INSTALL_CANDIDATE_IDLE_POLLS=3 INSTALL_CANDIDATE_DEADLINE="${DEADLINE:-60}" \
+  (cd "$repo" && PATH="${work}/bin:${PATH}" GH_REPO=o/r INSTALL_CANDIDATE_POLL=0 INSTALL_CANDIDATE_FETCH="${FETCH:-true}" INSTALL_CANDIDATE_DEADLINE="${DEADLINE:-60}" \
     GITHUB_OUTPUT="${work}/github-output" bash "$script" >"${work}/out" 2>&1) && echo 0 || echo $?
 }
 output() { cat "${work}/github-output" 2>/dev/null || true; }
@@ -184,22 +186,49 @@ check "and the wait says so" 1 "$(grep -c 'still waiting at the deadline (the ch
 
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; CONCLUSION=failure runs release-chart.yaml completed
 check "a chart release that failed for this commit fails the install at once" 1 "$(run)"
-check "and names the run" 1 "$(grep -c 'the chart release failed for this commit or a newer one: https://runs.test/release-chart.yaml/' "${work}/out")"
+check "and names the run" 1 "$(grep -c 'the chart release finished (failure) for this commit or a newer one and the candidate is still behind: https://runs.test/release-chart.yaml/' "${work}/out")"
 
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; CONCLUSION=failure runs release-chart.yaml completed:push:older
-check "a failure of an older commit's chart release does not count; nothing builds this one: it fails as idle" 1 "$(run)"
-check "after three idle reads in a row, naming the state" 1 "$(grep -c 'No install candidate: the chart candidate is behind this commit and no release-chart.yaml run is building it' "${work}/out")"
+check "a failure of an older commit's chart release does not count; nothing builds this one: it waits to the deadline" 1 "$(DEADLINE=0 run)"
+check "no count of quiet reads decides: the wait names the missing run and the job that dispatches it" 1 "$(grep -c 'still waiting at the deadline (no release-chart.yaml run builds this commit yet (reconcile-candidates dispatches a missing release))' "${work}/out")"
 
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"
 runs release-chart.yaml completed:push:head completed:push:older
-check "a later success after an older failure: the newest finished run decides, and nothing is building: idle" 1 "$(run)"
+check "a finished chart run for this commit with the candidate still behind fails, however many reads came before" 1 "$(run)"
+check "and names the run and its conclusion" 1 "$(grep -c 'the chart release finished (success) for this commit or a newer one and the candidate is still behind: https://runs.test/release-chart.yaml/' "${work}/out")"
+
+# A component release that succeeded starts the chart release through workflow_run: until a chart run was created
+# after its updatedAt, the start is still to come, and the wait goes on however many reads it takes.
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05
+check "a component release finished and no chart release yet: waits" 1 "$(DEADLINE=0 run)"
+check "naming the release whose chart run is still to start" 1 "$(grep -m1 -c 'the component release https://runs.test/release-indexer.yaml/.* succeeded and has not started the chart release yet' "${work}/out")"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05; runs release-chart.yaml completed:workflow_run:older:03
+check "a chart run created before the component release finished does not count as its start" 1 "$(DEADLINE=0 run)"
+check "so the wait is still for the chart release to start" 1 "$(grep -m1 -c 'has not started the chart release yet' "${work}/out")"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05; runs release-chart.yaml completed:workflow_run:older:06
+check "a chart run created after it that builds an older commit is not this commit's release: waits for the next" 1 "$(DEADLINE=0 run)"
+check "without claiming the chart release has not started" 0 "$(grep -c 'has not started the chart release yet' "${work}/out")"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; CONCLUSION=failure runs release-indexer.yaml completed:push:head:05
+check "a component release that failed is not a start to wait for" 1 "$(DEADLINE=0 run)"
+check "the wait names no chart start" 0 "$(grep -c 'has not started the chart release yet' "${work}/out")"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; runs release-indexer.yaml completed:push:head:05
+hook_chart 4 operator-chart-v0.1.0-rc.2 "$PINS"
+check "the chart candidate appearing while it waits ends the wait with no failure" 0 "$(run)"
+
+setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"
+check "a tag refresh that fails fails the install" 1 "$(FETCH=false run)"
+check "and says so" 1 "$(grep -c 'could not refresh the tags' "${work}/out")"
 
 setup; commit_file "${TEST_DIR}/run.sh" "fixed" "test: fix the install test"; echo "HTTP 500" > "${work}/state/release-chart.yaml.error"
 check "runs that cannot be read fail the install" 1 "$(run)"
 check "naming the workflow" 1 "$(grep -c 'could not read the runs of release-chart.yaml' "${work}/out")"
 
 setup; g tag -d operator-chart-v0.1.0-rc.1 >/dev/null
-check "no chart candidate at all is behind, and with nothing building it fails" 1 "$(run)"
+check "no chart candidate at all is behind, and with nothing building it waits to the deadline" 1 "$(DEADLINE=0 run)"
 
 # ---- a stale rule is not a current one ----
 setup; printf 'name: Release Indexer\non:\n  push:\n    paths-ignore:\n      - docs/**\n' > "${repo}/.github/workflows/${RELEASE_INDEXER}"; g add -A; g commit -q -m "ci: filter"
