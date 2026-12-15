@@ -46,3 +46,42 @@ func TestRedirectFDRefusesAnInvalidSource(t *testing.T) {
 		t.Fatalf("redirectFD of descriptor -1 = %v, want EBADF", err)
 	}
 }
+
+func TestRedirectFDOntoItselfKeepsTheFileOpenAcrossExec(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "same")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	fd := int(f.Fd())
+	if err := redirectFD(fd, fd); err != nil {
+		t.Fatalf("redirectFD onto itself: %v", err)
+	}
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	if flags&syscall.FD_CLOEXEC != 0 {
+		t.Fatal("close-on-exec is still set, so the program the bridge execs would lose the file")
+	}
+}
+
+func TestCloseUnlessAtKeepsTheRedirectedDescriptor(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "kept")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	closeUnlessAt(f, int(f.Fd()))
+	if _, err := f.Write([]byte("x")); err != nil {
+		t.Fatalf("the file at the target descriptor was closed: %v", err)
+	}
+	other, err := os.CreateTemp(t.TempDir(), "closed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeUnlessAt(other, int(f.Fd()))
+	if _, err := other.Write([]byte("x")); err == nil {
+		t.Fatal("a file at another descriptor was left open")
+	}
+}
