@@ -30,6 +30,19 @@ The gateway:
 4. Aggregates all discovered tools and exposes them to agents
 5. Routes tool calls from agents to the correct MCPServer
 
+## The MCP protocol layer
+
+The gateway speaks MCP through the official [MCP Java SDK](https://github.com/modelcontextprotocol/java-sdk), both to the servers it fronts (an SDK client, one session per server) and to the agents that call it (an SDK server). No gateway class builds or parses JSON-RPC messages or holds its own MCP transport: the rule `mcp-gateway-uses-the-sdk` fails a change that does.
+
+The gateway's own endpoint at `/mcp` offers two transports:
+
+| Transport | Requests | Notes |
+|-----------|----------|-------|
+| Streamable HTTP | `POST`, `GET` and `DELETE` on `/mcp`, the session in the `Mcp-Session-Id` header | The default. The operator points the gateway's tool route (agentgateway) at it |
+| SSE | `GET /mcp` with no session id, then `POST /mcp/messages?sessionId=...` | Served while a client still speaks it; the SDK deprecates it |
+
+What the SDK does not do stays the gateway's, and is kept in front of the SDK's transports: who may reach the endpoint and whose each session is, the per-person credentials and tool lists, the argument rules, the result size limit, the description overrides, the tool search and the name prefixes where two servers offer one tool name.
+
 ## Admin API access
 
 The `kubemoot` gateway serves two ports.
@@ -189,7 +202,7 @@ Things to know:
 
 The gateway must complete the MCP protocol handshake before tools are available:
 
-1. Gateway sends `initialize` request to the MCPServer (via bridge SSE endpoint)
+1. The SDK client sends `initialize` to the MCPServer (over its streamable HTTP endpoint, or the bridge's SSE endpoint for a stdio server)
 2. Server responds with capabilities
 3. Gateway sends `notifications/initialized` notification
 4. Gateway sends `tools/list` to discover available tools
@@ -205,7 +218,7 @@ A server's tools can change while its URL stays the same: its pod is replaced wi
 | A stdio (bridge) server sends `notifications/tools/list_changed` on its SSE stream | Lists the tools again on the open session. The gateway does not hold a listening stream to streamable HTTP servers, so for them the signals below apply |
 | The MCP server process restarts inside its pod | The mcp-bridge sends `notifications/tools/list_changed` to its SSE clients once the new process has completed its handshake, which re-lists as above |
 | The SSE stream to the server ends (the pod was replaced or went away) | Marks the server `DISCONNECTED`; the next tool call or operator re-registration opens a new session and lists the tools on it |
-| A streamable HTTP server answers `400`, `401` or `404` for the session, or `500` on a session the gateway holds | Opens a new session and lists the tools on it. The call is sent again after `400`, `401` or `404` (the call did not run); after `500` only a read of the server's catalog (`initialize`, `tools/list`, `resources/list`, `prompts/list` and similar) is sent again, and a `tools/call` returns the error without being sent again |
+| A streamable HTTP server answers `400`, `401` or `404` for the session, or `500` on a session the gateway holds | Opens a new session and lists the tools on it. The call is sent again after `400`, `401` or `404` (the call did not run); after `500` only a listing (`tools/list`, which changes nothing) is sent again, and a `tools/call` returns the error without being sent again |
 | The operator re-registers a server that is `DISCONNECTED`, `ERROR`, or has no tools | Connects again and lists the tools. A burst of re-registrations starts one connect |
 | The operator re-registers a connected server whose list is older than `mcp.gateway.tool-list-max-age` (default `10m`) | Lists the tools again. This is a safety net for a change that none of the signals above reported |
 
@@ -226,7 +239,7 @@ After a failed connect the gateway holds back the next call-started connect by a
 
 `GET /admin/servers` and `GET /admin/servers/{id}` show the state of each server: `status`, `statusReason` (why the last connect failed, kept while the gateway reconnects and cleared once the server is `CONNECTED`), `failedConnects` (failures in a row) and `nextConnectAt` (when a call may connect again).
 
-When a streamable HTTP server answers a call on a session the gateway holds with `404` (the MCP transport's answer for an unknown session), `400`, or `401`, the call did not run: the gateway opens a new session and sends the call once more. A `500` is what an MCP gateway in front of a restarted server answers instead of `404`. It does not say whether the call ran, so the gateway opens a new session for the next call and sends again only a read of the server's catalog; a `tools/call` returns the error to the caller and is never sent twice. A second failure is returned to the caller.
+When a streamable HTTP server answers a call on a session the gateway holds with `404` (the MCP transport's answer for an unknown session), `400`, or `401`, the call did not run: the gateway opens a new session and sends the call once more. A `500` is what an MCP gateway in front of a restarted server answers instead of `404`. It does not say whether the call ran, so the gateway opens a new session for the next call and sends again only a listing of its tools; a `tools/call` returns the error to the caller and is never sent twice. A second failure is returned to the caller.
 
 ## Tool Argument Rules
 
@@ -404,7 +417,7 @@ Refusal reasons appear in the proxy's logs. An agent sees only the status.
 For each MCPGateway of implementation `kubemoot`, in its namespace and owned by it:
 
 - a Gateway `<gateway>-tools` and an HTTPRoute: the path `/mcp` to the one backend, and `/tools/for-caller` (the REST list of one person's tools) to the Java gateway's Service;
-- one AgentgatewayBackend `<gateway>-mcp`: the Java gateway, over SSE at `/mcp`;
+- one AgentgatewayBackend `<gateway>-mcp`: the Java gateway, over Streamable HTTP at `/mcp`;
 - one AgentgatewayPolicy that checks the token (Strict mode, the cluster's issuer, the audience, the cluster's signing keys) and sets the header `x-kubemoot-caller` from the verified subject (replacing any value the client sent), and one with a CEL rule for each ServiceAccount;
 - the JWKS proxy: a Deployment bound to the ClusterRole `system:service-account-issuer-discovery`, started with `kubectl proxy` limited to `/openid/`, with resource limits, a restricted security context and an image pinned by digest. The API server serves the signing keys to a caller with a credential only, and agentgateway fetches them without one;
 - NetworkPolicies: the JWKS proxy admits the proxy's pods and agentgateway's controller (which is the one that fetches the keys and hands them to the proxy), and the proxy admits the pods of its own namespace. The proxy's pods carry a component label of their own (`tool-proxy`), so the policies written for the Java gateway's pods (its egress to the tool servers, the credential lease port) do not admit the proxy;
@@ -438,7 +451,7 @@ That is also why the Java gateway can trust the caller header. It reads `mcp.gat
 
 - `search_tools` and `load_tools` return only tools the caller may use, and a person's tool list (`POST /tools/for-caller`) and `GET /tools` are cut the same way. A search keeps asking the tool index for more results until the caller has as many allowed ones as it asked for or the index has no more;
 - a request that carries no caller header is refused with 401, on `POST /tools/{name}/call`, `GET /tools`, `POST /tools/for-caller` and `/mcp`. The one exception is the operator, which presents the gateway's admin token as `Authorization: Bearer` (the token it already holds for the admin port; no second secret) and is let through unrestricted. A request whose subject the list does not hold is shown no tools;
-- an SSE session (`GET /mcp`) is bound to the caller that opened it: a message posted to its `sessionId` by another caller is refused with 403;
+- a session is bound to the caller that opened it, over either transport: a request carrying the `Mcp-Session-Id` (Streamable HTTP) or `sessionId` (SSE) of a session another caller opened is refused with 403;
 - the file is read again when it changes (the kubelet takes about a minute to update a mounted ConfigMap). agentgateway enforces every call at once, so the delay only affects what search shows;
 - a missing or unreadable file shows nothing.
 
@@ -446,7 +459,7 @@ With neither set (authorization off), the gateway lists every tool to every call
 
 These protocol corrections are spec fixes and apply whether authorization is on or off: the `endpoint` event carries a plain URI, a notification gets no reply, and `tools/list` carries `_meta` and `annotations`. The rest of this section (the caller header, the list file, the refusals above) applies only when the operator sets the header and the list, which it does only once `ToolAuthzReady` is `True`.
 
-The gateway speaks the MCP SSE transport as specified, which agentgateway's SSE backend needs: the `endpoint` event carries a plain URI (`/mcp/messages?sessionId=...`), and a notification gets no reply. Each tool of the gateway's `tools/list` carries `_meta` with `kubemoot.ai/server` and `kubemoot.ai/tool`, so a client that reads only that list knows which server offers a tool and under what name.
+The SDK serves both transports as specified. Over SSE the `endpoint` event carries a plain URI (`/mcp/messages?sessionId=...`), and a notification gets no reply. Each tool of the gateway's `tools/list` carries `_meta` with `kubemoot.ai/server` and `kubemoot.ai/tool`, so a client that reads only that list knows which server offers a tool and under what name.
 
 The gateway no longer coerces argument types. A tool call's arguments go to the server as the agent sent them, so an agent sees the server's own error for an argument of the wrong type and corrects it.
 
@@ -462,7 +475,7 @@ A hosted MCP server's edge closes connections that sit idle, and a request sent 
 
 Each value must be a positive duration; the gateway refuses to start with the name of the key otherwise.
 
-When a reset still happens on a streamable-http server, the gateway sends `initialize`, `notifications/initialized` and the first `tools/list` once more on a new connection, because they read state and change nothing. Servers reached over SSE or stdio are not retried. A second reset in a row fails the connect and marks the server `ERROR`. The gateway never sends `tools/call` again after a reset: the server may have received and run the call before the connection dropped, and a second send would run it twice. The caller gets the error and decides.
+When a reset still happens on a streamable-http server, the gateway starts the handshake (the SDK's `initialize` and `notifications/initialized`) or the first `tools/list` once more on a new connection, because they read state and change nothing. Servers reached over SSE or stdio are not retried. A second reset in a row fails the connect and marks the server `ERROR`. The gateway never sends `tools/call` again after a reset: the server may have received and run the call before the connection dropped, and a second send would run it twice. The caller gets the error and decides.
 
 ## Tool result size limits
 
