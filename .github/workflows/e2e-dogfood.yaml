@@ -4,7 +4,7 @@
 #
 # One-time setup:
 #   1. kubectl apply -f kubemoot/test/e2e/rbac.yaml
-#   2. kubectl create token kmoot-dogfood -n kubemoot --duration=8760h
+#   2. kubectl create token kmctl-dogfood -n kubemoot --duration=8760h
 #        -> store as repo secret KMCTL_DOGFOOD_TOKEN
 name: E2E kmoot Dogfood
 
