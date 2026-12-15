@@ -31,7 +31,7 @@
 #               so it exports the candidate chart and the component images the quickstart
 #               runs (.github/scripts/export-quickstart-candidate.sh) as a workflow
 #               artifact; this hosted job loads them into kind under the references the
-#               chart uses and runs `kubectl kmoot install --chart FILE --manifests quickstart`, with the
+#               chart uses and runs `kubectl kmoot install --chart FILE --manifests release/quickstart`, with the
 #               installer manifests of the candidate's commit. Publish Release copies those very images by digest and
 #               packages the chart from that commit, so the bytes tested are the bytes
 #               published, and a failure stops the release before any image or chart is
@@ -374,7 +374,8 @@ jobs:
 
       - name: Checkout the shared scripts
         # The release being tested may predate them, so they come from the commit this run
-        # started on, next to the release's files (the release checkout below keeps them): the
+        # started on, next to the release's files (the release is checked out in release/, so both
+        # survive: a checkout into the workspace root deletes every other directory in it): the
         # released-path script, the image list and the measurement helpers, and (unless Publish Release gates a candidate) the ask, kmoot and
         # scaffolded-crew scripts.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -397,7 +398,7 @@ jobs:
           scaffold_dir=.ci/test/quickstart
           if [ "$CANDIDATE" = true ]; then
             # Publish Release's own scaffolded-crew scripts stay those of the candidate.
-            [ -z "$CANDIDATE_TAG" ] || scaffold_dir=test/quickstart
+            [ -z "$CANDIDATE_TAG" ] || scaffold_dir=release/test/quickstart
             # The candidate chart is a file downloaded above; no version is passed for a
             # local file, and the installer manifests come from the candidate's tag. Publish
             # Release names the tag; a candidate of another run carries it in its chart.
@@ -422,11 +423,14 @@ jobs:
 
       - name: Checkout the release
         # The installer manifests of the release (or candidate) being tested, so they match its
-        # chart; both installs pass them with --manifests.
+        # chart; both installs pass them with --manifests release/quickstart. Its own path: a
+        # checkout into the workspace root deletes every other directory there, the shared scripts
+        # in .ci among them (clean: false does not prevent it). check-workflow-checkouts.sh keeps
+        # a root checkout from following a checkout into a path.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.chart.outputs.checkout }}
-          clean: false # the shared scripts are checked out in .ci
+          path: release
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -464,6 +468,7 @@ jobs:
           REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
           CHART_REF: ${{ steps.chart.outputs.ref }}
           VERSION: ${{ steps.chart.outputs.version }}
+          RELEASE_DIR: release
         run: |
           set -euo pipefail
           bash .ci/.github/scripts/quickstart-released.sh images | tee images.txt
@@ -523,11 +528,12 @@ jobs:
           REGISTRY: ${{ env.QUICKSTART_REGISTRY }}
           CANDIDATE: ${{ needs.plan.outputs.candidate }}
           SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
+          RELEASE_DIR: release
         run: |
           set -euo pipefail
           args=(--plain --yes --context kind-kubemoot --model-server cpu)
           if [ "$CANDIDATE" = true ]; then
-            args+=(--chart "$CHART_REF" --manifests quickstart)
+            args+=(--chart "$CHART_REF" --manifests "${RELEASE_DIR}/quickstart")
           else
             # The published chart and its rehearsal: one script names the registry flags.
             mapfile -t registry_args < <(bash .ci/.github/scripts/quickstart-released.sh install-args)
@@ -547,7 +553,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          out="$(kubectl kmoot install --plain --yes --context kind-kubemoot --model-server cpu --manifests quickstart 2>&1)" || status=$?
+          out="$(kubectl kmoot install --plain --yes --context kind-kubemoot --model-server cpu --manifests release/quickstart 2>&1)" || status=$?
           echo "$out"
           [ "$status" -ne 0 ]
           grep -q 'Kubemoot is already installed in context kind-kubemoot' <<<"$out"
@@ -561,7 +567,7 @@ jobs:
           repository: kubemoot/kubemoot-docs
           ref: ${{ steps.docs.outputs.sha }}
           path: _docs
-          clean: false # the release and the shared scripts are checked out beside it
+          clean: false # the release and the shared scripts are checked out beside it, each in its own path
           sparse-checkout: |
             content/en/docs/introduction
             scripts/extract-commands.sh
@@ -581,7 +587,7 @@ jobs:
           DOCS_SHA: ${{ steps.docs.outputs.sha }}
           # The documented `kubectl kmoot install --rerun` carries no --manifests; the candidate's manifests
           # are the ones the install step used (the release checkout's quickstart directory).
-          KMOOT_MANIFESTS: ${{ github.workspace }}/quickstart
+          KMOOT_MANIFESTS: ${{ github.workspace }}/release/quickstart
         run: bash .ci/test/quickstart/run-doc-commands.sh _docs 2>&1 | tee doc-commands.log
 
       - name: Scaffolded crew answers
