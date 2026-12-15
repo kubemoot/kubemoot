@@ -1,0 +1,9 @@
+# Accepted findings of check-multiarch.sh: name|reason, one image per line. The name is the
+# last path segment of the image, as kubemoot-operator for ghcr.io/kubemoot/kubemoot-operator.
+# Only an image the quickstart does not run may be listed (a name in QUICKSTART_COMPONENTS of
+# quickstart-images.sh is refused). A line that matches no image of the chart fails, so a fixed
+# image loses its line here.
+#
+# Expected first entries, only if the arm64 build of the image proves impossible:
+#   harness-goose|reason
+#   query-service|reason
