@@ -7,7 +7,7 @@ DEX_NAMESPACE="${DEX_NAMESPACE:-dex}"
 DEX_ISSUER="${DEX_ISSUER:-https://dex.${DEX_NAMESPACE}.svc:5556/dex}"
 DOOR_CLIENT="${DOOR_CLIENT:-kubemoot-door}"
 OTHER_CLIENT="${OTHER_CLIENT:-other-application}"
-KMCTL_CLIENT="${KMCTL_CLIENT:-kmctl}"
+KMOOT_CLIENT="${KMOOT_CLIENT:-kmoot}"
 CREWFORGE_CLIENT="${CREWFORGE_CLIENT:-crewforge}"
 # The Homelab Pilot web server signs people in as a confidential client with one exact redirect URI.
 # The default is the URL of its development server (the address its chart's publicUrl plus /auth/callback).
@@ -65,7 +65,7 @@ render_dex_config() {
     -e "s|@ID_TOKEN_TTL@|$(sed_escape "$ttl")|g" \
     -e "s|@DOOR_CLIENT@|$(sed_escape "$DOOR_CLIENT")|g" \
     -e "s|@OTHER_CLIENT@|$(sed_escape "$OTHER_CLIENT")|g" \
-    -e "s|@KMCTL_CLIENT@|$(sed_escape "$KMCTL_CLIENT")|g" \
+    -e "s|@KMOOT_CLIENT@|$(sed_escape "$KMOOT_CLIENT")|g" \
     -e "s|@CREWFORGE_CLIENT@|$(sed_escape "$CREWFORGE_CLIENT")|g" \
     -e "s|@PILOT_CLIENT@|$(sed_escape "$PILOT_CLIENT")|g" \
     -e "s|@PILOT_REDIRECT_URI@|$(sed_escape "$PILOT_REDIRECT_URI")|g" \
@@ -104,13 +104,13 @@ jwt_claims() {
   printf '%s' "$p" | base64 -d 2>/dev/null
 }
 
-# kmctl_scope: the scopes kmctl, CrewForge and the Homelab Pilot web server ask for when the door's audience is not kmctl's own client id
-# (kmctl's flow in internal/oidcauth): the cross-client scope makes the ID token name the door.
-kmctl_scope() { printf 'openid profile email groups offline_access audience:server:client_id:%s' "$DOOR_CLIENT"; }
+# kmoot_scope: the scopes kmoot, CrewForge and the Homelab Pilot web server ask for when the door's audience is not kmoot's own client id
+# (kmoot's flow in internal/oidcauth): the cross-client scope makes the ID token name the door.
+kmoot_scope() { printf 'openid profile email groups offline_access audience:server:client_id:%s' "$DOOR_CLIENT"; }
 
 # password_grant PORT CA CLIENT SECRET USER PASSWORD [SCOPE]: Dex's ID token for a user, by the
 # password grant, through a port-forward of the Dex Service on 127.0.0.1:PORT. Prints the ID token
-# only. A public client (kmctl) has an empty SECRET.
+# only. A public client (kmoot) has an empty SECRET.
 password_grant() {
   local port="$1" ca="$2" client="$3" secret="$4" user="$5" password="$6" scope="${7:-openid email profile}" resp
   resp="$(curl -sS --fail-with-body --cacert "$ca" \

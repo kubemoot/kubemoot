@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Print an ID token for alice or bob from the reference Dex, by the password grant.
-# Usage: token.sh alice|bob [door|other|kmctl|kmctl-plain|pilot|pilot-plain]
+# Usage: token.sh alice|bob [door|other|kmoot|kmoot-plain|pilot|pilot-plain]
 #   door   a token for the door's client: the door accepts it (default)
-#   kmctl  a token as kmctl gets one: kmctl's public client asks for the door's audience through the
+#   kmoot  a token as kmoot gets one: kmoot's public client asks for the door's audience through the
 #          cross-client scope, so the door accepts it
-#   kmctl-plain  kmctl's client with no cross-client scope: the token names kmctl, and the door refuses it
+#   kmoot-plain  kmoot's client with no cross-client scope: the token names kmoot, and the door refuses it
 #   pilot  a token as the Homelab Pilot web server gets one: its confidential client (with its secret)
 #          asks for the door's audience through the cross-client scope, so the door accepts it
 #   pilot-plain  the web server's client with no cross-client scope: the token names the web server, and the door refuses it
@@ -18,8 +18,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/lib.sh"
 
 user="${1:-}" audience="${2:-door}"
-case "$user" in alice | bob) ;; *) echo "usage: token.sh alice|bob [door|other|kmctl|kmctl-plain|pilot|pilot-plain]" >&2; exit 64 ;; esac
-case "$audience" in door | other | kmctl | kmctl-plain | pilot | pilot-plain) ;; *) echo "usage: token.sh alice|bob [door|other|kmctl|kmctl-plain|pilot|pilot-plain]" >&2; exit 64 ;; esac
+case "$user" in alice | bob) ;; *) echo "usage: token.sh alice|bob [door|other|kmoot|kmoot-plain|pilot|pilot-plain]" >&2; exit 64 ;; esac
+case "$audience" in door | other | kmoot | kmoot-plain | pilot | pilot-plain) ;; *) echo "usage: token.sh alice|bob [door|other|kmoot|kmoot-plain|pilot|pilot-plain]" >&2; exit 64 ;; esac
 state="${IDENTITY_STATE_DIR:?set IDENTITY_STATE_DIR to the directory install-dex.sh printed}"
 identity_need curl; identity_need jq; identity_need openssl
 
@@ -27,12 +27,12 @@ client="$DOOR_CLIENT" secret_file="$state/door-client.secret"
 if [ "$audience" = other ]; then client="$OTHER_CLIENT" secret_file="$state/other-client.secret"; fi
 scope=""
 case "$audience" in
-  kmctl) client="$KMCTL_CLIENT" scope="$(kmctl_scope)" ;;
-  kmctl-plain) client="$KMCTL_CLIENT" scope="openid profile email groups offline_access" ;;
-  pilot) client="$PILOT_CLIENT" secret_file="$state/pilot-client.secret" scope="$(kmctl_scope)" ;;
+  kmoot) client="$KMOOT_CLIENT" scope="$(kmoot_scope)" ;;
+  kmoot-plain) client="$KMOOT_CLIENT" scope="openid profile email groups offline_access" ;;
+  pilot) client="$PILOT_CLIENT" secret_file="$state/pilot-client.secret" scope="$(kmoot_scope)" ;;
   pilot-plain) client="$PILOT_CLIENT" secret_file="$state/pilot-client.secret" scope="openid profile email groups offline_access" ;;
 esac
-case "$audience" in kmctl | kmctl-plain) secret_file=/dev/null ;; esac
+case "$audience" in kmoot | kmoot-plain) secret_file=/dev/null ;; esac
 
 port="${DEX_FORWARD_PORT:-}"
 if [ -z "$port" ]; then

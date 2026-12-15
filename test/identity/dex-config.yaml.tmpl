@@ -28,19 +28,19 @@ staticClients:
     secretEnv: DOOR_CLIENT_SECRET
     redirectURIs:
       - http://127.0.0.1:5555/callback
-    # kmctl, CrewForge and the Homelab Pilot web server sign a person in as their own clients, so the
+    # kmoot, CrewForge and the Homelab Pilot web server sign a person in as their own clients, so the
     # ID token they get would name themselves as its audience. Trusting them lets each ask for a token
     # that names the door instead (the scope audience:server:client_id:@DOOR_CLIENT@), which the door requires.
     trustedPeers:
-      - @KMCTL_CLIENT@
+      - @KMOOT_CLIENT@
       - @CREWFORGE_CLIENT@
       - @PILOT_CLIENT@
-  # kmctl and CrewForge: public clients (no secret; PKCE protects the code). They list no
+  # kmoot and CrewForge: public clients (no secret; PKCE protects the code). They list no
   # redirectURIs on purpose: Dex allows http://127.0.0.1 or http://localhost on any port and path
   # only for a public client with none, and a client that lists any is matched exactly, so a
   # random loopback port would never match.
-  - id: @KMCTL_CLIENT@
-    name: kmctl
+  - id: @KMOOT_CLIENT@
+    name: kmoot
     public: true
   - id: @CREWFORGE_CLIENT@
     name: CrewForge
