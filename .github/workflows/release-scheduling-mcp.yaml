@@ -10,6 +10,10 @@ on:
     paths:
       - 'scheduling-mcp/**'
       - '!scheduling-mcp/**.md'
+      - '.github/scripts/arm64-prepare-go.sh'
+      - '.github/scripts/arm64-prepare-lib.sh'
+      - '.github/scripts/golangci-lint.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
       # Operator packages this image is built from (check-release-paths.sh keeps this list whole).
       - 'operator/pkg/natsconn/**'
       - 'operator/go.mod'

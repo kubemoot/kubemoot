@@ -20,6 +20,7 @@ on:
       - '.github/scripts/release-vllm-chart.sh'
       - '.github/scripts/release-chart-lib.sh'
       - '.github/workflows/release-vllm-chart.yaml'
+      - '.github/scripts/push-token.sh'
   workflow_dispatch:
     inputs:
       force_release:
