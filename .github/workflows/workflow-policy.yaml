@@ -21,4 +21,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Fail on a workflow that breaks the policy
-        uses: kubemoot/release-actions/check-workflow-policy@RELEASE_ACTIONS_SHA_PENDING
+        uses: kubemoot/release-actions/check-workflow-policy@86a94b912d15d5b742a372f0e47ff0f0d0fafa02 # release-actions main (kubemoot/release-actions#40)
