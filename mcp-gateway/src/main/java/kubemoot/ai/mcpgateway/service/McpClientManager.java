@@ -479,13 +479,15 @@ public class McpClientManager {
 
     /**
      * Drops the session that failed and connects anew, unless a concurrent request already replaced it:
-     * then the server has a session that did not fail, and the request uses it.
+     * then the server has a session that did not fail, and the request uses it. The one request whose
+     * remove succeeds is the one that reconnects, so two failures never open a third session.
      */
-    private Mono<Void> replaceSession(String serverId, McpAsyncClient failed) {
-        McpAsyncClient current = sessions.get(serverId);
-        boolean replaced = failed != null && current != null && current != failed;
-        dropSession(serverId, failed);
-        return replaced ? Mono.empty() : reconnectForRequest(serverId);
+    Mono<Void> replaceSession(String serverId, McpAsyncClient failed) {
+        boolean removed = failed != null && sessions.remove(serverId, failed);
+        if (failed != null) {
+            closeQuietly(failed);
+        }
+        return failed != null && !removed ? Mono.empty() : reconnectForRequest(serverId);
     }
 
     private static void closeQuietly(McpAsyncClient client) {

@@ -5,6 +5,7 @@ import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Whose each MCP session is. A binding lives exactly as long as the SDK session it names: the SDK
@@ -23,7 +24,11 @@ final class SessionBindings {
         }
     }
 
+    /** The map is swept of ended sessions once per this many binds, not on every bind. */
+    static final int SWEEP_EVERY = 64;
+
     private final Map<String, Binding> bound = new ConcurrentHashMap<>();
+    private final AtomicInteger binds = new AtomicInteger();
 
     /** Binds a session to the caller that opened it, for as long as the session object lives. */
     void bind(String sessionId, String subject, Object session) {
@@ -32,7 +37,9 @@ final class SessionBindings {
 
     /** Binds a session through a reference the caller controls: a test clears it to end the session. */
     void bind(String sessionId, String subject, Reference<?> session) {
-        bound.values().removeIf(binding -> !binding.live());
+        if (binds.incrementAndGet() % SWEEP_EVERY == 0) {
+            bound.values().removeIf(binding -> !binding.live());
+        }
         bound.put(sessionId, new Binding(subject, session));
     }
 
@@ -54,6 +61,11 @@ final class SessionBindings {
         if (sessionId != null) {
             bound.remove(sessionId);
         }
+    }
+
+    /** The entries the map holds, ended sessions not yet swept included. */
+    int held() {
+        return bound.size();
     }
 
     /** The bindings whose sessions are still alive. */

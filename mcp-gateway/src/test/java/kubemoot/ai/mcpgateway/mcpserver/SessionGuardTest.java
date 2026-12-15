@@ -42,7 +42,12 @@ class SessionGuardTest {
     }
 
     private ServerRequest request(String method, String caller, String sessionHeader, String sessionParam) {
-        var servlet = new MockHttpServletRequest(method, "/mcp");
+        return request("/mcp", method, caller, sessionHeader, sessionParam);
+    }
+
+    private ServerRequest request(String path, String method, String caller, String sessionHeader,
+                                  String sessionParam) {
+        var servlet = new MockHttpServletRequest(method, path);
         if (caller != null) {
             servlet.addHeader(HEADER, caller);
         }
@@ -145,5 +150,27 @@ class SessionGuardTest {
     void aCallerCannotClaimTheOperatorsSubjectInTheHeader() throws Exception {
         assertEquals(HttpStatus.UNAUTHORIZED,
             run(request("POST", CallerScopes.OPERATOR_SUBJECT, null, null), HttpStatus.OK).statusCode());
+    }
+
+    @Test
+    void aDeleteEndsOnlyTheBindingOfTheHeaderNeverOneNamedInTheQuery() throws Exception {
+        guard.bind(HTTP_SESSION, caller(ONE), new Object());
+        guard.bind(SSE_SESSION, caller(ONE), new Object());
+
+        run(request("DELETE", ONE, HTTP_SESSION, SSE_SESSION), HttpStatus.OK);
+
+        assertEquals(1, guard.boundSessions(), "the id the route did not use keeps its binding");
+        assertEquals(HttpStatus.FORBIDDEN, run(request("POST", TWO, null, SSE_SESSION), HttpStatus.OK).statusCode());
+    }
+
+    @Test
+    void aMessagePostDoesNotReleaseAnotherLiveSessionNamedInTheHeader() throws Exception {
+        guard.bind(HTTP_SESSION, caller(ONE), new Object());
+        guard.bind(SSE_SESSION, caller(ONE), new Object());
+
+        run(request("/mcp/messages", "POST", ONE, HTTP_SESSION, SSE_SESSION), HttpStatus.NOT_FOUND);
+
+        assertEquals(1, guard.boundSessions(), "only the SSE session the route acted on is released");
+        assertEquals(HttpStatus.FORBIDDEN, run(request("POST", TWO, HTTP_SESSION, null), HttpStatus.OK).statusCode());
     }
 }

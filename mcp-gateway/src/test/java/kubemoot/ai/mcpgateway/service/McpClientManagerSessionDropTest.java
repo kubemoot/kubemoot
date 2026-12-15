@@ -10,9 +10,15 @@ import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -90,5 +96,47 @@ class McpClientManagerSessionDropTest {
         manager.dropSession(SERVER, null);
 
         assertSame(current, sessions.get(SERVER));
+    }
+
+    @Test
+    void twoThreadsFailingOnTheSameSessionReconnectOnlyOnce() throws Exception {
+        McpClientTransport lostTransport = transport();
+        McpAsyncClient lost = client(lostTransport);
+        for (int round = 0; round < 50; round++) {
+            sessions.put(SERVER, lost);
+            CountDownLatch go = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                List<Future<Mono<Void>>> results = new ArrayList<>();
+                for (int i = 0; i < 2; i++) {
+                    results.add(pool.submit(() -> {
+                        go.await();
+                        return manager.replaceSession(SERVER, lost);
+                    }));
+                }
+                go.countDown();
+                long reconnects = 0;
+                for (Future<Mono<Void>> result : results) {
+                    reconnects += result.get() == Mono.<Void>empty() ? 0 : 1;
+                }
+                assertEquals(1, reconnects, "only the request that removed the failed session reconnects");
+                assertTrue(sessions.isEmpty(), "no third session and no newer one closed");
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void aFailureOnASessionAlreadyReplacedKeepsTheReplacementAndDoesNotReconnect() {
+        McpClientTransport replacementTransport = transport();
+        McpAsyncClient lost = client(transport());
+        McpAsyncClient replacement = client(replacementTransport);
+        sessions.put(SERVER, replacement);
+
+        assertSame(Mono.<Void>empty(), manager.replaceSession(SERVER, lost));
+
+        assertSame(replacement, sessions.get(SERVER));
+        verify(replacementTransport, never()).closeGracefully();
     }
 }
