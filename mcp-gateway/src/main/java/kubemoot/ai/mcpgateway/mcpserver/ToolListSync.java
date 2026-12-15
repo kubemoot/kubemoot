@@ -50,31 +50,44 @@ final class ToolListSync {
 
     private void removeGone(Map<String, McpSchema.Tool> wanted) {
         for (String name : List.copyOf(registered.keySet())) {
-            if (!wanted.containsKey(name)) {
-                server.removeTool(name).onErrorResume(e -> logFailure("remove", name, e)).block();
+            if (!wanted.containsKey(name) && succeeded(server.removeTool(name), "remove", name)) {
                 registered.remove(name);
             }
         }
     }
 
+    /**
+     * A tool is recorded as registered only when the SDK call succeeded, so one that failed is tried
+     * again at the next sync. A replacement that could not remove the old tool leaves it recorded as it
+     * was, and one that removed it but could not add the new one records nothing.
+     */
     private void addNewOrChanged(Map<String, McpSchema.Tool> wanted) {
         for (Map.Entry<String, McpSchema.Tool> entry : wanted.entrySet()) {
-            McpSchema.Tool previous = registered.get(entry.getKey());
+            String name = entry.getKey();
+            McpSchema.Tool previous = registered.get(name);
             if (entry.getValue().equals(previous)) {
                 continue;
             }
             if (previous != null) {
-                server.removeTool(entry.getKey()).onErrorResume(e -> logFailure("replace", entry.getKey(), e)).block();
+                if (!succeeded(server.removeTool(name), "replace", name)) {
+                    continue;
+                }
+                registered.remove(name);
             }
-            server.addTool(new McpServerFeatures.AsyncToolSpecification(entry.getValue(), handler))
-                .onErrorResume(e -> logFailure("add", entry.getKey(), e))
-                .block();
-            registered.put(entry.getKey(), entry.getValue());
+            if (succeeded(server.addTool(new McpServerFeatures.AsyncToolSpecification(entry.getValue(), handler)),
+                    "add", name)) {
+                registered.put(name, entry.getValue());
+            }
         }
     }
 
-    private static Mono<Void> logFailure(String what, String name, Throwable e) {
-        log.warn("Could not {} tool {} on the MCP endpoint: {}", what, name, e.getMessage());
-        return Mono.empty();
+    private static boolean succeeded(Mono<Void> call, String what, String name) {
+        try {
+            call.block();
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("Could not {} tool {} on the MCP endpoint: {}", what, name, e.getMessage());
+            return false;
+        }
     }
 }
