@@ -37,7 +37,9 @@ main() {
   a64_match builder "$builder" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
   a64_match run-image "$run_image" '^[A-Za-z0-9][A-Za-z0-9._-]*$'
   a64_match license "$license" '^[A-Za-z0-9][A-Za-z0-9.+-]*$'
-  a64_match stage "$stage" '^([A-Za-z0-9][A-Za-z0-9._/-]*)?$'
+  # A stage script may live under .github (a leading dot), never above the checkout.
+  a64_match stage "$stage" '^(\.?[A-Za-z0-9][A-Za-z0-9._/-]*)?$'
+  [[ "$stage" != *..* ]] || a64_die "stage script ${stage} leaves the checkout"
   for path in "${exes[@]+"${exes[@]}"}"; do a64_match executable "$path" '^[A-Za-z0-9._/-]+$'; done
   for id in "${packs[@]+"${packs[@]}"}"; do a64_match buildpack "$id" '^[A-Za-z0-9._/-]+$'; done
   [ -f "${context}/buildpacks.env" ] || a64_die "${context}/buildpacks.env not found"
