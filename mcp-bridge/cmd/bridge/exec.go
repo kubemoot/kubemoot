@@ -46,11 +46,11 @@ func runExec(args []string) {
 	}
 
 	// Redirect stdin/stdout to pipes
-	if err := syscall.Dup2(int(stdinFile.Fd()), 0); err != nil {
+	if err := redirectFD(int(stdinFile.Fd()), 0); err != nil {
 		fmt.Fprintf(os.Stderr, "exec: dup2 stdin: %v\n", err)
 		os.Exit(1)
 	}
-	if err := syscall.Dup2(int(stdoutFile.Fd()), 1); err != nil {
+	if err := redirectFD(int(stdoutFile.Fd()), 1); err != nil {
 		fmt.Fprintf(os.Stderr, "exec: dup2 stdout: %v\n", err)
 		os.Exit(1)
 	}
