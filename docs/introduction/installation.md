@@ -15,7 +15,7 @@ machines sit in a cluster before you start, read
 The operator is one part of the ecosystem. The others install separately, each from
 its own page:
 
-- **kmoot**, the command-line tool: [install it from the release](https://github.com/kubemoot/kmctl#install)
+- **kmoot**, the command-line tool: [install it from the release](https://github.com/kubemoot/kmoot#install)
   (the README holds the commands, with checksum and signature verification for Linux,
   macOS, and Windows), then see the [kmoot User Guide](../../user-guides/kmoot/).
 - **Crews**, packaged as Helm charts, including the reference crew:
