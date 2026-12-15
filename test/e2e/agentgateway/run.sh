@@ -158,7 +158,7 @@ for _ in $(seq 1 30); do curl -s -m 2 -o /dev/null http://127.0.0.1:18080/actuat
 direct() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
 check "a request with no caller header is refused" '^401$' "$(direct http://127.0.0.1:18080/tools)"
 check "a tool call with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/tools/echo/call -H 'content-type: application/json' -d '{}')"
-check "the MCP endpoint with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/mcp/messages -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+check "the MCP endpoint with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 check "the operator's admin token is let through with no caller header" '^200$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer e2e-admin-token')"
 check "a wrong token is not taken for the operator" '^401$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer not-the-token')"
 kill "${pf}" 2>/dev/null || true
@@ -186,17 +186,17 @@ absent "and not the others" 'get-env' "${people}"
 check "the list is refused without a token" 'HTTP/401' "$(person none)"
 
 say "two callers' sessions are two upstream sessions"
-# agentgateway must not pool one upstream SSE session across callers: the gateway binds a session to the caller
-# that opened it and answers another caller's message on it with 403. Each of two callers opens its own session
-# through the proxy, and each must be a separate "New SSE client connected" of the gateway, with no refusal.
-sessions() { kubectl -n "${ns}" logs deploy/crew --tail=-1 | grep -c 'New SSE client connected' || true; }
+# agentgateway must not pool one upstream session across callers: the gateway binds a session to the caller
+# that opened it and answers another caller's request on it with 403. Each of two callers opens its own session
+# through the proxy over Streamable HTTP, and each must be a separate "MCP session opened" of the gateway, with no refusal.
+sessions() { kubectl -n "${ns}" logs deploy/crew --tail=-1 | grep -c 'MCP session opened' || true; }
 opened_before="$(sessions)"
 one="$(call crew-a agent-one @ tools/call "$(callp echo '{"message":"one"}')")"
 two="$(call crew-b agent-two @ tools/call "$(callp get-env)")"
 check "the first caller's call works on its own session" 'Echo: one' "${one}"
 check "the second caller's call works on its own session" 'result|PATH|content' "${two}"
 absent "no caller's session was answered as another caller's" '403' "${one}${two}"
-absent "the gateway refused no message for a session another caller opened" 'opened by another caller' "$(kubectl -n "${ns}" logs deploy/crew --tail=-1)"
+absent "the gateway refused no request for a session another caller opened" 'another caller opened' "$(kubectl -n "${ns}" logs deploy/crew --tail=-1)"
 opened_after="$(sessions)"
 if [ $(( opened_after - opened_before )) -ge 2 ]; then echo "PASS two callers opened two upstream sessions (${opened_before} to ${opened_after})"; else echo "FAIL two callers opened $(( opened_after - opened_before )) upstream sessions"; failures=$((failures + 1)); fi
 
