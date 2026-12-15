@@ -207,7 +207,7 @@ jobs:
         uses: ./.github/actions/build-agent-runtime-native
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+        uses: kubemoot/release-actions/setup@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
 
       # The run image must hold every shared library the binary links against; the image
       # would build and push without one and the agent pod would fail at startup. The
@@ -257,7 +257,7 @@ jobs:
     if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
     with:
       name: agent-runtime
       timeout-minutes: 60
@@ -274,7 +274,7 @@ jobs:
     if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
     with:
       name: agent-runtime
       sha256: ${{ needs.build-image-arm64.outputs.sha256 }}

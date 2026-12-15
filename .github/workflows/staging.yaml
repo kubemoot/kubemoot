@@ -362,7 +362,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+        uses: kubemoot/release-actions/setup@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
 
       - name: Install crane
         run: bash "${BUILD_IMAGE_DIR}/install-crane.sh"
