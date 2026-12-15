@@ -46,6 +46,20 @@ check "goose is installed executable" "yes" "$([ -x "${work}/out/goose" ] && ech
 check "a missing download fails" 2 "$( (GOOSE_BASE_URL="file://${work}/none" main "${work}/out2" >/dev/null 2>&1) && echo 0 || echo $?)"
 check "no argument fails" 2 "$( (main >/dev/null 2>&1) && echo 0 || echo $?)"
 
+# Each architecture has its own pinned release asset and sha256.
+amd_pin="$(GOOSE_MACHINE=x86_64 bash -c "source '${here}/fetch-goose.sh'; echo \"\$GOOSE_ASSET \$GOOSE_SHA256\"")"
+arm_pin="$(GOOSE_MACHINE=aarch64 bash -c "source '${here}/fetch-goose.sh'; echo \"\$GOOSE_ASSET \$GOOSE_SHA256\"")"
+check "amd64 pins the x86_64 musl release" goose-x86_64-unknown-linux-musl.tar.gz "${amd_pin% *}"
+check "arm64 pins the aarch64 musl release" goose-aarch64-unknown-linux-musl.tar.gz "${arm_pin% *}"
+check "the two architectures pin different sums" 1 "$([ "${amd_pin#* }" != "${arm_pin#* }" ] && echo 1 || echo 0)"
+check "the arm64 pin is a sha256" 1 "$(grep -cE '^[0-9a-f]{64}$' <<<"${arm_pin#* }")"
+check "arm64 is also known as arm64" "${arm_pin}" "$(GOOSE_MACHINE=arm64 bash -c "source '${here}/fetch-goose.sh'; echo \"\$GOOSE_ASSET \$GOOSE_SHA256\"")"
+check "another machine is refused" 2 "$( (GOOSE_MACHINE=s390x bash -c "source '${here}/fetch-goose.sh'; main '${work}/out-s390x'" >/dev/null 2>&1) && echo 0 || echo $?)"
+check "a refused machine leaves nothing" "no" "$([ -e "${work}/out-s390x" ] && echo yes || echo no)"
+
+# stage-image.sh builds for the machine it runs on.
+check "stage-image builds the shim for the machine it runs on" 1 "$(grep -c -- '--goarch host' "${here}/stage-image.sh")"
+
 # The Procfile, the goose configuration and the staged file names agree.
 check "the Procfile starts the shim from /workspace with the staged configuration" \
   "web: /workspace/harness-shim -config /workspace/goose.json" "$(tr -s ' ' <"${here}/image/Procfile" | head -1)"

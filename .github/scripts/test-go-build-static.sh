@@ -72,6 +72,20 @@ check "no stamps: only -s -w" "build -trimpath -ldflags -s -w -o out2 ." "$(past
 run_main --x a/b.X=1 --x a/b.Y=2 out2b . >/dev/null
 check "two stamps through main" "build -trimpath -ldflags -s -w -X a/b.X=1 -X a/b.Y=2 -o out2b ." "$(paste -sd' ' "${work}/go.args")"
 
+run_main --goarch arm64 out2c . >/dev/null
+check "--goarch arm64 builds for linux/arm64 with cgo off" "CGO_ENABLED=0 GOOS=linux GOARCH=arm64" "$(cat "${work}/go.env")"
+run_main --goarch amd64 out2d . >/dev/null
+check "--goarch amd64 builds for linux/amd64" "CGO_ENABLED=0 GOOS=linux GOARCH=amd64" "$(cat "${work}/go.env")"
+check "an arm64 binary is still checked as static" static "$(GO="${work}/go" is_static "${work}/out2c" && echo static || echo dynamic)"
+GOARCH_MACHINE=aarch64 run_main --goarch host out2i . >/dev/null
+check "--goarch host builds arm64 on an aarch64 machine" "CGO_ENABLED=0 GOOS=linux GOARCH=arm64" "$(cat "${work}/go.env")"
+GOARCH_MACHINE=x86_64 run_main --goarch host out2j . >/dev/null
+check "--goarch host builds amd64 on an x86_64 machine" "CGO_ENABLED=0 GOOS=linux GOARCH=amd64" "$(cat "${work}/go.env")"
+check_fails "--goarch host refuses another machine" env GOARCH_MACHINE=s390x bash -c "cd '$work' && GO='${work}/go' bash '${here}/go-build-static.sh' --goarch host out2k ."
+check_fails "--goarch refuses another architecture" run_main --goarch s390x out2e .
+check_fails "--goarch refuses an empty value" run_main --goarch "" out2f .
+check_fails "--goarch needs a value" run_main out2g . --goarch
+check_fails "refuses an arm64 binary built with cgo" env FAKE_CGO=1 bash -c "cd '$work' && GO='${work}/go' bash '${here}/go-build-static.sh' --goarch arm64 out2h ."
 check_fails "refuses a binary built with cgo" env FAKE_CGO=1 bash -c "cd '$work' && GO='${work}/go' bash '${here}/go-build-static.sh' out3 ."
 check_fails "refuses a bad stamp" run_main --x 'a/b.V=1 2' out4 .
 check_fails "refuses a missing package" run_main out5
