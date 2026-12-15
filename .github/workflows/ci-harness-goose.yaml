@@ -70,6 +70,7 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-paketo-image.yaml
+    secrets: inherit
     with:
       name: harness-goose
       context: harness-shim/image
@@ -80,3 +81,5 @@ jobs:
       # all); the Alpine image this replaces had a busybox shell.
       run_image: run-base
       buildpacks: paketo-buildpacks/procfile paketo-buildpacks/image-labels
+      arm64_stage: harness-shim/stage-image.sh
+      arm64_go_version_file: harness-shim/go.mod

@@ -82,6 +82,7 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-paketo-image.yaml
+    secrets: inherit
     with:
       name: code-sandbox
       context: code-sandbox/image
@@ -89,3 +90,5 @@ jobs:
       executables: code-sandbox
       builder: builder
       run_image: run-base
+      arm64_stage: .github/scripts/stage-code-sandbox-image.sh
+      arm64_go_version_file: code-sandbox/go.mod

@@ -46,3 +46,4 @@ jobs:
       context: arc-runner-image
       license: ''
       extra_tag: ${{ needs.tag.outputs.runner_tag }}
+      arm64: false

@@ -63,6 +63,9 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-go-binary-image.yaml
+    secrets: inherit
     with:
       name: workspace-access
       binary: workspace-access
+      module: workspace-access
+      package: ./cmd/workspace-access/

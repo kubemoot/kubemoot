@@ -3,8 +3,16 @@
 # build-image-buildah.sh from kubemoot/release-actions (its setup action exports
 # BUILD_IMAGE_DIR), which runs Buildah in a user-namespaced pod.
 #
-# main pushes :<sha>, which the release retags, and :latest (plus extra_tag); any other
-# ref pushes only :branch-<sha> (build-image-buildah.sh decides the tags per ref).
+# main pushes :<sha>-amd64 and :latest-amd64, the amd64 half; any other ref pushes only
+# :branch-<sha> (build-image-buildah.sh decides the tags per ref).
+#
+# On main the image is multi-arch unless `arm64` is false: build-image-arm64 builds the same
+# Dockerfile natively on a GitHub-hosted arm64 runner (no credential, no secret, read-only
+# token) and uploads it as the artifact <name>-arm64-image; index, on a homelab runner, pushes
+# it to Harbor in-cluster and writes the index that :<sha> and :latest name. A failed arm64
+# build fails this workflow, so the component's release never holds an image without both
+# platforms. With arm64 false the image stays amd64 only and is pushed to :<sha>, :latest and
+# extra_tag directly (the ARC runner image, which is not shipped to users).
 name: Build Dockerfile Image
 
 on:
@@ -29,10 +37,15 @@ on:
         default: 'Apache-2.0'
         type: string
       extra_tag:
-        description: 'One more tag pushed on main only; empty for none'
+        description: 'One more tag pushed on main only; empty for none (needs arm64 false)'
         required: false
         default: ''
         type: string
+      arm64:
+        description: 'Build the arm64 half and write the multi-arch index; false for an image that stays amd64 only'
+        required: false
+        default: true
+        type: boolean
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -53,7 +66,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
 
       - name: Build and push with Buildah
         env:
@@ -64,6 +77,7 @@ jobs:
           FILE: ${{ inputs.file }}
           LICENSE: ${{ inputs.license }}
           EXTRA_TAG: ${{ inputs.extra_tag }}
+          ARM64: ${{ inputs.arm64 }}
         run: |
           [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
           args=(
@@ -74,5 +88,65 @@ jobs:
           )
           [ -z "${LICENSE}" ] || args+=(--label "org.opencontainers.image.licenses=${LICENSE}")
           [ -z "${EXTRA_TAG}" ] || args+=(--extra-tag "${EXTRA_TAG}")
+          [ "${ARM64}" = true ] || args+=(--single-arch)
           bash .github/scripts/retry-lost-build-pod.sh -- \
             "${BUILD_IMAGE_DIR}/build-image-buildah.sh" "${args[@]}" "${CONTEXT}" "${REGISTRY}/kubemoot/${NAME}"
+
+  build-image-arm64:
+    # Hosted, native arm64: no emulation, no registry credential, no secret.
+    if: github.ref == 'refs/heads/main' && inputs.arm64
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the arm64 build tools
+        uses: ./.github/actions/arm64-tools
+
+      - name: Build the arm64 image with docker
+        env:
+          SHA: ${{ github.sha }}
+          NAME: ${{ inputs.name }}
+          CONTEXT: ${{ inputs.context }}
+          FILE: ${{ inputs.file }}
+          LICENSE: ${{ inputs.license }}
+        run: |
+          [[ "${NAME}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "::error::bad image name: ${NAME}"; exit 1; }
+          args=(
+            --sha "${SHA}" --dockerfile "${FILE}"
+            --label org.opencontainers.image.source=https://github.com/kubemoot/kubemoot
+            --label "org.opencontainers.image.revision=${SHA}"
+          )
+          [ -z "${LICENSE}" ] || args+=(--label "org.opencontainers.image.licenses=${LICENSE}")
+          bash "${BUILD_IMAGE_DIR}/build-image-arm64.sh" "${args[@]}" "${CONTEXT}" "${RUNNER_TEMP}/arm64-image"
+
+      - name: Keep the arm64 image for the index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.name }}-arm64-image
+          path: ${{ runner.temp }}/arm64-image/image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # In-cluster: pushes the arm64 half to Harbor and writes the index of both halves. Runs
+  # only when both builds succeeded.
+  index:
+    needs: [build-image, build-image-arm64]
+    if: github.ref == 'refs/heads/main' && inputs.arm64
+    runs-on: homelab-runners
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Push the arm64 half and write the index
+        uses: ./.github/actions/push-arm64-image
+        with:
+          artifact: ${{ inputs.name }}-arm64-image
+          repository: kubemoot/${{ inputs.name }}
+          registry: ${{ vars.REGISTRY }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}

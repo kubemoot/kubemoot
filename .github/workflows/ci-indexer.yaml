@@ -73,6 +73,7 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-boot-jar-image.yaml
+    secrets: inherit
     with:
       name: indexer
       java-version: ${{ needs.test.outputs.java-version }}

@@ -207,7 +207,7 @@ jobs:
         uses: ./.github/actions/build-agent-runtime-native
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@e26d7c5cebc51b3f754d65aadab82dd8a289c93f # release-actions main (kubemoot/release-actions#32)
+        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
 
       # The run image must hold every shared library the binary links against; the image
       # would build and push without one and the agent pod would fail at startup. The
@@ -219,8 +219,8 @@ jobs:
           .github/scripts/check-native-libs.sh "${runners[0]}" run-tiny
 
       # The Procfile buildpack packages the binary built and checked above as it is; with
-      # BP_DIRECT_PROCESS the launcher runs it without a shell. main pushes :<sha>, which
-      # the release retags, and :latest; any other ref pushes only :branch-<sha>
+      # BP_DIRECT_PROCESS the launcher runs it without a shell. main pushes :<sha>-amd64
+      # and :latest-amd64, the amd64 half; any other ref pushes only :branch-<sha>
       # (build-image-buildpacks.sh decides the tags per ref).
       - name: Build and push with Paketo buildpacks
         env:
@@ -242,3 +242,98 @@ jobs:
             --env BP_OCI_LICENSES=Apache-2.0 \
             --env "BP_OCI_REVISION=${SHA}" \
             "${app}" "${REGISTRY}/${IMAGE_NAME}"
+
+  # On main the image is multi-arch. GraalVM native-image cannot cross-compile, so the arm64
+  # half builds the native binary natively on a GitHub-hosted arm64 runner (no credential, no
+  # secret, read-only token), runs the same native checks on it (target machine, the stub MCP
+  # server and self-test, the run image's libraries for linux/arm64), packages it with the same
+  # builder and run image and uploads it; index pushes it to Harbor in-cluster and writes the
+  # index that :<sha> and :latest name. A failed arm64 build fails this workflow, so the
+  # component's release never holds an image without both platforms.
+  build-image-arm64:
+    name: agent-runtime-build-image-arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the arm64 build tools
+        uses: ./.github/actions/arm64-tools
+
+      # crane reads the run image's files for the libraries check (read-only, anonymous).
+      - name: Install crane
+        run: bash .github/scripts/install-crane.sh
+
+      - name: Build the native binary
+        uses: ./.github/actions/build-agent-runtime-native
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Run the native binary against a stub MCP server
+        timeout-minutes: 5
+        run: |
+          runners=(agent-runtime/build/*-runner)
+          [ "${#runners[@]}" -eq 1 ] || { echo "want one native binary, found: ${runners[*]}"; exit 1; }
+          .github/scripts/run-native-check.sh "${runners[0]}"
+
+      - name: Check the binary's libraries against the arm64 run image
+        env:
+          PLATFORM: linux/arm64
+        run: |
+          runners=(agent-runtime/build/*-runner)
+          [ "${#runners[@]}" -eq 1 ] || { echo "want one native binary, found: ${runners[*]}"; exit 1; }
+          .github/scripts/check-native-libs.sh "${runners[0]}" run-tiny
+
+      - name: Build the arm64 image with Paketo buildpacks
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          app="${RUNNER_TEMP}/agent-runtime-app"
+          mkdir -p "${app}"
+          cp agent-runtime/build/*-runner "${app}/application"
+          cp agent-runtime/src/main/buildpacks/Procfile "${app}/Procfile"
+          bash "${BUILD_IMAGE_DIR}/build-image-arm64.sh" --sha "${SHA}" \
+            --builder builder-java-tiny --run-image run-tiny \
+            --buildpack paketo-buildpacks/procfile --buildpack paketo-buildpacks/image-labels \
+            --env BP_DIRECT_PROCESS=true \
+            --env BP_OCI_SOURCE=https://github.com/kubemoot/kubemoot \
+            --env BP_OCI_LICENSES=Apache-2.0 \
+            --env "BP_OCI_REVISION=${SHA}" \
+            "${app}" "${RUNNER_TEMP}/arm64-image"
+
+      - name: Keep the arm64 image for the index
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-runtime-arm64-image
+          path: ${{ runner.temp }}/arm64-image/image.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # In-cluster: pushes the arm64 half to Harbor and writes the index of both halves. Runs
+  # only when both builds succeeded.
+  index:
+    name: agent-runtime-index
+    needs: [build-image, build-image-arm64]
+    runs-on: homelab-runners
+    if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Push the arm64 half and write the index
+        uses: ./.github/actions/push-arm64-image
+        with:
+          artifact: agent-runtime-arm64-image
+          repository: ${{ env.IMAGE_NAME }}
+          registry: ${{ vars.REGISTRY }}
+          username: ${{ secrets.HARBOR_USERNAME }}
+          password: ${{ secrets.HARBOR_PASSWORD }}

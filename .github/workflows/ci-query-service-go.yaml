@@ -64,6 +64,10 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-go-binary-image.yaml
+    secrets: inherit
     with:
       name: query-service-go
       binary: query-service-go
+      module: query-service-go
+      package: .
+      version-var: github.com/kubemoot/kubemoot/query-service-go/internal/version.Version
