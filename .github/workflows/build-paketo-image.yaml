@@ -94,7 +94,7 @@ jobs:
         uses: ./.github/actions/install-kubectl
 
       - name: Set up the build helpers
-        uses: kubemoot/release-actions/setup@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+        uses: kubemoot/release-actions/setup@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
 
       - name: Check the inputs
         env:
@@ -158,7 +158,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
     with:
       name: ${{ inputs.name }}
       go-version-file: ${{ inputs.arm64_go_version_file }}
@@ -172,7 +172,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
-    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
     with:
       name: ${{ inputs.name }}
       sha256: ${{ needs.build-image-arm64.outputs.sha256 }}
