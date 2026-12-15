@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -73,7 +74,7 @@ class McpClientManagerStdioRetryTest {
     void aReplyThatNeverArrivesIsSentAgainOnceOnANewSession() {
         silentCalls.set(1);
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNull(reply.error(), "the second attempt is answered");
         assertEquals(2, toolCalls.get(), "sent once more, not more");
@@ -83,7 +84,7 @@ class McpClientManagerStdioRetryTest {
     void aSecondTimeoutIsReturnedAndNotRetriedAgain() {
         silentCalls.set(Integer.MAX_VALUE);
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNotNull(reply.error());
         assertTrue(reply.error().message().startsWith("Internal error"), reply.error().message());
@@ -94,7 +95,7 @@ class McpClientManagerStdioRetryTest {
     void aResetAfterTheRequestWasSentIsNotReplayed() {
         resetCalls.set(Integer.MAX_VALUE);
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNotNull(reply.error());
         assertTrue(reply.error().message().startsWith("Internal error"), reply.error().message());
@@ -107,22 +108,22 @@ class McpClientManagerStdioRetryTest {
         stopBackend();
         awaitTrue("the lost stream is noticed", () -> manager.getServer(server.id()).status() != ServerStatus.CONNECTED);
 
-        McpMessage down = call();
+        ToolReply down = call();
 
         assertNotNull(down.error());
         assertTrue(down.error().message().startsWith("Server not reachable"), down.error().message());
         assertEquals(0, toolCalls.get(), "nothing reached the server");
 
         backend = startBackend(port);
-        McpMessage up = call();
+        ToolReply up = call();
 
         assertNull(up.error(), "the next request connects and is answered");
         assertEquals(1, toolCalls.get());
     }
 
-    private McpMessage call() {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(5, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+    private ToolReply call() {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(60));
         assertNotNull(reply);
         return reply;
@@ -156,6 +157,9 @@ class McpClientManagerStdioRetryTest {
     private void receive(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         Stream stream = streams.get(query == null ? "" : query.substring(query.indexOf('=') + 1));
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         if (stream == null) {
             exchange.sendResponseHeaders(503, -1);
@@ -181,7 +185,7 @@ class McpClientManagerStdioRetryTest {
 
     private String reply(JsonNode id, String method) throws IOException {
         Object result = switch (method) {
-            case "initialize" -> Map.of("protocolVersion", "2024-11-05", "capabilities", Map.of(),
+            case "initialize" -> Map.of("protocolVersion", "2024-11-05", "capabilities", Map.of("tools", Map.of()),
                 "serverInfo", Map.of("name", SERVER, "version", "1"));
             case "tools/list" -> Map.of("tools", List.of(
                 Map.of("name", "pods_list", "description", "pods", "inputSchema", Map.of("type", "object"))));

@@ -49,6 +49,9 @@ class ToolSearchServiceScopedTest {
     }
 
     private void query(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         int topK = request.path("top_k").asInt();
         asked.add(topK);

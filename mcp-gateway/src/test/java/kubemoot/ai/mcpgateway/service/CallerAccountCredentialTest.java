@@ -258,7 +258,7 @@ class CallerAccountCredentialTest {
         events.forEach(e -> {
             everything.add(e.getFormattedMessage());
             everything.add(String.valueOf(e.getThrowableProxy()));
-            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray())));
+            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : java.util.Arrays.asList(e.getArgumentArray())));
         });
         assertFalse(events.isEmpty());
         everything.forEach(text -> assertFalse(text.contains(CANARY), "found the token in: " + text));
@@ -433,6 +433,9 @@ class CallerAccountCredentialTest {
         String auth = exchange.getRequestHeaders().getFirst("Authorization");
         if ("DELETE".equals(exchange.getRequestMethod())) {
             reply(exchange, 200, JSON, "{}");
+            return;
+        }
+        if (FakeMcp.answeredNonPost(exchange)) {
             return;
         }
         JsonNode request = mapper.readTree(exchange.getRequestBody());

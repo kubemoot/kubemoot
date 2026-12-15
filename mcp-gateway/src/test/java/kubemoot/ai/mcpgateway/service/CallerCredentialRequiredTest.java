@@ -576,7 +576,7 @@ class CallerCredentialRequiredTest {
         captured.forEach(e -> {
             everything.add(e.getFormattedMessage());
             everything.add(String.valueOf(e.getThrowableProxy()));
-            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray())));
+            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : java.util.Arrays.asList(e.getArgumentArray())));
         });
         assertFalse(captured.isEmpty());
         assertTrue(refused.isError());
@@ -711,6 +711,9 @@ class CallerCredentialRequiredTest {
         if ("DELETE".equals(exchange.getRequestMethod())) {
             into.add(new Seen("DELETE", "", auth, session, null));
             reply(exchange, 200, "application/json", "{}");
+            return;
+        }
+        if (FakeMcp.answeredNonPost(exchange)) {
             return;
         }
         JsonNode request = mapper.readTree(exchange.getRequestBody());

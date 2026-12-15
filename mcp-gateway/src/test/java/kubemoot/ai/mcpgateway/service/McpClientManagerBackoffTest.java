@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -101,7 +102,7 @@ class McpClientManagerBackoffTest {
         backend = startBackend(port);
         int before = initializes.get();
 
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNotNull(reply.error(), "the server came up but the backoff has not ended");
         assertTrue(reply.error().message().contains("connects again"), reply.error().message());
@@ -155,7 +156,7 @@ class McpClientManagerBackoffTest {
         int initializesBefore = initializes.get();
         int callsBefore = calls.get();
 
-        McpMessage first = call(server);
+        ToolReply first = call(server);
 
         assertNotNull(first.error(), "the error goes to the caller");
         assertEquals(1, calls.get() - callsBefore, "the tool call is sent once, never again");
@@ -175,11 +176,11 @@ class McpClientManagerBackoffTest {
         knownSessions.clear();
         int initializesBefore = initializes.get();
 
-        McpMessage reply = manager.forwardRequest(server.id(), McpMessage.request(9, "resources/list", Map.of()))
-            .block(Duration.ofSeconds(30));
+        manager.refreshTools(server.id());
 
-        assertNotNull(reply);
-        assertNull(reply.error(), "a read of the catalog is answered on the new session");
+        awaitTrue("the read of the catalog is answered on a new session", () -> initializes.get() - initializesBefore == 1
+            && manager.getServer(server.id()).status() == ServerStatus.CONNECTED
+            && !manager.getToolsForServer(server.id()).isEmpty());
         assertEquals(1, initializes.get() - initializesBefore);
     }
 
@@ -193,16 +194,16 @@ class McpClientManagerBackoffTest {
         int initializesBefore = initializes.get();
         int callsBefore = calls.get();
 
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNull(reply.error(), "the call is answered on the new session");
         assertEquals(1, initializes.get() - initializesBefore, "one new session");
         assertEquals(2, calls.get() - callsBefore, "the call is sent once more, not more");
     }
 
-    private McpMessage call(ServerRegistration server) {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+    private ToolReply call(ServerRegistration server) {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
@@ -217,6 +218,9 @@ class McpClientManagerBackoffTest {
     }
 
     private void receive(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         JsonNode id = request.get("id");

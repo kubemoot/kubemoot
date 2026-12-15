@@ -9,7 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.RegisterServerRequest;
 import kubemoot.ai.mcpgateway.model.ServerCredential;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
@@ -163,7 +164,7 @@ class McpClientManagerCredentialTest {
         CapturedLogs.events(logs).forEach(e -> {
             everything.add(e.getFormattedMessage());
             everything.add(String.valueOf(e.getThrowableProxy()));
-            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : List.of(e.getArgumentArray())));
+            everything.add(String.valueOf(e.getArgumentArray() == null ? "" : java.util.Arrays.asList(e.getArgumentArray())));
         });
         everything.add(mapper.writeValueAsString(manager.listServers()));
         everything.add(mapper.writeValueAsString(manager.getServer(server.id())));
@@ -196,9 +197,9 @@ class McpClientManagerCredentialTest {
             && !manager.getToolsForServer(server.id()).isEmpty());
     }
 
-    private McpMessage call(ServerRegistration server) {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "ping", "arguments", Map.of())))
+    private ToolReply call(ServerRegistration server) {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("ping", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
@@ -213,6 +214,9 @@ class McpClientManagerCredentialTest {
     }
 
     private void receive(HttpExchange exchange, List<Seen> into) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         into.add(new Seen(method, exchange.getRequestURI().getPath(),

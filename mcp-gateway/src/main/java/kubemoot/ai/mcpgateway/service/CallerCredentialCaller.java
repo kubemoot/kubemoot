@@ -2,15 +2,22 @@ package kubemoot.ai.mcpgateway.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.client.McpAsyncClient;
+import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.json.McpJsonDefaults;
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.model.CallerCredentialConfig;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.CallerToken;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.mcp.client.webflux.transport.WebClientStreamableHttpTransport;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 
@@ -18,7 +25,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,24 +33,23 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Makes a {@code tools/call} to a server in caller-credential mode {@code Required} with the
+ * Makes a tool call to a server in caller-credential mode {@code Required} with the
  * token of the person who asked. The token is leased for this call (see
  * {@link CredentialLeaseClient}), sent on one upstream call and dropped; the server's own
  * registered credential is never sent here, and a call with no lease makes no upstream request.
  *
- * <p>Each call opens its own upstream session (initialize, the call, then a best-effort close),
- * so no session is tied to one person's token. The server's own endpoint is tried first; a 403
- * moves to each fallback endpoint in order with the same token (a 401 also moves on, because one
- * service can have a sign-in issuer per endpoint). When every endpoint refuses, the
- * first refusal's text is the tool result. Every failure is a tool result the agent can report;
- * none is thrown.</p>
+ * <p>Each call opens its own upstream session through the MCP SDK (the handshake, the call, then a
+ * best-effort close), so no session is tied to one person's token. The server's own endpoint is
+ * tried first; a 403 moves to each fallback endpoint in order with the same token (a 401 also
+ * moves on, because one service can have a sign-in issuer per endpoint). When every endpoint
+ * refuses, the first refusal's text is the tool result. Every failure is a tool result the agent
+ * can report; none is thrown.</p>
  */
 public class CallerCredentialCaller {
 
     private static final String MESSAGE_FIELD = "message";
 
     private static final Logger log = LoggerFactory.getLogger(CallerCredentialCaller.class);
-    private static final String SESSION_HEADER = "Mcp-Session-Id";
     private static final String REDACTED = "<redacted>";
     private static final int MAX_REFUSAL_CHARS = 300;
     private static final Pattern NO_SUCH_TOOL = Pattern.compile(
@@ -52,18 +57,17 @@ public class CallerCredentialCaller {
         Pattern.CASE_INSENSITIVE);
     private static final int HTTP_UNAUTHORIZED = 401;
     private static final int HTTP_FORBIDDEN = 403;
-    private static final Map<String, Object> INIT_PARAMS = Map.of(
-        "protocolVersion", "2024-11-05",
-        "capabilities", Map.of(),
-        "clientInfo", Map.of("name", "kubemoot-mcp-gateway", "version", "0.1.0"));
+    private static final int JSON_RPC_METHOD_NOT_FOUND = -32601;
+    private static final int JSON_RPC_INVALID_PARAMS = -32602;
+    private static final String CLIENT_NAME = "kubemoot-mcp-gateway";
 
-    /** One reply from an upstream endpoint. */
-    private record Reply(int status, String session, String body) { }
+    /** What one endpoint answered the operation with: a reply (for a call) or the tool names (for a listing). */
+    private record Answer(ToolReply reply, Set<String> names) { }
 
     /** What one endpoint did with the call. */
     private sealed interface Outcome permits Replied, Refused, Rejected, Failed { }
 
-    private record Replied(McpMessage message) implements Outcome { }
+    private record Replied(Answer answer) implements Outcome { }
 
     private record Refused(String text) implements Outcome { }
 
@@ -86,35 +90,43 @@ public class CallerCredentialCaller {
     /** What the first endpoint answered when a later one is tried: a refusal text, or a rejected sign-in. */
     private record Earlier(String text, boolean signIn, int status, String where) { }
 
+    /** One operation on an open session: the call, or the listing. */
+    private interface Operation {
+        Mono<Answer> run(McpAsyncClient client);
+    }
+
     private final CredentialLeaseClient leases;
     private final ObjectMapper objectMapper;
-    private final WebClient client;
+    private final WebClient.Builder builder;
+    private final McpJsonMapper jsonMapper = McpJsonDefaults.getMapper();
     private final Duration callTimeout;
+    private final int maxResponseBytes;
 
     public CallerCredentialCaller(McpGatewayProperties properties, WebClient.Builder builder,
                                   ObjectMapper objectMapper) {
         this.leases = new CredentialLeaseClient(properties, builder, objectMapper);
         this.objectMapper = objectMapper;
         // No default headers: nothing the server was registered with can ride along.
-        this.client = builder.clone().build();
+        this.builder = builder.clone();
         this.callTimeout = properties.getCredentialBroker().getCallTimeout();
+        this.maxResponseBytes = properties.maxResponseBytes();
     }
 
     /**
      * @param primaryUrl the server's own endpoint, exactly as registered
      * @return the tool result; never an error signal
      */
-    public Mono<McpMessage> call(String primaryUrl, CallerCredentialConfig config, McpMessage request,
-                                 CallerIdentity who) {
+    public Mono<ToolReply> call(String primaryUrl, CallerCredentialConfig config, ToolCall request,
+                                CallerIdentity who) {
         if (who == null) {
             log.warn("Tool call to a per-person server carried no conversation and principal");
-            return Mono.just(toolError(request, noGrant(config)));
+            return Mono.just(ToolReply.toolError(noGrant(config)));
         }
-        McpMessage outgoing = config.relayContext() ? withContext(request, who) : request;
+        ToolCall outgoing = config.relayContext() ? request.withContext(who) : request;
         return leases.lease(config, who).flatMap(lease -> switch (lease) {
             case CredentialLeaseClient.Granted granted ->
                 tryEndpoints(endpoints(primaryUrl, config), 0, granted, outgoing, config, null);
-            case CredentialLeaseClient.Denied denied -> Mono.just(toolError(request, denial(denied, config)));
+            case CredentialLeaseClient.Denied denied -> Mono.just(ToolReply.toolError(denial(denied, config)));
         });
     }
 
@@ -137,8 +149,9 @@ public class CallerCredentialCaller {
 
     private Mono<Listing> listAt(List<String> urls, int index, CredentialLeaseClient.Granted granted,
                                  CallerCredentialConfig config) {
-        McpMessage request = McpMessage.request(1, "tools/list", Map.of());
-        return attempt(urls.get(index), granted, request, config)
+        Operation list = client -> client.listTools()
+            .map(listed -> new Answer(null, namesOf(listed.tools())));
+        return attempt(urls.get(index), granted, list, config)
             .flatMap(outcome -> {
                 boolean refused = isRefusal(outcome);
                 if (refused && index + 1 < urls.size()) {
@@ -153,24 +166,20 @@ public class CallerCredentialCaller {
             return new NoAccess();
         }
         if (outcome instanceof Replied replied) {
-            return toolNames(replied.message()).<Listing>map(Listed::new).orElseGet(ListFailed::new);
+            return Optional.ofNullable(replied.answer().names()).<Listing>map(Listed::new).orElseGet(ListFailed::new);
         }
         return new ListFailed();
     }
 
-    /** The tool names in a {@code tools/list} reply; empty when the reply is an error or holds no list. */
-    private static Optional<Set<String>> toolNames(McpMessage message) {
-        if (message.error() != null || !(message.result() instanceof Map<?, ?> result)
-            || !(result.get("tools") instanceof List<?> tools)) {
-            return Optional.empty();
-        }
+    /** The names of the listed tools, blank names left out. */
+    private static Set<String> namesOf(List<McpSchema.Tool> tools) {
         Set<String> names = new LinkedHashSet<>();
-        for (Object tool : tools) {
-            if (tool instanceof Map<?, ?> entry && entry.get("name") instanceof String name && !name.isBlank()) {
-                names.add(name);
+        for (McpSchema.Tool tool : tools) {
+            if (tool.name() != null && !tool.name().isBlank()) {
+                names.add(tool.name());
             }
         }
-        return Optional.of(names);
+        return names;
     }
 
     private static List<String> endpoints(String primaryUrl, CallerCredentialConfig config) {
@@ -180,9 +189,12 @@ public class CallerCredentialCaller {
         return all;
     }
 
-    private Mono<McpMessage> tryEndpoints(List<String> urls, int index, CredentialLeaseClient.Granted granted,
-                                          McpMessage request, CallerCredentialConfig config, Earlier first) {
-        return attempt(urls.get(index), granted, request, config)
+    private Mono<ToolReply> tryEndpoints(List<String> urls, int index, CredentialLeaseClient.Granted granted,
+                                         ToolCall request, CallerCredentialConfig config, Earlier first) {
+        Operation call = client -> client.callTool(
+                new McpSchema.CallToolRequest(request.name(), request.arguments(), request.metaOrNull()))
+            .map(result -> new Answer(ToolReply.of(result), null));
+        return attempt(urls.get(index), granted, call, config)
             .flatMap(outcome -> {
                 Earlier earlier = first == null ? earlierOf(outcome, config) : first;
                 if (index + 1 < urls.size() && movesOn(outcome, index, earlier)) {
@@ -192,14 +204,16 @@ public class CallerCredentialCaller {
             });
     }
 
-    /** One call at one endpoint; a failure to reach it is an outcome, never an error signal. */
-    private Mono<Outcome> attempt(String url, CredentialLeaseClient.Granted granted, McpMessage request,
+    /** One operation at one endpoint; a failure to reach it is an outcome, never an error signal. */
+    private Mono<Outcome> attempt(String url, CredentialLeaseClient.Granted granted, Operation operation,
                                   CallerCredentialConfig config) {
-        return callOne(url, granted, request, config)
-            .onErrorResume(e -> {
-                log.warn("Call with a person's token failed: {}", e.getClass().getSimpleName());
-                return Mono.just(new Failed("The server could not be reached. Ask again."));
-            });
+        boolean account = config.verifier() == null;
+        if (account && !TokenHosts.permit(url, granted.tokenHosts())) {
+            log.warn("A connected account's token was not sent: the server's address is not on its token hosts");
+            return Mono.just(new Failed("This server is not on a host your " + config.account()
+                + " account may be used at, so it was not called."));
+        }
+        return Mono.defer(() -> runAt(URI.create(url), granted.token(), operation));
     }
 
     /** The endpoint refused the person's token (403), or rejected it (401): the next endpoint may accept it. */
@@ -229,22 +243,24 @@ public class CallerCredentialCaller {
         if (index == 0 || earlier == null) {
             return false;
         }
-        return outcome instanceof Replied replied && isUnknownTool(replied.message());
+        return outcome instanceof Replied replied && replied.answer().reply() != null
+            && isUnknownTool(replied.answer().reply());
     }
 
     /**
-     * How a server answers a tool it lacks: JSON-RPC method not found or invalid params, or an error
-     * (as a JSON-RPC error or as an error result) whose text says the tool does not exist.
+     * How a server answers a tool it lacks: MCP method not found or invalid params, or an error
+     * (as an MCP error or as an error result) whose text says the tool does not exist.
      */
-    private static boolean isUnknownTool(McpMessage message) {
-        McpMessage.McpError error = message.error();
-        if (error != null) {
-            return error.code() == -32601 || error.code() == -32602 || saysNoSuchTool(error.message());
+    private static boolean isUnknownTool(ToolReply reply) {
+        if (reply.isFailure()) {
+            int code = reply.error().code();
+            return code == JSON_RPC_METHOD_NOT_FOUND || code == JSON_RPC_INVALID_PARAMS
+                || saysNoSuchTool(reply.error().message());
         }
-        if (message.result() instanceof Map<?, ?> result && Boolean.TRUE.equals(result.get("isError"))
-            && result.get("content") instanceof List<?> content) {
-            return content.stream().anyMatch(part -> part instanceof Map<?, ?> m
-                && saysNoSuchTool(String.valueOf(m.get("text"))));
+        McpSchema.CallToolResult result = reply.result();
+        if (Boolean.TRUE.equals(result.isError())) {
+            return result.content().stream().anyMatch(part -> part instanceof McpSchema.TextContent text
+                && saysNoSuchTool(text.text()));
         }
         return false;
     }
@@ -254,14 +270,14 @@ public class CallerCredentialCaller {
     }
 
     /** The answer once no endpoint is left to try. */
-    private static McpMessage finish(Outcome outcome, int index, McpMessage request,
-                                     CallerCredentialConfig config, Earlier earlier) {
+    private static ToolReply finish(Outcome outcome, int index, ToolCall request,
+                                    CallerCredentialConfig config, Earlier earlier) {
         return switch (outcome) {
-            case Replied replied when !unknownToolOnFallback(outcome, index, earlier) -> replied.message();
-            case Rejected rejected -> toolError(request, rejected(config, rejected));
-            case Failed failed when earlier == null -> toolError(request, failed.text());
-            default -> earlier.signIn() ? toolError(request, noSuchToolForSignIn(outcome, request, config, earlier))
-                : refusalResult(request, earlier.text());
+            case Replied replied when !unknownToolOnFallback(outcome, index, earlier) -> replied.answer().reply();
+            case Rejected rejected -> ToolReply.toolError(rejected(config, rejected));
+            case Failed failed when earlier == null -> ToolReply.toolError(failed.text());
+            default -> earlier.signIn() ? ToolReply.toolError(noSuchToolForSignIn(outcome, request, config, earlier))
+                : refusalResult(earlier.text());
         };
     }
 
@@ -269,117 +285,64 @@ public class CallerCredentialCaller {
      * The primary endpoint rejected the sign-in and the fallback does not have the tool: the person's
      * sign-in does not include the tool, which the fallback's "not an existing tool" would hide.
      */
-    private static String noSuchToolForSignIn(Outcome outcome, McpMessage request,
+    private static String noSuchToolForSignIn(Outcome outcome, ToolCall request,
                                               CallerCredentialConfig config, Earlier earlier) {
         if (!(outcome instanceof Replied)) {
             return earlier.text();
         }
-        return yourAccount(config) + " sign-in does not include " + toolName(request)
+        return yourAccount(config) + " sign-in does not include the tool " + request.name()
             + " (HTTP " + earlier.status() + " at " + earlier.where() + ").";
     }
 
-    private static String toolName(McpMessage request) {
-        Object name = request.params() == null ? null : request.params().get("name");
-        return name == null ? "this tool" : "the tool " + name;
-    }
-
     /**
-     * One call at one endpoint. A connected account's token (the server takes an account, not a
-     * verifier) is sent only to an https address on a host the account declares; with no declared
-     * hosts, or at any other endpoint, nothing is called and nothing is sent.
+     * One operation at one endpoint, on a session of its own that carries the person's token and is
+     * closed afterwards. The status of a refusal is read from what the HTTP layer saw, because the
+     * SDK's transport hides it when the refusal's body is JSON.
      */
-    private Mono<Outcome> callOne(String url, CredentialLeaseClient.Granted granted, McpMessage call,
-                                  CallerCredentialConfig config) {
-        boolean account = config.verifier() == null;
-        if (account && !TokenHosts.permit(url, granted.tokenHosts())) {
-            log.warn("A connected account's token was not sent: the server's address is not on its token hosts");
-            return Mono.just(new Failed("This server is not on a host your " + config.account()
-                + " account may be used at, so it was not called."));
-        }
-        return Mono.defer(() -> callAt(URI.create(url), granted.token(), call));
+    private Mono<Outcome> runAt(URI endpoint, CallerToken token, Operation operation) {
+        HttpOutcome http = new HttpOutcome();
+        return Mono.usingWhen(
+                Mono.fromSupplier(() -> open(endpoint, token)),
+                client -> http.guard(client.initialize().then(Mono.defer(() -> operation.run(client)))),
+                client -> client.closeGracefully().timeout(Duration.ofSeconds(5)).onErrorComplete())
+            .<Outcome>map(Replied::new)
+            .timeout(callTimeout)
+            .contextWrite(context -> context.put(HttpOutcome.KEY, http))
+            .onErrorResume(e -> Mono.just(failureOutcome(e, http, endpoint, token)));
     }
 
-    private Mono<Outcome> callAt(URI endpoint, CallerToken token, McpMessage call) {
-        return exchange(endpoint, token, null, McpMessage.request(1, "initialize", INIT_PARAMS))
-            .flatMap(init -> {
-                Outcome early = byStatus(init, endpoint, token);
-                if (early != null) {
-                    return Mono.just(early);
-                }
-                String session = init.session();
-                return exchange(endpoint, token, session, McpMessage.notification("notifications/initialized"))
-                    .then(Mono.defer(() -> exchange(endpoint, token, session, call)))
-                    .map(reply -> toOutcome(reply, endpoint, token))
-                    .flatMap(outcome -> closeSession(endpoint, token, session).thenReturn(outcome));
-            })
-            .timeout(callTimeout);
+    private McpAsyncClient open(URI endpoint, CallerToken token) {
+        String base = endpoint.getScheme() + "://" + endpoint.getRawAuthority();
+        String path = endpoint.getRawPath() == null || endpoint.getRawPath().isEmpty() ? "/" : endpoint.getRawPath();
+        String endpointPath = endpoint.getRawQuery() == null ? path : path + "?" + endpoint.getRawQuery();
+        WebClient.Builder perCall = builder.clone().baseUrl(base).filter(HttpOutcome.recorder(maxResponseBytes))
+            .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token.value());
+        var transport = WebClientStreamableHttpTransport.builder(perCall).jsonMapper(jsonMapper)
+            .endpoint(endpointPath).build();
+        return McpClient.async(transport)
+            .clientInfo(new McpSchema.Implementation(CLIENT_NAME, "0.0.0"))
+            .requestTimeout(callTimeout)
+            .initializationTimeout(callTimeout)
+            .build();
     }
 
-    private Outcome byStatus(Reply reply, URI endpoint, CallerToken token) {
-        if (reply.status() == HTTP_UNAUTHORIZED) {
-            return new Rejected(reply.status(), endpoint.getHost() + endpoint.getPath());
+    /** What a failed operation means: a refusal, a rejected sign-in, an MCP error the server answered, or a failure to get an answer. */
+    private Outcome failureOutcome(Throwable e, HttpOutcome http, URI endpoint, CallerToken token) {
+        if (http.status() == HTTP_UNAUTHORIZED) {
+            return new Rejected(http.status(), endpoint.getHost() + endpoint.getPath());
         }
-        if (reply.status() == HTTP_FORBIDDEN) {
-            return new Refused(refusalText(reply.body(), token));
+        if (http.status() == HTTP_FORBIDDEN) {
+            return new Refused(refusalText(http.body(), token));
         }
-        if (reply.status() < 200 || reply.status() >= 300) {
-            return new Failed("The server answered with an error (HTTP " + reply.status() + "). Ask again.");
+        if (e instanceof McpError answered) {
+            return new Replied(new Answer(ToolReply.failed(answered.getJsonRpcError().code(),
+                answered.getJsonRpcError().message()), null));
         }
-        return null;
-    }
-
-    private Outcome toOutcome(Reply reply, URI endpoint, CallerToken token) {
-        Outcome early = byStatus(reply, endpoint, token);
-        if (early != null) {
-            return early;
+        log.warn("Call with a person's token failed: {}", e.getClass().getSimpleName());
+        if (http.status() != 0) {
+            return new Failed("The server answered with an error (HTTP " + http.status() + "). Ask again.");
         }
-        McpMessage message = parse(reply.body());
-        return message == null ? new Failed("The server's reply could not be read. Ask again.")
-            : new Replied(message);
-    }
-
-    private Mono<Void> closeSession(URI endpoint, CallerToken token, String session) {
-        if (session == null) {
-            return Mono.empty();
-        }
-        return client.delete().uri(endpoint)
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.value())
-            .header(SESSION_HEADER, session)
-            .exchangeToMono(response -> response.releaseBody())
-            .timeout(Duration.ofSeconds(5))
-            .onErrorResume(e -> Mono.empty());
-    }
-
-    private Mono<Reply> exchange(URI endpoint, CallerToken token, String session, Object body) {
-        var spec = client.post().uri(endpoint)
-            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token.value())
-            .header(HttpHeaders.ACCEPT, "application/json, text/event-stream")
-            .contentType(MediaType.APPLICATION_JSON);
-        if (session != null) {
-            spec = spec.header(SESSION_HEADER, session);
-        }
-        return spec.bodyValue(body)
-            .exchangeToMono(response -> CredentialLeaseClient.bodyText(response)
-                .map(text -> new Reply(response.statusCode().value(),
-                    response.headers().asHttpHeaders().getFirst(SESSION_HEADER), text)));
-    }
-
-    /** The JSON-RPC message in a reply, plain or as a server-sent event; null when none can be read. */
-    private McpMessage parse(String body) {
-        String text = body == null ? "" : body.trim();
-        try {
-            if (text.startsWith("{")) {
-                return objectMapper.readValue(text, McpMessage.class);
-            }
-            for (String line : text.split("\\R")) {
-                if (line.startsWith("data:") && line.substring(5).trim().startsWith("{")) {
-                    return objectMapper.readValue(line.substring(5).trim(), McpMessage.class);
-                }
-            }
-        } catch (IOException e) {
-            log.warn("A reply from a per-person server could not be parsed");
-        }
-        return null;
+        return new Failed("The server could not be reached. Ask again.");
     }
 
     /** The upstream's own reason for a refusal, bounded, with the token scrubbed from it. */
@@ -413,19 +376,6 @@ public class CallerCredentialCaller {
         return body;
     }
 
-    /** The request with the person's two ids in its {@code _meta}; ids only, never a token. */
-    static McpMessage withContext(McpMessage request, CallerIdentity who) {
-        var params = new LinkedHashMap<String, Object>(request.params() == null ? Map.of() : request.params());
-        var meta = new LinkedHashMap<String, Object>();
-        if (params.get("_meta") instanceof Map<?, ?> existing) {
-            existing.forEach((k, v) -> meta.put(String.valueOf(k), v));
-        }
-        meta.put(CallerIdentity.CONVERSATION_KEY, who.conversationId());
-        meta.put(CallerIdentity.PRINCIPAL_KEY, who.principalId());
-        params.put("_meta", meta);
-        return request.withParams(params);
-    }
-
     private static String noGrant(CallerCredentialConfig config) {
         return "This tool uses the asking person's own " + config.account()
             + " account and none is connected for this question. Connect your " + config.account()
@@ -453,13 +403,7 @@ public class CallerCredentialCaller {
             + " account again and ask again.";
     }
 
-    private static McpMessage refusalResult(McpMessage request, String upstreamText) {
-        return toolError(request, upstreamText + " The asking person's account does not include this tool.");
-    }
-
-    private static McpMessage toolError(McpMessage request, String text) {
-        return McpMessage.response(request.id(), Map.of(
-            "isError", true,
-            "content", List.of(Map.of("type", "text", "text", text))));
+    private static ToolReply refusalResult(String upstreamText) {
+        return ToolReply.toolError(upstreamText + " The asking person's account does not include this tool.");
     }
 }

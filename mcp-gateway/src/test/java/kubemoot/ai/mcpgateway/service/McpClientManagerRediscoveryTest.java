@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
@@ -113,8 +114,8 @@ class McpClientManagerRediscoveryTest {
         awaitTrue("the gateway notices the lost session",
             () -> manager.getServer(server.id()).status() == ServerStatus.DISCONNECTED);
 
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(9, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(15));
 
         assertNotNull(reply);
@@ -130,9 +131,8 @@ class McpClientManagerRediscoveryTest {
             () -> manager.getServer(server.id()).status() == ServerStatus.DISCONNECTED);
         int connectsBefore = sseConnects.get();
 
-        List<McpMessage> replies = reactor.core.publisher.Flux.range(0, 4)
-            .flatMap(i -> manager.forwardRequest(server.id(), McpMessage.request(20 + i, "tools/call",
-                Map.of("name", "pods_list", "arguments", Map.of()))))
+        List<ToolReply> replies = reactor.core.publisher.Flux.range(0, 4)
+            .flatMap(i -> manager.callTool(server.id(), ToolCall.of("pods_list", Map.of(), null)))
             .collectList()
             .block(Duration.ofSeconds(30));
 
@@ -246,8 +246,8 @@ class McpClientManagerRediscoveryTest {
         manager.onSseStreamEnded(server.id(), new Object(), "closed");
 
         assertEquals(ServerStatus.CONNECTED, manager.getServer(server.id()).status());
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(5, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(15));
         assertNotNull(reply);
         assertNull(reply.error());
@@ -262,8 +262,8 @@ class McpClientManagerRediscoveryTest {
             () -> manager.getServer(server.id()).status() == ServerStatus.DISCONNECTED);
         holdStreams.set(true); // the new session never announces itself
 
-        manager.forwardRequest(server.id(),
-                McpMessage.request(6, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+        manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .subscribe()
             .dispose();
 
@@ -298,8 +298,8 @@ class McpClientManagerRediscoveryTest {
         toolNames.set(HELM_TOOLS);
         httpSession.set("http-2");
 
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(3, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(15));
 
         assertNotNull(reply);
@@ -453,6 +453,9 @@ class McpClientManagerRediscoveryTest {
     private void receiveMessage(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String session = query == null ? "" : query.substring(query.indexOf('=') + 1);
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         SseStream stream = streams.get(session);
         if (stream == null || stream.isClosed()) {
@@ -471,6 +474,9 @@ class McpClientManagerRediscoveryTest {
 
     /** Streamable HTTP: initialize opens the current session; any other session id is 404. */
     private void receiveStreamableHttp(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         String session = exchange.getRequestHeaders().getFirst("Mcp-Session-Id");
