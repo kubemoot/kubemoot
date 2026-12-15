@@ -7,8 +7,7 @@ import io.modelcontextprotocol.server.McpAsyncServer;
 import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.spec.McpSchema;
-import io.modelcontextprotocol.spec.McpServerSession;
-import io.modelcontextprotocol.spec.McpServerTransportProvider;
+import kubemoot.ai.mcpgateway.config.McpWire;
 import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
@@ -21,8 +20,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.function.RequestPredicates;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
@@ -52,7 +49,6 @@ public class McpServerConfig {
     static final String MCP_PATH = "/mcp";
     static final String MESSAGES_PATH = "/mcp/messages";
     private static final String CALLER_KEY = "kubemoot.caller";
-    private static final String SESSION_HEADER = "Mcp-Session-Id";
     private static final Duration SESSIONS_END_DEADLINE = Duration.ofSeconds(5);
 
     @Bean
@@ -90,16 +86,16 @@ public class McpServerConfig {
         return caller == null ? McpTransportContext.EMPTY : McpTransportContext.create(Map.of(CALLER_KEY, caller));
     }
 
-    /** The server behind Streamable HTTP. */
+    /** The server behind Streamable HTTP; it binds each session it opens to the request's caller. */
     @Bean(name = "streamableServer", destroyMethod = "close")
-    McpAsyncServer streamableServer(WebMvcStreamableServerTransportProvider streamable) {
-        return serverOn(McpServer.async(streamable));
+    McpAsyncServer streamableServer(WebMvcStreamableServerTransportProvider streamable, SessionGuard guard) {
+        return serverOn(McpServer.async(new BoundTransports.Streamable(streamable, guard)));
     }
 
     /** The server behind SSE; it binds each session it opens to the request's caller. */
     @Bean(name = "sseServer", destroyMethod = "close")
     McpAsyncServer sseServer(WebMvcSseServerTransportProvider sse, SessionGuard guard) {
-        return serverOn(McpServer.async(new BindingProvider(sse, guard)));
+        return serverOn(McpServer.async(new BoundTransports.Sse(sse, guard)));
     }
 
     /**
@@ -108,7 +104,7 @@ public class McpServerConfig {
      */
     private static McpAsyncServer serverOn(McpServer.AsyncSpecification<?> specification) {
         McpAsyncServer server = specification
-            .serverInfo("kubemoot-mcp-gateway", serverVersion())
+            .serverInfo(McpWire.GATEWAY_NAME, McpWire.version())
             .capabilities(McpSchema.ServerCapabilities.builder()
                 .tools(true).resources(false, true).prompts(true).build())
             .strictToolNameValidation(false)
@@ -116,11 +112,6 @@ public class McpServerConfig {
             .build();
         log.info("MCP endpoint served by the MCP Java SDK at {}", MCP_PATH);
         return server;
-    }
-
-    private static String serverVersion() {
-        String version = McpServerConfig.class.getPackage().getImplementationVersion();
-        return version == null ? "0.0.0" : version;
     }
 
     /** Keeps both SDK servers' tools equal to the gateway's, now and after each change. */
@@ -196,7 +187,7 @@ public class McpServerConfig {
     RouterFunction<ServerResponse> mcpRoutes(WebMvcStreamableServerTransportProvider streamable,
                                              WebMvcSseServerTransportProvider sse, SessionGuard guard) {
         return RouterFunctions.route()
-            .route(RequestPredicates.GET(MCP_PATH).and(request -> request.headers().firstHeader(SESSION_HEADER) == null),
+            .route(RequestPredicates.GET(MCP_PATH).and(request -> request.headers().firstHeader(McpWire.SESSION_HEADER) == null),
                 request -> delegate(sse.getRouterFunction(), request))
             .route(RequestPredicates.POST(MESSAGES_PATH), request -> delegate(sse.getRouterFunction(), request))
             .add(streamable.getRouterFunction())
@@ -208,40 +199,5 @@ public class McpServerConfig {
             throws Exception {
         var handler = routes.route(request);
         return handler.isPresent() ? handler.get().handle(request) : ServerResponse.notFound().build();
-    }
-
-    /** The SSE transport, binding each session it opens to the caller of the request that opened it. */
-    private static final class BindingProvider implements McpServerTransportProvider {
-
-        private final WebMvcSseServerTransportProvider delegate;
-        private final SessionGuard guard;
-
-        BindingProvider(WebMvcSseServerTransportProvider delegate, SessionGuard guard) {
-            this.delegate = delegate;
-            this.guard = guard;
-        }
-
-        @Override
-        public void setSessionFactory(McpServerSession.Factory factory) {
-            delegate.setSessionFactory(transport -> {
-                McpServerSession session = factory.create(transport);
-                if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                        && attributes.getRequest().getAttribute(SessionGuard.CALLER_ATTRIBUTE)
-                            instanceof CallerScopes.Caller caller) {
-                    guard.bind(session.getId(), caller);
-                }
-                return session;
-            });
-        }
-
-        @Override
-        public Mono<Void> notifyClients(String method, Object params) {
-            return delegate.notifyClients(method, params);
-        }
-
-        @Override
-        public Mono<Void> closeGracefully() {
-            return delegate.closeGracefully();
-        }
     }
 }
