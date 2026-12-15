@@ -18,6 +18,8 @@
 #   CHART_VERSION  (choose) the chart version; empty: the highest final version in REGISTRY
 #   REHEARSAL      (choose) true when REGISTRY holds a candidate: the verdict names it as a rehearsal
 #   SCAFFOLD_DIR   (choose) where the check scripts of this run are
+#   RELEASE_DIR    (images, install-args) the directory the release is checked out in, relative to the
+#                  workspace; empty: the workspace root (the installer manifests and values are in quickstart/)
 #   VERSION, CHART_REF  (images, install-args, check-verdict) the outputs of choose
 #   VERDICTS       (check-verdict) RESULT:SUBJECT per copy, joined by "|"
 #   GITHUB_OUTPUT  (choose) the step output file; stdout when unset
@@ -25,7 +27,9 @@
 set -euo pipefail
 
 CHART_NAME="charts/kubemoot-operator"
-VALUES="${VALUES:-quickstart/operator-values.yaml}"
+
+# release_path NAME: NAME inside the release checkout (RELEASE_DIR), or NAME itself when there is none.
+release_path() { echo "${RELEASE_DIR:+${RELEASE_DIR}/}$1"; }
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -72,7 +76,7 @@ images() {
   flag="$(plain_http_flag)"
   # shellcheck disable=SC2086 # flag is one word or nothing
   helm template q "${CHART_REF:?CHART_REF required}" --version "${VERSION:?VERSION required}" \
-      --values "$VALUES" $flag \
+      --values "${VALUES:-$(release_path quickstart/operator-values.yaml)}" $flag \
     | bash "${here}/quickstart-images.sh"
 }
 
@@ -84,7 +88,7 @@ images() {
 install_args() {
   local scheme="oci" insecure=()
   if [ -n "$(plain_http_flag)" ]; then scheme="oci+http" insecure=(--insecure-registry); fi
-  printf '%s\n' --version "${VERSION:?VERSION required}" --source "${scheme}://${REGISTRY:?REGISTRY required}" --manifests quickstart "${insecure[@]}"
+  printf '%s\n' --version "${VERSION:?VERSION required}" --source "${scheme}://${REGISTRY:?REGISTRY required}" --manifests "$(release_path quickstart)" "${insecure[@]}"
 }
 
 # check_verdict: succeed only when the rehearsal ran and passed. A reusable-workflow call reports

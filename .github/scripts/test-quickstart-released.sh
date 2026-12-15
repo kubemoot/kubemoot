@@ -60,6 +60,18 @@ check "images: a local registry is read over plain HTTP" "1" "$(grep -c -- '--pl
 check "images: the core check runs on the list" "1" \
   "$(REGISTRY=ghcr.io/kubemoot CHART_REF=x VERSION=1 bash "${here}/quickstart-released.sh" images | grep -c agent-runtime)"
 
+# RELEASE_DIR: the release is checked out in its own path (release/), so the values and the installer manifests are there.
+: > "$LOG"
+REGISTRY=ghcr.io/kubemoot CHART_REF=oci://ghcr.io/kubemoot/charts/kubemoot-operator VERSION=1.2.3 RELEASE_DIR=release bash "${here}/quickstart-released.sh" images >/dev/null
+check "images: the values come from the release checkout's path" "1" "$(grep -c -- '--values release/quickstart/operator-values.yaml$' "$LOG")"
+: > "$LOG"
+REGISTRY=ghcr.io/kubemoot CHART_REF=x VERSION=1.2.3 RELEASE_DIR=release VALUES=other/values.yaml bash "${here}/quickstart-released.sh" images >/dev/null
+check "images: a VALUES of the caller wins over the release path" "1" "$(grep -c -- '--values other/values.yaml$' "$LOG")"
+check "install-args: the installer manifests are in the release checkout's path" "--version 1.2.3 --source oci://ghcr.io/kubemoot --manifests release/quickstart" \
+  "$(REGISTRY=ghcr.io/kubemoot VERSION=1.2.3 RELEASE_DIR=release bash "${here}/quickstart-released.sh" install-args | paste -sd' ')"
+check "install-args: an empty RELEASE_DIR is the workspace root" "--version 1.2.3 --source oci://ghcr.io/kubemoot --manifests quickstart" \
+  "$(REGISTRY=ghcr.io/kubemoot VERSION=1.2.3 RELEASE_DIR='' bash "${here}/quickstart-released.sh" install-args | paste -sd' ')"
+
 # install-args: the same flags for both, the registry apart.
 check "install-args: GHCR" "--version 1.2.3 --source oci://ghcr.io/kubemoot --manifests quickstart" \
   "$(REGISTRY=ghcr.io/kubemoot VERSION=1.2.3 bash "${here}/quickstart-released.sh" install-args | paste -sd' ')"
