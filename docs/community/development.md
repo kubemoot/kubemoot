@@ -344,11 +344,17 @@ push to main builds the two halves on different machines and joins them in the c
 
 - The amd64 half is built in the cluster, as before, and pushed to Harbor as `<sha>-amd64`.
 - The arm64 half is built natively on GitHub's free hosted arm64 runner (`ubuntu-24.04-arm`).
-  That job has `contents: read`, no secret and no registry value. It hands the image to the
-  next job as a workflow artifact.
-- An `index` job on the in-cluster runner pushes the arm64 image as `<sha>-arm64`, checks both
-  halves, writes the index as `:<sha>` and `:latest`, and prints its digest. Harbor never
-  receives a push from outside the cluster.
+  That job has `contents: read`, no secret and no registry value, and a timeout. It hands the
+  image to the next job as a workflow artifact and reports the archive's sha256.
+- An `index` job on the in-cluster runner downloads the artifact, checks the sha256, pushes the
+  arm64 image as `<sha>-arm64`, checks both halves, writes the index as `:<sha>` and `:latest`,
+  and prints its digest. Harbor never receives a push from outside the cluster.
+
+Both jobs are shared workflows of `kubemoot/release-actions` (`build-arm64-image.yaml`,
+`index-arm64-image.yaml`); a workflow here holds only the two calls and a `prepare` script
+(`.github/scripts/arm64-prepare-*.sh`) that stages the application. The release-actions pins carry
+a comment naming the branch until the steward swaps them for the merged commit;
+`check-branch-pins.sh` (run by `scripts/verify.sh`) fails in CI while one names a branch.
 
 A failed arm64 build fails the `index` job, so the component's release does not happen. Native
 images (agent-runtime, placement-service) are compiled on the arm64 runner itself, because

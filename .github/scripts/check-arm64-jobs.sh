@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Check the structure the arm64 image builds must keep (the reviewer's checklist as a check):
-#   - the hosted arm64 job (`build-image-arm64`) runs on ubuntu-24.04-arm, has the permissions
-#     `contents: read` and nothing else, builds on main only, holds no secret, no Harbor or
-#     registry value and no registry login, and every action it uses is a local one or pinned
-#     by a full commit sha: Harbor is pushed to from the homelab runner alone;
-#   - the `index` job runs on homelab-runners, builds on main only, and waits for both the
-#     amd64 build and the arm64 build, so a failed arm64 build fails the component's release;
-#   - a workflow that calls build-go-binary-image.yaml builds the same binary in its test job as
-#     the arm64 job builds from the inputs `module`, `package` and `version-var`, so the two
-#     architectures cannot drift apart.
+# Check the structure the arm64 image builds must keep (the reviewer's checklist as a check). The hosted arm64 build
+# and the in-cluster index are shared workflows of kubemoot/release-actions; a workflow here holds only the calls:
+#   - `build-image-arm64` calls build-arm64-image.yaml pinned by a full commit sha, on main only, with
+#     `permissions: contents: read`, no `secrets:` and no secret, Harbor or registry value in its inputs;
+#   - `index` calls index-arm64-image.yaml pinned by a full commit sha, on main only, after both builds
+#     (a failed arm64 build fails the component's release), with the archive's sha256 and `secrets: inherit`;
+#   - no job here runs on a hosted arm64 runner itself;
+#   - a workflow that calls build-go-binary-image.yaml builds the same binary in its test job as the arm64
+#     build gets from the inputs `module`, `package` and `version-var`, so the two architectures cannot drift apart.
 #
 # Usage: check-arm64-jobs.sh [WORKFLOW.yaml ...]   (default: the build and CI workflows that
 #        build an image, under .github/workflows of the current directory)
@@ -21,40 +20,61 @@ for tool in yq jq; do command -v "$tool" >/dev/null || { echo "$tool is required
 findings=0
 finding() { echo "$1: $2"; findings=1; }
 
-# job_json FILE JOB: the job as JSON, or empty when the workflow has no such job.
-job_json() { yq -o=json ".jobs.\"$2\" // {}" "$1"; }
-
-# check_arm64_job FILE: the hosted job's rules.
-check_arm64_job() {
-  local file="$1" job text
-  job="$(job_json "$file" build-image-arm64)"
-  [ "$job" != "{}" ] || return 0
-  text="$(jq -r '.' <<<"$job")"
-  [ "$(jq -r '.["runs-on"]' <<<"$job")" = "ubuntu-24.04-arm" ] || finding "$file" "build-image-arm64 must run on ubuntu-24.04-arm"
-  [ "$(jq -c '.permissions' <<<"$job")" = '{"contents":"read"}' ] || finding "$file" "build-image-arm64 must have exactly permissions: contents: read"
-  jq -e '.if // "" | contains("refs/heads/main")' <<<"$job" >/dev/null || finding "$file" "build-image-arm64 must build on main only (if: github.ref == 'refs/heads/main')"
-  if grep -qiE 'secrets\.|HARBOR|vars\.REGISTRY|crane auth|docker login|homelab-runners|harbor' <<<"$text"; then
-    finding "$file" "build-image-arm64 must hold no secret, Harbor or registry value, login or homelab runner"
-  fi
-  local bad
-  bad="$(jq -r '[.steps[]? | .uses? // empty | select(startswith("./") | not) | select(test("@[0-9a-f]{40}( |$)") | not)] | .[]' <<<"$job")"
-  [ -z "$bad" ] || finding "$file" "build-image-arm64 uses an action not pinned by a full commit sha: ${bad}"
+# arm_jobs FILE KIND: the ids of the jobs that call the shared workflow KIND (build or index) of release-actions.
+arm_jobs() {
+  yq -o=json ".jobs | to_entries | map(select((.value.uses // \"\") | test(\"/${2}-arm64-image\\\\.yaml@\"))) | .[].key" "$1" | jq -r '.'
 }
 
-# check_index_job FILE: the in-cluster job's rules; a workflow with an arm64 job needs one.
-check_index_job() {
-  local file="$1" job arm
-  arm="$(job_json "$file" build-image-arm64)"
-  job="$(job_json "$file" index)"
-  if [ "$arm" = "{}" ]; then
-    [ "$job" = "{}" ] || finding "$file" "index job without a build-image-arm64 job"
-    return 0
+# job_json FILE JOB: the job as JSON.
+job_json() { yq -o=json ".jobs.\"$2\" // {}" "$1"; }
+
+# check_pinned FILE JOB JSON: the call is pinned by a full commit sha.
+check_pinned() {
+  jq -e '.uses | test("@[0-9a-f]{40}( |$)")' <<<"$3" >/dev/null || finding "$1" "$2: the shared workflow is not pinned by a full commit sha"
+}
+
+# check_hosted_call FILE JOB: the call of the hosted arm64 build. The job itself lives in kubemoot/release-actions
+# (build-arm64-image.yaml): here it must be called on main only, read-only, and with no secret.
+check_hosted_call() {
+  local file="$1" id="$2" job
+  job="$(job_json "$file" "$id")"
+  check_pinned "$file" "$id" "$job"
+  jq -e '.if // "" | contains("refs/heads/main")' <<<"$job" >/dev/null || finding "$file" "${id} must build on main only (if: github.ref == 'refs/heads/main')"
+  [ "$(jq -c '.permissions' <<<"$job")" = '{"contents":"read"}' ] || finding "$file" "${id} must have exactly permissions: contents: read"
+  jq -e 'has("secrets") | not' <<<"$job" >/dev/null || finding "$file" "${id} must pass no secrets to the hosted arm64 build"
+  if grep -qiE 'secrets\.|vars\.|HARBOR|registry' <<<"$(jq -c '.with // {}' <<<"$job")"; then
+    finding "$file" "${id} must pass no secret, Harbor or registry value to the hosted arm64 build"
   fi
-  [ "$job" != "{}" ] || { finding "$file" "build-image-arm64 without an index job"; return 0; }
-  [ "$(jq -r '.["runs-on"]' <<<"$job")" = "homelab-runners" ] || finding "$file" "index must run on homelab-runners"
-  jq -e '.if // "" | contains("refs/heads/main")' <<<"$job" >/dev/null || finding "$file" "index must run on main only"
-  jq -e '(.needs // []) | (if type == "array" then . else [.] end) | (index("build-image-arm64") != null) and (index("build-image") != null)' <<<"$job" >/dev/null \
-    || finding "$file" "index must need build-image and build-image-arm64"
+}
+
+# check_index_call FILE JOB ARM: the call of the in-cluster index: after both builds, on main, with the artifact's sha256.
+check_index_call() {
+  local file="$1" id="$2" arm="$3" job
+  job="$(job_json "$file" "$id")"
+  check_pinned "$file" "$id" "$job"
+  jq -e '.if // "" | contains("refs/heads/main")' <<<"$job" >/dev/null || finding "$file" "${id} must run on main only"
+  jq -e --arg arm "$arm" '(.needs // []) | (if type == "array" then . else [.] end) | (index($arm) != null) and (index("build-image") != null)' <<<"$job" >/dev/null \
+    || finding "$file" "${id} must need build-image and ${arm}"
+  jq -e --arg arm "$arm" '.with.sha256 // "" | contains("needs." + $arm + ".outputs.sha256")' <<<"$job" >/dev/null \
+    || finding "$file" "${id} must pass the sha256 of the archive: needs.${arm}.outputs.sha256"
+  [ "$(jq -r '.secrets // ""' <<<"$job")" = "inherit" ] || finding "$file" "${id} needs secrets: inherit (the Harbor credentials stay in-cluster)"
+}
+
+# check_calls FILE: the hosted build and the index come as a pair, as calls; no job of this repository runs on a hosted arm64 runner.
+check_calls() {
+  local file="$1" arm index n_arm n_index
+  if [ -n "$(yq -o=json '[.jobs[] | select(.["runs-on"] == "ubuntu-24.04-arm")] | .[]' "$file")" ]; then
+    finding "$file" "a job runs on ubuntu-24.04-arm here: the hosted arm64 build is the shared workflow of kubemoot/release-actions, called"
+  fi
+  arm="$(arm_jobs "$file" build)"
+  index="$(arm_jobs "$file" index)"
+  n_arm="$(grep -c . <<<"$arm" || true)"
+  n_index="$(grep -c . <<<"$index" || true)"
+  if [ "$n_arm" -eq 0 ] && [ "$n_index" -eq 0 ]; then return 0; fi
+  [ "$n_arm" -eq 1 ] || { finding "$file" "want one call of build-arm64-image.yaml, found ${n_arm}"; return 0; }
+  [ "$n_index" -eq 1 ] || { finding "$file" "want one call of index-arm64-image.yaml, found ${n_index}"; return 0; }
+  check_hosted_call "$file" "$arm"
+  check_index_call "$file" "$index" "$arm"
 }
 
 # check_go_caller FILE: the caller's test job and the arm64 inputs describe the same build.
@@ -93,8 +113,7 @@ main() {
   local file
   for file in "${files[@]}"; do
     [ -f "$file" ] || { echo "no such file: ${file}" >&2; exit 64; }
-    check_arm64_job "$file"
-    check_index_job "$file"
+    check_calls "$file"
     check_go_caller "$file"
   done
   [ "$findings" -eq 0 ] && echo "arm64 jobs: ${#files[@]} workflows checked, clean"

@@ -185,6 +185,9 @@ verify_release_scripts() {
   bash .github/scripts/check-release-paths.sh
   # Every hosted arm64 job holds no secret, and every image workflow has its arm64 half and index.
   bash .github/scripts/check-arm64-jobs.sh
+  # No release-actions pin may name a branch (agent/...): the steward swaps a stand-in pin for the merged sha, and CI fails
+  # until it does. Locally it only warns, so a branch can carry its pins until then.
+  bash "$(dirname "${RELEASE_LIB}")/check-branch-pins.sh"
   # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
   # the self-hosted runner label), at a pinned version.
   go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

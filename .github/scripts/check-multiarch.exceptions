@@ -3,7 +3,5 @@
 # Only an image the quickstart does not run may be listed (a name in QUICKSTART_COMPONENTS of
 # quickstart-images.sh is refused). A line that matches no image of the chart fails, so a fixed
 # image loses its line here.
-#
-# Expected first entries, only if the arm64 build of the image proves impossible:
-#   harness-goose|reason
-#   query-service|reason
+# No entries: every image is built for both architectures. An entry is added only when the real arm64
+# build of an image the quickstart does not run fails, with the reason.

@@ -410,7 +410,7 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@879120fdb540926e99e9489c3d07ee75c0ec1340 # release-actions agent/arm64
+        uses: kubemoot/release-actions/setup@f57c3ff81586d14b09bd44ba63ffc2fe5c8dc63c # release-actions agent/arm64
 
       - name: Test the release scripts
         run: |

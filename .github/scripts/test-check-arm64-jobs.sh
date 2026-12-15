@@ -14,7 +14,7 @@ check() {
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-pin=3d3c42e5aac5ba805825da76410c181273ba90b1
+pin=0123456789abcdef0123456789abcdef01234567
 # good: the workflow all the broken ones start from.
 good() {
   cat <<YAML
@@ -27,19 +27,22 @@ jobs:
       - run: echo amd64
   build-image-arm64:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@${pin} # v7.0.1
-      - uses: ./.github/actions/arm64-tools
-      - run: echo build
+    uses: kubemoot/release-actions/.github/workflows/build-arm64-image.yaml@${pin} # v1
+    with:
+      name: thing
+      prepare: .github/scripts/arm64-prepare-go.sh
   index:
     needs: [build-image, build-image-arm64]
     if: github.ref == 'refs/heads/main'
-    runs-on: homelab-runners
-    steps:
-      - run: echo index
+    permissions:
+      contents: read
+    uses: kubemoot/release-actions/.github/workflows/index-arm64-image.yaml@${pin} # v1
+    with:
+      name: thing
+      sha256: \${{ needs.build-image-arm64.outputs.sha256 }}
+    secrets: inherit
 YAML
 }
 rc() { bash "${here}/check-arm64-jobs.sh" "$@" >/dev/null 2>&1 && echo 0 || echo $?; }
@@ -50,35 +53,38 @@ variant() { good | sed -e "$2" > "${work}/$1.yaml"; }
 good > "${work}/good.yaml"
 check "a clean workflow passes" 0 "$(rc "${work}/good.yaml")"
 
-variant wrong-runner 's/runs-on: ubuntu-24.04-arm/runs-on: ubuntu-latest/'
-check "an arm64 job on another runner fails" 1 "$(rc "${work}/wrong-runner.yaml")"
-variant homelab-arm 's/runs-on: ubuntu-24.04-arm/runs-on: homelab-runners/'
-check "an arm64 job on the homelab runner fails" 1 "$(rc "${work}/homelab-arm.yaml")"
+variant hosted-here 's|^  build-image-arm64:|  build-image-arm64-copy:\n    runs-on: ubuntu-24.04-arm\n    steps:\n      - run: echo copy\n  build-image-arm64:|'
+check "a job on a hosted arm64 runner here fails" 1 "$(rc "${work}/hosted-here.yaml")"
 variant write-perm 's/      contents: read/      contents: write/'
-check "an arm64 job with write permission fails" 1 "$(rc "${work}/write-perm.yaml")"
-variant extra-perm 's/      contents: read/      contents: read\n      id-token: write/'
-check "an arm64 job with an extra permission fails" 1 "$(rc "${work}/extra-perm.yaml")"
-variant secret 's|      - run: echo build|      - run: echo ${{ secrets.HARBOR_PASSWORD }}|'
-check "a secret in the arm64 job fails" 1 "$(rc "${work}/secret.yaml")"
-variant registry 's|      - run: echo build|      - run: crane auth login reg|'
-check "a registry login in the arm64 job fails" 1 "$(rc "${work}/registry.yaml")"
-variant registry-var 's|      - run: echo build|      - run: echo ${{ vars.REGISTRY }}|'
-check "a registry variable in the arm64 job fails" 1 "$(rc "${work}/registry-var.yaml")"
-variant unpinned "s|actions/checkout@${pin} # v7.0.1|actions/checkout@v7|"
-check "an unpinned action in the arm64 job fails" 1 "$(rc "${work}/unpinned.yaml")"
-check "the finding names the action" 1 "$(out "${work}/unpinned.yaml" | grep -c 'actions/checkout@v7')"
-good | awk '/build-image-arm64:/ {a=1} a && /if: github.ref/ {next} {print}' > "${work}/arm-any-ref.yaml"
-check "an arm64 job on every ref fails" 1 "$(rc "${work}/arm-any-ref.yaml")"
+check "a build call with write permission fails" 1 "$(rc "${work}/write-perm.yaml")"
+variant extra-perm '0,/      contents: read/ s/      contents: read/      contents: read\n      id-token: write/'
+check "a build call with an extra permission fails" 1 "$(rc "${work}/extra-perm.yaml")"
+variant secrets-pass '0,/      prepare: / s|      prepare: .*|      prepare: x\n    secrets: inherit|'
+check "a build call that passes secrets fails" 1 "$(rc "${work}/secrets-pass.yaml")"
+variant secret-input 's|      prepare: .github/scripts/arm64-prepare-go.sh|      prepare: x\n      token: ${{ secrets.HARBOR_PASSWORD }}|'
+check "a secret in the build inputs fails" 1 "$(rc "${work}/secret-input.yaml")"
+variant registry-input 's|      prepare: .github/scripts/arm64-prepare-go.sh|      prepare: x\n      r: ${{ vars.REGISTRY }}|'
+check "a registry value in the build inputs fails" 1 "$(rc "${work}/registry-input.yaml")"
+variant unpinned "s|build-arm64-image.yaml@${pin} # v1|build-arm64-image.yaml@main|"
+check "an unpinned build call fails" 1 "$(rc "${work}/unpinned.yaml")"
+variant unpinned-index "s|index-arm64-image.yaml@${pin} # v1|index-arm64-image.yaml@v1|"
+check "an unpinned index call fails" 1 "$(rc "${work}/unpinned-index.yaml")"
+good | awk '/build-image-arm64:/ {a=1} /^  index:/ {a=0} a && /if: github.ref/ {next} {print}' > "${work}/arm-any-ref.yaml"
+check "a build call on every ref fails" 1 "$(rc "${work}/arm-any-ref.yaml")"
+variant index-any-ref "/^  index:/,\$ s|if: github.ref == 'refs/heads/main'|if: true|"
+check "an index call on every ref fails" 1 "$(rc "${work}/index-any-ref.yaml")"
 variant index-arm-only 's/needs: \[build-image, build-image-arm64\]/needs: [build-image-arm64]/'
 check "an index that does not wait for the amd64 build fails" 1 "$(rc "${work}/index-arm-only.yaml")"
 variant index-amd-only 's/needs: \[build-image, build-image-arm64\]/needs: [build-image]/'
 check "an index that does not wait for the arm64 build fails" 1 "$(rc "${work}/index-amd-only.yaml")"
-variant index-hosted '/^  index:/,$ s/runs-on: homelab-runners/runs-on: ubuntu-24.04-arm/'
-check "an index on a hosted runner fails" 1 "$(rc "${work}/index-hosted.yaml")"
+variant no-sha 's|      sha256: .*|      sha256: abc|'
+check "an index without the archive's sha256 fails" 1 "$(rc "${work}/no-sha.yaml")"
+variant no-inherit 's|    secrets: inherit||'
+check "an index without the Harbor credentials fails" 1 "$(rc "${work}/no-inherit.yaml")"
 good | awk '/^  index:/ {skip=1} !skip {print}' > "${work}/no-index.yaml"
-check "an arm64 job with no index job fails" 1 "$(rc "${work}/no-index.yaml")"
+check "a build call with no index call fails" 1 "$(rc "${work}/no-index.yaml")"
 good | awk '/^  build-image-arm64:/ {skip=1} /^  index:/ {skip=0} !skip {print}' > "${work}/no-arm.yaml"
-check "an index job with no arm64 job fails" 1 "$(rc "${work}/no-arm.yaml")"
+check "an index call with no build call fails" 1 "$(rc "${work}/no-arm.yaml")"
 printf 'name: Plain\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n' > "${work}/plain.yaml"
 check "a workflow with neither job is clean" 0 "$(rc "${work}/plain.yaml")"
 check "a missing file is an error" 64 "$(rc "${work}/nowhere.yaml")"
