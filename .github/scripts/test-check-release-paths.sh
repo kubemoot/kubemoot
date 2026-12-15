@@ -84,6 +84,52 @@ repo="${work}/gradle"; build_repo "$repo"
 workflow gcomp "'gcomp/**'"
 check "gradle missing" "1" "$(grep -c '^MISSING gcomp: gcore/ ' <<<"$(run)")"
 
+# script_repo PATTERN...: the synthetic repository whose comp release workflow calls ci-comp.yaml,
+# which runs .github/scripts/direct.sh, passes prepare: .github/scripts/prep.sh to build.yaml, and
+# whose build.yaml runs .github/scripts/viacalled.sh; prep.sh sources lib.sh. PATTERNs are the
+# release filter (the covering ones for comp plus whatever the case lists).
+script_repo() {
+  build_repo "$repo"
+  mkdir -p "${repo}/.github/scripts"
+  local s w="${repo}/.github/workflows"
+  for s in direct prep lib viacalled commented; do : > "${repo}/.github/scripts/${s}.sh"; done
+  # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
+  printf '#!/usr/bin/env bash\nhere="$(dirname "$0")"\n# shellcheck source=lib.sh\nsource "${here}/lib.sh"\n' > "${repo}/.github/scripts/prep.sh"
+  # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
+  printf 'on:\n  workflow_call:\njobs:\n  t:\n    steps:\n      - run: bash .github/scripts/direct.sh\n  b:\n    uses: ./.github/workflows/build.yaml\n    with:\n      prepare: .github/scripts/prep.sh\n      other: ${{ inputs.x }}\n' > "${w}/ci-comp.yaml"
+  # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
+  printf 'on:\n  workflow_call:\njobs:\n  b:\n    steps:\n      # bash .github/scripts/commented.sh\n      - run: |\n          bash .github/scripts/viacalled.sh\n          x=${{ inputs.prepare }}\n' > "${w}/build.yaml"
+  workflow comp "'comp/**'" "'operator/pkg/a/**'" "'operator/pkg/b/**'" "'operator/go.mod'" "'operator/go.sum'" "$@"
+  sed -i 's/^jobs: {}$/jobs:\n  ci:\n    uses: .\/.github\/workflows\/ci-comp.yaml/' "${w}/release-comp.yaml"
+}
+
+all_scripts=("'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'")
+miss() { grep -c "^MISSING comp: .github/scripts/$1.sh " <<<"$out" || true; }
+
+repo="${work}/scripts-ok"; script_repo "${all_scripts[@]}"
+check "scripts covered" "every release filter covers the sources its image is built from" "$(run)"
+
+repo="${work}/scripts-glob"; script_repo "'.github/scripts/*.sh'"
+check "scripts covered by a glob" "every release filter covers the sources its image is built from" "$(run)"
+
+repo="${work}/scripts-direct"; script_repo "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'"
+out="$(run)"
+check "direct script missing" "1" "$(miss direct)"
+check "direct script exit" "exit=1" "$(tail -1 <<<"$out")"
+
+repo="${work}/scripts-called"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'"
+out="$(run)"
+check "script of a called workflow missing" "1" "$(miss viacalled)"
+
+repo="${work}/scripts-input"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'"
+out="$(run)"
+check "with: input script missing" "1" "$(miss prep)"
+
+repo="${work}/scripts-sourced"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/viacalled.sh'"
+out="$(run)"
+check "sourced library missing" "1" "$(miss lib)"
+check "commented and expression refs are skipped" "0" "$(grep -c 'commented\|inputs' <<<"$out")"
+
 # No release workflow, and a filter that cannot be read.
 repo="${work}/noworkflow"; build_repo "$repo"; rm "${repo}/.github/workflows/release-comp.yaml"
 check "no workflow" "1" "$(grep -c '^MISSING comp: no .github/workflows/release-comp.yaml' <<<"$(run)")"

@@ -5,7 +5,12 @@
 #   - a Go module that replaces the operator module (replace ... => ../operator): every
 #     operator package the module imports, directly or not (go list -deps), and the
 #     operator's go.mod and go.sum, whose dependencies the module builds with;
-#   - a Gradle build that includes another (includeBuild("../NAME")): NAME's sources.
+#   - a Gradle build that includes another (includeBuild("../NAME")): NAME's sources;
+#   - every .github/scripts/ file the release workflow, or a local reusable workflow it
+#     calls (uses: ./.github/workflows/X.yaml, recursively), names in its text (run: lines and
+#     with: inputs such as prepare: or arm64_stage:), and every script such a script sources.
+#     An expression (${{ inputs.x }}) names no file and is skipped; the caller's own literal
+#     value is in the caller's text, which is scanned too.
 # The filter is the workflow's on.push.paths, read the way chart-image-pairing.sh reads it.
 # It does not flag a filter that is broader than needed; it fails on one that is too narrow.
 #
@@ -68,6 +73,81 @@ check_gradle_module() {
   done < <(sed -nE 's/^[[:space:]]*includeBuild\("\.\.\/([A-Za-z0-9_-]+)"\).*$/\1/p' "${root}/${module}/settings.gradle.kts")
 }
 
+scripts_dir=".github/scripts"
+workflows_dir=".github/workflows"
+
+# uncommented FILE: the file's text without comment lines.
+uncommented() {
+  grep -vE '^[[:space:]]*#' "$1" || true
+}
+
+# called_workflows FILE: the local reusable workflows FILE calls (repository-relative).
+called_workflows() {
+  uncommented "$1" | sed -nE "s#^[[:space:]]*uses:[[:space:]]*\./(${workflows_dir}/[A-Za-z0-9_.-]+)[[:space:]]*\$#\1#p"
+}
+
+# reachable_workflows WORKFLOW: WORKFLOW and every local workflow it calls, recursively.
+reachable_workflows() {
+  local queue="$1" seen="" next
+  while [ -n "$queue" ]; do
+    next="${queue%%$'\n'*}"
+    if [ "$next" = "$queue" ]; then queue=""; else queue="${queue#*$'\n'}"; fi
+    [ -f "${root}/${next}" ] || continue
+    grep -qxF "$next" <<<"$seen" && continue
+    seen="${seen:+${seen}$'\n'}${next}"
+    queue="${queue:+${queue}$'\n'}$(called_workflows "${root}/${next}")"
+  done
+  printf '%s\n' "$seen"
+}
+
+# existing_scripts: reads names or paths on stdin, prints each that is a file of the scripts directory.
+existing_scripts() {
+  local ref
+  while read -r ref; do
+    [ -f "${root}/${scripts_dir}/${ref##*/}" ] && echo "${scripts_dir}/${ref##*/}"
+  done
+}
+
+# script_refs FILE: the scripts directory files FILE names (a literal path; an expression names none).
+script_refs() {
+  uncommented "$1" | { grep -oE "${scripts_dir//./\\.}/[A-Za-z0-9_.-]+" || true; } | existing_scripts
+}
+
+# sourced_scripts SCRIPT: the scripts directory files SCRIPT sources (source X or . X).
+sourced_scripts() {
+  uncommented "${root}/$1" | { grep -E '^[[:space:]]*(source|\.)[[:space:]]' || true; } \
+    | { grep -oE '[A-Za-z0-9_.-]+\.sh' || true; } | existing_scripts
+}
+
+# script_closure SCRIPTS: SCRIPTS and every script they source, recursively, one per line.
+script_closure() {
+  local queue="$1" seen="" next
+  while [ -n "$queue" ]; do
+    next="${queue%%$'\n'*}"
+    if [ "$next" = "$queue" ]; then queue=""; else queue="${queue#*$'\n'}"; fi
+    [ -n "$next" ] || continue
+    grep -qxF "$next" <<<"$seen" && continue
+    seen="${seen:+${seen}$'\n'}${next}"
+    queue="${queue:+${queue}$'\n'}$(sourced_scripts "$next")"
+  done
+  printf '%s\n' "$seen"
+}
+
+# check_release_scripts COMPONENT: the scripts the release workflow's builds run.
+check_release_scripts() {
+  local component="$1" patterns workflow refs script
+  patterns="$(filter_of "$component" 2>/dev/null)" || return 0
+  refs=""
+  while read -r workflow; do
+    [ -n "$workflow" ] || continue
+    refs="${refs}"$'\n'"$(script_refs "${root}/${workflow}")"
+  done < <(reachable_workflows "${workflows_dir}/release-${component}.yaml")
+  while read -r script; do
+    [ -n "$script" ] || continue
+    covered "$patterns" "$script" || report "$component" "$script"
+  done < <(script_closure "$(sort -u <<<"$refs" | grep -v '^$' || true)" | sort -u)
+}
+
 for gomod in "${root}"/*/go.mod; do
   module="$(basename "$(dirname "$gomod")")"
   grep -qE "^replace ${operator_module} => \.\./operator" "$gomod" || continue
@@ -77,6 +157,11 @@ for settings in "${root}"/*/settings.gradle.kts; do
   module="$(basename "$(dirname "$settings")")"
   grep -qE '^[[:space:]]*includeBuild\("\.\./' "$settings" || continue
   check_gradle_module "$module"
+done
+for release in "${root}/${workflows_dir}"/release-*.yaml; do
+  [ -f "$release" ] || continue
+  name="$(basename "$release" .yaml)"
+  check_release_scripts "${name#release-}"
 done
 
 if [ "$missing" -gt 0 ]; then
