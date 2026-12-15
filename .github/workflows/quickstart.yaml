@@ -435,7 +435,7 @@ jobs:
 
       - name: Set up the release helpers
         if: inputs.rehearsal_artifact != ''
-        uses: kubemoot/release-actions/setup@e5814374b8aafed1bced2af62b9a177b79e50c0b # release-actions main (kubemoot/release-actions#43)
+        uses: kubemoot/release-actions/setup@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
 
       - name: Serve the candidate from a registry
         # A rehearsal only. The registry holds the candidate where the release registry would
