@@ -131,7 +131,7 @@ The token is kept in the person's user config directory (`kmoot/tokens`, readabl
 
 **What an installer adds to the identity provider.** Two things, and no secret:
 
-1. A public client for kmoot (id `kmctl`; `--oidc-client-id` changes it). It has no secret: the code is bound to a one-time PKCE verifier instead. In Dex, a public client that lists no `redirectURIs` may redirect to `http://127.0.0.1` or `http://localhost` on any port and path; a client that lists any is matched exactly, so a random loopback port would never match.
+1. A public client for kmoot (id `kmoot`; `--oidc-client-id` changes it). It has no secret: the code is bound to a one-time PKCE verifier instead. In Dex, a public client that lists no `redirectURIs` may redirect to `http://127.0.0.1` or `http://localhost` on any port and path; a client that lists any is matched exactly, so a random loopback port would never match.
 2. Trust from the door's client to kmoot's. The crew's `audience` is the door's client, and kmoot signs in as its own, so it asks the issuer for the scope `audience:server:client_id:<audience>` and the issuer then names the door as the token's audience. The door still checks that audience exactly, so a token for kmoot alone is refused.
 
 In Dex, the reference setup does both in `test/identity/dex-config.yaml.tmpl`:

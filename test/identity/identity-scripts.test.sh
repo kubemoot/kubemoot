@@ -34,14 +34,14 @@ check "alice's hash is kept whole" "hash: \"$alice\"" "$out"
 check "bob's hash is kept whole" "hash: \"$bob\"" "$out"
 check "the door's client is declared" "id: kubemoot-door" "$out"
 check "another client is declared, for the wrong-audience case" "id: other-application" "$out"
-check "kmctl's public client is declared" "id: kmctl" "$out"
-check "kmctl's client is public, with no secret" "public: true" "$out"
+check "kmoot's public client is declared" "id: kmoot" "$out"
+check "kmoot's client is public, with no secret" "public: true" "$out"
 check "CrewForge's client is declared" "id: crewforge" "$out"
 check "the door's client trusts CrewForge's too" "- crewforge" "$(awk '/trustedPeers:/ { getline; getline; print }' <<<"$out")"
-refute "kmctl's public client lists no redirectURIs, so Dex allows any loopback port" "redirectURIs" "$(awk '/id: kmctl/ { getline; getline; print }' <<<"$out")"
+refute "kmoot's public client lists no redirectURIs, so Dex allows any loopback port" "redirectURIs" "$(awk '/id: kmoot/ { getline; getline; print }' <<<"$out")"
 refute "CrewForge's public client lists no redirectURIs" "redirectURIs" "$(awk '/id: crewforge/ { getline; getline; print }' <<<"$out")"
-check "the door's client trusts kmctl's, so cross-client tokens are issued" "- kmctl" "$(awk '/trustedPeers:/ { getline; print }' <<<"$out")"
-refute "kmctl's client has no secret" "secretEnv: KMCTL" "$out"
+check "the door's client trusts kmoot's, so cross-client tokens are issued" "- kmoot" "$(awk '/trustedPeers:/ { getline; print }' <<<"$out")"
+refute "kmoot's client has no secret" "secretEnv: KMOOT" "$out"
 check "the Homelab Pilot web server's client is declared" "id: homelab-pilot" "$out"
 check "the web server's client holds a secret from the environment" "secretEnv: PILOT_CLIENT_SECRET" "$out"
 check "the web server's client lists its one redirect URI exactly" "- http://localhost:3000/pilot/auth/callback" "$(awk '/id: homelab-pilot/ { f=1 } f && /redirectURIs:/ { getline; print; exit }' <<<"$out")"
@@ -98,18 +98,18 @@ if printf '%s' "$(cut -d. -f1,2 <<<"$token")" | openssl dgst -sha256 -verify "$w
   echo "FAIL the forged token verifies with another key"; failures=$((failures + 1)); else
   echo "ok   the forged token does not verify with another key"; fi
 
-# --- kmctl_scope ---------------------------------------------------------------------------
-scope="$(kmctl_scope)"
-check "kmctl asks for the door's audience through the cross-client scope" "audience:server:client_id:kubemoot-door" "$scope"
-check "kmctl asks for a refresh token" "offline_access" "$scope"
-scope="$(DOOR_CLIENT=other-door kmctl_scope)"
+# --- kmoot_scope ---------------------------------------------------------------------------
+scope="$(kmoot_scope)"
+check "kmoot asks for the door's audience through the cross-client scope" "audience:server:client_id:kubemoot-door" "$scope"
+check "kmoot asks for a refresh token" "offline_access" "$scope"
+scope="$(DOOR_CLIENT=other-door kmoot_scope)"
 check "the cross-client scope follows the door's client" "audience:server:client_id:other-door" "$scope"
 
 # --- identity_need and token.sh ----------------------------------------------------------
 check "a missing tool is named" "missing tool: no-such-tool-here" "$(identity_need no-such-tool-here 2>&1 || true)"
 out="$(bash "$here/token.sh" mallory 2>&1 || true)"; check "token.sh refuses an unknown user" "usage: token.sh" "$out"
 out="$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"; check "token.sh refuses an unknown audience" "usage: token.sh" "$out"
-check "token.sh's usage names the kmctl audiences" "kmctl-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
+check "token.sh's usage names the kmoot audiences" "kmoot-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
 check "token.sh's usage names the web server audiences" "pilot-plain" "$(IDENTITY_STATE_DIR=$work bash "$here/token.sh" alice nobody 2>&1 || true)"
 out="$(env -u IDENTITY_STATE_DIR bash "$here/token.sh" alice 2>&1 || true)"; check "token.sh needs the state directory" "IDENTITY_STATE_DIR" "$out"
 
