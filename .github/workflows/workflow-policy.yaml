@@ -1,0 +1,25 @@
+name: Workflow Policy
+
+# Every workflow sets top-level permissions, every uses: is pinned to a full commit sha, and no
+# workflow runs on pull_request_target. These are what the OpenSSF Scorecard checks
+# Token-Permissions, Pinned-Dependencies and Dangerous-Workflow read; this check fails a pull
+# request before the weekly Scorecard run would report it.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the check
+        run: bash .github/scripts/test-check-workflow-policy.sh
+      - name: Fail on a workflow that breaks the policy
+        run: bash .github/scripts/check-workflow-policy.sh
