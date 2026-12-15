@@ -189,6 +189,7 @@ jobs:
   # The arm64 half: the shared hosted job of kubemoot/release-actions (native arm64, main only, no
   # secret). This repository keeps only its prepare script.
   build-image-arm64:
+    name: placement-service-build-image-arm64
     if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
     permissions:
       contents: read
@@ -203,6 +204,7 @@ jobs:
   # In-cluster: verifies the arm64 artifact, pushes it to Harbor and writes the index of both
   # halves. Runs only when both builds succeeded, so a failed arm64 build fails the release.
   index:
+    name: placement-service-index
     needs: [build-image, build-image-arm64]
     if: github.event_name != 'pull_request' && !inputs.native_check && github.ref == 'refs/heads/main'
     permissions:
