@@ -65,4 +65,21 @@ class SessionBindingsTest {
 
         assertTrue(bindings.opener(SESSION).isEmpty());
     }
+
+    @Test
+    void endedSessionsAreSweptOncePerBatchOfBindsAndNotOnEveryBind() {
+        WeakReference<Object> gone = new WeakReference<>(new Object());
+        bindings.bind("gone", CALLER, gone);
+        gone.clear();
+
+        for (int i = 2; i < SessionBindings.SWEEP_EVERY; i++) {
+            bindings.bind("live-" + i, CALLER, new Object());
+        }
+        assertEquals(SessionBindings.SWEEP_EVERY - 1, bindings.held(), "no sweep before the batch is full");
+
+        bindings.bind("live-last", CALLER, new Object());
+
+        assertEquals(SessionBindings.SWEEP_EVERY - 1, bindings.held(), "the sweep removed the ended session");
+        assertTrue(bindings.opener("gone").isEmpty());
+    }
 }

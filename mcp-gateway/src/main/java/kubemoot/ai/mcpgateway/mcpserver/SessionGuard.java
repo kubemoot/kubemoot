@@ -49,7 +49,7 @@ final class SessionGuard {
             }
             request.attributes().put(CALLER_ATTRIBUTE, caller.get());
             ServerResponse response = next.handle(request);
-            endBindingsOf(request, response, sessionIds);
+            endBindingsOf(request, response);
             return response;
         };
     }
@@ -72,11 +72,23 @@ final class SessionGuard {
     }
 
     /** A session the SDK has deleted, or answers as unknown (404), has no binding left to keep. */
-    private void endBindingsOf(ServerRequest request, ServerResponse response, List<String> sessionIds) {
+    private void endBindingsOf(ServerRequest request, ServerResponse response) {
         boolean deleted = HttpMethod.DELETE.equals(request.method()) && response.statusCode().is2xxSuccessful();
         if (deleted || response.statusCode().isSameCodeAs(HttpStatus.NOT_FOUND)) {
-            sessionIds.forEach(bindings::release);
+            bindings.release(sessionActedOn(request));
         }
+    }
+
+    /**
+     * The one session the route acts on: the query parameter on the SSE messages route, the header on
+     * the Streamable route. An id the route does not use never ends a binding, so a request cannot
+     * release another session by naming it in the wrong place.
+     */
+    private static String sessionActedOn(ServerRequest request) {
+        if (McpServerConfig.MESSAGES_PATH.equals(request.path())) {
+            return request.param(SESSION_PARAM).orElse(null);
+        }
+        return request.headers().firstHeader(McpWire.SESSION_HEADER);
     }
 
     /** Binds a session to the caller of the request that opened it, for the life of the session object. */
