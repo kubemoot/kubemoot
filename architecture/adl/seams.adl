@@ -154,3 +154,20 @@ ASSERT [tool-gateway-behind-seam/our-package-name] a line that uses the renderer
 ASSERT [tool-gateway-behind-seam/chart-dependency] the chart's Chart.yaml names the product's registry as a dependency, because that is how the product is installed
 ASSERT [tool-gateway-behind-seam/comments-not-read] a comment line that names the product's API group or a kind is not a use of it
 ASSERT [tool-gateway-behind-seam/tests-not-read] a test file that names the product's API group or a kind is not production code
+
+DEFINE COMPONENT mcp-gateway-sdk-seam
+DESCRIPTION The MCP gateway reaches MCP only through the official MCP Java SDK, so the protocol is the SDK's to keep current and the gateway keeps only what is Kubemoot's: who may call, whose each session is, the per-person credentials, the argument rules and the result limit
+# The gateway was written with its own JSON-RPC envelope, its own client sessions and its own SSE server, which had to follow every revision of the protocol by hand (the card MCP Gateway Uses the Official MCP Java SDK).
+# The SDK serves Streamable HTTP and SSE and is a client of both, so a production class has no reason to hold the wire format itself.
+# The cases read the source production-code of adl/sources.adl and look at the gateway's own code only.
+DEFINE DIRECTORY gateway-code AS mcp-gateway/src/main
+DEFINE FILE gateway-build AS mcp-gateway/build.gradle.kts
+NEVER [mcp-gateway-uses-the-sdk] a production class of the MCP gateway builds or reads the protocol's messages, or carries them on a transport of its own, instead of reaching MCP through the SDK
+NEVER [mcp-gateway-uses-the-sdk/jsonrpc-envelope] a production class of the gateway builds or reads a JSON-RPC envelope: the quoted key jsonrpc, or one of the SDK's envelope types (the request, the response, the notification or the message) used directly
+NEVER [mcp-gateway-uses-the-sdk/method-in-body] a production class of the gateway names an MCP method as a quoted string, which is how a request body is built by hand: initialize, tools/list, tools/call, resources/list, resources/read, prompts/list, prompts/get, or any method that starts with notifications/
+NEVER [mcp-gateway-uses-the-sdk/own-transport] a production class of the gateway implements an MCP transport of its own: it implements or extends McpTransport, McpClientTransport or McpServerTransport
+WHEN the tree holds no production code of the gateway, THEN [mcp-gateway-uses-the-sdk/nothing-read] the rule fails with this case, because nothing was checked
+ASSERT [mcp-gateway-uses-the-sdk/sdk-types] a class that uses the SDK's own request, result and tool types, builds a client or a server with the SDK's builders, wraps a transport provider of the SDK, or extends a transport the SDK ships, holds no envelope and no transport of its own
+ASSERT [mcp-gateway-uses-the-sdk/comments-not-read] a comment line that names the key, an envelope type or a method is not a use of it
+ASSERT [mcp-gateway-uses-the-sdk/tests-not-read] a test file that builds an envelope or names a method, to stand in for a server, is not production code
+ASSERT [mcp-gateway-uses-the-sdk/other-components-not-read] code outside the gateway, which has its own use of the SDK, is not read by this rule
