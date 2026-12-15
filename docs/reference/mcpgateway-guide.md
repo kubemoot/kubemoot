@@ -41,6 +41,10 @@ The gateway's own endpoint at `/mcp` offers two transports:
 | Streamable HTTP | `POST`, `GET` and `DELETE` on `/mcp`, the session in the `Mcp-Session-Id` header | The default. The operator points the gateway's tool route (agentgateway) at it |
 | SSE | `GET /mcp` with no session id, then `POST /mcp/messages?sessionId=...` | Served while a client still speaks it; the SDK deprecates it |
 
+### Removing SSE
+
+Both SSE classes are Spring AI classes deprecated for removal: the gateway's server side (`WebMvcSseServerTransportProvider`, served beside Streamable HTTP) and its client side (`WebFluxSseClientTransport`, wrapped by `ObservedSseTransport` to learn that a stream ended, for the mcp-bridge, which still speaks only SSE). Retire the server side once agentgateway and every agent-runtime reach the gateway over Streamable HTTP (the operator's default Backend already does): delete the SSE routes in `McpServerConfig`, the `Sse` wrapper in `BoundTransports` and the SSE tests. Retire the client side once the mcp-bridge serves Streamable HTTP: delete `ObservedSseTransport` and the SSE branch of `McpClientManager.newClient`, so a stdio server is reached as any other. `ObservedSseTransportTest` fails, naming the hook, if a Spring AI bump changes the one hook the wrapper overrides, so a bump never breaks it silently.
+
 What the SDK does not do stays the gateway's, and is kept in front of the SDK's transports: who may reach the endpoint and whose each session is, the per-person credentials and tool lists, the argument rules, the result size limit, the description overrides, the tool search and the name prefixes where two servers offer one tool name.
 
 ## Admin API access
@@ -451,7 +455,7 @@ That is also why the Java gateway can trust the caller header. It reads `mcp.gat
 
 - `search_tools` and `load_tools` return only tools the caller may use, and a person's tool list (`POST /tools/for-caller`) and `GET /tools` are cut the same way. A search keeps asking the tool index for more results until the caller has as many allowed ones as it asked for or the index has no more;
 - a request that carries no caller header is refused with 401, on `POST /tools/{name}/call`, `GET /tools`, `POST /tools/for-caller` and `/mcp`. The one exception is the operator, which presents the gateway's admin token as `Authorization: Bearer` (the token it already holds for the admin port; no second secret) and is let through unrestricted. A request whose subject the list does not hold is shown no tools;
-- a session is bound to the caller that opened it, over either transport: a request carrying the `Mcp-Session-Id` (Streamable HTTP) or `sessionId` (SSE) of a session another caller opened is refused with 403;
+- a session is bound to the caller that opened it, over either transport: a request that carries, in the `Mcp-Session-Id` header (Streamable HTTP) or the `sessionId` query parameter (SSE), the id of a session another caller opened is refused with 403, whichever of the two names it. Every id a request carries is checked, so a junk header cannot hide a real session named in the query. A session id the gateway did not bind is never adopted by the first caller that uses it; the SDK answers it 404. A binding lives as long as its SDK session and ends with it, and a delete or a 404 for the id ends it at once. The operator's subject is one no header can carry, and a header that claims it is refused;
 - the file is read again when it changes (the kubelet takes about a minute to update a mounted ConfigMap). agentgateway enforces every call at once, so the delay only affects what search shows;
 - a missing or unreadable file shows nothing.
 
