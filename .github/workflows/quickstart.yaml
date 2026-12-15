@@ -3,7 +3,7 @@
 # kmoot on the machine and `kubectl kmoot install` installs Kubemoot. This workflow runs `kubectl kmoot install`
 # on a kmoot built from source (the "Build kmoot" step): Kubemoot publishes before kmoot, so the
 # final kmoot may lack the install these installer files need. The download script itself is
-# tested in the kmctl repository.
+# tested in the kmoot repository.
 # GitHub-hosted runners, an empty kind cluster, nothing from the homelab: no Harbor, no
 # ARC runner, no cluster secrets.
 #
@@ -72,7 +72,7 @@
 # A dispatch can also measure a scaffold. A crew's answer varies run to run, so one pass
 # says little; these inputs repeat the run and tally it (.github/scripts/quickstart-measure.sh):
 #
-#   kmctl_ref      a kmoot branch or tag. The scaffolded-crew check then runs after the
+#   kmoot_ref      a kmoot branch or tag. The scaffolded-crew check then runs after the
 #                  quickstart on the kmoot built from that ref, against a published chart
 #                  or a candidate.
 #   repeat         1 to 10 independent copies of the quickstart job, run in parallel, each
@@ -82,10 +82,10 @@
 #                  quickstart-candidate artifact is still kept (one day). That candidate is
 #                  tested exactly as Publish Release tests it. Empty: the published chart.
 #
-# In a measurement (repeat above 1, or kmctl_ref set) a crew that fails the check is a
+# In a measurement (repeat above 1, or kmoot_ref set) a crew that fails the check is a
 # result, not a failure: the copy records its verdict and goes green, and only invalid
 # inputs fail the run. Publish Release's call is the release gate and fails on any failure,
-# and so does a candidate_run dispatch with repeat 1 and no kmctl_ref (not a measurement).
+# and so does a candidate_run dispatch with repeat 1 and no kmoot_ref (not a measurement).
 name: Quickstart
 
 on:
@@ -159,7 +159,7 @@ on:
         required: false
         default: ''
         type: string
-      kmctl_ref:
+      kmoot_ref:
         description: 'A kmoot branch or tag. Set: the scaffolded-crew check runs after the quickstart, on the kmoot built from this ref.'
         required: false
         default: ''
@@ -209,7 +209,7 @@ jobs:
             quickstart/nats-pin-check.sh quickstart/nats-pin-check.test.sh \
             test/quickstart/ask-crew.sh test/quickstart/ask-crew.test.sh \
             test/quickstart/check-placement.sh test/quickstart/check-placement.test.sh \
-            test/quickstart/kmctl-ref.sh test/quickstart/kmctl-ref.test.sh test/quickstart/kmctl-contract.sh test/quickstart/kmctl-contract.test.sh \
+            test/quickstart/kmoot-ref.sh test/quickstart/kmoot-ref.test.sh test/quickstart/kmoot-contract.sh test/quickstart/kmoot-contract.test.sh \
             test/quickstart/check-image-pulls.sh test/quickstart/check-image-pulls.test.sh \
             test/quickstart/test-scaffolded-crew.sh test/quickstart/test-scaffolded-crew.test.sh \
             test/quickstart/run-doc-commands.sh test/quickstart/run-doc-commands.test.sh \
@@ -221,8 +221,8 @@ jobs:
           bash quickstart/nats-pin-check.sh
           bash test/quickstart/ask-crew.test.sh
           bash test/quickstart/check-placement.test.sh
-          bash test/quickstart/kmctl-ref.test.sh
-          bash test/quickstart/kmctl-contract.test.sh
+          bash test/quickstart/kmoot-ref.test.sh
+          bash test/quickstart/kmoot-contract.test.sh
           bash test/quickstart/check-image-pulls.test.sh
           bash test/quickstart/test-scaffolded-crew.test.sh
           bash test/quickstart/run-doc-commands.test.sh
@@ -231,13 +231,13 @@ jobs:
 
       - name: The kmoot the release tests with still takes the flags these scripts pass
         # Publish Release runs the install and the scaffolded crew with the newest kmoot
-        # (kmctl-ref.sh newest). Checking its flags and the files `kubectl kmoot crew init` writes on every
+        # (kmoot-ref.sh newest). Checking its flags and the files `kubectl kmoot crew init` writes on every
         # pull request and push to main fails a kmoot change here, and not at the release's dry run. No cluster.
         shell: bash
         run: |
           set -euo pipefail
-          bash test/quickstart/kmctl-ref.sh newest "${RUNNER_TEMP}/kmoot-bin"
-          KMOOT_BIN="${RUNNER_TEMP}/kmoot-bin/kubectl-kmoot" bash test/quickstart/kmctl-contract.sh
+          bash test/quickstart/kmoot-ref.sh newest "${RUNNER_TEMP}/kmoot-bin"
+          KMOOT_BIN="${RUNNER_TEMP}/kmoot-bin/kubectl-kmoot" bash test/quickstart/kmoot-contract.sh
 
       - name: Build the chart's dashboard subchart
         run: |
@@ -311,7 +311,7 @@ jobs:
         id: plan
         env:
           REPEAT: ${{ inputs.repeat }}
-          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          KMOOT_REF: ${{ inputs.kmoot_ref }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag }}
           CHART_VERSION: ${{ inputs.chart_version }}
@@ -496,19 +496,19 @@ jobs:
       - name: Build kmoot
         # The kmoot that has `kubectl kmoot install`, built from source: Kubemoot publishes before
         # kmoot, so the latest final kmoot may predate the install these installer files need.
-        # test/quickstart/kmctl-ref.sh newest builds the newest release candidate of
-        # kubemoot/kmctl while one is newer than the last final, otherwise the final (so
+        # test/quickstart/kmoot-ref.sh newest builds the newest release candidate of
+        # kubemoot/kmoot while one is newer than the last final, otherwise the final (so
         # nothing changes here once kmoot publishes), and prints the commit it built. A
-        # dispatch's kmctl_ref (a branch or a tag) builds that instead. The scaffolded-crew
+        # dispatch's kmoot_ref (a branch or a tag) builds that instead. The scaffolded-crew
         # check below runs this same binary.
         id: kmoot
         shell: bash
         env:
-          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          KMOOT_REF: ${{ inputs.kmoot_ref }}
           SCAFFOLD_DIR: ${{ steps.chart.outputs.scaffold_dir }}
         run: |
           set -euo pipefail
-          bash "${SCAFFOLD_DIR}/kmctl-ref.sh" newest "${RUNNER_TEMP}/kmoot-bin"
+          bash "${SCAFFOLD_DIR}/kmoot-ref.sh" newest "${RUNNER_TEMP}/kmoot-bin"
           echo "${RUNNER_TEMP}/kmoot-bin" >> "$GITHUB_PATH"
 
       - name: Install Kubemoot with kubectl kmoot install, and ask the crew
@@ -736,7 +736,7 @@ jobs:
         shell: bash
         env:
           REPEAT: ${{ inputs.repeat }}
-          KMCTL_REF: ${{ inputs.kmctl_ref }}
+          KMOOT_REF: ${{ inputs.kmoot_ref }}
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_TAG: ${{ inputs.candidate_tag }}
           CHART_VERSION: ${{ inputs.chart_version }}

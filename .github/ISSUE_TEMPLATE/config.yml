@@ -7,8 +7,8 @@ contact_links:
     url: "https://kubemoot.org/docs/community/governance/"
     about: "How decisions are made and how to take part: read the Community governance page."
   - name: Report a kmoot bug
-    url: "https://github.com/kubemoot/kmctl/issues/new/choose"
-    about: "A kmoot command misbehaves? File it in kubemoot/kmctl."
+    url: "https://github.com/kubemoot/kmoot/issues/new/choose"
+    about: "A kmoot command misbehaves? File it in kubemoot/kmoot."
   - name: Report a CrewForge bug
     url: "https://github.com/kubemoot/vscode-crewforge/issues/new/choose"
     about: "The CrewForge VS Code extension misbehaves? File it in kubemoot/vscode-crewforge."

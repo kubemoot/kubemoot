@@ -2,7 +2,7 @@
 # Choose and build the kmoot the scaffolded-crew check runs.
 #
 # The quickstart CI job tests the Kubemoot release candidate, so the check runs the kmoot release
-# candidate beside it: the newest vX.Y.Z-rc.N tag of kubemoot/kmctl, built from source at
+# candidate beside it: the newest vX.Y.Z-rc.N tag of kubemoot/kmoot, built from source at
 # that tag. kmoot's candidate build publishes no binary (goreleaser runs with publish
 # skipped), and a hosted runner cannot reach Harbor anyway, so the tag is the one public
 # handle on a candidate. A candidate must be newer than the last final release: otherwise
@@ -15,9 +15,9 @@
 # the final, so the job needs no edit when kmoot publishes. The build prints the commit it
 # was built from.
 #
-# Usage: kmctl-ref.sh candidate|final|newest OUT_DIR   builds OUT_DIR/kubectl-kmoot and prints its version.
+# Usage: kmoot-ref.sh candidate|final|newest OUT_DIR   builds OUT_DIR/kubectl-kmoot and prints its version.
 # Sourced (by the tests), it defines the functions only.
-# Environment: KMCTL_REPO (default https://github.com/kubemoot/kmctl), KMCTL_REF (a tag or a
+# Environment: KMOOT_REPO (default https://github.com/kubemoot/kmoot), KMOOT_REF (a tag or a
 # branch to build instead of choosing a tag; a branch is how a scaffold variant is measured
 # before it has a release). Needs git and go.
 set -euo pipefail
@@ -39,21 +39,21 @@ choose_ref() {
   final="$(newest_tag '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" || true)"
   case "$mode" in
     final)
-      [ -n "$final" ] || { echo "kmctl-ref: no final kmoot release tag" >&2; return 1; }
+      [ -n "$final" ] || { echo "kmoot-ref: no final kmoot release tag" >&2; return 1; }
       echo "$final" ;;
     candidate)
       rc="$(newest_tag '^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' <<<"$tags" || true)"
-      [ -n "$rc" ] || { echo "kmctl-ref: no kmoot release candidate tag" >&2; return 1; }
+      [ -n "$rc" ] || { echo "kmoot-ref: no kmoot release candidate tag" >&2; return 1; }
       # The newest version sorts last, final or candidate; a candidate counts only when its
       # base version is above the last final.
       if [ -n "$final" ] && [ "$(printf '%s\n%s\n' "$final" "${rc%%-*}" | sort -V | tail -n 1)" != "${rc%%-*}" ]; then
-        echo "kmctl-ref: newest candidate $rc is not newer than the last release $final" >&2; return 1
+        echo "kmoot-ref: newest candidate $rc is not newer than the last release $final" >&2; return 1
       fi
       if [ "${rc%%-*}" = "$final" ]; then
-        echo "kmctl-ref: newest candidate $rc is already released as $final" >&2; return 1
+        echo "kmoot-ref: newest candidate $rc is already released as $final" >&2; return 1
       fi
       echo "$rc" ;;
-    *) echo "kmctl-ref: mode must be candidate, final or newest, got '$mode'" >&2; return 2 ;;
+    *) echo "kmoot-ref: mode must be candidate, final or newest, got '$mode'" >&2; return 2 ;;
   esac
 }
 
@@ -73,8 +73,8 @@ ref_version() {
 }
 
 main() {
-  local mode="${1:?usage: kmctl-ref.sh candidate|final|newest OUT_DIR}" out="${2:?usage: kmctl-ref.sh candidate|final|newest OUT_DIR}"
-  local repo="${KMCTL_REPO:-https://github.com/kubemoot/kmctl}" ref="${KMCTL_REF:-}" src
+  local mode="${1:?usage: kmoot-ref.sh candidate|final|newest OUT_DIR}" out="${2:?usage: kmoot-ref.sh candidate|final|newest OUT_DIR}"
+  local repo="${KMOOT_REPO:-https://github.com/kubemoot/kmoot}" ref="${KMOOT_REF:-}" src
   if [ -z "$ref" ]; then
     ref="$(git ls-remote --tags "$repo" 'v*' | tag_names | choose_ref "$mode")"
   fi
@@ -86,7 +86,7 @@ main() {
   out="$(cd "$out" && pwd)"
   # Its own go.mod names the toolchain; the go command fetches it when the runner's is older.
   (cd "$src" && CGO_ENABLED=0 GOTOOLCHAIN=auto go build \
-    -ldflags "-s -w -X github.com/kubemoot/kmctl/internal/version.Version=$(ref_version "$ref" "$(git rev-parse --short=7 HEAD)")" \
+    -ldflags "-s -w -X github.com/kubemoot/kmoot/internal/version.Version=$(ref_version "$ref" "$(git rev-parse --short=7 HEAD)")" \
     -o "$out/kubectl-kmoot" .)
   rm -rf "$src"
   "$out/kubectl-kmoot" version

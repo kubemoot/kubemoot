@@ -631,7 +631,7 @@ jobs:
       HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
 
   # The install of Publish Release's candidate test, once per release wave in this repository: kind on a hosted
-  # runner, the candidate's chart and images, the kmoot built from kmctl, the documented commands, the scaffolded
+  # runner, the candidate's chart and images, the kmoot built from kmoot, the documented commands, the scaffolded
   # crew. The images and the chart are the candidate's, so a Kubemoot change that breaks the install fails here.
   install:
     name: install

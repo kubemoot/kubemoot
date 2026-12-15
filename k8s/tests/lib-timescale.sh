@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The time scale of the test time gates: one resolver, one scaler. Sourced by lib.sh (so every
-# test script has it) and by test/e2e/kmctl-dogfood.sh; tested by timescale.test.sh. Needs
+# test script has it) and by test/e2e/kmoot-dogfood.sh; tested by timescale.test.sh. Needs
 # kubectl to read the scale and awk to scale; it needs nothing else, so it can be sourced alone.
 #
 # A test time gate is a wait that measures the crew or its models (a crew's answer, a model

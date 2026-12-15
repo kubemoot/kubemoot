@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Asks the repositories that build against Kubemoot's finals (the crews, kmctl and CrewForge)
+# Asks the repositories that build against Kubemoot's finals (the crews, kmoot and CrewForge)
 # for a new release candidate: a repository_dispatch event "kubemoot-published" carrying the
 # operator chart version just published. Publish Release runs this after its release job;
 # publishing those candidates stays a Publish Release run in each repository.
 #
-# Usage: dispatch-clients.sh [repo ...]   (default: crews kmctl vscode-crewforge)
+# Usage: dispatch-clients.sh [repo ...]   (default: crews kmoot vscode-crewforge)
 # Environment:
 #   DRY_RUN        "true" (default) dispatches nothing and prints what would be dispatched
 #   CHART_VERSION  the operator chart version just published
@@ -19,7 +19,7 @@ OWNER="${RELEASE_STATUS_OWNER:-kubemoot}"
 DRY_RUN="${DRY_RUN:-true}"
 EVENT_TYPE="kubemoot-published"
 repos=("$@")
-[ "${#repos[@]}" -gt 0 ] || repos=(crews kmctl vscode-crewforge)
+[ "${#repos[@]}" -gt 0 ] || repos=(crews kmoot vscode-crewforge)
 
 case "$DRY_RUN" in
   true|false) ;;

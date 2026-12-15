@@ -1,6 +1,6 @@
 # Tier 3 dogfood e2e - drives Kubemoot through kmoot against the LIVE cluster.
 # Manual only (workflow_dispatch): it needs the cluster + operator and runs the
-# real CLI. NOT on push/PR. Self-cleaning + idempotent (see test/e2e/kmctl-dogfood.sh).
+# real CLI. NOT on push/PR. Self-cleaning + idempotent (see test/e2e/kmoot-dogfood.sh).
 #
 # One-time setup:
 #   1. kubectl apply -f kubemoot/test/e2e/rbac.yaml
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download -R kubemoot/kmctl --pattern 'kubectl-kmoot_*_linux_amd64.tar.gz' --dir /tmp/k --clobber
+          gh release download -R kubemoot/kmoot --pattern 'kubectl-kmoot_*_linux_amd64.tar.gz' --dir /tmp/k --clobber
           tar -xzf /tmp/k/kubectl-kmoot_*_linux_amd64.tar.gz -C /tmp/k kubectl-kmoot
           sudo install -m 0755 /tmp/k/kubectl-kmoot /usr/local/bin/kubectl-kmoot
           kubectl kmoot version
@@ -65,4 +65,4 @@ jobs:
         env:
           E2E_CREW: ${{ inputs.e2e_crew }}
           E2E_CREW_NS: ${{ inputs.e2e_crew_ns }}
-        run: bash kubemoot/test/e2e/kmctl-dogfood.sh
+        run: bash kubemoot/test/e2e/kmoot-dogfood.sh

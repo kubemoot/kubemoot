@@ -2,7 +2,7 @@
 # The kmoot contract the quickstart scripts and workflow depend on: every flag they pass exists,
 # and `kubectl kmoot crew init` writes the files test-scaffolded-crew.sh applies. It changes no cluster,
 # so it runs in the `manifests` job of quickstart.yaml (on pull requests and pushes to main),
-# against the same kmoot Publish Release tests with (kmctl-ref.sh newest). A kmoot that renames or
+# against the same kmoot Publish Release tests with (kmoot-ref.sh newest). A kmoot that renames or
 # removes a flag fails here, and not at the release's dry run.
 #
 # Keep the lists below in step with the calls in quickstart.yaml, ask-crew.sh,
@@ -18,7 +18,7 @@ CONTRACT_MOOT=crew-contract
 failed=0
 work=""
 
-fail() { echo "kmctl-contract: $*" >&2; failed=1; }
+fail() { echo "kmoot-contract: $*" >&2; failed=1; }
 
 # need_flags COMMAND FLAG...: succeed when `kubectl-kmoot COMMAND --help` lists every FLAG, long or short.
 # The command "options" lists the flags every command takes and has no --help of its own.
@@ -67,12 +67,12 @@ check_scaffold() {
 }
 
 main() {
-  command -v "$KMOOT_BIN" >/dev/null 2>&1 || { echo "kmctl-contract: missing tool: $KMOOT_BIN" >&2; exit 2; }
+  command -v "$KMOOT_BIN" >/dev/null 2>&1 || { echo "kmoot-contract: missing tool: $KMOOT_BIN" >&2; exit 2; }
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   check_flags
   check_scaffold
-  [ "$failed" -eq 0 ] && echo "kmctl-contract: PASS"
+  [ "$failed" -eq 0 ] && echo "kmoot-contract: PASS"
   return "$failed"
 }
 

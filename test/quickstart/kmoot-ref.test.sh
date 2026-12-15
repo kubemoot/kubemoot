@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests for choose_ref and tag_names in kmctl-ref.sh.
-# Usage: bash test/quickstart/kmctl-ref.test.sh   (exit 0 = all passed)
+# Tests for choose_ref and tag_names in kmoot-ref.sh.
+# Usage: bash test/quickstart/kmoot-ref.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source-path=SCRIPTDIR source=kmctl-ref.sh
-source "$here/kmctl-ref.sh"
+# shellcheck source-path=SCRIPTDIR source=kmoot-ref.sh
+source "$here/kmoot-ref.sh"
 failures=0
 
 check() {

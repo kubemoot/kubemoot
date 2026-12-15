@@ -22,7 +22,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "${work}/bin"
 calls="${work}/calls"
-printf -- '- kmctl: released v0.18.0\n  - UNPUBLISHED BREAKING: feat!: rename @someone `code`\n' > "${work}/report.md"
+printf -- '- kmoot: released v0.18.0\n  - UNPUBLISHED BREAKING: feat!: rename @someone `code`\n' > "${work}/report.md"
 
 # Fake gh: `issue list` serves the numbers in `open` whose author matches --author, and only
 # when --label release-status is given (as the server would filter); `issue edit` and
@@ -70,7 +70,7 @@ check "the report sits inside a code fence" "2" "$(grep -c '^```$' "${work}/body
 printf -- '- x\n  - UNPUBLISHED BREAKING: ```\n@someone\n```\n' > "${work}/report.md"
 run 1 >/dev/null
 check "a fence inside the report is outlasted" "2" "$(grep -c '^````$' "${work}/body")"
-printf -- '- kmctl: released v0.18.0\n  - UNPUBLISHED BREAKING: feat!: rename @someone `code`\n' > "${work}/report.md"
+printf -- '- kmoot: released v0.18.0\n  - UNPUBLISHED BREAKING: feat!: rename @someone `code`\n' > "${work}/report.md"
 
 printf '7 app/github-actions\n' > "${work}/open"
 run 1 >/dev/null

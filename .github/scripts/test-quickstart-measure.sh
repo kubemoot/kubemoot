@@ -17,7 +17,7 @@ plan_with() {
   local o="$work/out"
   : > "$o"
   if (
-    unset REPEAT KMCTL_REF CANDIDATE_RUN CANDIDATE_TAG CHART_VERSION
+    unset REPEAT KMOOT_REF CANDIDATE_RUN CANDIDATE_TAG CHART_VERSION
     export GITHUB_OUTPUT="$o"
     for kv in "$@"; do export "${kv?}"; done
     plan
@@ -27,7 +27,7 @@ plan_with() {
 check "defaults: one copy, no scaffold, no measurement" \
   'matrix={"copy":[1]} repeat=1 candidate=false measure=false scaffold=false' "$(plan_with)"
 check "a published chart with a kmoot ref is a measurement with the check" \
-  'matrix={"copy":[1]} repeat=1 candidate=false measure=true scaffold=true' "$(plan_with KMCTL_REF=agent/variant)"
+  'matrix={"copy":[1]} repeat=1 candidate=false measure=true scaffold=true' "$(plan_with KMOOT_REF=agent/variant)"
 check "repeat makes copies and a measurement, with no scaffold check on a published chart" \
   'matrix={"copy":[1,2,3]} repeat=3 candidate=false measure=true scaffold=false' "$(plan_with REPEAT=3)"
 check "Publish Release's candidate is a gate: the check, no measurement" \
@@ -40,8 +40,8 @@ check "an empty repeat is 1" 'matrix={"copy":[1]} repeat=1 candidate=false measu
 for bad in 0 11 -1 2.5 abc; do
   check "repeat ${bad} is refused" invalid "$(plan_with "REPEAT=${bad}")"
 done
-check "a kmoot ref with a space is refused" invalid "$(plan_with "KMCTL_REF=a b")"
-check "a kmoot ref starting with a dash is refused" invalid "$(plan_with KMCTL_REF=--upload-pack=x)"
+check "a kmoot ref with a space is refused" invalid "$(plan_with "KMOOT_REF=a b")"
+check "a kmoot ref starting with a dash is refused" invalid "$(plan_with KMOOT_REF=--upload-pack=x)"
 check "a candidate run that is not a number is refused" invalid "$(plan_with CANDIDATE_RUN=abc)"
 check "a candidate run with a chart version is refused" invalid "$(plan_with CANDIDATE_RUN=1 CHART_VERSION=0.9.0)"
 
@@ -72,8 +72,8 @@ check "the reason is one line without tabs" "named 0 real pod(s) with a tab" "$(
 vd="$work/verdicts"; mkdir -p "$vd"
 printf '1\tPASS\t0.97.0\t\n' > "$vd/verdict-1.tsv"
 printf '2\tFAIL\t0.97.0\tnamed 0 real pod(s) by full name; invented 3\n' > "$vd/verdict-2.tsv"
-t() { (unset REPEAT KMCTL_REF CANDIDATE_RUN CANDIDATE_TAG CHART_VERSION; for kv in "$@"; do export "${kv?}"; done; tally "$vd"); }
-summary="$(t REPEAT=3 KMCTL_REF=agent/variant)"
+t() { (unset REPEAT KMOOT_REF CANDIDATE_RUN CANDIDATE_TAG CHART_VERSION; for kv in "$@"; do export "${kv?}"; done; tally "$vd"); }
+summary="$(t REPEAT=3 KMOOT_REF=agent/variant)"
 check "tally counts passes" "1" "$(grep -c '^| passes | 1 |$' <<<"$summary")"
 check "tally counts fails, a missing verdict included" "1" "$(grep -c '^| fails | 2 |$' <<<"$summary")"
 check "tally names the kmoot ref" "1" "$(grep -c '^| kmoot ref | agent/variant |$' <<<"$summary")"

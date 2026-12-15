@@ -23,7 +23,7 @@ limitations under the License.
 // virtual machine clock does when it resyncs, makes that happen in the middle of a test run.
 // Backdating the validity start removes the dependence on the clock agreeing to the second.
 //
-// This package exists twice: kubemoot operator/internal/envtestauth and kmctl internal/envtestauth.
+// This package exists twice: kubemoot operator/internal/envtestauth and kmoot internal/envtestauth.
 // The two copies stay identical apart from the license header, so change both together.
 package envtestauth
 

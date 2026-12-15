@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Tests for kmctl-contract.sh with a fake kmoot: the all-good case, a missing flag, a failing
+# Tests for kmoot-contract.sh with a fake kmoot: the all-good case, a missing flag, a failing
 # --help, a missing file, a wrong Moot name, a Moot without allowAnonymous, an access/rbac.yaml
 # naming another namespace, and a missing binary.
-# Usage: bash test/quickstart/kmctl-contract.test.sh   (exit 0 = all passed)
+# Usage: bash test/quickstart/kmoot-contract.test.sh   (exit 0 = all passed)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,7 +39,7 @@ chmod +x "$work/kubectl-kmoot"
 run_contract() {
   local name="$1" want_rc="$2" want_text="$3" out rc=0
   shift 3
-  out="$(env "$@" KMOOT_BIN="${KMOOT_UNDER_TEST:-$work/kubectl-kmoot}" bash "$here/kmctl-contract.sh" 2>&1)" || rc=$?
+  out="$(env "$@" KMOOT_BIN="${KMOOT_UNDER_TEST:-$work/kubectl-kmoot}" bash "$here/kmoot-contract.sh" 2>&1)" || rc=$?
   if [ "$rc" = "$want_rc" ] && grep -qF -- "$want_text" <<<"$out"; then
     echo "ok   $name"
   else
@@ -47,7 +47,7 @@ run_contract() {
   fi
 }
 
-run_contract "the contract holds" 0 "kmctl-contract: PASS" FAKE_X=1
+run_contract "the contract holds" 0 "kmoot-contract: PASS" FAKE_X=1
 run_contract "a removed flag fails" 1 "kubectl kmoot install has no flag --yes" FAKE_DROP_FLAG=--yes
 run_contract "a removed global flag fails" 1 "has no flag -n" FAKE_DROP_FLAG=--namespace
 run_contract "a failing --help fails" 1 "--help failed" FAKE_HELP_FAIL=1
