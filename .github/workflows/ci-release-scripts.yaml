@@ -105,7 +105,7 @@ jobs:
         with:
           version: 'v3.14.0'
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@df8fd44de5cc8147156705bee07a67a928b56512 # release-actions main (kubemoot/release-actions#46)
+        uses: kubemoot/release-actions/setup@5e9dcd5a5221d94fb6bd43ad3940ca40e5f88d14 # release-actions main (kubemoot/release-actions#48)
       # The stub MCP server test runs python3; pin it as the native check job does.
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
