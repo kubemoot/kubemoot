@@ -407,7 +407,7 @@ jobs:
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Set up the release helpers
-        uses: kubemoot/release-actions/setup@e5814374b8aafed1bced2af62b9a177b79e50c0b # release-actions main (kubemoot/release-actions#43)
+        uses: kubemoot/release-actions/setup@e82a9115cee3889a107d7987e19df99ab4717d01 # release-actions main (kubemoot/release-actions#45)
 
       - name: Install crane
         run: bash "${BUILD_IMAGE_DIR}/install-crane.sh"
