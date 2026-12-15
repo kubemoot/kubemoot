@@ -102,15 +102,14 @@ release() {
 # components_behind PINS: releases every component whose sources moved past its newest candidate,
 # counts them in behind, and fails the run when the rule cannot be decided.
 components_behind() {
-  local found rc=0 line
-  found=$(stale_pins HEAD "$1") || rc=$?
+  local found rc=0 kind line
+  found=$(stale_pin_records HEAD "$1") || rc=$?
   if [ "$rc" -ne 0 ]; then
-    say error "Candidates: undecidable" "$(tr '\n' ' ' <<<"$found")"
+    say error "Candidates: undecidable" "$(pin_records_text "$found" | tr '\n' ' ')"
     failed=1
   fi
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    case "$line" in *"touch its sources"*) ;; *) continue ;; esac
+  while IFS=$'\t' read -r kind line; do
+    [ "$kind" = stale ] || continue
     behind=$((behind + 1))
     release "$(component_workflow "${line%% *}")" "${line%% *}" -f force_release=true
   done <<<"$found"
