@@ -11,7 +11,6 @@ on:
       - '.github/scripts/paketo-build-args.sh'
       - '.github/scripts/arm64-prepare-lib.sh'
       - '.github/scripts/arm64-prepare-paketo.sh'
-      - '.github/scripts/dispatch-chart.sh'
       - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
