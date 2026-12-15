@@ -17,7 +17,7 @@ one.
 |------------|---------------|
 | [kubemoot](https://github.com/kubemoot/kubemoot) | The operator, agent runtime, dashboard, MCP components, and the component docs |
 | [crews](https://github.com/kubemoot/crews) | Packaged crews as Helm charts |
-| [kmoot](https://github.com/kubemoot/kmctl) | The command-line tool |
+| [kmoot](https://github.com/kubemoot/kmoot) | The command-line tool |
 | [vscode-crewforge](https://github.com/kubemoot/vscode-crewforge) | CrewForge for VS Code |
 | [kubemoot-docs](https://github.com/kubemoot/kubemoot-docs) | This site: the Hugo and Docsy shell and the cross-cutting chapters |
 

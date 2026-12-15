@@ -45,7 +45,7 @@ discoverability as the surface grows.
 ### Binary releases
 
 Install the latest release, with its checksum and signature checks, from the
-[kmoot README](https://github.com/kubemoot/kmctl#install). It covers Linux, macOS, and
+[kmoot README](https://github.com/kubemoot/kmoot#install). It covers Linux, macOS, and
 Windows on `amd64` and `arm64`; the commands live there so they are kept in one place.
 Then check the install with `kubectl kmoot version`.
 

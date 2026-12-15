@@ -1823,6 +1823,6 @@ stderr is a terminal, `NO_COLOR` is unset, and `TERM` is not `dumb`.
 ## Related pages
 
 - [kmoot - the CLI](../../ecosystem/kmoot/) - overview and role in the ecosystem
-- [kmoot User Guide](../../user-guides/kmoot/) - quickstart and shell completion; [install kmoot](https://github.com/kubemoot/kmctl#install) from the release
+- [kmoot User Guide](../../user-guides/kmoot/) - quickstart and shell completion; [install kmoot](https://github.com/kubemoot/kmoot#install) from the release
 - [Build a Crew](../../user-guides/build-a-crew/) - the resource-level workflow `kubectl kmoot` streamlines
 - [CrewForge](../../ecosystem/crewforge/) - the VS Code extension that runs `kubectl kmoot crew init --chart` for its Create Crew command
