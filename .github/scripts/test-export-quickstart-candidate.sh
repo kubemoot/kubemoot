@@ -155,6 +155,13 @@ check "the oci export pulls the whole index, with no platform" "0" "$(grep -c '^
 check "the oci export pulls each image from Harbor as an OCI layout" "1" "$(grep -c '^crane pull --insecure --format oci harbor.test/kubemoot/' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
 IMAGE_FORMAT=tarball run latest >/dev/null
 check "the tarball export still pulls the amd64 platform" "1" "$(grep -c '^crane pull --insecure --platform linux/amd64 harbor.test' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
+PLATFORM=linux/arm64 run latest >/dev/null
+check "the arm64 tarball export pulls the arm64 platform child" "1" "$(grep -c '^crane pull --insecure --platform linux/arm64 harbor.test' "$LOG" | awk '{print ($1 > 0) ? 1 : 0}')"
+check "the arm64 tarball export pulls no amd64 child" "0" "$(grep -c '^crane pull .*linux/amd64' "$LOG" | awk '{print $1}')"
+check "an unknown platform is refused" "1" "$(PLATFORM=linux/s390x run latest)"
+check "the refusal names the platforms" "1" "$(grep -c 'linux/amd64 or linux/arm64' "${root}/out")"
+check "the oci export keeps the whole index whatever the platform" "0" "$(PLATFORM=linux/arm64 IMAGE_FORMAT=oci run latest)"
+check "and pulls no platform" "0" "$(grep -c '^crane pull .*--platform' "$LOG" | awk '{print $1}')"
 check "an unknown format is refused" "1" "$(IMAGE_FORMAT=zip run latest)"
 check "the refusal names the formats" "1" "$(grep -c 'tarball or oci' "${root}/out")"
 

@@ -111,6 +111,11 @@ on:
         required: false
         default: ''
         type: string
+      runner:
+        description: 'The runner the install runs on: ubuntu-latest (default) or ubuntu-24.04-arm, the hosted arm64 runner, where kind nodes are arm64 Linux. The same job for both architectures; Publish Release calls it once per runner.'
+        required: false
+        default: ubuntu-latest
+        type: string
       rehearsal_artifact:
         description: 'Rehearse the released path on a candidate: the name of the workflow artifact that holds the candidate as OCI layouts, served at registry. With chart_version (the candidate X.Y.Z-rc.N).'
         required: false
@@ -179,7 +184,8 @@ env:
   # Names this call's artifacts: Publish Release calls this workflow twice in one run (the
   # candidate, then the published chart), and an artifact name may be used once per run.
   # A rehearsal's key says so: it shares a run with the candidate's call and runs the same version.
-  VERDICT_KEY: ${{ inputs.candidate_tag || (inputs.rehearsal_artifact != '' && format('rehearsal-{0}', inputs.chart_version)) || inputs.chart_version || 'dispatch' }}
+  # The arm64 call adds -arm64, so it shares a run with the amd64 call and runs the same version.
+  VERDICT_KEY: ${{ format('{0}{1}', inputs.candidate_tag || (inputs.rehearsal_artifact != '' && format('rehearsal-{0}', inputs.chart_version)) || inputs.chart_version || 'dispatch', inputs.runner == 'ubuntu-24.04-arm' && '-arm64' || '') }}
   QUICKSTART_REGISTRY: ${{ inputs.registry || 'ghcr.io/kubemoot' }}
   REHEARSAL: ${{ inputs.rehearsal_artifact != '' }}
 
@@ -292,6 +298,15 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
+      - name: Check the runner
+        env:
+          RUNNER: ${{ inputs.runner }}
+        run: |
+          case "${RUNNER}" in
+            '' | ubuntu-latest | ubuntu-24.04-arm) ;;
+            *) echo "::error::runner must be ubuntu-latest or ubuntu-24.04-arm, got: ${RUNNER}"; exit 1 ;;
+          esac
+
       - name: Plan the copies
         id: plan
         env:
@@ -307,7 +322,7 @@ jobs:
     name: ${{ needs.plan.outputs.measure == 'true' && format('quickstart {0}', matrix.copy) || 'quickstart' }}
     needs: plan
     if: github.event_name != 'pull_request' && github.event_name != 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
