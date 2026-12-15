@@ -9,7 +9,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.model.FeedbackEntry;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -91,7 +92,7 @@ class McpClientManagerReplyTypeTest {
         ServerRegistration server = register();
 
         assertConnectedWithTools(server);
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
         assertNull(reply.error());
         assertTrue(String.valueOf(reply.result()).contains("found it"), String.valueOf(reply.result()));
         assertTrue(sessionsSeen.stream().allMatch(String::isEmpty), "no session id is invented: " + sessionsSeen);
@@ -173,15 +174,18 @@ class McpClientManagerReplyTypeTest {
         assertEquals("search_content", manager.getToolsForServer(server.id()).get(0).name());
     }
 
-    private McpMessage call(ServerRegistration server) {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "search_content", "arguments", Map.of())))
+    private ToolReply call(ServerRegistration server) {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("search_content", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
     }
 
     private void receive(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         String session = exchange.getRequestHeaders().getFirst("Mcp-Session-Id");

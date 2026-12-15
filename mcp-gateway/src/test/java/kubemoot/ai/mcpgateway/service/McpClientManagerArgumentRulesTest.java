@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ToolOverride;
 import kubemoot.ai.mcpgateway.model.ToolOverride.ArgumentRule;
@@ -69,13 +70,10 @@ class McpClientManagerArgumentRulesTest {
     void aMatchingCallGetsTheMessageAsAToolErrorAndIsNotForwarded() {
         ServerRegistration server = registered(overrides("[<>]"));
 
-        McpMessage reply = call(server, Map.of(PARAM, "status.capacity.memory>4"));
+        ToolReply reply = call(server, Map.of(PARAM, "status.capacity.memory>4"));
 
-        assertEquals(42, reply.id());
-        Map<?, ?> result = (Map<?, ?>) reply.result();
-        assertEquals(Boolean.TRUE, result.get("isError"));
-        Map<?, ?> content = (Map<?, ?>) ((List<?>) result.get("content")).get(0);
-        assertEquals(MESSAGE, content.get("text"));
+        assertEquals(Boolean.TRUE, reply.result().isError());
+        assertEquals(MESSAGE, ((io.modelcontextprotocol.spec.McpSchema.TextContent) reply.result().content().get(0)).text());
         assertTrue(calls.isEmpty(), "the server must not see a refused call");
     }
 
@@ -106,11 +104,11 @@ class McpClientManagerArgumentRulesTest {
     void aBadPatternFailsClosedForItsParameterOnly() {
         ServerRegistration server = registered(overrides("("));
 
-        McpMessage refused = call(server, Map.of(PARAM, "((anything"));
-        McpMessage other = call(server, Map.of("limit", 3));
+        ToolReply refused = call(server, Map.of(PARAM, "((anything"));
+        ToolReply other = call(server, Map.of("limit", 3));
 
-        assertEquals(Boolean.TRUE, ((Map<?, ?>) refused.result()).get("isError"));
-        assertTrue(((Map<?, ?>) other.result()).get("isError") == null);
+        assertEquals(Boolean.TRUE, refused.result().isError());
+        assertTrue(!Boolean.TRUE.equals(other.result().isError()));
         assertEquals(1, calls.size(), "only the call without the broken parameter reached the server");
     }
 
@@ -154,14 +152,16 @@ class McpClientManagerArgumentRulesTest {
         return server;
     }
 
-    private McpMessage call(ServerRegistration server, Map<String, Object> arguments) {
-        McpMessage reply = manager.forwardRequest(server.id(), McpMessage.request(42, "tools/call",
-            Map.of("name", "resources_list", "arguments", arguments))).block(Duration.ofSeconds(30));
+    private ToolReply call(ServerRegistration server, Map<String, Object> arguments) {
+        ToolReply reply = manager.callTool(server.id(), ToolCall.of("resources_list", arguments, null)).block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
     }
 
     private void receive(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         if ("tools/call".equals(method)) {

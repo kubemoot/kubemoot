@@ -69,8 +69,8 @@ dependencies {
     // mcp-core with the Jackson 2 binding instead of the `mcp` bundle, which brings
     // Jackson 3 and a YAML stack: the agent keeps the one Jackson that Quarkus manages
     // and the native image carries no second JSON library.
-    implementation("io.modelcontextprotocol.sdk:mcp-core:2.2.0")
-    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.0")
+    implementation("io.modelcontextprotocol.sdk:mcp-core:2.2.1")
+    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1")
 
     // Placement: tickets, server selection and placement policies, shared with the placement
     // service. Its CDI beans are indexed through quarkus.index-dependency in application.properties.

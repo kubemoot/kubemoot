@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,8 +30,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -70,30 +71,29 @@ class McpClientManagerConcurrencyTest {
         arrivals.set(new CountDownLatch(6));
 
         // Six callers that all chose the same id, as a millisecond timestamp does.
-        List<McpMessage> replies = Flux.range(0, 6)
-            .flatMap(i -> manager.forwardRequest(serverId,
-                McpMessage.request(42L, "tools/call", Map.of("name", "echo", "arguments", Map.of("n", i)))))
+        List<ToolReply> replies = Flux.range(0, 6)
+            .flatMap(i -> manager.callTool(serverId,
+                ToolCall.of("echo", Map.of("n", i), null)))
             .collectList()
             .block(Duration.ofSeconds(10));
 
         assertNotNull(replies);
         assertEquals(6, replies.size());
         replies.forEach(reply -> {
-            assertEquals(42L, ((Number) reply.id()).longValue(), "the caller's id comes back");
             assertTrue(reply.error() == null, "no error: " + reply.error());
         });
         assertEquals(6, seenCallIds.size(), "each upstream call carried its own id");
-        assertFalse(seenCallIds.contains("42"), "the caller's id is not sent upstream");
     }
 
     @Test
     void aSingleCallGetsItsOwnIdBack() throws Exception {
         String serverId = register();
-        McpMessage reply = manager.forwardRequest(serverId,
-            McpMessage.request(7, "tools/call", Map.of("name", "echo", "arguments", Map.of())))
+        ToolReply reply = manager.callTool(serverId,
+            ToolCall.of("echo", Map.of(), null))
             .block(Duration.ofSeconds(5));
         assertNotNull(reply);
-        assertEquals(7, ((Number) reply.id()).intValue());
+        assertNull(reply.error(), "the call is answered");
+        assertEquals(1, seenCallIds.size(), "one upstream call, under an id of its own");
     }
 
     private String register() {
@@ -109,6 +109,9 @@ class McpClientManagerConcurrencyTest {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         JsonNode id = request.get("id");

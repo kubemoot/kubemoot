@@ -1,169 +1,270 @@
 package kubemoot.ai.mcpgateway.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import kubemoot.ai.mcpgateway.model.McpMessage;
-import kubemoot.ai.mcpgateway.service.ToolRouter;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.codec.ServerSentEvent;
-import reactor.core.publisher.Mono;
-import reactor.test.StepVerifier;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.spec.McpSchema;
+import kubemoot.ai.mcpgateway.mcpserver.McpEndpointFixture;
 
+import kubemoot.ai.mcpgateway.service.CallerScope;
+import kubemoot.ai.mcpgateway.service.McpClientManager;
+import kubemoot.ai.mcpgateway.service.ToolRouter;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
-/** The MCP endpoint's SSE session: its first event names the message endpoint, and replies are mirrored to it. */
+/**
+ * The MCP endpoint as a client of the official MCP SDK sees it, over both transports: Streamable
+ * HTTP, and SSE (whose first event names the message endpoint of the session). Who may reach it and
+ * whose each session is (the caller header, the operator's admin token) are the gateway's, kept in
+ * front of the SDK's transports.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class McpServerControllerTest {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String OPERATOR_TOKEN = "operator-secret";
+    private static final String CALLER_HEADER = McpEndpointFixture.CALLER_HEADER;
+    private static final String ONE = McpEndpointFixture.AGENT_ONE;
+    private static final String TWO = McpEndpointFixture.AGENT_TWO;
+    private static Path callers;
+    private static McpEndpointFixture.Backend backend;
 
-    private final ToolRouter router = mock(ToolRouter.class);
-    private final McpServerController controller = new McpServerController(router, MAPPER);
+    @Value("${local.server.port}")
+    private int port;
 
-    private static String sessionIdIn(ServerSentEvent<String> endpointEvent) throws Exception {
-        String endpoint = endpointEvent.data();
-        assertTrue(endpoint.startsWith("/mcp/messages?sessionId="), endpoint);
-        return endpoint.substring(endpoint.indexOf('=') + 1);
+    @Autowired
+    private McpClientManager manager;
+
+    @MockitoSpyBean
+    private ToolRouter router;
+
+    private final List<McpSyncClient> opened = new ArrayList<>();
+
+    static {
+        try {
+            callers = Files.createTempFile("callers", ".json");
+            Files.writeString(callers, McpEndpointFixture.LIST);
+            backend = new McpEndpointFixture.Backend();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
+
+    @AfterAll
+    static void stopBackend() throws IOException {
+        backend.stop();
+        Files.deleteIfExists(callers);
+    }
+
+    @DynamicPropertySource
+    static void scoped(DynamicPropertyRegistry registry) {
+        registry.add("mcp.gateway.callers.header", () -> CALLER_HEADER);
+        registry.add("mcp.gateway.callers.file", callers::toString);
+        registry.add("mcp.gateway.admin.token", () -> OPERATOR_TOKEN);
+    }
+
+    @BeforeEach
+    void register() {
+        manager.registerServer("wx", backend.url(), "http");
+        awaitTrue("the tools are on the endpoint", () -> {
+            try (McpSyncClient probe = McpEndpointFixture.streamable(port, ONE)) {
+                probe.initialize();
+                return probe.listTools().tools().size() == 2;
+            } catch (RuntimeException e) {
+                return false;
+            }
+        });
+        clearInvocations(router);
+        backend.called.clear();
+    }
+
+    @AfterEach
+    void close() {
+        opened.forEach(McpSyncClient::close);
+        opened.clear();
+    }
+
+    private McpSyncClient streamable(String subject) {
+        McpSyncClient client = McpEndpointFixture.streamable(port, subject);
+        opened.add(client);
+        return client;
+    }
+
+    private McpSyncClient sse(String subject) {
+        McpSyncClient client = McpEndpointFixture.sse(port, subject);
+        opened.add(client);
+        return client;
+    }
+
+    private HttpResponse<String> post(String path, String subject, String bearer, String session, String body)
+            throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+            .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
+            .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.ofString(body));
+        if (subject != null) {
+            request.header(CALLER_HEADER, subject);
+        }
+        if (bearer != null) {
+            request.header("Authorization", "Bearer " + bearer);
+        }
+        if (session != null) {
+            request.header("Mcp-Session-Id", session);
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static final String INITIALIZE = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+        + "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}";
 
     @Test
     void theFirstEventNamesTheMessageEndpointForThatSession() throws Exception {
-        var first = controller.connectSse().next().block();
-        assertEquals("endpoint", first.event());
-        assertTrue(sessionIdIn(first).length() > 10);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+        HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
+            .send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
+            assertEquals(200, stream.statusCode());
+            assertEquals("event:endpoint", reader.readLine().replace(" ", ""));
+            String data = reader.readLine();
+            assertTrue(data.replace("data:", "").trim().startsWith("/mcp/messages?sessionId="), data);
+        }
     }
 
     @Test
-    void aReplyIsAlsoSentOnTheOpenSession() throws Exception {
-        McpMessage request = McpMessage.request(1, "tools/list", Map.of());
-        McpMessage reply = McpMessage.response(1, Map.of("tools", java.util.List.of()));
-        when(router.handleRequest(eq(request), any())).thenReturn(Mono.just(reply));
+    void aReplyIsAlsoSentOnTheOpenSession() {
+        McpSyncClient client = sse(ONE);
+        client.initialize();
 
-        var events = controller.connectSse().replay().autoConnect();
-        String session = sessionIdIn(events.blockFirst());
+        List<McpSchema.Tool> tools = client.listTools().tools();
 
-        assertEquals(reply, controller.handleMessage(session, request).block());
-
-        var second = events.skip(1).blockFirst();
-        assertEquals("message", second.event());
-        assertEquals(MAPPER.writeValueAsString(reply), second.data());
+        assertEquals(List.of("forecast", "radar"), tools.stream().map(McpSchema.Tool::name).sorted().toList(),
+            "the reply to the message came back on the session's stream");
     }
 
     @Test
-    void aReplyWithoutASessionOrForAnotherSessionIsReturnedAndNotStreamedToAnOpenOne() {
-        McpMessage request = McpMessage.request(2, "initialize", Map.of());
-        McpMessage reply = McpMessage.response(2, Map.of());
-        when(router.handleRequest(eq(request), any())).thenReturn(Mono.just(reply));
+    void aReplyWithoutASessionOrForAnotherSessionIsReturnedAndNotStreamedToAnOpenOne() throws Exception {
+        McpSyncClient open = sse(ONE);
+        open.initialize();
 
-        StepVerifier.create(controller.connectSse())
-            .expectNextMatches(event -> "endpoint".equals(event.event()))
-            .then(() -> {
-                assertEquals(reply, controller.handleMessage(null, request).block());
-                assertEquals(reply, controller.handleMessage("no-such-session", request).block());
-            })
-            .expectNoEvent(Duration.ofMillis(200))
-            .thenCancel()
-            .verify();
-    }
+        assertEquals(400, post("/mcp/messages", ONE, null, null, INITIALIZE).statusCode());
+        assertEquals(404, post("/mcp/messages?sessionId=no-such-session", ONE, null, null, INITIALIZE).statusCode());
 
-    private McpServerController scopedController(java.nio.file.Path list) {
-        return scopedController(list, "");
-    }
-
-    private McpServerController scopedController(java.nio.file.Path list, String operatorToken) {
-        var props = new kubemoot.ai.mcpgateway.config.McpGatewayProperties();
-        props.getCallers().setHeader("x-kubemoot-caller");
-        props.getCallers().setFile(list.toString());
-        return new McpServerController(router, MAPPER, new kubemoot.ai.mcpgateway.service.CallerScopes(props, MAPPER, operatorToken));
-    }
-
-    private static final String LIST = "{\"callers\":{\"system:serviceaccount:crew-a:agent-one\":"
-        + "[{\"server\":\"wx\",\"tool\":\"forecast\"}]}}";
-
-    private java.util.concurrent.atomic.AtomicReference<kubemoot.ai.mcpgateway.service.CallerScope> seen(
-            McpServerController controller, org.springframework.http.HttpHeaders headers) {
-        var scope = new java.util.concurrent.atomic.AtomicReference<kubemoot.ai.mcpgateway.service.CallerScope>();
-        McpMessage request = McpMessage.request(5, "tools/call", Map.of());
-        when(router.handleRequest(eq(request), any())).thenAnswer(call -> {
-            scope.set(call.getArgument(1));
-            return Mono.just(McpMessage.response(5, Map.of()));
-        });
-        controller.handleMessage(null, headers, request).block();
-        return scope;
+        assertEquals(2, open.listTools().tools().size(), "the open session is unharmed");
     }
 
     @Test
-    void theCallerHeaderNamesTheScopeWhenOneIsConfigured(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        java.nio.file.Path list = dir.resolve("callers.json");
-        java.nio.file.Files.writeString(list, LIST);
-        var headers = new org.springframework.http.HttpHeaders();
-        headers.add("x-kubemoot-caller", "system:serviceaccount:crew-a:agent-one");
-        var scope = seen(scopedController(list), headers).get();
-        assertTrue(scope.allows("wx", "forecast"));
-        assertFalse(scope.allows("wx", "radar"));
+    void theCallerHeaderNamesTheScopeWhenOneIsConfigured() {
+        McpSyncClient client = streamable(ONE);
+        client.initialize();
+        client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
+
+        var scope = ArgumentCaptor.forClass(CallerScope.class);
+        verify(router).callTool(any(), scope.capture());
+        assertTrue(scope.getValue().allows("wx", "forecast"));
+        assertFalse(scope.getValue().allows("wx", "radar"));
+        assertEquals(List.of("forecast"), backend.called);
     }
 
     @Test
-    void aMessageWithNoCallerHeaderIsRefusedWhenOneIsConfigured(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        java.nio.file.Path list = dir.resolve("callers.json");
-        java.nio.file.Files.writeString(list, LIST);
-        var controller = scopedController(list);
-        var none = new org.springframework.http.HttpHeaders();
-        var message = McpMessage.request(5, "tools/call", Map.of());
-        assertStatus(401, () -> controller.handleMessage(null, none, message).block());
-        assertStatus(401, () -> controller.connectSse(none).blockFirst());
-        org.mockito.Mockito.verifyNoInteractions(router);
+    void aMessageWithNoCallerHeaderIsRefusedWhenOneIsConfigured() throws Exception {
+        assertEquals(401, post("/mcp", null, null, null, INITIALIZE).statusCode());
+        assertEquals(401, post("/mcp/messages?sessionId=x", null, null, null, INITIALIZE).statusCode());
+        HttpRequest open = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Accept", "text/event-stream").GET().build();
+        assertEquals(401, HttpClient.newHttpClient().send(open, HttpResponse.BodyHandlers.discarding()).statusCode());
+        assertThrows(RuntimeException.class, () -> streamable(null).initialize());
+        verify(router, never()).callTool(any(), any());
     }
 
     @Test
-    void theOperatorsAdminTokenIsAdmittedWithNoCallerHeader(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        java.nio.file.Path list = dir.resolve("callers.json");
-        java.nio.file.Files.writeString(list, LIST);
-        var headers = new org.springframework.http.HttpHeaders();
-        headers.setBearerAuth("operator-secret");
-        var scope = seen(scopedController(list, "operator-secret"), headers).get();
-        assertTrue(scope.isUnrestricted());
-        var wrong = new org.springframework.http.HttpHeaders();
-        wrong.setBearerAuth("another");
-        assertStatus(401, () -> seen(scopedController(list, "operator-secret"), wrong));
+    void theOperatorsAdminTokenIsAdmittedWithNoCallerHeader() throws Exception {
+        assertEquals(200, post("/mcp", null, OPERATOR_TOKEN, null, INITIALIZE).statusCode());
+        assertEquals(401, post("/mcp", null, "another", null, INITIALIZE).statusCode());
     }
 
     @Test
-    void aSessionIsBoundToTheCallerThatOpenedIt(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        java.nio.file.Path list = dir.resolve("callers.json");
-        java.nio.file.Files.writeString(list, LIST);
-        var controller = scopedController(list);
-        var opener = new org.springframework.http.HttpHeaders();
-        opener.add("x-kubemoot-caller", "system:serviceaccount:crew-a:agent-one");
-        var other = new org.springframework.http.HttpHeaders();
-        other.add("x-kubemoot-caller", "system:serviceaccount:crew-a:agent-two");
-        var events = controller.connectSse(opener).replay().autoConnect();
-        String endpoint = events.blockFirst().data();
-        String session = endpoint.substring(endpoint.indexOf("sessionId=") + "sessionId=".length());
-        McpMessage request = McpMessage.request(5, "tools/list", Map.of());
-        when(router.handleRequest(eq(request), any())).thenReturn(Mono.just(McpMessage.response(5, Map.of())));
+    void aSessionIsBoundToTheCallerThatOpenedIt() throws Exception {
+        HttpResponse<String> opener = post("/mcp", ONE, null, null, INITIALIZE);
+        assertEquals(200, opener.statusCode());
+        String session = opener.headers().firstValue("Mcp-Session-Id").orElseThrow();
+        String list = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}";
 
-        assertStatus(403, () -> controller.handleMessage(session, other, request).block());
-        assertEquals(McpMessage.response(5, Map.of()), controller.handleMessage(session, opener, request).block());
-    }
-
-    private static void assertStatus(int status, org.junit.jupiter.api.function.Executable action) {
-        var e = org.junit.jupiter.api.Assertions.assertThrows(
-            org.springframework.web.server.ResponseStatusException.class, action);
-        assertEquals(status, e.getStatusCode().value());
+        assertEquals(403, post("/mcp", TWO, null, session, list).statusCode(), "another caller is refused");
+        assertEquals(200, post("/mcp", ONE, null, session, list).statusCode(), "the opener is served");
     }
 
     @Test
-    void theCallerHeaderIsIgnoredWhenNoneIsConfigured() {
-        var headers = new org.springframework.http.HttpHeaders();
-        headers.add("x-kubemoot-caller", "system:serviceaccount:crew-a:someone");
-        assertTrue(seen(controller, headers).get().isUnrestricted(), "a client's header must not narrow or widen anything");
+    void anSseSessionIsBoundToTheCallerThatOpenedIt() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+        HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
+            .send(request, HttpResponse.BodyHandlers.ofInputStream());
+        try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
+            reader.readLine();
+            String endpoint = reader.readLine().replace("data:", "").trim();
+            String list = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}";
+
+            assertEquals(403, post(endpoint, TWO, null, null, INITIALIZE).statusCode(), "another caller is refused");
+            assertEquals(200, post(endpoint, ONE, null, null, INITIALIZE).statusCode(), "the opener is served");
+            assertEquals(403, post(endpoint, TWO, null, null, list).statusCode(), "still refused once initialized");
+        }
+    }
+
+    @Test
+    void aToolCallOverStreamableHttpAndOverSseReachesTheBackend() {
+        McpSyncClient viaHttp = streamable(ONE);
+        viaHttp.initialize();
+        McpSyncClient viaSse = sse(ONE);
+        viaSse.initialize();
+
+        var overHttp = viaHttp.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
+        var overSse = viaSse.callTool(new McpSchema.CallToolRequest("radar", Map.of()));
+
+        assertEquals("wx:forecast", ((McpSchema.TextContent) overHttp.content().get(0)).text());
+        assertEquals("wx:radar", ((McpSchema.TextContent) overSse.content().get(0)).text());
+    }
+
+    private static void awaitTrue(String what, BooleanSupplier condition) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (!condition.getAsBoolean()) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("timed out waiting for: " + what);
+            }
+            try {
+                Thread.sleep(Duration.ofMillis(100));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("interrupted waiting for: " + what, e);
+            }
+        }
     }
 }

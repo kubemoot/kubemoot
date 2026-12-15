@@ -1,6 +1,7 @@
 package kubemoot.ai.mcpgateway.controller;
 
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import io.modelcontextprotocol.spec.McpSchema;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -16,6 +17,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ToolControllerTest {
 
+    private static McpSchema.CallToolResult withContent(McpSchema.Content... parts) {
+        return new McpSchema.CallToolResult(List.of(parts), null, null, null);
+    }
+
+    private static McpSchema.TextContent text(String value) {
+        return new McpSchema.TextContent(value);
+    }
+
     @Test
     void nullResultReturnsEmptyString() {
         assertEquals("", ToolController.extractContent(null));
@@ -23,79 +32,71 @@ class ToolControllerTest {
 
     @Test
     void singleTextItemIsExtracted() {
-        Object result = Map.of("content", List.of(Map.of("type", "text", "text", "hello")));
-        assertEquals("hello", ToolController.extractContent(result));
+        assertEquals("hello", ToolController.extractContent(withContent(text("hello"))));
     }
 
     @Test
     void multipleTextItemsAreJoinedByNewline() {
-        Object result = Map.of("content", List.of(
-            Map.of("text", "line1"),
-            Map.of("text", "line2")
-        ));
-        assertEquals("line1\nline2", ToolController.extractContent(result));
+        assertEquals("line1\nline2", ToolController.extractContent(withContent(text("line1"), text("line2"))));
     }
 
     @Test
     void itemsWithoutTextAreSkipped() {
-        java.util.List<Object> items = new java.util.ArrayList<>();
-        items.add(Map.of("type", "image"));
-        items.add(Map.of("text", "kept"));
-        items.add("not-a-map");
-        Object result = Map.of("content", items);
-        assertEquals("kept", ToolController.extractContent(result));
+        var image = new McpSchema.ImageContent(null, "AAAA", "image/png", null);
+        assertEquals("kept", ToolController.extractContent(withContent(image, text("kept"))));
     }
 
     @Test
     void allItemsWithoutTextYieldEmptyString() {
-        Object result = Map.of("content", List.of(Map.of("type", "image")));
-        assertEquals("", ToolController.extractContent(result));
+        var image = new McpSchema.ImageContent(null, "AAAA", "image/png", null);
+        assertEquals("", ToolController.extractContent(withContent(image)));
     }
 
     @Test
     void mapWithoutListContentFallsBackToToString() {
-        Map<String, Object> result = Map.of("content", "plain-string");
-        assertEquals(result.toString(), ToolController.extractContent(result));
+        Map<String, Object> structured = Map.of("content", "plain-string");
+        var result = new McpSchema.CallToolResult(List.of(), null, structured, null);
+        assertEquals(structured.toString(), ToolController.extractContent(result));
     }
 
     @Test
     void nonMapResultFallsBackToToString() {
-        assertEquals("42", ToolController.extractContent(42));
+        assertEquals("42", ToolController.extractContent(new McpSchema.CallToolResult(List.of(), null, 42, null)));
     }
 
-    private static Map<String, Object> result(String text, Object isError) {
-        Map<String, Object> r = new java.util.HashMap<>();
-        r.put("content", List.of(Map.of("type", "text", "text", text)));
-        if (isError != null) {
-            r.put("isError", isError);
-        }
-        return r;
+    private static ToolReply result(String text, Boolean isError) {
+        return ToolReply.of(new McpSchema.CallToolResult(List.of(text(text)), isError, null, null));
     }
 
     @Test
     void upstreamIsErrorTruePassesThrough() {
-        var out = ToolController.toToolCallResponse(McpMessage.response(1, result("Input validation error: n_items", true)));
+        var out = ToolController.toToolCallResponse(result("Input validation error: n_items", true));
         assertTrue(out.isError());
         assertEquals("Input validation error: n_items", out.content());
     }
 
     @Test
     void jsonRpcErrorIsAnErrorWithTheUpstreamMessage() {
-        var out = ToolController.toToolCallResponse(McpMessage.error(1, -32602, "Invalid params"));
+        var out = ToolController.toToolCallResponse(ToolReply.failed(-32602, "Invalid params"));
         assertTrue(out.isError());
         assertEquals("Invalid params", out.content());
     }
 
     @Test
     void normalResultIsNotAnError() {
-        assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, result("ok", null))).isError());
-        assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, result("ok", false))).isError());
+        assertFalse(ToolController.toToolCallResponse(result("ok", null)).isError());
+        assertFalse(ToolController.toToolCallResponse(result("ok", false)).isError());
     }
 
     @Test
-    void nonBooleanIsErrorIsNotTreatedAsAnError() {
-        assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, result("ok", "true"))).isError());
-        assertFalse(ToolController.toToolCallResponse(McpMessage.response(1, "plain")).isError());
+    void nonBooleanIsErrorIsNotTreatedAsAnError() throws Exception {
+        // A flag the server left null is no error; the SDK decodes the reply, so a malformed flag is the SDK's to reject.
+        var decoded = io.modelcontextprotocol.json.McpJsonDefaults.getMapper().readValue(
+            "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"isError\":null}",
+            McpSchema.CallToolResult.class);
+        assertFalse(ToolController.toToolCallResponse(ToolReply.of(decoded)).isError());
+        assertFalse(ToolController.toToolCallResponse(ToolReply.of(
+            new McpSchema.CallToolResult(List.of(text("plain")), null, null, null))).isError());
     }
 
     @Test

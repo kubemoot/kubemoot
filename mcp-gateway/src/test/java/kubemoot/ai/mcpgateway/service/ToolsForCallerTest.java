@@ -183,6 +183,9 @@ class ToolsForCallerTest {
             reply(exchange, 200, "{}");
             return;
         }
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         if (perPerson && auth.contains("BOB")) {
             reply(exchange, 403, "{\"message\":\"no\"}");

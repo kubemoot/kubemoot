@@ -10,7 +10,9 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import io.modelcontextprotocol.spec.McpSchema;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
@@ -176,11 +178,11 @@ public class ToolController {
      */
     private Mono<ToolCallResponse> forwardToolCall(String serverId, String serverName, String toolName,
                                                    Map<String, Object> arguments, Map<String, Object> meta) {
-        McpMessage mcpRequest = McpMessage.toolsCall(System.currentTimeMillis(), toolName, arguments, meta);
+        ToolCall call = ToolCall.of(toolName, arguments, meta);
         long started = System.nanoTime();
 
-        // The ids come from _meta only; toolsCall drops them from what is forwarded.
-        return clientManager.forwardRequest(serverId, mcpRequest, CallerIdentity.from(meta))
+        // The ids come from _meta only; the call drops them from what is forwarded.
+        return clientManager.callTool(serverId, call, CallerIdentity.from(meta))
             .map(ToolController::toToolCallResponse)
             .onErrorResume(e -> {
                 log.error("Tool call failed: {}", LogContent.reason(e));
@@ -220,19 +222,31 @@ public class ToolController {
     /**
      * Map a backend MCP response into a ToolCallResponse, surfacing any error.
      */
-    static ToolCallResponse toToolCallResponse(McpMessage response) {
-        if (response.error() != null) {
-            return new ToolCallResponse(true, response.error().message());
+    static ToolCallResponse toToolCallResponse(ToolReply reply) {
+        if (reply.isFailure()) {
+            return new ToolCallResponse(true, reply.error().message());
         }
-
-        // Extract content from MCP response; the upstream isError flag passes through
-        String content = extractContent(response.result());
-        return new ToolCallResponse(upstreamIsError(response.result()), content);
+        // The upstream isError flag passes through
+        McpSchema.CallToolResult result = reply.result();
+        return new ToolCallResponse(Boolean.TRUE.equals(result.isError()), extractContent(result));
     }
 
-    /** True only when the upstream result carries {@code isError: true}. */
-    private static boolean upstreamIsError(Object result) {
-        return result instanceof Map<?, ?> resultMap && Boolean.TRUE.equals(resultMap.get("isError"));
+    /**
+     * The text of a tool result: its text content parts joined by newlines, or, for a result that
+     * carries only structured content, that content as text.
+     */
+    static String extractContent(McpSchema.CallToolResult result) {
+        if (result == null) {
+            return "";
+        }
+        if (result.content() != null && !result.content().isEmpty()) {
+            return result.content().stream()
+                .filter(McpSchema.TextContent.class::isInstance)
+                .map(part -> ((McpSchema.TextContent) part).text())
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.joining("\n"));
+        }
+        return result.structuredContent() == null ? "" : result.structuredContent().toString();
     }
 
     /**

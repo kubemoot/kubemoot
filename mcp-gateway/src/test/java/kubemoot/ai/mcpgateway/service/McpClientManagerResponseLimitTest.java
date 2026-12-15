@@ -6,7 +6,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpConfig;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -105,7 +106,7 @@ class McpClientManagerResponseLimitTest {
         start(false);
         callBodyBytes = LIMIT - 1;
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNull(reply.error(), String.valueOf(reply.error()));
     }
@@ -115,7 +116,7 @@ class McpClientManagerResponseLimitTest {
         start(false);
         callBodyBytes = LIMIT;
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNull(reply.error(), String.valueOf(reply.error()));
     }
@@ -125,7 +126,7 @@ class McpClientManagerResponseLimitTest {
         start(false);
         callBodyBytes = LIMIT + 1;
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNotNull(reply.error());
         String message = String.valueOf(reply.error());
@@ -140,7 +141,7 @@ class McpClientManagerResponseLimitTest {
         start(true);
         callBodyBytes = LIMIT * 3;
 
-        McpMessage reply = call();
+        ToolReply reply = call();
 
         assertNotNull(reply.error());
         String message = String.valueOf(reply.error());
@@ -179,19 +180,22 @@ class McpClientManagerResponseLimitTest {
         backend.start();
     }
 
-    private McpMessage call() {
+    private ToolReply call() {
         ServerRegistration server = manager.registerServer(SERVER,
             "http://127.0.0.1:" + backend.getAddress().getPort() + "/mcp", "http");
         awaitTrue("connected", () -> manager.getServer(server.id()).status() == ServerStatus.CONNECTED
             && !manager.getToolsForServer(server.id()).isEmpty());
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "big", "arguments", Map.of())))
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("big", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
     }
 
     private void receive(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         JsonNode id = request.get("id");

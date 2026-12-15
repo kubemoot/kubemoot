@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.controller.ToolController;
 import kubemoot.ai.mcpgateway.controller.ToolController.ToolCallRequest;
-import kubemoot.ai.mcpgateway.model.McpMessage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,11 +111,7 @@ class ToolScopingTest {
 
     @Test
     void theMcpEndpointPrefixesOnlyTheNamesTwoServersShare() {
-        @SuppressWarnings("unchecked")
-        var result = (Map<String, Object>) router.handleRequest(McpMessage.request(1, "tools/list", Map.of()))
-            .block(WAIT).result();
-        @SuppressWarnings("unchecked")
-        var names = ((List<Map<String, Object>>) result.get("tools")).stream().map(t -> (String) t.get("name")).toList();
+        var names = router.listTools().stream().map(t -> t.name()).toList();
 
         assertTrue(names.containsAll(List.of(SHARED + "__" + SEARCH, PERSON + "__" + SEARCH, "shared_only",
             "person_only")), names.toString());
@@ -125,20 +120,21 @@ class ToolScopingTest {
 
     @Test
     void thePrefixIsRemovedBeforeTheCallReachesTheServer() {
-        var reply = router.handleRequest(McpMessage.request(2, "tools/call",
-            Map.of("name", PERSON + "__" + SEARCH, "arguments", Map.of()))).block(WAIT);
+        var reply = router.callTool(new io.modelcontextprotocol.spec.McpSchema.CallToolRequest(
+            PERSON + "__" + SEARCH, Map.of(), null), CallerScope.unrestricted()).block(WAIT);
 
-        assertEquals(null, reply.error());
+        assertTrue(reply != null && !Boolean.TRUE.equals(reply.isError()));
         assertEquals(List.of(SEARCH), person.called, "the server was called by its own tool name");
         assertTrue(shared.called.isEmpty());
     }
 
     @Test
     void theMcpEndpointRefusesABareNameTwoServersOffer() {
-        var reply = router.handleRequest(McpMessage.request(3, "tools/call",
-            Map.of("name", SEARCH, "arguments", Map.of()))).block(WAIT);
+        var failure = org.junit.jupiter.api.Assertions.assertThrows(io.modelcontextprotocol.spec.McpError.class,
+            () -> router.callTool(new io.modelcontextprotocol.spec.McpSchema.CallToolRequest(SEARCH, Map.of(), null),
+                CallerScope.unrestricted()).block(WAIT));
 
-        assertEquals(-32602, reply.error().code());
+        assertEquals(-32602, failure.getJsonRpcError().code());
         assertTrue(shared.called.isEmpty() && person.called.isEmpty());
     }
 
@@ -180,6 +176,9 @@ class ToolScopingTest {
         }
 
         private void receive(HttpExchange exchange) throws IOException {
+            if (FakeMcp.answeredNonPost(exchange)) {
+                return;
+            }
             JsonNode request = mapper.readTree(exchange.getRequestBody());
             JsonNode id = request.get("id");
             if (id == null || id.isNull()) {

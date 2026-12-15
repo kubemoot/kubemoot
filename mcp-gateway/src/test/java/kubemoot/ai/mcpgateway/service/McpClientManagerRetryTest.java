@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
@@ -70,7 +71,7 @@ class McpClientManagerRetryTest {
         awaitTrue("the first connect fails", () -> manager.getServer(server.id()).status() == ServerStatus.ERROR);
         backend = startBackend(port);
 
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNull(reply.error(), "the request connects first and is answered");
         awaitTrue("the tools are listed", () -> names(manager.getToolsForServer(server.id())).equals(TOOLS));
@@ -82,7 +83,7 @@ class McpClientManagerRetryTest {
         ServerRegistration server = manager.registerServer(SERVER, url, "http");
         awaitTrue("the first connect fails", () -> manager.getServer(server.id()).status() == ServerStatus.ERROR);
 
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNotNull(reply.error(), "the caller gets an error");
         assertEquals(ServerStatus.ERROR, manager.getServer(server.id()).status());
@@ -100,7 +101,7 @@ class McpClientManagerRetryTest {
         assertEquals(ServerStatus.ERROR, manager.getServer(server.id()).status());
 
         backend = startBackend(port);
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNull(reply.error());
         awaitTrue("connected again", () -> manager.getServer(server.id()).status() == ServerStatus.CONNECTED);
@@ -127,9 +128,8 @@ class McpClientManagerRetryTest {
         backend = startBackend(port);
         int before = initializes.get();
 
-        List<McpMessage> replies = Flux.range(0, 5)
-            .flatMap(i -> manager.forwardRequest(server.id(), McpMessage.request(10 + i, "tools/call",
-                Map.of("name", "pods_list", "arguments", Map.of()))))
+        List<ToolReply> replies = Flux.range(0, 5)
+            .flatMap(i -> manager.callTool(server.id(), ToolCall.of("pods_list", Map.of(), null)))
             .collectList()
             .block(Duration.ofSeconds(30));
 
@@ -139,9 +139,9 @@ class McpClientManagerRetryTest {
         assertEquals(1, initializes.get() - before, "one connect served all of them");
     }
 
-    private McpMessage call(ServerRegistration server) {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "pods_list", "arguments", Map.of())))
+    private ToolReply call(ServerRegistration server) {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("pods_list", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
@@ -156,6 +156,9 @@ class McpClientManagerRetryTest {
     }
 
     private void receive(HttpExchange exchange) throws IOException {
+        if (FakeMcp.answeredNonPost(exchange)) {
+            return;
+        }
         JsonNode request = mapper.readTree(exchange.getRequestBody());
         String method = request.path("method").asText();
         JsonNode id = request.get("id");

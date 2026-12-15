@@ -1,6 +1,6 @@
 package kubemoot.ai.mcpgateway.service;
 
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import org.junit.jupiter.api.Test;
 
@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -17,10 +17,8 @@ class ToolRouterListMetaTest {
 
     private final McpClientManager manager = mock(McpClientManager.class);
 
-    @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> listed(MetaToolsService meta) {
-        var reply = new ToolRouter(manager, meta).handleRequest(McpMessage.request(1, "tools/list", Map.of())).block();
-        return (List<Map<String, Object>>) ((Map<String, Object>) reply.result()).get("tools");
+    private List<McpSchema.Tool> listed(MetaToolsService meta) {
+        return new ToolRouter(manager, meta).listTools();
     }
 
     private static ToolInfo tool(String server, String name, Map<String, Object> annotations) {
@@ -31,12 +29,12 @@ class ToolRouterListMetaTest {
     void eachToolNamesItsServerAndItsOwnNameEvenWhenListedUnderAPrefixedName() {
         when(manager.getAllTools()).thenReturn(List.of(tool("a", "echo", null), tool("b", "echo", null), tool("b", "ping", null)));
         var tools = listed(null);
-        assertEquals("a__echo", tools.get(0).get("name"));
-        assertEquals(Map.of("kubemoot.ai/server", "a", "kubemoot.ai/tool", "echo"), tools.get(0).get("_meta"));
-        assertEquals("b__echo", tools.get(1).get("name"));
-        assertEquals("echo", ((Map<?, ?>) tools.get(1).get("_meta")).get("kubemoot.ai/tool"));
-        assertEquals("ping", tools.get(2).get("name"));
-        assertEquals("b", ((Map<?, ?>) tools.get(2).get("_meta")).get("kubemoot.ai/server"));
+        assertEquals("a__echo", tools.get(0).name());
+        assertEquals(Map.of("kubemoot.ai/server", "a", "kubemoot.ai/tool", "echo"), tools.get(0).meta());
+        assertEquals("b__echo", tools.get(1).name());
+        assertEquals("echo", tools.get(1).meta().get("kubemoot.ai/tool"));
+        assertEquals("ping", tools.get(2).name());
+        assertEquals("b", tools.get(2).meta().get("kubemoot.ai/server"));
     }
 
     @Test
@@ -44,8 +42,8 @@ class ToolRouterListMetaTest {
         var annotated = tool("a", "read", Map.of("readOnlyHint", true)).asPerPerson();
         when(manager.getAllTools()).thenReturn(List.of(annotated));
         var entry = listed(null).get(0);
-        assertEquals(Map.of("readOnlyHint", true), entry.get("annotations"));
-        assertEquals(true, ((Map<?, ?>) entry.get("_meta")).get("kubemoot.ai/perPerson"));
+        assertEquals(Map.of("readOnlyHint", true), Map.of("readOnlyHint", entry.annotations().readOnlyHint()));
+        assertEquals(true, entry.meta().get("kubemoot.ai/perPerson"));
     }
 
     @Test
@@ -54,7 +52,7 @@ class ToolRouterListMetaTest {
         var meta = mock(MetaToolsService.class);
         when(meta.getMetaTools()).thenReturn(List.of(new ToolInfo("search_tools", "s", Map.of(), "_meta", "_meta")));
         var tools = listed(meta);
-        assertEquals("search_tools", tools.get(0).get("name"));
-        assertFalse(tools.get(0).containsKey("_meta"));
+        assertEquals("search_tools", tools.get(0).name());
+        assertNull(tools.get(0).meta());
     }
 }

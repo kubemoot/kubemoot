@@ -19,20 +19,20 @@ class McpMessageToolsCallTest {
     @Test
     void validRequesterKeysAreForwarded() {
         Map<String, Object> meta = Map.of("timeZone", "America/Los_Angeles", "requestDate", "2026-10-24");
-        var message = McpMessage.toolsCall(7, "find_released", ARGS, meta);
-        assertEquals("tools/call", message.method());
-        assertEquals(meta, message.params().get("_meta"));
-        assertEquals(ARGS, message.params().get("arguments"));
+        var call = ToolCall.of("find_released", ARGS, meta);
+        assertEquals("find_released", call.name());
+        assertEquals(meta, call.metaOrNull());
+        assertEquals(ARGS, call.arguments());
     }
 
     @Test
     void noMetaMeansNoMetaKey() {
-        assertFalse(McpMessage.toolsCall(7, "find_released", ARGS, null).params().containsKey("_meta"));
+        assertFalse((ToolCall.of("find_released", ARGS, null).metaOrNull() != null));
     }
 
     @Test
     void emptyMetaMeansNoMetaKey() {
-        assertFalse(McpMessage.toolsCall(7, "find_released", ARGS, Map.of()).params().containsKey("_meta"));
+        assertFalse((ToolCall.of("find_released", ARGS, Map.of()).metaOrNull() != null));
     }
 
     @Test
@@ -49,9 +49,7 @@ class McpMessageToolsCallTest {
     }
 
     private static Map<String, Object> forwarded(Map<String, Object> meta) {
-        @SuppressWarnings("unchecked")
-        var sent = (Map<String, Object>) McpMessage.toolsCall(1, "t", ARGS, meta).params().get("_meta");
-        return sent;
+        return ToolCall.of("t", ARGS, meta).metaOrNull();
     }
 
     @Test
@@ -65,7 +63,7 @@ class McpMessageToolsCallTest {
 
     @Test
     void onlyForgedKeysMeansNoMetaKey() {
-        assertFalse(McpMessage.toolsCall(1, "t", ARGS, Map.of("authorization", "x")).params().containsKey("_meta"));
+        assertFalse((ToolCall.of("t", ARGS, Map.of("authorization", "x")).metaOrNull() != null));
     }
 
     @Test
@@ -76,22 +74,22 @@ class McpMessageToolsCallTest {
 
     @Test
     void fiveDigitYearIsRejected() {
-        assertNull(McpMessage.toolsCall(1, "t", ARGS,
-                Map.of("localDateTime", "+12345-01-01T00:00:00", "requestDate", "12345-01-01")).params().get("_meta"));
+        assertNull(ToolCall.of("t", ARGS,
+                Map.of("localDateTime", "+12345-01-01T00:00:00", "requestDate", "12345-01-01")).metaOrNull());
     }
 
     @Test
     void overLongValuesAreRejected() {
         var longZone = "America/" + "x".repeat(100);
         var longLocal = "2026-10-24T09:00:00." + "1".repeat(40);
-        assertNull(McpMessage.toolsCall(1, "t", ARGS,
-                Map.of("timeZone", longZone, "localDateTime", longLocal)).params().get("_meta"));
+        assertNull(ToolCall.of("t", ARGS,
+                Map.of("timeZone", longZone, "localDateTime", longLocal)).metaOrNull());
     }
 
     @Test
     void nonMapOrNonStringValuesAreDropped() {
-        assertNull(McpMessage.toolsCall(1, "t", ARGS, "not a map").params().get("_meta"));
-        assertNull(McpMessage.toolsCall(1, "t", ARGS, Map.of("timeZone", 5)).params().get("_meta"));
+        assertNull(ToolCall.of("t", ARGS, "not a map").metaOrNull());
+        assertNull(ToolCall.of("t", ARGS, Map.of("timeZone", 5)).metaOrNull());
     }
 
     private static final String PREFIX = "crew-homelab-pilot/homelab-pilot/0071d018-24cb-4532-a560-fc12a788e654/";
@@ -105,9 +103,9 @@ class McpMessageToolsCallTest {
     void malformedWorkspacePrefixIsDropped() {
         for (String bad : new String[] {"", "ns/crew/thread", "ns/crew/", "ns/crew/thread/extra/", "ns/../thread/",
                 "ns/./thread/", "ns/crew/*/", "ns/crew/thr ead/", "/crew/thread/", "ns/crew/" + "x".repeat(600) + "/"}) {
-            assertNull(McpMessage.toolsCall(1, "t", ARGS, Map.of("workspacePrefix", bad)).params().get("_meta"),
+            assertNull(ToolCall.of("t", ARGS, Map.of("workspacePrefix", bad)).metaOrNull(),
                     "prefix [" + bad + "] must be dropped");
         }
-        assertNull(McpMessage.toolsCall(1, "t", ARGS, Map.of("workspacePrefix", 7)).params().get("_meta"));
+        assertNull(ToolCall.of("t", ARGS, Map.of("workspacePrefix", 7)).metaOrNull());
     }
 }

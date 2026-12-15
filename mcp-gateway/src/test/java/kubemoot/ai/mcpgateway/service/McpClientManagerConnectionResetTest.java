@@ -4,7 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kubemoot.ai.mcpgateway.config.McpConfig;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
-import kubemoot.ai.mcpgateway.model.McpMessage;
+import kubemoot.ai.mcpgateway.model.ToolCall;
+import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ServerRegistration.ServerStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -103,7 +104,7 @@ class McpClientManagerConnectionResetTest {
 
         awaitTrue("the pool closed its idle connection", () -> !sockets.isEmpty()
             && sockets.stream().allMatch(Socket::isClosed));
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNull(reply.error(), String.valueOf(reply.error()));
         assertTrue(connectionsAccepted.get() > afterConnect,
@@ -156,8 +157,9 @@ class McpClientManagerConnectionResetTest {
 
         awaitTrue("connected with tools", () -> manager.getServer(server.id()).status() == ServerStatus.CONNECTED
             && !manager.getToolsForServer(server.id()).isEmpty());
+        // The SDK owns the handshake: a reset on its last step starts the handshake once more, no further.
+        assertEquals(2, requests("initialize"), "the handshake is started over once");
         assertEquals(2, requests("notifications/initialized"));
-        assertEquals(1, requests("initialize"), "the handshake is not started over");
     }
 
     @Test
@@ -168,7 +170,7 @@ class McpClientManagerConnectionResetTest {
             && !manager.getToolsForServer(server.id()).isEmpty());
         dropsLeft.put("tools/call", new AtomicInteger(1));
 
-        McpMessage reply = call(server);
+        ToolReply reply = call(server);
 
         assertNotNull(reply.error(), "the reset is reported to the caller");
         assertEquals(1, requests("tools/call"), "a call that may have run is never sent twice");
@@ -232,9 +234,9 @@ class McpClientManagerConnectionResetTest {
         return manager.registerServer(SERVER, "http://127.0.0.1:" + backend.getLocalPort() + "/mcp", "http");
     }
 
-    private McpMessage call(ServerRegistration server) {
-        McpMessage reply = manager.forwardRequest(server.id(),
-                McpMessage.request(7, "tools/call", Map.of("name", "search_content", "arguments", Map.of())))
+    private ToolReply call(ServerRegistration server) {
+        ToolReply reply = manager.callTool(server.id(),
+                ToolCall.of("search_content", Map.of(), null))
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
