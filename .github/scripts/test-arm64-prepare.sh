@@ -70,6 +70,7 @@ printf '#!/usr/bin/env bash\necho staged > "$1/dot.txt"\n' > .github/scripts/sta
 check "paketo: a stage script under .github runs" 0 "$(runs arm64-prepare-paketo.sh --context ctx --builder b --run-image r --license MIT --artifact a --stage .github/scripts/stage.sh)"
 check "paketo: ... and its files are staged" yes "$([ -f "${APP_DIR}/dot.txt" ] && echo yes || echo no)"
 check "paketo: a stage script above the checkout is refused" 1 "$(runs arm64-prepare-paketo.sh --context ctx --builder b --run-image r --license MIT --artifact a --stage .github/../../stage.sh)"
+check "paketo: ... by the guard on .., not as a missing file" 1 "$(grep -c 'leaves the checkout' "${work}/out")"
 check "paketo: a bad buildpack id is refused" 1 "$(runs arm64-prepare-paketo.sh --context ctx --builder b --run-image r --license MIT --buildpacks 'a b')"
 
 # ---- jar
