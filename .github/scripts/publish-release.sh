@@ -26,8 +26,12 @@
 #   4. Signing: every image the release ships and the chart are signed by digest in
 #      the release registry with cosign, keyless, under the workflow's GitHub OIDC
 #      identity, unless already signed by it (rl_sign_artifact of release-lib.sh).
-#      The references go to ${OUT_DIR}/subjects.tsv and the `subjects` output, which
-#      the workflow's attest job records SLSA build provenance for. A signing failure
+#      The signing is recursive: an image is a multi-arch index, and the index and every
+#      platform manifest it lists carry a signature. A candidate that is not an index of
+#      linux/amd64 and linux/arm64 is refused before anything is copied, unless
+#      check-multiarch.exceptions lists the image. The index and each platform manifest
+#      go to ${OUT_DIR}/subjects.tsv and the `subjects` output, which
+#      the workflow's attest job records SLSA build provenance for, one attestation each. A signing failure
 #      stops the run before any tag, so no GitHub Release is written.
 #   3b. The kubemoot-vllm chart (vllm/charts/kubemoot-vllm) releases beside it (a chart-only
 #      change waits for the next operator candidate to ship with) when it has a
@@ -190,13 +194,57 @@ is_earlier_release() {
   ! is_candidate_mode && rl_tag_exists "$(component_tag_prefix "$1")${2}"
 }
 
+# is_multiarch_excepted NAME: check-multiarch.exceptions lists the image, an image no quickstart
+# crew runs whose arm64 build is impossible (never a quickstart component, see check-multiarch.sh).
+is_multiarch_excepted() {
+  grep -qE "^${1}[|]" "${here}/check-multiarch.exceptions"
+}
+
+# index_children NAME DIGEST: the digests of the platform manifests of the candidate NAME@DIGEST
+# in Harbor, one per line. Refuses a candidate that is not an index listing both linux/amd64 and
+# linux/arm64, unless the image is an exception: a release never publishes an image that drops a
+# platform. An excepted single-platform image has no children.
+index_children() {
+  local name="$1" digest="$2" manifest platforms want
+  manifest=$(crane manifest --insecure "${REGISTRY}/kubemoot/${name}@${digest}") \
+    || die "cannot read the manifest of ${REGISTRY}/kubemoot/${name}@${digest} in Harbor"
+  platforms=$(jq -r '[.manifests[]? | "\(.platform.os)/\(.platform.architecture)"] | sort | join(" ")' <<<"$manifest") \
+    || die "the manifest of ${name}@${digest} is not JSON"
+  for want in linux/amd64 linux/arm64; do
+    case " ${platforms} " in
+      *" ${want} "*) ;;
+      *) is_multiarch_excepted "$name" && return 0
+         die "${name}@${digest} lists [${platforms}] and no ${want}: a release publishes both platforms, or the image is an exception in check-multiarch.exceptions" ;;
+    esac
+  done
+  rl_index_children <<<"$manifest"
+}
+
+# record_index_children NAME DIGEST CHILDREN: record each platform manifest of a signed index for
+# its own attestation (the recursive signing of rl_sign_artifact signed them). A dry run lists them.
+record_index_children() {
+  local name="$1" digest="$2" child
+  shift 2
+  for child in "$@"; do
+    if rl_is_dry; then
+      echo "sign ${RELEASE_REGISTRY}/${name}@${child} (dry run: child of ${digest}, signed with its index)"
+    else
+      rl_sign_record "${RELEASE_REGISTRY}/${name}" "$child"
+    fi
+  done
+}
+
 # publish_image NAME RC: copy the candidate by digest to its target version (the final, or
-# in candidate mode its own candidate version) in the release registry and in Harbor.
+# in candidate mode its own candidate version) in the release registry and in Harbor. The
+# candidate is a multi-arch index: it is signed recursively, and the index and each platform
+# manifest are recorded for attestation.
 publish_image() {
-  local name="$1" rc="$2" target digest published harbor earlier=""
+  local name="$1" rc="$2" target digest published harbor earlier="" was_signed=no children=() child_lines
   target=$(target_version "$rc")
   digest=$(crane digest --insecure "${REGISTRY}/kubemoot/${name}:${rc}") \
     || die "${REGISTRY}/kubemoot/${name}:${rc} not found in Harbor"
+  child_lines=$(index_children "$name" "$digest") || die "${name}@${digest} is not publishable as a multi-arch image"
+  [ -z "$child_lines" ] || mapfile -t children <<<"$child_lines"
   published=$(crane digest "${RELEASE_REGISTRY}/${name}:${target}" 2>/dev/null || true)
   if [ -n "$published" ] && [ "$published" != "$digest" ]; then
     die "${RELEASE_REGISTRY}/${name}:${target} exists with digest ${published}, not the candidate's ${digest}"
@@ -214,7 +262,11 @@ publish_image() {
   fi
   # An image an earlier release published is signed if it is not yet, and attested only then.
   ! is_earlier_release "$name" "$target" || earlier=earlier
+  rl_is_dry || ! rl_signed "${RELEASE_REGISTRY}/${name}@${digest}" || was_signed=yes
   rl_sign_artifact "${RELEASE_REGISTRY}/${name}" "$digest" $earlier
+  if [ -z "$earlier" ] || [ "$was_signed" = no ]; then
+    record_index_children "$name" "$digest" ${children[@]+"${children[@]}"}
+  fi
 }
 
 # tag_final PREFIX RC: tag the candidate's commit with the final version.
