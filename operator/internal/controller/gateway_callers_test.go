@@ -224,7 +224,7 @@ func TestTheInputNamesTheBackendTheToolsAndTheMetaTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if in.Backend.Host != authzGateway+"."+authzNS+".svc.cluster.local" || in.Backend.Port != 8080 || in.Backend.Transport != gateway.TransportSSE {
+	if in.Backend.Host != authzGateway+"."+authzNS+".svc.cluster.local" || in.Backend.Port != 8080 || in.Backend.Transport != gateway.TransportStreamableHTTP {
 		t.Errorf("backend = %+v", in.Backend)
 	}
 	if !slices.Equal(in.Servers[0].Tools, []string{toolEcho, toolSum}) {
