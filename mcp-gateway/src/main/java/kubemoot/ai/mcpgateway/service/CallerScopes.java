@@ -43,7 +43,12 @@ public class CallerScopes {
 
     private static final Logger log = LoggerFactory.getLogger(CallerScopes.class);
 
-    private static final String OPERATOR = "operator";
+    /**
+     * The subject of the operator, recognised by the admin token. It starts with a NUL, which no HTTP
+     * header value can carry, so no caller can send it in the caller header and be taken for the operator.
+     */
+    public static final String OPERATOR_SUBJECT = "\u0000operator";
+
     private static final String BEARER = "bearer ";
 
     private final String header;
@@ -87,17 +92,18 @@ public class CallerScopes {
     /**
      * Who is calling. Without callers the request is let through unrestricted. With callers, a
      * request that presents the gateway's admin token is the operator and is unrestricted; any
-     * other must carry the caller header, and one that does not is refused (empty).
+     * other must carry the caller header, and one that does not is refused (empty), as is one
+     * whose header claims the operator's subject.
      */
     public Optional<Caller> admit(HttpHeaders headers) {
         if (!scoped()) {
             return Optional.of(new Caller("", CallerScope.unrestricted()));
         }
         if (isOperator(headers)) {
-            return Optional.of(new Caller(OPERATOR, CallerScope.unrestricted()));
+            return Optional.of(new Caller(OPERATOR_SUBJECT, CallerScope.unrestricted()));
         }
         String subject = headers.getFirst(header);
-        if (subject == null || subject.isBlank()) {
+        if (subject == null || subject.isBlank() || OPERATOR_SUBJECT.equals(subject)) {
             return Optional.empty();
         }
         return Optional.of(new Caller(subject, forSubject(subject)));
