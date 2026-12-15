@@ -15,7 +15,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 adl_dir="${1:-${here}/adl}"
 root="${2:-$(cd "${here}/.." && pwd)}"
 arch="${3:-$(cd "${adl_dir}/.." && pwd)}"
-known_repos="kmctl crews kubemoot-docs vscode-crewforge release-actions"
+known_repos="kmoot crews kubemoot-docs vscode-crewforge release-actions"
 # Stages a runtime rule runs in, after a deploy, never on a pull request.
 known_stages="integration-test"
 id_re='[a-z0-9]+(-[a-z0-9]+)*'

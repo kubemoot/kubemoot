@@ -46,7 +46,7 @@ NEVER [uninstall-leaves-no-finalizer/embeddingmodel-leaves-store] the EmbeddingM
 DEFINE COMPONENT quickstart-models-survive-restart
 DESCRIPTION The quickstart's CPU model server keeps its models on a volume that outlives the pod, so a restart of the pod, the operator or the node never downloads gigabytes again
 PATHS quickstart/ollama.yaml
-# The volume is a claim on the cluster's default StorageClass, which kmctl install checks before it applies the manifest.
+# The volume is a claim on the cluster's default StorageClass, which kmoot install checks before it applies the manifest.
 # A claim that can be held by one pod needs the old pod gone before the new one starts, hence Recreate.
 NEVER [quickstart-models-survive-restart] quickstart/ollama.yaml keeps the model server's models anywhere a restart loses them
 NEVER [quickstart-models-survive-restart/no-claim] the manifest holds no PersistentVolumeClaim named ollama-models, or the volume mounted at /root/.ollama is not backed by it

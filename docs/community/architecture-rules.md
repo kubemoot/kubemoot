@@ -21,7 +21,7 @@ published prompt and committed, so the result is the same on every run.
 | `memory-ompi-import` | OMPI memory import exists in the operator route and in the dashboard, and passes the spec compliance tests | route and files present, compliance tests run |
 | `memory-erasure-survives-import` | Every erasure path of the Moot store writes a content-free forgotten record (a keyed hash of the scope and identifier, and the time) on both backends, a write or import of such a fact is refused as forgotten, and the operator's import asks the store first | source checks on both backends and the import, the record's shape, and the forgotten-record tests run |
 | `memory-dashboard-operator-routes` | The URLs the dashboard builds for the memory export and import match a route in the operator's route table, with the same method and path segments | compares the dashboard's built URLs with the operator's route patterns |
-| `memory-kmctl-commands` | kmoot keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear | checked in the kmctl repository |
+| `memory-kmctl-commands` | kmoot keeps its memory commands: export (crew, Moot, person), import, add, edit, delete and clear | checked in the kmoot repository |
 | `memory-store-api-only` | Memory is reached only through the Moot store's API: no component outside the store imports a store backend or names a memory bucket | source scan, with the operator packages that make the assets as the stated exception |
 | `fitness-never-erases-crew-memory` | Fitness code erases only a trial's own memory scope, never a crew's or the Moot's: the fitness controllers and the runner name no crew, Moot or person scope, and reach erasure through `MemoryPurger`, whose one erasing method is `EraseTrial` | source scan of the fitness code, and the `MemoryPurger` interface read |
 | `fitness-fixtures-stay-in-the-sandbox` | A fitness scenario's setup builds its situation only in the sandbox namespace the operator makes for the trial: the fixture allowlist holds no cluster-scoped or access-granting kind, one writer applies fixtures, forces the sandbox namespace and refuses finalizers and owner references, and the sandbox is deleted only after its trial labels are checked | source scan of the setup files and the allowlist read |
@@ -155,7 +155,7 @@ fix for a caught regression includes its rule, so the same mistake fails the bui
    and never pin a function body or a pattern in the prompt or the rule.
 4. A rule that can only be proved on a deployed cluster carries a `RUNS IN integration-test` line, a
    function marked `# Tier: runtime`, and a healthy recording under `architecture/healthy/<id>/`.
-5. A rule whose check belongs to another repository, such as kmctl, carries a `CHECKED IN <repo>` line
+5. A rule whose check belongs to another repository, such as kmoot, carries a `CHECKED IN <repo>` line
    under it and is traced there.
 
 Removing a rule is also a decision: the pull request deletes the rule, its function and its fixtures
