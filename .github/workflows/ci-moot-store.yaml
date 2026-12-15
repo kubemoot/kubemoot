@@ -63,6 +63,10 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-go-binary-image.yaml
+    secrets: inherit
     with:
       name: moot-store
       binary: moot-store
+      module: moot-store
+      package: .
+      version-var: github.com/kubemoot/kubemoot/moot-store/internal/version.Version

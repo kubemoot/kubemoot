@@ -47,6 +47,7 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-dockerfile-image.yaml
+    secrets: inherit
     with:
       name: query-service
       context: query-service

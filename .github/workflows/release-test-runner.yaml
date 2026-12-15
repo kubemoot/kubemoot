@@ -33,6 +33,7 @@ jobs:
   # A dispatch on another branch builds only :branch-<sha>; the release job runs on main.
   build-image:
     uses: ./.github/workflows/build-dockerfile-image.yaml
+    secrets: inherit
     with:
       name: test-runner
       context: k8s/tests

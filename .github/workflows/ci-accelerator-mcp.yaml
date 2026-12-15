@@ -68,6 +68,10 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-go-binary-image.yaml
+    secrets: inherit
     with:
       name: accelerator-mcp
       binary: accelerator-mcp
+      module: accelerator-mcp
+      package: ./cmd/accelerator-mcp/
+      version-var: main.Version

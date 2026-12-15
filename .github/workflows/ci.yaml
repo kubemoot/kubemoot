@@ -92,6 +92,9 @@ jobs:
     needs: test
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/build-go-binary-image.yaml
+    secrets: inherit
     with:
       name: kubemoot-operator
       binary: manager
+      module: operator
+      package: ./cmd/
