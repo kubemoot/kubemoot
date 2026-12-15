@@ -597,7 +597,8 @@ jobs:
       - name: Checkout the staged commit with its tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          # No ref: the default is github.sha, the commit plan resolved; naming a dispatch-chosen ref here is
+          # what CodeQL flags as cache poisoning.
           fetch-depth: 0
           persist-credentials: false
 
