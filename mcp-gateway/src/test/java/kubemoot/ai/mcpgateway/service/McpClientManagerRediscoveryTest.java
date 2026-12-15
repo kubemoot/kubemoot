@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
+import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.model.ToolCall;
 import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
@@ -35,6 +36,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -66,6 +68,9 @@ class McpClientManagerRediscoveryTest {
     private final AtomicInteger toolListings = new AtomicInteger();
     private final AtomicReference<String> httpSession = new AtomicReference<>("http-1");
     private final AtomicBoolean holdStreams = new AtomicBoolean();
+    /** While set, a tools/list reply is held after its list was read, until the latch opens. */
+    private final AtomicReference<CountDownLatch> listingGate = new AtomicReference<>();
+    private final CountDownLatch listingHeld = new CountDownLatch(1);
     private final McpGatewayProperties properties = new McpGatewayProperties();
     private HttpServer backend;
     private McpClientManager manager;
@@ -152,6 +157,64 @@ class McpClientManagerRediscoveryTest {
 
         awaitTools(server.id(), HELM_TOOLS);
         assertEquals(connectsBefore, sseConnects.get(), "re-listed on the open session");
+    }
+
+    @Test
+    void anAnnouncedListReplacesTheCachedToolsAndTellsTheListeners() {
+        ServerRegistration server = registerAndAwait(CORE_TOOLS);
+        AtomicInteger told = new AtomicInteger();
+        manager.onToolsChanged(told::incrementAndGet);
+
+        manager.onToolsListChanged(server.id(), List.of(announced("pods_list", "changed text"), announced("helm_list", "new")));
+
+        assertEquals(List.of("pods_list", "helm_list"), names(manager.getToolsForServer(server.id())),
+            "a tool the announcement left out is dropped, a new one is added");
+        assertEquals("changed text", tool(server.id(), "pods_list").description());
+        assertTrue(told.get() >= 1, "the endpoint is told to sync");
+    }
+
+    @Test
+    void anAnnouncementForAServerThatIsGoneChangesNothing() {
+        ServerRegistration server = registerAndAwait(CORE_TOOLS);
+        manager.unregisterServer(server.id());
+
+        manager.onToolsListChanged(server.id(), List.of(announced("helm_list", "new")));
+
+        assertTrue(manager.getToolsForServer(server.id()).isEmpty());
+    }
+
+    @Test
+    void aReListStillInFlightCannotOverwriteTheListTheServerAnnouncedAfterIt() throws InterruptedException {
+        ServerRegistration server = registerAndAwait(CORE_TOOLS);
+        listingGate.set(new CountDownLatch(1));
+
+        manager.refreshTools(server.id());
+        assertTrue(listingHeld.await(20, TimeUnit.SECONDS), "the older listing is in flight");
+        manager.onToolsListChanged(server.id(), List.of(announced("helm_list", "announced")));
+        listingGate.get().countDown();
+        // The older reply and then this call's reply travel the one stream in order: once the call
+        // is answered, the older reply has been taken or ignored.
+        ToolReply reply = manager.callTool(server.id(), ToolCall.of("pods_list", Map.of(), null))
+            .block(Duration.ofSeconds(15));
+
+        assertNotNull(reply);
+        assertEquals(List.of("helm_list"), names(manager.getToolsForServer(server.id())),
+            "the newer announced list stays");
+    }
+
+    @Test
+    void theEndOfTheSseStreamMarksTheServerDisconnectedAndKeepsItsTools() {
+        ServerRegistration server = registerAndAwait(CORE_TOOLS);
+
+        endAllStreams();
+
+        awaitTrue("the server is DISCONNECTED",
+            () -> manager.getServer(server.id()).status() == ServerStatus.DISCONNECTED);
+        assertEquals(CORE_TOOLS, names(manager.getToolsForServer(server.id())), "its tools are kept until the re-list");
+    }
+
+    private static McpSchema.Tool announced(String name, String description) {
+        return McpSchema.Tool.builder().name(name).description(description).inputSchema(Map.of()).build();
     }
 
     @Test
@@ -508,13 +571,28 @@ class McpClientManagerRediscoveryTest {
                 "serverInfo", Map.of("name", SERVER, "version", "1"));
             case "tools/list" -> {
                 toolListings.incrementAndGet();
-                yield Map.of("tools", toolNames.get().stream()
+                List<String> listed = toolNames.get();
+                holdListing();
+                yield Map.of("tools", listed.stream()
                     .map(n -> Map.of("name", n, "description", n, "inputSchema", Map.of("type", "object", "properties",
                         Map.of("namespace", Map.of("type", "string", "description", "upstream namespace")))))
                     .toList());
             }
             default -> Map.of("content", List.of(Map.of("type", "text", "text", "ok")));
         };
+    }
+
+    private void holdListing() {
+        CountDownLatch gate = listingGate.get();
+        if (gate == null) {
+            return;
+        }
+        listingHeld.countDown();
+        try {
+            gate.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** One open SSE response; writes are serialized, close ends the response. */
