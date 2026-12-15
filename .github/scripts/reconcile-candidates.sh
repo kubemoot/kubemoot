@@ -38,15 +38,10 @@ set -euo pipefail
 repo="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY must name the repository}}"
 here="$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=/dev/null
-source "${here}/chart-image-pairing.sh"
-# shellcheck source=/dev/null
-source "${here}/chart-sources.sh"
+source "${here}/candidate-state.sh"
 # shellcheck source=/dev/null
 source "${here}/run-state.sh"
 
-CHART_PREFIX="operator-chart-v"
-CHART_WORKFLOW="release-chart.yaml"
-OPERATOR_VALUES="operator/chart/kubemoot-operator/values.yaml"
 failed=0
 behind=0 # how many components components_behind found behind main
 
@@ -54,26 +49,6 @@ behind=0 # how many components components_behind found behind main
 say() {
   echo "::${1} title=${2}::${3}"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "- **${2}**: ${3}" >> "$GITHUB_STEP_SUMMARY"
-}
-
-# newest_candidate PREFIX: the version of the newest PREFIXX.Y.Z-rc.N tag reachable from HEAD, nothing when none.
-newest_candidate() {
-  git tag --merged HEAD --list "${1}[0-9]*-rc.*" | sed "s#^${1}##" \
-    | { grep -E '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' || true; } | sort -V | tail -n 1
-}
-
-# components: every component the chart pins a candidate of, one per line.
-components() {
-  { echo kubemoot-operator; echo dashboard; stamped_images "$OPERATOR_VALUES"; } | awk '!seen[$0]++'
-}
-
-# pins: "NAME VERSION" for each component's newest candidate; a component with no candidate has no line.
-pins() {
-  local name version
-  while read -r name; do
-    version=$(newest_candidate "$(component_tag_prefix "$name")")
-    [ -z "$version" ] || echo "${name} ${version}"
-  done < <(components)
 }
 
 # dispatch WORKFLOW [ARG...]: starts WORKFLOW on main; false when GitHub refuses.
@@ -122,20 +97,6 @@ release() {
         failed=1
       fi ;;
   esac
-}
-
-# chart_is_behind PINS: true when the newest chart candidate recorded other chart sources, install
-# test or pinned versions than main has. No candidate at all is behind.
-chart_is_behind() {
-  local latest recorded wanted line
-  latest=$(newest_candidate "$CHART_PREFIX")
-  [ -n "$latest" ] || return 0
-  recorded=$(git tag -l --format='%(contents:body)' "${CHART_PREFIX}${latest}")
-  wanted=$(chart_source_manifest HEAD)
-  while IFS= read -r line; do
-    [ -z "$line" ] || grep -qxF -- "$line" <<<"$recorded" || return 0
-  done <<<"$wanted"$'\n'"$1"
-  return 1
 }
 
 # components_behind PINS: releases every component whose sources moved past its newest candidate,
