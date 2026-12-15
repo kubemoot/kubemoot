@@ -6,11 +6,17 @@
 #     operator package the module imports, directly or not (go list -deps), and the
 #     operator's go.mod and go.sum, whose dependencies the module builds with;
 #   - a Gradle build that includes another (includeBuild("../NAME")): NAME's sources;
-#   - every .github/scripts/ file the release workflow, or a local reusable workflow it
-#     calls (uses: ./.github/workflows/X.yaml, recursively), names in its text (run: lines and
-#     with: inputs such as prepare: or arm64_stage:), and every script such a script sources.
+#   - every .github/scripts/ file the release workflow names in its text (run: lines and with:
+#     inputs such as prepare: or arm64_stage:), or that a local unit it calls names. The units
+#     followed, recursively and cycle-safe, are `uses: ./.github/workflows/X.yaml` (reusable
+#     workflows) and `uses: ./.github/actions/X` (composite actions, read from action.yml or
+#     action.yaml), with or without a "- " prefix, quotes or a trailing comment. A `uses: ...@ref`
+#     call belongs to another repository and is not followed. A script's whole text is scanned
+#     for further scripts it names (source, bash "$here/x.sh", a default path), recursively.
 #     An expression (${{ inputs.x }}) names no file and is skipped; the caller's own literal
-#     value is in the caller's text, which is scanned too.
+#     value is in the caller's text, which is scanned too. A script in non_shaping_scripts is
+#     not reported and not followed: a script only it reaches is not required, one the
+#     shaping chain also reaches still is.
 # The filter is the workflow's on.push.paths, read the way chart-image-pairing.sh reads it.
 # It does not flag a filter that is broader than needed; it fails on one that is too narrow.
 #
@@ -31,7 +37,12 @@ non_shaping_scripts="golangci-lint.sh  lint only, and it runs on every pull requ
 dispatch-chart.sh  tells the chart release to run; the chart's own filter covers its build
 report-held-chart.sh  makes a held chart candidate visible, builds nothing
 wait-for-operator-chart.sh  waits for Flux to apply a chart, publishes nothing
-run-state.sh  decides whether to start a release workflow, builds nothing"
+run-state.sh  decides whether to start a release workflow, builds nothing
+check-native-boot.sh  boots the built native image to check it, builds nothing
+run-native-check.sh  runs that boot check, builds nothing
+native-check-scope.sh  decides whether the boot check runs, builds nothing
+stub-mcp-server.py  stub server the boot check talks to, builds nothing
+test-check-native-boot.sh  test of the boot check, builds nothing"
 
 # non_shaping SCRIPT: true when the repository-relative SCRIPT is in the list above.
 non_shaping() {
@@ -94,21 +105,41 @@ uncommented() {
   grep -vE '^[[:space:]]*#' "$1" || true
 }
 
-# called_workflows FILE: the local reusable workflows FILE calls (repository-relative).
-called_workflows() {
-  uncommented "$1" | sed -nE "s#^[[:space:]]*uses:[[:space:]]*\./(${workflows_dir}/[A-Za-z0-9_.-]+)[[:space:]]*\$#\1#p"
+# local_unit USES: the repository-relative workflow or composite action file a local uses:
+# value names, when it exists.
+local_unit() {
+  local ref="$1"
+  case "$ref" in
+    "${workflows_dir}"/*) [ -f "${root}/${ref}" ] && echo "$ref" ;;
+    .github/actions/*)
+      for ref in "${ref%/}/action.yml" "${ref%/}/action.yaml"; do
+        [ -f "${root}/${ref}" ] && echo "$ref"
+      done ;;
+  esac
+  return 0
 }
 
-# reachable_workflows WORKFLOW: WORKFLOW and every local workflow it calls, recursively.
-reachable_workflows() {
+# called_units FILE: the local reusable workflows and composite actions FILE calls.
+called_units() {
+  local ref
+  while read -r ref; do
+    local_unit "$ref"
+  done < <(uncommented "$1" | sed -nE "s|^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*['\"]?\./(\.github/[A-Za-z0-9_./-]+)['\"]?[[:space:]]*(#.*)?\$|\2|p")
+}
+
+# next_of QUEUE: the first line of the queue; rest_of QUEUE: the queue without it.
+next_of() { printf '%s' "${1%%$'\n'*}"; }
+rest_of() { if [ "$1" = "${1%%$'\n'*}" ]; then echo ""; else printf '%s' "${1#*$'\n'}"; fi; }
+
+# reachable_units UNIT: UNIT and every local workflow or action it calls, recursively.
+reachable_units() {
   local queue="$1" seen="" next
   while [ -n "$queue" ]; do
-    next="${queue%%$'\n'*}"
-    if [ "$next" = "$queue" ]; then queue=""; else queue="${queue#*$'\n'}"; fi
-    [ -f "${root}/${next}" ] || continue
+    next="$(next_of "$queue")"; queue="$(rest_of "$queue")"
+    [ -n "$next" ] || continue
     grep -qxF "$next" <<<"$seen" && continue
     seen="${seen:+${seen}$'\n'}${next}"
-    queue="${queue:+${queue}$'\n'}$(called_workflows "${root}/${next}")"
+    queue="${queue:+${queue}$'\n'}$(called_units "${root}/${next}")"
   done
   printf '%s\n' "$seen"
 }
@@ -119,29 +150,31 @@ existing_scripts() {
   while read -r ref; do
     [ -f "${root}/${scripts_dir}/${ref##*/}" ] && echo "${scripts_dir}/${ref##*/}"
   done
+  return 0
 }
 
-# script_refs FILE: the scripts directory files FILE names (a literal path; an expression names none).
+# script_refs FILE: the scripts directory files a workflow or action names by path (an expression names none).
 script_refs() {
   uncommented "$1" | { grep -oE "${scripts_dir//./\\.}/[A-Za-z0-9_.-]+" || true; } | existing_scripts
 }
 
-# sourced_scripts SCRIPT: the scripts directory files SCRIPT sources (source X or . X).
-sourced_scripts() {
-  uncommented "${root}/$1" | { grep -E '^[[:space:]]*(source|\.)[[:space:]]' || true; } \
-    | { grep -oE '[A-Za-z0-9_.-]+\.sh' || true; } | existing_scripts
+# script_names SCRIPT: the scripts directory files SCRIPT names anywhere in its code
+# (source X, bash "$here/x.sh", a default path), by file name.
+script_names() {
+  uncommented "${root}/$1" | { grep -oE '[A-Za-z0-9_.-]+\.sh' || true; } | existing_scripts
 }
 
-# script_closure SCRIPTS: SCRIPTS and every script they source, recursively, one per line.
+# script_closure SCRIPTS: SCRIPTS and every script they name, recursively (a non-shaping
+# script is kept but not followed), one per line.
 script_closure() {
   local queue="$1" seen="" next
   while [ -n "$queue" ]; do
-    next="${queue%%$'\n'*}"
-    if [ "$next" = "$queue" ]; then queue=""; else queue="${queue#*$'\n'}"; fi
+    next="$(next_of "$queue")"; queue="$(rest_of "$queue")"
     [ -n "$next" ] || continue
     grep -qxF "$next" <<<"$seen" && continue
     seen="${seen:+${seen}$'\n'}${next}"
-    queue="${queue:+${queue}$'\n'}$(sourced_scripts "$next")"
+    non_shaping "$next" && continue
+    queue="${queue:+${queue}$'\n'}$(script_names "$next")"
   done
   printf '%s\n' "$seen"
 }
@@ -154,7 +187,7 @@ check_release_scripts() {
   while read -r workflow; do
     [ -n "$workflow" ] || continue
     refs="${refs}"$'\n'"$(script_refs "${root}/${workflow}")"
-  done < <(reachable_workflows "${workflows_dir}/release-${component}.yaml")
+  done < <(reachable_units "${workflows_dir}/release-${component}.yaml")
   while read -r script; do
     [ -n "$script" ] || continue
     ! non_shaping "$script" || continue

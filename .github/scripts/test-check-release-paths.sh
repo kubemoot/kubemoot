@@ -92,45 +92,90 @@ script_repo() {
   build_repo "$repo"
   mkdir -p "${repo}/.github/scripts"
   local s w="${repo}/.github/workflows"
-  for s in direct prep lib viacalled commented golangci-lint; do : > "${repo}/.github/scripts/${s}.sh"; done
+  for s in direct prep lib viacalled commented golangci-lint act named only-skipped; do : > "${repo}/.github/scripts/${s}.sh"; done
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
   printf '#!/usr/bin/env bash\nhere="$(dirname "$0")"\n# shellcheck source=lib.sh\nsource "${here}/lib.sh"\n' > "${repo}/.github/scripts/prep.sh"
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
-  printf 'on:\n  workflow_call:\njobs:\n  t:\n    steps:\n      - run: bash .github/scripts/direct.sh\n      - run: bash .github/scripts/golangci-lint.sh\n  b:\n    uses: ./.github/workflows/build.yaml\n    with:\n      prepare: .github/scripts/prep.sh\n      other: ${{ inputs.x }}\n' > "${w}/ci-comp.yaml"
+  printf 'on:\n  workflow_call:\njobs:\n  t:\n    steps:\n      - run: bash .github/scripts/direct.sh\n      - run: bash .github/scripts/golangci-lint.sh\n      - uses: "./.github/actions/act" # a composite action\n  b:\n    uses: ./.github/workflows/build.yaml\n    with:\n      prepare: .github/scripts/prep.sh\n      other: ${{ inputs.x }}\n' > "${w}/ci-comp.yaml"
+  # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
+  mkdir -p "${repo}/.github/actions/act"
+  printf 'runs:\n  using: composite\n  steps:\n    - run: bash .github/scripts/act.sh\n      shell: bash\n' > "${repo}/.github/actions/act/action.yml"
+  # shellcheck disable=SC2016  # the fixture text holds a literal "$here"
+  printf '#!/usr/bin/env bash\nbash "$here/named.sh"\n' > "${repo}/.github/scripts/direct.sh"
+  printf '#!/usr/bin/env bash\nsource only-skipped.sh && source lib.sh\n' > "${repo}/.github/scripts/golangci-lint.sh"
   # shellcheck disable=SC2016  # the fixture text holds literal ${...} expressions
   printf 'on:\n  workflow_call:\njobs:\n  b:\n    steps:\n      # bash .github/scripts/commented.sh\n      - run: |\n          bash .github/scripts/viacalled.sh\n          x=${{ inputs.prepare }}\n' > "${w}/build.yaml"
   workflow comp "'comp/**'" "'operator/pkg/a/**'" "'operator/pkg/b/**'" "'operator/go.mod'" "'operator/go.sum'" "$@"
   sed -i 's/^jobs: {}$/jobs:\n  ci:\n    uses: .\/.github\/workflows\/ci-comp.yaml/' "${w}/release-comp.yaml"
 }
 
-all_scripts=("'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'")
+all_scripts=(act named direct prep lib viacalled)
+# patterns_without NAME...: the push filter patterns of every fixture script but NAME...
+patterns_without() {
+  local s n skip
+  for s in "${all_scripts[@]}"; do
+    skip=""
+    for n in "$@"; do [ "$n" = "$s" ] && skip=1; done
+    [ -n "$skip" ] || printf "'.github/scripts/%s.sh'\n" "$s"
+  done
+}
+# without NAME...: script_repo with the filter covering every fixture script but NAME...
+without() {
+  local patterns
+  mapfile -t patterns < <(patterns_without "$@")
+  script_repo "${patterns[@]}"
+}
 miss() { grep -c "^MISSING comp: .github/scripts/$1.sh " <<<"$out" || true; }
+covered_msg="every release filter covers the sources its image is built from"
 
-repo="${work}/scripts-ok"; script_repo "${all_scripts[@]}"
-check "scripts covered" "every release filter covers the sources its image is built from" "$(run)"
+repo="${work}/scripts-ok"; without
+check "scripts covered" "$covered_msg" "$(run)"
 
 repo="${work}/scripts-glob"; script_repo "'.github/scripts/*.sh'"
-check "scripts covered by a glob" "every release filter covers the sources its image is built from" "$(run)"
+check "scripts covered by a glob" "$covered_msg" "$(run)"
 
-repo="${work}/scripts-direct"; script_repo "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'"
+repo="${work}/scripts-direct"; without direct
 out="$(run)"
 check "direct script missing" "1" "$(miss direct)"
 check "direct script exit" "exit=1" "$(tail -1 <<<"$out")"
 
-repo="${work}/scripts-called"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/lib.sh'"
+repo="${work}/scripts-called"; without viacalled
 out="$(run)"
 check "script of a called workflow missing" "1" "$(miss viacalled)"
 
-repo="${work}/scripts-input"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/lib.sh'" "'.github/scripts/viacalled.sh'"
+repo="${work}/scripts-input"; without prep
 out="$(run)"
 check "with: input script missing" "1" "$(miss prep)"
 
-repo="${work}/scripts-sourced"; script_repo "'.github/scripts/direct.sh'" "'.github/scripts/prep.sh'" "'.github/scripts/viacalled.sh'"
+repo="${work}/scripts-sourced"; without lib
 out="$(run)"
 check "sourced library missing" "1" "$(miss lib)"
 check "a listed non-shaping script is not required" "0" "$(grep -c 'golangci-lint' <<<"$out")"
 check "the list hides no unlisted script" "1" "$(miss lib)"
 check "commented and expression refs are skipped" "0" "$(grep -c 'commented\|inputs' <<<"$out")"
+
+repo="${work}/scripts-action"; without act
+out="$(run)"
+check "composite action script missing" "1" "$(miss act)"
+
+repo="${work}/scripts-named"; without named
+out="$(run)"
+check "script named by path in another script missing" "1" "$(miss named)"
+
+# A script only a skipped script reaches is not required; lib.sh is also reached by the shaping chain.
+check "script reached only through a skipped script is not required" "0" "$(grep -c 'only-skipped' <<<"$out")"
+
+# Cycles: workflow ci-comp -> build -> ci-comp, and script lib -> prep -> lib, terminate and report once.
+repo="${work}/scripts-cycle"; without lib
+printf '  c:\n    uses: ./.github/workflows/ci-comp.yaml\n' >> "${repo}/.github/workflows/build.yaml"
+printf '#!/usr/bin/env bash\nsource prep.sh\n' > "${repo}/.github/scripts/lib.sh"
+out="$(run)"
+check "cycles terminate and report" "1" "$(miss lib)"
+check "cycles exit" "exit=1" "$(tail -1 <<<"$out")"
+repo="${work}/scripts-cycle-ok"; without
+printf '  c:\n    uses: ./.github/workflows/ci-comp.yaml\n' >> "${repo}/.github/workflows/build.yaml"
+printf '#!/usr/bin/env bash\nsource prep.sh\n' > "${repo}/.github/scripts/lib.sh"
+check "cycles covered pass" "$covered_msg" "$(run)"
 
 # No release workflow, and a filter that cannot be read.
 repo="${work}/noworkflow"; build_repo "$repo"; rm "${repo}/.github/workflows/release-comp.yaml"
