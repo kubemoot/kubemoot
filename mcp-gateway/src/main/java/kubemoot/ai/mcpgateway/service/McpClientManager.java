@@ -24,6 +24,7 @@ import reactor.core.publisher.Sinks;
 import reactor.util.retry.Retry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
+import kubemoot.ai.mcpgateway.config.McpWire;
 import kubemoot.ai.mcpgateway.model.CallerCredentialConfig;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.FeedbackEntry;
@@ -69,7 +70,6 @@ public class McpClientManager {
     private static final String TRANSPORT_SSE = "sse";
     private static final String DEFAULT_SSE_ENDPOINT = "/sse";
     private static final String DEFAULT_MCP_ENDPOINT = "/mcp";
-    private static final String CLIENT_NAME = "kubemoot-mcp-gateway";
     private static final String HTTP_PREFIX = "HTTP ";
     /** Safety net for a connect that never answers; the normal path ends long before. */
     private static final Duration CONNECT_DEADLINE = Duration.ofSeconds(60);
@@ -465,6 +465,29 @@ public class McpClientManager {
         }
     }
 
+    /**
+     * Forget and close the session that failed, and only that one: a newer session a concurrent request
+     * already opened for the server stays. A failed session that is not the server's current one is
+     * closed all the same.
+     */
+    void dropSession(String serverId, McpAsyncClient failed) {
+        if (failed != null) {
+            sessions.remove(serverId, failed);
+            closeQuietly(failed);
+        }
+    }
+
+    /**
+     * Drops the session that failed and connects anew, unless a concurrent request already replaced it:
+     * then the server has a session that did not fail, and the request uses it.
+     */
+    private Mono<Void> replaceSession(String serverId, McpAsyncClient failed) {
+        McpAsyncClient current = sessions.get(serverId);
+        boolean replaced = failed != null && current != null && current != failed;
+        dropSession(serverId, failed);
+        return replaced ? Mono.empty() : reconnectForRequest(serverId);
+    }
+
     private static void closeQuietly(McpAsyncClient client) {
         client.closeGracefully().timeout(Duration.ofSeconds(5)).onErrorComplete().subscribe();
     }
@@ -532,16 +555,11 @@ public class McpClientManager {
             requestTimeout = HTTP_REQUEST_DEADLINE;
         }
         return McpClient.async(transport)
-            .clientInfo(new McpSchema.Implementation(CLIENT_NAME, clientVersion()))
+            .clientInfo(new McpSchema.Implementation(McpWire.GATEWAY_NAME, McpWire.version()))
             .requestTimeout(requestTimeout)
             .initializationTimeout(HANDSHAKE_DEADLINE)
             .toolsChangeConsumer(tools -> Mono.fromRunnable(() -> onToolsListChanged(serverId, tools)))
             .build();
-    }
-
-    private static String clientVersion() {
-        String version = McpClientManager.class.getPackage().getImplementationVersion();
-        return version == null ? "0.0.0" : version;
     }
 
     /**
@@ -561,13 +579,15 @@ public class McpClientManager {
     }
 
     /** The server announced that its tool list changed; the SDK listed it again, so take the new list. */
-    private void onToolsListChanged(String serverId, List<McpSchema.Tool> listed) {
+    void onToolsListChanged(String serverId, List<McpSchema.Tool> listed) {
         ServerRegistration server = servers.get(serverId);
         if (server == null) {
             return;
         }
         log.info("{} announced that its tool list changed, re-listing", server.name());
         toolsListedAt.put(serverId, Instant.now());
+        // The announced list is the newest: a re-listing still in flight must not overwrite it.
+        startListing(serverId);
         applyRefreshedTools(serverId, toToolInfos(listed, serverId, server));
     }
 
@@ -632,6 +652,7 @@ public class McpClientManager {
         }
         log.info("Discovering tools for {}", server.name());
         HttpOutcome outcome = new HttpOutcome();
+        outcome.sentOn(client);
         return outcome.guard(client.listTools())
             .map(listed -> toToolInfos(listed.tools(), serverId, server))
             .contextWrite(context -> context.put(HttpOutcome.KEY, outcome))
@@ -641,7 +662,7 @@ public class McpClientManager {
                 if (allowRetry && (isSessionLost(server, e, outcome) || isServerErrorOnHeldSession(server, outcome))) {
                     log.warn("Session error ({}) during tool discovery for {}, opening a new session",
                         outcome.status(), server.name());
-                    dropSession(serverId);
+                    dropSession(serverId, client);
                     return initializeConnection(serverId)
                         .then(Mono.defer(() -> discoverToolsInternal(serverId, false)));
                 }
@@ -745,13 +766,14 @@ public class McpClientManager {
         if (client == null) {
             if (allowRetry) {
                 log.info("No open session for {}, opening one", server.name());
-                return reconnectAndResend(serverId, call);
+                return reconnectAndResend(serverId, call, null);
             }
             return Mono.just(ToolReply.failed(JSON_RPC_INVALID_REQUEST, "No session for server"));
         }
 
         log.debug("Forwarding call to {}", server.name());
         HttpOutcome outcome = new HttpOutcome();
+        outcome.sentOn(client);
         return outcome.guard(client.callTool(
                 new McpSchema.CallToolRequest(call.name(), call.arguments(), call.metaOrNull())))
             .map(ToolReply::of)
@@ -778,28 +800,28 @@ public class McpClientManager {
         }
         if (allowRetry && isSessionLost(server, e, outcome)) {
             log.warn("Session error ({}) for server {}", outcome.status(), server.name());
-            return reconnectAndResend(serverId, call);
+            return reconnectAndResend(serverId, call, outcome.client());
         }
         if (allowRetry && isServerErrorOnHeldSession(server, outcome)) {
             log.warn("Server error ({}) on the session of server {}", outcome.status(), server.name());
-            return reopenSessionAfterServerError(serverId, call, outcome.status());
+            return reopenSessionAfterServerError(serverId, call, outcome);
         }
         if (outcome.status() != 0) {
             return Mono.just(ToolReply.failed(JSON_RPC_INTERNAL_ERROR,
                 HTTP_PREFIX + outcome.status() + ": " + (outcome.body().isEmpty() ? "Unknown error" : outcome.body())));
         }
-        return recoverTransportError(e, serverId, server, call, allowRetry);
+        return recoverTransportError(e, serverId, server, call, outcome, allowRetry);
     }
 
     private Mono<ToolReply> recoverTransportError(Throwable e, String serverId, ServerRegistration server,
-            ToolCall call, boolean allowRetry) {
+            ToolCall call, HttpOutcome outcome, boolean allowRetry) {
         if (hasCause(e, WebClientRequestException.class)) {
             setFailed(serverId, failureText(e));
         }
         boolean replayOnTimeout = isSse(server.transport());
         boolean retryable = (replayOnTimeout && hasCause(e, TimeoutException.class)) || ConnectionFailures.isConnectRefused(e);
         if (allowRetry && retryable) {
-            return reconnectAndResend(serverId, call);
+            return reconnectAndResend(serverId, call, outcome.client());
         }
         return Mono.just(ToolReply.failed(JSON_RPC_INTERNAL_ERROR, "Internal error: " + e.getMessage()));
     }
@@ -833,9 +855,9 @@ public class McpClientManager {
         return outcome.sessionHeld() && outcome.status() == HTTP_SERVER_ERROR && !isSse(server.transport());
     }
 
-    private Mono<ToolReply> reopenSessionAfterServerError(String serverId, ToolCall call, int statusCode) {
-        dropSession(serverId);
-        return reconnectForRequest(serverId)
+    private Mono<ToolReply> reopenSessionAfterServerError(String serverId, ToolCall call, HttpOutcome outcome) {
+        int statusCode = outcome.status();
+        return replaceSession(serverId, outcome.client())
             .then(Mono.just(ToolReply.failed(JSON_RPC_INTERNAL_ERROR, HTTP_PREFIX + statusCode
                 + ": the server failed the call; it is not sent again because it may have run")))
             .onErrorResume(e -> unreachable(e));
@@ -846,9 +868,8 @@ public class McpClientManager {
      * (shared with every request waiting on the same server) and send the call once more, with no
      * further retry.
      */
-    private Mono<ToolReply> reconnectAndResend(String serverId, ToolCall call) {
-        dropSession(serverId);
-        return reconnectForRequest(serverId)
+    private Mono<ToolReply> reconnectAndResend(String serverId, ToolCall call, McpAsyncClient failed) {
+        return replaceSession(serverId, failed)
             .then(Mono.defer(() -> forward(serverId, call, false)))
             .onErrorResume(e -> unreachable(e));
     }

@@ -9,6 +9,7 @@ import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
+import kubemoot.ai.mcpgateway.config.McpWire;
 import kubemoot.ai.mcpgateway.model.CallerCredentialConfig;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.CallerToken;
@@ -59,7 +60,6 @@ public class CallerCredentialCaller {
     private static final int HTTP_FORBIDDEN = 403;
     private static final int JSON_RPC_METHOD_NOT_FOUND = -32601;
     private static final int JSON_RPC_INVALID_PARAMS = -32602;
-    private static final String CLIENT_NAME = "kubemoot-mcp-gateway";
 
     /** What one endpoint answered the operation with: a reply (for a call) or the tool names (for a listing). */
     private record Answer(ToolReply reply, Set<String> names) { }
@@ -320,7 +320,7 @@ public class CallerCredentialCaller {
         var transport = WebClientStreamableHttpTransport.builder(perCall).jsonMapper(jsonMapper)
             .endpoint(endpointPath).build();
         return McpClient.async(transport)
-            .clientInfo(new McpSchema.Implementation(CLIENT_NAME, "0.0.0"))
+            .clientInfo(new McpSchema.Implementation(McpWire.GATEWAY_NAME, McpWire.version()))
             .requestTimeout(callTimeout)
             .initializationTimeout(callTimeout)
             .build();

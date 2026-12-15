@@ -1,6 +1,8 @@
 package kubemoot.ai.mcpgateway.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.client.McpAsyncClient;
+import kubemoot.ai.mcpgateway.config.McpWire;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
@@ -30,17 +32,27 @@ final class HttpOutcome {
     private static final int MAX_BODY_BYTES = 8192;
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String SESSION_HEADER = "Mcp-Session-Id";
 
     private volatile int status;
     private volatile String body = "";
     private volatile boolean sessionHeld;
+    private volatile McpAsyncClient client;
     private volatile long declaredBytes = -1;
     private final Sinks.One<Throwable> failure = Sinks.one();
 
     /** The status of the last reply that was not a success, or 0 when there was none. */
     int status() {
         return status;
+    }
+
+    /** The session the call was sent on: the one to drop when the call shows it failed, and no other. */
+    McpAsyncClient client() {
+        return client;
+    }
+
+    /** Notes the session the call is sent on. */
+    void sentOn(McpAsyncClient session) {
+        this.client = session;
     }
 
     /** True when a request of the call carried a session id, so the server held a session for it. */
@@ -70,7 +82,7 @@ final class HttpOutcome {
     static ExchangeFilterFunction recorder(int maxBytes) {
         return (request, next) -> Mono.deferContextual(context -> {
             HttpOutcome outcome = context.getOrDefault(KEY, null);
-            if (outcome != null && request.headers().getFirst(SESSION_HEADER) != null) {
+            if (outcome != null && request.headers().getFirst(McpWire.SESSION_HEADER) != null) {
                 outcome.sessionHeld = true;
             }
             return next.exchange(request).flatMap(response -> noted(outcome, response, maxBytes));
