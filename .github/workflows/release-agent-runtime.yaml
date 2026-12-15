@@ -12,6 +12,9 @@ on:
       - '.github/scripts/check-native-target.sh'
       - '.github/actions/build-agent-runtime-native/**'
       - '.github/workflows/ci-agent-runtime.yaml'
+      - '.github/scripts/arm64-prepare-lib.sh'
+      - '.github/scripts/arm64-prepare-native.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
       force_release:

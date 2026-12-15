@@ -13,6 +13,9 @@ on:
       - '.github/scripts/check-native-libs.sh'
       - '.github/scripts/check-native-target.sh'
       - '.github/workflows/ci-placement-service.yaml'
+      - '.github/scripts/arm64-prepare-lib.sh'
+      - '.github/scripts/arm64-prepare-native.sh'
+      - '.github/scripts/retry-lost-build-pod.sh'
   workflow_dispatch:
     inputs:
       force_release:
