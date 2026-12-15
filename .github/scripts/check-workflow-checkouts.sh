@@ -26,6 +26,7 @@ findings=0
 
 # checkouts FILE: one line per checkout step, "JOB<TAB>STEP<TAB>PATH" (PATH empty for the workspace root), in order.
 checkouts() {
+  # shellcheck disable=SC2016  # $job is a yq variable, not the shell's
   yq -r '.jobs | to_entries | .[] | .key as $job | (.value.steps // []) | to_entries | .[]
     | select((.value.uses // "") | test("^actions/checkout@"))
     | [$job, (.value.name // ("step " + (.key | tostring))), ((.value.with.path // "") | sub("^\\./?$", ""))] | @tsv' "$1"
