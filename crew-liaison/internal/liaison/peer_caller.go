@@ -71,15 +71,28 @@ func peerNamespaceFrom(ctx context.Context) string {
 	return ns
 }
 
-const toolAskCrew = "ask_crew"
+// toolAskCrew and toolRequestHelp are the two tools a crew's agents may call.
+const (
+	toolAskCrew     = "ask_crew"
+	toolRequestHelp = "request_help"
+)
 
-// onlyAskCrewForCrews is the middleware that lets a crew's call reach one tool: every other tools/call from such a
-// caller is refused before it runs.
+// crewMayCall is whether a tools/call names a tool a crew's agents may use.
+func crewMayCall(req mcp.Request) bool {
+	call, ok := req.(*mcp.CallToolRequest)
+	if !ok || call.Params == nil {
+		return false
+	}
+	return call.Params.Name == toolAskCrew || call.Params.Name == toolRequestHelp
+}
+
+// onlyAskCrewForCrews is the middleware that lets a crew's call reach ask_crew and request_help: every other
+// tools/call from such a caller is refused before it runs.
 func onlyAskCrewForCrews(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		if method == "tools/call" && peerNamespaceFrom(ctx) != "" {
-			if call, ok := req.(*mcp.CallToolRequest); !ok || call.Params == nil || call.Params.Name != toolAskCrew {
-				return toolError("a crew's call may use ask_crew only"), nil
+			if !crewMayCall(req) {
+				return toolError("a crew's call may use ask_crew and request_help only"), nil
 			}
 		}
 		return next(ctx, method, req)
