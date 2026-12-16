@@ -216,6 +216,8 @@ public class DiscussionOrchestrator {
     static final String FIELD_REQUEST_ID = "requestId";
     /** The door's message into a thread whose crew called another crew: the callee's answer, or why there is none. */
     static final String MSG_PEER_ANSWER = "peer_answer";
+    /** The operator's status of a request for help: the agent that asked reads it from its tool, so the table does not. */
+    private static final String MSG_RECRUIT_STATUS = "recruit_status";
     private static final String FIELD_USER_QUERY = "userQuery";
     private static final String FIELD_PRIMARY_CHANNEL = "primaryChannel";
     private static final String FIELD_CONVERSATION_CONTEXT = "conversationContext";
@@ -312,8 +314,6 @@ public class DiscussionOrchestrator {
 
     /** Writes each decision to the thread's coordinator log; does nothing unless KUBEMOOT_COORDINATOR_EVENT_LOG is true. */
     private final AtomicReference<CoordinatorEventRecorder> events = new AtomicReference<>();
-    /** Asking for help: absent until the constructor builds it. */
-    private final RecruitFlow recruitFlow;
     /** The discussion, its phases and who was convened, as trace spans. */
     private final DiscussionSpans spans = new DiscussionSpans();
 
@@ -447,7 +447,6 @@ public class DiscussionOrchestrator {
         }
 
         this.autoTransitions = buildAutoTransitions();
-        this.recruitFlow = buildRecruitFlow();
         this.events.set(CoordinatorEventRecorder.fromConfig(properties.agentName(), natsProvider, mapper, metrics));
         this.resume.set(CoordinatorResume.fromConfig(this, natsProvider, mapper, metrics));
         this.leases.set(resume.get().leases());
@@ -1088,48 +1087,14 @@ public class DiscussionOrchestrator {
 
     /**
      * True for a message that only moves a hold: the door saying a call to another crew began, or the operator
-     * saying where a request for help stands. Neither is evidence for the table.
+     * saying where a request for help stands, which the agent that asked reads from its tool's answer. Neither is
+     * evidence for the table.
      */
     private boolean isHoldingNotice(ThreadState state, JsonNode msg, String messageType) {
-        if (RecruitStatus.MESSAGE_TYPE.equals(messageType)) {
-            noteRecruitStatus(state, msg);
+        if (MSG_RECRUIT_STATUS.equals(messageType)) {
             return true;
         }
         return MSG_PEER_ANSWER.equals(messageType) && notePeerCall(state, msg);
-    }
-
-    /** The thread, the conversation and the person a request for help or its brief is made for. */
-    private RecruitFlow.Turn recruitTurn(ThreadState state) {
-        var principal = state.asker.get().principal();
-        return new RecruitFlow.Turn(state.threadId, state.conversationId,
-                principal == null ? null : principal.id(), state.userQuery);
-    }
-
-    private RecruitFlow buildRecruitFlow() {
-        return new RecruitFlow(this::briefSubcrew);
-    }
-
-    /** Briefs a ready sub-crew through the Moot's door, as the peer call the Peers path defines. */
-    private void briefSubcrew(RecruitFlow.Turn turn, String crew, String brief) {
-        var principal = threads.containsKey(turn.threadId()) ? threads.get(turn.threadId()).asker.get().principal() : null;
-        var caller = new ai.kubemoot.agent.requester.Caller(turn.conversationId(), principal, turn.threadId());
-        var result = chatService.callToolFor(caller, "ask_crew", Map.of(
-                "crew", crew, "namespace", natsProvider.scope().namespace(), "question", brief));
-        if (!result.success()) {
-            log.warn("The sub-crew {} could not be briefed: {}", crew, LogContent.reason(new IllegalStateException(String.valueOf(result.error()))));
-        }
-    }
-
-    private void noteRecruitStatus(ThreadState state, JsonNode msg) {
-        RecruitStatus.parse(msg).ifPresent(status -> {
-            recruitFlow.onStatus(state.recruits, recruitTurn(state), status);
-            if (status.endedWithoutHelp()) {
-                state.messages.add(new MessageRecord(DegradedNotices.SENDER, DegradedNotices.MSG_NOTICE,
-                        "Help was asked for and did not come (" + status.phase() + ", " + status.reason()
-                                + "). Answer with what the table has and say what could not be added.",
-                        CHANNEL_GENERAL, Instant.now(), false, null));
-            }
-        });
     }
 
     /** Records a call to another crew beginning or ending; true when the message is only the beginning. */
@@ -1743,8 +1708,7 @@ public class DiscussionOrchestrator {
      * declares a named domain and stood aside or never took part is asked once to answer the concern, with
      * the concern as its brief. It contributes or says why it cannot, which closes the concern; nobody is
      * woken with the answer. Bounded: never the agent that raised the concern or the one it addressed
-     * (that one is already asked to recheck), an owner at most once, and at most
-     * {@link Reengagement#MAX_PER_THREAD} owners on the thread. The thread waits on the owner's signal; its
+     * (that one is already asked to recheck), and an owner at most once, so the crew's size is the bound. The thread waits on the owner's signal; its
      * deadline is the safety net. An agent answering a question does not re-convene anyone.
      */
     private void reengageOwners(ThreadState state, String author, List<String> named, String content, JsonNode msg) {
@@ -1755,7 +1719,7 @@ public class DiscussionOrchestrator {
                 msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_TO).asText("")));
         for (String owner : owners) {
             String prefix = state.threadId + "/" + state.trace.round();
-            var question = state.recheck.reengage(prefix, author, owner, content, Reengagement.MAX_PER_THREAD);
+            var question = state.recheck.reengage(prefix, author, owner, content);
             if (question != null) {
                 relayReengagement(state, question, content);
             }
@@ -2295,7 +2259,7 @@ public class DiscussionOrchestrator {
      * refusal or the callee being unavailable, ends the hold, and so does a person's stop, which closes the thread.
      */
     private static boolean holdsPhase(ThreadState state) {
-        return state.recheck.inProgress() || state.peerCalls.holding() || state.recruits.holding();
+        return state.recheck.inProgress() || state.peerCalls.holding();
     }
 
     /** Advance once the roster has settled; otherwise hold inside the cold-start grace. */
@@ -6170,8 +6134,6 @@ public class DiscussionOrchestrator {
         final RecheckState recheck = new RecheckState();
         /** The calls this thread made to other crews that have no outcome yet; they hold the thread open. */
         final PeerCallHold peerCalls = new PeerCallHold();
-        /** The requests for help this thread made and has no outcome for yet. */
-        final RecruitHold recruits = new RecruitHold();
         /** Declared kinds outside the runtime's table that agents signalled: agent to "kind: content". */
         final ConcurrentHashMap<String, String> declaredSignals = new ConcurrentHashMap<>();
         /** The text the synthesis call answered from, kept for the revision when the table objects. */

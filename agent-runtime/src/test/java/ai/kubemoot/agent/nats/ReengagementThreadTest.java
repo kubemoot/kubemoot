@@ -229,14 +229,13 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
     }
 
     @Test
-    void theThreadReconvenesAtMostThreeOwners() throws Exception {
+    void everyOwnerOfANamedDomainIsReconvenedOnce() throws Exception {
         toEvaluation();
 
         concern(METRICS, "needs the edge", domains("edge"));
 
-        assertEquals(List.of("edge-a", "edge-b", "edge-c"), reengagements().stream().map(RecordedBody::owner).toList(),
-                "four own the domain; the cap is " + Reengagement.MAX_PER_THREAD);
-        assertEquals(Reengagement.MAX_PER_THREAD, state().recheck.reengagements());
+        assertEquals(4, reengagements().size(), "four own the domain, and each is asked once");
+        assertTrue(reengagements().stream().map(RecordedBody::owner).toList().contains("edge-d"), "the fourth owner is asked");
     }
 
     @Test
@@ -295,7 +294,6 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
         assertTrue(rebuilt.recheck.inProgress(), "in progress");
         assertTrue(rebuilt.recheck.awaitsAnswerFrom(PROXMOX), "awaits");
-        assertEquals(1, rebuilt.recheck.reengagements());
         assertTrue(rebuilt.recheck.reengaged(PROXMOX), "an owner re-engaged before the restart is not again");
         assertTrue(CoordinatorStateReducer.reduce(forThread(THREAD)).pending.containsKey(PROXMOX),
                 "the owner is pending in the log, so a restart re-arms its deadline");
@@ -331,7 +329,7 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
         assertTrue(rebuilt.recheck.history().get(0).reengaged());
         assertFalse(rebuilt.recheck.inProgress());
         assertTrue(rebuilt.recheck.reengaged(PROXMOX), "an owner that answered is not re-engaged again");
-        assertEquals(null, rebuilt.recheck.reengage("t/0", METRICS, PROXMOX, "again", 3));
+        assertEquals(null, rebuilt.recheck.reengage("t/0", METRICS, PROXMOX, "again"));
         var after = CoordinatorStateReducer.reduce(forThread(THREAD));
         assertFalse(after.pending.containsKey(METRICS), "the asker's pending state is untouched");
         assertFalse(after.pending.containsKey(PROXMOX), "the owner's signal ended its wait");
@@ -453,6 +451,5 @@ class ReengagementThreadTest extends CoordinatorThreadTestBase {
 
         concern(WORKLOADS, "still needs the host", domains("Proxmox"));
         assertEquals(1, reengagements().size(), "re-engagement is once per owner per thread, not per turn");
-        assertEquals(1, state().recheck.reengagements());
     }
 }

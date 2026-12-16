@@ -19,13 +19,6 @@ import java.util.Set;
  */
 final class Reengagement {
 
-    /**
-     * The most agents re-convened on one thread. A re-engagement holds the phase for a model turn, and
-     * an answer that needs more than a few owners pulled back in after they stood aside points at a
-     * question the convened crew was wrong for, which a longer wait does not mend.
-     */
-    static final int MAX_PER_THREAD = 3;
-
     private Reengagement() {}
 
     /**

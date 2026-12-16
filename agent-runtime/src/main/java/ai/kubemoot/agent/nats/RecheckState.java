@@ -95,8 +95,6 @@ final class RecheckState {
     private final Map<String, Question> openById = new HashMap<>();
     private final List<Question> history = new ArrayList<>();
     private int rounds;
-    /** Re-engagements opened this turn; they have their own cap and do not use {@link #rounds}. */
-    private int reengagements;
     /** The agents re-engaged this turn; the history is capped, so it cannot say. */
     private final Set<String> reengagedOwners = new HashSet<>();
     /** Every question decided this turn, kept or not, so each has its own id. */
@@ -136,14 +134,14 @@ final class RecheckState {
 
     /**
      * Opens the re-engagement of {@code owner} for the concern {@code asker} raised: the owner is asked to
-     * answer it. Returns null, opening nothing, when the thread has used its {@code maxReengagements} or the
-     * owner was already re-engaged or is in a question now.
+     * answer it. Returns null, opening nothing, when the owner was already re-engaged or is in a question now:
+     * an owner is re-engaged once per thread, so the crew's size is the bound.
      */
-    synchronized Question reengage(String idPrefix, String asker, String owner, String concern, int maxReengagements) {
+    synchronized Question reengage(String idPrefix, String asker, String owner, String concern) {
         if (isBlank(asker) || isBlank(owner)) {
             return null;
         }
-        if (reengagements >= maxReengagements || reengaged(owner) || involved(owner)) {
+        if (reengaged(owner) || involved(owner)) {
             return null;
         }
         var question = Question.reengagement(idPrefix + "/q" + (asked + 1), asker, owner, concern);
@@ -182,11 +180,6 @@ final class RecheckState {
         return reengagedOwners.contains(agent);
     }
 
-    /** The re-engagements opened this turn. */
-    synchronized int reengagements() {
-        return reengagements;
-    }
-
     /** True when the question {@code questionId} is open, addressed to {@code agent}, and not yet answered. */
     synchronized boolean isOpenTo(String questionId, String agent) {
         var q = questionId == null ? null : openById.get(questionId);
@@ -206,7 +199,6 @@ final class RecheckState {
         if (relayed) {
             extraRounds++;
             if (question.reengaged()) {
-                reengagements++;
                 reengagedOwners.add(question.target());
             } else {
                 rounds++;
@@ -227,7 +219,6 @@ final class RecheckState {
             history.clear();
             history.addAll(taken.history());
             rounds = taken.rounds();
-            reengagements = taken.reengagements();
             reengagedOwners.clear();
             reengagedOwners.addAll(taken.owners());
             asked = taken.asked();
@@ -238,12 +229,12 @@ final class RecheckState {
     }
 
     /** One consistent copy of the round, taken under this state's lock. */
-    private record Snapshot(Map<String, Question> open, List<Question> history, int rounds, int reengagements,
+    private record Snapshot(Map<String, Question> open, List<Question> history, int rounds,
                             Set<String> owners, int asked, int extraRounds, Set<String> changed) {
     }
 
     private synchronized Snapshot snapshot() {
-        return new Snapshot(new HashMap<>(openById), new ArrayList<>(history), rounds, reengagements, Set.copyOf(reengagedOwners), asked,
+        return new Snapshot(new HashMap<>(openById), new ArrayList<>(history), rounds, Set.copyOf(reengagedOwners), asked,
                 extraRounds, Set.copyOf(changedRounds));
     }
 
