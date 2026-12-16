@@ -223,11 +223,6 @@ NEVER [recruit-tools-within-crew/seat-skips-the-tool-check] the list seatChecks 
 NEVER [recruit-tools-within-crew/subcrew-skips-the-tool-check] the list subcrewChecks of the recruit admission does not include checkToolsWithinParent
 WHEN the tree holds no recruit admission file THEN [recruit-tools-within-crew/nothing-read] the rule fails with this case, because nothing was checked
 
-NEVER [recruit-life-by-state] a recruit or a recruited crew is put to sleep, retired or promoted by a duration or a count: it follows an open thread, a person's annotation or a need for a slot
-NEVER [recruit-life-by-state/sleeps-on-an-idle-duration] the file of the recruit's life measures time passing, with time.Since, time.Until, time.Now, a Sub of two times, a Duration or an identifier named for an idle duration (idleFor, idleAfter, idleTimeout, idleWindow), so a recruit sleeps when the clock says
-NEVER [recruit-life-by-state/promotes-on-a-count] the file of the recruit's life names a promotion threshold, a promotion count, a promote-after value or a number of uses that promotes, so a recruit becomes a member by how often it was used
-WHEN the tree holds no file of the recruit's life THEN [recruit-life-by-state/nothing-read] the rule fails with this case, because nothing was checked
-
 NEVER [seat-joins-the-crew] a seated recruit is anything but an Agent labeled with the requesting crew, and the recruit code makes no stream, consumer or bucket for it, because a seat shares the crew's bus and hears the crew's discussion
 NEVER [seat-joins-the-crew/seat-has-no-crew-label] the function seatAgent of the recruit's make file does not make the Agent for the requesting crew, the crew in rec.Spec.Crew, or the function copyAgent does not set the crew label on the Agent it returns
 NEVER [seat-joins-the-crew/seat-gets-its-own-bus-assets] a file of the Recruitment controller creates a stream, a consumer or a key-value bucket

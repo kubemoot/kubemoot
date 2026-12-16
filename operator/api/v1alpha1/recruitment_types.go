@@ -15,7 +15,7 @@ import (
 )
 
 // RecruitmentPhase is where a request for help stands. Every move between phases is a state, never a time window.
-// +kubebuilder:validation:Enum=Pending;NeedsApproval;Approved;Seating;Forming;Ready;Asleep;Waking;Retired;Promoted;Refused;Failed
+// +kubebuilder:validation:Enum=Pending;NeedsApproval;Approved;Seating;Forming;Ready;Retired;Promoted;Refused;Failed
 type RecruitmentPhase string
 
 // The phases of a Recruitment.
@@ -32,10 +32,6 @@ const (
 	RecruitmentForming RecruitmentPhase = "Forming"
 	// RecruitmentReady: the seat or the sub-crew is made and its agents are Ready.
 	RecruitmentReady RecruitmentPhase = "Ready"
-	// RecruitmentAsleep: the conversation has no open thread; the recruits are scaled to zero and kept.
-	RecruitmentAsleep RecruitmentPhase = "Asleep"
-	// RecruitmentWaking: a follow-up woke the recruits and they are not Ready yet.
-	RecruitmentWaking RecruitmentPhase = "Waking"
 	// RecruitmentRetired: the recruits were written up and deleted. Final.
 	RecruitmentRetired RecruitmentPhase = "Retired"
 	// RecruitmentPromoted: a person made the recruits standing members of the crew. Final.
@@ -192,16 +188,6 @@ type RecruitmentStatus struct {
 	// Decision is the approver's decision, once made.
 	// +optional
 	Decision *RecruitmentDecision `json:"decision,omitempty"`
-
-	// WakeCount is how often the recruits were woken by a follow-up in their conversation. It is evidence for
-	// the person who decides on promotion, never a threshold.
-	// +optional
-	WakeCount int32 `json:"wakeCount,omitempty"`
-
-	// LastActiveTime is when the recruits last had an open thread. It orders sleeping recruits when the
-	// Moot's limits need a slot: the least recently active gives its slot up first. No duration decides anything.
-	// +optional
-	LastActiveTime *metav1.Time `json:"lastActiveTime,omitempty"`
 }
 
 // +kubebuilder:object:root=true

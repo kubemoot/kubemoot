@@ -24,17 +24,17 @@ A `Recruitment` is one request for help from a crew, as the operator recorded it
 
 ## Status
 
-`phase` is one of `Pending`, `NeedsApproval`, `Approved`, `Seating`, `Forming`, `Ready`, `Asleep`, `Waking`, `Retired`, `Promoted`, `Refused` and `Failed`. Each move follows a state, never a time window.
+`phase` is one of `Pending`, `NeedsApproval`, `Approved`, `Seating`, `Forming`, `Ready`, `Retired`, `Promoted`, `Refused` and `Failed`. Each move follows a state, never a time window.
 
 - `Pending`: admission asks the Moot ([AdmitFormation](../moot/#pool-limits-and-the-budget)). A refusal records its reason (`Refused`). A read that fails defers the request.
 - `NeedsApproval`: `status.approval` names who may decide (`asker` or `admin`) and the Moot. The door records `status.decision` (`approve` or `decline`, with the digest of who decided); once made it cannot change.
 - `Seating` and `Forming`: the operator makes the Agents, or the ephemeral Crew with copies of its definition's Agents and scheduling policies. `Ready` holds when every Agent made is ready. An Agent that cannot be scheduled fails the request as `AgentUnschedulable`.
-- `Asleep` and `Waking`: a recruit whose conversation has no open thread is set to sleep (`spec.asleep` on its Agents, zero replicas, the object kept) and woken by the conversation's next turn. A request that needs a slot while the Moot's limits or quota are full frees the least recently active sleeper first.
-- `Retired`: the conversation ended. A seat's Agents are deleted. A sub-crew is retired through the crew lifecycle, with its write-up.
+- `Ready`: the recruits stay while the conversation is open. A request refused for lack of room (a Moot limit or quota) stays `Refused` with its reason; no recruit is retired to make room.
+- `Retired`: the conversation ended, was deleted, or a person set the annotation `kubemoot.ai/retire`. A seat's Agents are deleted. A sub-crew is retired through the crew lifecycle, with its write-up.
 - `Promoted`: a person set the annotation `kubemoot.ai/promote` on a seat. Its Agents lose the owner reference, the recruitment label and the recruited-for annotation and stay as ordinary members of the crew.
 - `Failed` with `ThreadSettled`: the thread settled before the help was ready. What the request made is removed.
 
-`status` also holds `agents` (what the request made), `crew` (the sub-crew's name), `wakeCount` and `lastActiveTime`.
+`status` also holds `agents` (what the request made), `crew` (the sub-crew's name).
 
 ## The door
 

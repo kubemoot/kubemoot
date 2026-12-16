@@ -12,7 +12,6 @@ package controller
 
 import (
 	"context"
-	"sort"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -48,9 +47,9 @@ func (r *RecruitmentReconciler) conversations() ConversationStates {
 	return crewThreadStates{c: r.Client}
 }
 
-// stepLife is the life of a Ready or Asleep recruitment, by the state of its conversation: active while it has
-// an open thread, asleep when it has none, retired when it ended or a slot is needed, promoted by a person.
-// No duration and no count decides any of it.
+// stepLife is the life of a Ready recruitment, by the state of its conversation: active while the conversation
+// is open, retired when it ended or a person retires it, promoted by a person. No duration and no count decides
+// any of it.
 func (r *RecruitmentReconciler) stepLife(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {
 	if reason, ok := rec.Annotations[annoRecruitRetire]; ok {
 		return r.retire(ctx, rec, reason)
@@ -62,52 +61,10 @@ func (r *RecruitmentReconciler) stepLife(ctx context.Context, rec *kubemootv1alp
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	asleep := rec.Status.Phase == kubemootv1alpha1.RecruitmentAsleep
-	switch {
-	case state == ConversationEnded:
+	if state == ConversationEnded {
 		return r.retire(ctx, rec, reasonRetireEnd)
-	case state == ConversationOpen && asleep:
-		return r.wake(ctx, rec)
-	case state == ConversationIdle && !asleep:
-		return r.sleep(ctx, rec)
 	}
 	return ctrl.Result{}, nil
-}
-
-// setAsleep holds the recruits' workloads at zero replicas or releases them. A sub-crew's Agents are the ones its
-// Recruitment made.
-func (r *RecruitmentReconciler) setAsleep(ctx context.Context, rec *kubemootv1alpha1.Recruitment, asleep bool) error {
-	agents, err := r.madeAgents(ctx, rec)
-	if err != nil {
-		return err
-	}
-	for i := range agents {
-		if agents[i].Spec.Asleep == asleep {
-			continue
-		}
-		agents[i].Spec.Asleep = asleep
-		if err := r.Update(ctx, &agents[i]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *RecruitmentReconciler) sleep(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {
-	if err := r.setAsleep(ctx, rec, true); err != nil {
-		return ctrl.Result{}, err
-	}
-	now := r.now()
-	rec.Status.LastActiveTime = &now
-	return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentAsleep, "NoOpenThread", "the conversation has no open thread: the recruits are scaled to zero and kept")
-}
-
-func (r *RecruitmentReconciler) wake(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {
-	if err := r.setAsleep(ctx, rec, false); err != nil {
-		return ctrl.Result{}, err
-	}
-	rec.Status.WakeCount++
-	return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentWaking, "FollowUp", "a follow-up woke the recruits")
 }
 
 // retire carries a retirement out: the ledger entry, then the recruits are deleted. A seat is deleted by name
@@ -162,45 +119,4 @@ func (r *RecruitmentReconciler) promote(ctx context.Context, rec *kubemootv1alph
 		}
 	}
 	return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentPromoted, "Promoted", "a person made the recruits standing members of the crew")
-}
-
-// freeSlot retires the least recently active sleeping recruitment of the namespace to make room for this one. It
-// reports whether it asked one to go. Order is by when a recruit last had an open thread, never by a threshold.
-func (r *RecruitmentReconciler) freeSlot(ctx context.Context, rec *kubemootv1alpha1.Recruitment) bool {
-	list := &kubemootv1alpha1.RecruitmentList{}
-	if err := r.List(ctx, list, client.InNamespace(rec.Namespace)); err != nil {
-		return false
-	}
-	var sleeping []*kubemootv1alpha1.Recruitment
-	for i := range list.Items {
-		c := &list.Items[i]
-		if c.Name != rec.Name && c.Status.Phase == kubemootv1alpha1.RecruitmentAsleep && c.Annotations[annoRecruitRetire] == "" {
-			sleeping = append(sleeping, c)
-		}
-	}
-	if len(sleeping) == 0 {
-		return false
-	}
-	sort.Slice(sleeping, func(i, j int) bool { return lessActive(sleeping[i], sleeping[j]) })
-	victim := sleeping[0]
-	if victim.Annotations == nil {
-		victim.Annotations = map[string]string{}
-	}
-	victim.Annotations[annoRecruitRetire] = reasonSlotNeeded
-	return r.Update(ctx, victim) == nil
-}
-
-// lessActive orders by last activity, oldest first; a recruitment with no recorded activity goes first, then by
-// name so the order is the same every time.
-func lessActive(a, b *kubemootv1alpha1.Recruitment) bool {
-	ta, tb := a.Status.LastActiveTime, b.Status.LastActiveTime
-	switch {
-	case ta == nil && tb != nil:
-		return true
-	case ta != nil && tb == nil:
-		return false
-	case ta != nil && tb != nil && !ta.Equal(tb):
-		return ta.Before(tb)
-	}
-	return a.Name < b.Name
 }

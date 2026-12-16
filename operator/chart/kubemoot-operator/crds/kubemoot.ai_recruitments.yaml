@@ -193,12 +193,6 @@ spec:
                 - approverHash
                 - outcome
                 type: object
-              lastActiveTime:
-                description: |-
-                  LastActiveTime is when the recruits last had an open thread. It orders sleeping recruits when the
-                  Moot's limits need a slot: the least recently active gives its slot up first. No duration decides anything.
-                format: date-time
-                type: string
               message:
                 description: Message says why, with the figures.
                 type: string
@@ -211,8 +205,6 @@ spec:
                 - Seating
                 - Forming
                 - Ready
-                - Asleep
-                - Waking
                 - Retired
                 - Promoted
                 - Refused
@@ -223,12 +215,6 @@ spec:
                   Reason is the reason admission or the outcome gave: a constant such as Admitted, OverMaxAgents,
                   ThreadSettled.
                 type: string
-              wakeCount:
-                description: |-
-                  WakeCount is how often the recruits were woken by a follow-up in their conversation. It is evidence for
-                  the person who decides on promotion, never a threshold.
-                format: int32
-                type: integer
             type: object
             x-kubernetes-validations:
             - message: a decision is made once and cannot change
