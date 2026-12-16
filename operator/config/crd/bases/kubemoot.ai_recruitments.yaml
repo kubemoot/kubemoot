@@ -1,0 +1,226 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: recruitments.kubemoot.ai
+spec:
+  group: kubemoot.ai
+  names:
+    kind: Recruitment
+    listKind: RecruitmentList
+    plural: recruitments
+    singular: recruitment
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.scope
+      name: Scope
+      type: string
+    - jsonPath: .spec.crew
+      name: Crew
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.reason
+      name: Reason
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Recruitment is one request of a coordinator for help in a discussion: a seat for recruits at its table, or an
+          independent sub-crew briefed through the Moot's door. The operator makes it from the request on the bus and
+          carries it out. It is off unless the Moot's spec.crews.formation is enabled.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              RecruitmentSpec is the request a coordinator made. It holds ids, a purpose sentence and a digest: never the
+              question, the brief or the person. It cannot change.
+            properties:
+              conversationId:
+                description: |-
+                  ConversationID is the conversation the thread belongs to. A recruit belongs to the conversation, not to
+                  one discussion: it sleeps when the conversation has no open thread and wakes on a follow-up.
+                maxLength: 128
+                type: string
+              crew:
+                description: Crew is the crew whose coordinator asked. The Recruitment
+                  is owned by it.
+                maxLength: 63
+                minLength: 1
+                type: string
+              definition:
+                description: Definition is the crew definition a sub-crew is formed
+                  from, by name. Scope crew only.
+                maxLength: 63
+                type: string
+              memory:
+                default: moot
+                description: |-
+                  Memory is how much of the Moot's memory an independent sub-crew reads: moot (the default) or crew-only.
+                  Scope crew only.
+                enum:
+                - moot
+                - crew-only
+                type: string
+              purpose:
+                description: Purpose is one sentence on what the help is for. The
+                  ledger keeps only its digest.
+                maxLength: 512
+                minLength: 1
+                type: string
+              requestId:
+                description: |-
+                  RequestID is the id of the request on the bus. The names of what the request makes come from it, so a
+                  request replayed makes nothing twice.
+                pattern: ^[a-z0-9][a-z0-9-]{7,62}$
+                type: string
+              requesterHash:
+                description: |-
+                  RequesterHash is the SHA-256 digest, in hexadecimal, of the person whose question caused the request.
+                  The person is never stored.
+                pattern: ^[0-9a-f]{64}$
+                type: string
+              scope:
+                description: Scope is agent (seat recruits at the table) or crew (brief
+                  an independent sub-crew).
+                enum:
+                - agent
+                - crew
+                type: string
+              templates:
+                description: Templates are the template Agents a seat copies, by name.
+                  Scope agent only.
+                items:
+                  type: string
+                maxItems: 4
+                type: array
+              threadId:
+                description: ThreadID is the discussion thread the request serves.
+                  The request lives exactly as long as that thread.
+                maxLength: 128
+                minLength: 1
+                type: string
+            required:
+            - crew
+            - purpose
+            - requestId
+            - requesterHash
+            - scope
+            - threadId
+            type: object
+            x-kubernetes-validations:
+            - message: a Recruitment's spec is the request as it was made and cannot
+                change
+              rule: self == oldSelf
+            - message: scope agent names one or more templates and no definition
+              rule: self.scope != 'agent' || (has(self.templates) && size(self.templates)
+                > 0 && !has(self.definition))
+            - message: scope crew names a definition and no templates
+              rule: self.scope != 'crew' || (has(self.definition) && !has(self.templates))
+          status:
+            description: RecruitmentStatus is where the request stands.
+            properties:
+              agents:
+                description: Agents are the names of the Agents seated (scope agent)
+                  or copied into the sub-crew (scope crew).
+                items:
+                  type: string
+                type: array
+              crew:
+                description: Crew is the name of the sub-crew formed. Scope crew only.
+                type: string
+              decision:
+                description: Decision is the approver's decision, once made.
+                properties:
+                  approverHash:
+                    description: ApproverHash is the SHA-256 digest, in hexadecimal,
+                      of the person who decided.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  decidedAt:
+                    description: DecidedAt is when the decision was made.
+                    format: date-time
+                    type: string
+                  outcome:
+                    description: Outcome is approve or decline.
+                    enum:
+                    - approve
+                    - decline
+                    type: string
+                required:
+                - approverHash
+                - outcome
+                type: object
+              lastActiveTime:
+                description: |-
+                  LastActiveTime is when the recruits last had an open thread. It orders sleeping recruits when the
+                  Moot's limits need a slot: the least recently active gives its slot up first. No duration decides anything.
+                format: date-time
+                type: string
+              message:
+                description: Message says why, with the figures.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the generation the status was written
+                  for.
+                format: int64
+                type: integer
+              phase:
+                description: Phase is where the request stands.
+                enum:
+                - Pending
+                - NeedsApproval
+                - Approved
+                - Seating
+                - Forming
+                - Ready
+                - Asleep
+                - Retired
+                - Promoted
+                - Refused
+                - Failed
+                type: string
+              reason:
+                description: |-
+                  Reason is the reason admission or the outcome gave: a constant such as Admitted, OverMaxAgents,
+                  ThreadSettled.
+                type: string
+              wakeCount:
+                description: |-
+                  WakeCount is how often the recruits were woken by a follow-up in their conversation. It is evidence for
+                  the person who decides on promotion, never a threshold.
+                format: int32
+                type: integer
+            type: object
+            x-kubernetes-validations:
+            - message: a decision is made once and cannot change
+              rule: '!has(oldSelf.decision) || (has(self.decision) && self.decision
+                == oldSelf.decision)'
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
