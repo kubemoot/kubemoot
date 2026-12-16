@@ -88,6 +88,9 @@ func (r doorReconciler) reconcile(ctx context.Context, d door) (ready bool, err 
 	if err := r.reconcileRBAC(ctx, d); err != nil {
 		return false, fmt.Errorf("reconcile RBAC: %w", err)
 	}
+	if err := r.reconcileRecruitRBAC(ctx, d); err != nil {
+		return false, fmt.Errorf("reconcile the recruitment RBAC: %w", err)
+	}
 	if err := r.reconcileGatewayCert(ctx, d); err != nil {
 		return false, fmt.Errorf("issue the door's TLS certificate: %w", err)
 	}

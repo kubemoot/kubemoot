@@ -149,6 +149,18 @@ type RecruitmentDecision struct {
 	DecidedAt *metav1.Time `json:"decidedAt,omitempty"`
 }
 
+// RecruitmentApproval is who may decide a request that waits for a person. The operator writes it when the request
+// reaches NeedsApproval, from the Moot's formation approval then in force, so the door decides from the record and
+// a later change of the Moot's mode does not move a request already asked.
+type RecruitmentApproval struct {
+	// Mode is asker (the person whose digest is spec.requesterHash) or admin (a caller with update on the Moot).
+	Mode FormationApproval `json:"mode"`
+
+	// Moot is the name of the Moot whose update right an admin needs.
+	// +kubebuilder:validation:MaxLength=253
+	Moot string `json:"moot"`
+}
+
 // RecruitmentStatus is where the request stands.
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.decision) || (has(self.decision) && self.decision == oldSelf.decision)",message="a decision is made once and cannot change"
 type RecruitmentStatus struct {
@@ -172,6 +184,10 @@ type RecruitmentStatus struct {
 	// Crew is the name of the sub-crew formed. Scope crew only.
 	// +optional
 	Crew string `json:"crew,omitempty"`
+
+	// Approval says who may decide, set when the request waits for a person.
+	// +optional
+	Approval *RecruitmentApproval `json:"approval,omitempty"`
 
 	// Decision is the approver's decision, once made.
 	// +optional
