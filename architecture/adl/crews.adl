@@ -200,7 +200,7 @@ WHEN the tree holds no peers.go of the discussion gateway THEN [peer-answer-is-a
 
 DEFINE COMPONENT crew-recruitment
 DESCRIPTION A crew asks for help on its bus and the operator decides: help is a Recruitment the operator alone makes, moves by state, and ties to the thread it serves
-PATHS operator/internal/controller/recruitment_controller.go operator/internal/controller/recruitment_make.go operator/internal/controller/recruitment_life.go operator/internal/controller/moot_recruit_admission.go operator/internal/recruitintake operator/chart/kubemoot-operator/templates/recruitment-policy.yaml operator/pkg/bus/zz_generated.bus.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitRequest.java
+PATHS operator/internal/controller/recruitment_controller.go operator/internal/controller/recruitment_make.go operator/internal/controller/recruitment_life.go operator/internal/controller/moot_recruit_admission.go operator/internal/recruitintake operator/chart/kubemoot-operator/templates/recruitment-policy.yaml operator/pkg/bus/zz_generated.bus.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitRequest.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitFlow.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java operator/internal/controller/moot_pool.go operator/internal/controller/crew_revisions.go operator/internal/controller/crewfitnesssuite_controller.go
 
 NEVER [recruitment-by-the-operator-only] a person or a service other than the operator creates or changes a Recruitment or an Agent a Recruitment seated, because the chart's ValidatingAdmissionPolicy admits them only from the operator's ServiceAccount and refuses when it cannot decide
 NEVER [recruitment-by-the-operator-only/policy-fails-open] the ValidatingAdmissionPolicy of the recruitment policy template does not set failurePolicy to Fail
@@ -222,3 +222,34 @@ NEVER [recruit-tools-within-crew] a recruit holds a tool or tool server its crew
 NEVER [recruit-tools-within-crew/seat-skips-the-tool-check] the list seatChecks of the recruit admission does not include checkToolsWithinCrew
 NEVER [recruit-tools-within-crew/subcrew-skips-the-tool-check] the list subcrewChecks of the recruit admission does not include checkToolsWithinParent
 WHEN the tree holds no recruit admission file THEN [recruit-tools-within-crew/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [recruit-life-by-state] a recruit or a recruited crew is put to sleep, retired or promoted by a duration or a count: it follows an open thread, a person's annotation or a need for a slot
+NEVER [recruit-life-by-state/sleeps-on-an-idle-duration] the file of the recruit's life measures time passing, with time.Since, time.Until, time.Now, a Sub of two times, a Duration or an identifier named for an idle duration (idleFor, idleAfter, idleTimeout, idleWindow), so a recruit sleeps when the clock says
+NEVER [recruit-life-by-state/promotes-on-a-count] the file of the recruit's life names a promotion threshold, a promotion count, a promote-after value or a number of uses that promotes, so a recruit becomes a member by how often it was used
+WHEN the tree holds no file of the recruit's life THEN [recruit-life-by-state/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [seat-joins-the-crew] a seated recruit is anything but an Agent labeled with the requesting crew, and the recruit code makes no stream, consumer or bucket for it, because a seat shares the crew's bus and hears the crew's discussion
+NEVER [seat-joins-the-crew/seat-has-no-crew-label] the function seatAgent of the recruit's make file does not make the Agent for the requesting crew, the crew in rec.Spec.Crew, or the function copyAgent does not set the crew label on the Agent it returns
+NEVER [seat-joins-the-crew/seat-gets-its-own-bus-assets] a file of the Recruitment controller creates a stream, a consumer or a key-value bucket
+WHEN the tree holds no recruit make file THEN [seat-joins-the-crew/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [independent-subcrew-shares-nothing] an independent sub-crew is granted the parent's streams or buckets, or has its crew-scope memory seeded from the parent's, because its value is a view the table did not shape
+NEVER [independent-subcrew-shares-nothing/grants-the-parents-bus-assets] a file of the Recruitment controller names an identifier that joins the parent to a stream, a bucket, a subject or a grant
+NEVER [independent-subcrew-shares-nothing/seeds-memory-from-the-parent] a file of the Recruitment controller names an identifier that seeds, copies or imports memory facts into the sub-crew
+WHEN the tree holds no recruit make file THEN [independent-subcrew-shares-nothing/nothing-read] the rule fails with this case, because nothing was checked
+
+ASSERT [independent-subcrew-asked-through-the-door] the parent crew reaches its independent sub-crew only by the Moot's door, as a peer call that carries the thread and the conversation, because the door checks the thread, the person's access and the lineage's limits
+NEVER [independent-subcrew-asked-through-the-door/publishes-to-the-subcrew-directly] the recruit flow of the agent runtime publishes to the bus or builds the scope of another crew
+NEVER [independent-subcrew-asked-through-the-door/brief-skips-the-door] the DiscussionOrchestrator briefs a sub-crew by any call other than the ask_crew tool
+WHEN the tree holds no recruit flow file THEN [independent-subcrew-asked-through-the-door/nothing-read] the rule fails with this case, because nothing was checked
+
+ASSERT [recruitment-never-twice] the name of a seat, a sub-crew and a Recruitment is a function of the template or definition and the request id, so a request replayed or a reconcile repeated finds what it made and makes nothing more
+NEVER [recruitment-never-twice/names-from-time-or-chance] the make file or the recruit intake derives a name from the clock, a random number or a generated id
+NEVER [recruitment-never-twice/lets-the-server-name-it] the make file or the recruit intake creates an object with generateName or GenerateName
+WHEN the tree holds no recruit make file THEN [recruitment-never-twice/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [baseline-is-of-a-revision] a crew definition is formed from a fitness baseline measured on another revision of it, because a baseline of a name says nothing of the definition it was measured on
+NEVER [baseline-is-of-a-revision/baseline-compared-by-name] the function fitnessBaseline of the pool takes no revision, so the baseline is judged by the definition's name alone
+NEVER [baseline-is-of-a-revision/suite-does-not-record-the-revision] the CrewFitnessSuite controller never sets the crew revision on the status of a suite it starts
+NEVER [baseline-is-of-a-revision/check-ignores-staleness] the check of a definition's baseline in the pool does not refuse a stale baseline
+WHEN the tree holds no pool file THEN [baseline-is-of-a-revision/nothing-read] the rule fails with this case, because nothing was checked
