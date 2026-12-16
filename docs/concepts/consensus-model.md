@@ -58,8 +58,8 @@ stuck agents; the normal path never hits them.
 | State | What it means |
 |-------|---------------|
 | `SUBMITTED` | The user question has arrived; no deliberation has begun yet. |
-| `ADVISORY` | The coordinator is generating the framing advisory and selecting the tooler subcommittee. |
-| `EVALUATING` | Selected Toolers are calling their domain MCP tools and publishing findings. An agent may ask another to recheck a finding. |
+| `ADVISORY` | The coordinator is generating the framing advisory and selecting the tooler subcommittee from the crew's resumes. See [How the subcommittee is chosen, and how it grows](#how-the-subcommittee-is-chosen-and-how-it-grows). |
+| `EVALUATING` | Selected Toolers are calling their domain MCP tools and publishing findings. An agent may ask another to recheck a finding. The coordinator may add crew members, which join this phase's roster. |
 | `REVIEW` | Analysts are reasoning over the Toolers' gathered data and contributing interpretive findings before synthesis. An Analyst that doubts a finding asks the agent that made it to recheck. |
 | `SYNTHESIZING` | The coordinator is composing a draft answer from all contributions. |
 | `RATIFY` | The draft is on the table. The agents that contributed check it against what they found and publish `agree`, `concern` or `block`; the coordinator revises once on their objections and puts the revision to the table again. See [Ratification](#ratification). |
@@ -136,6 +136,29 @@ retention) needed to survive coordinator restarts.
 
 For a detailed walkthrough of how agents and the coordinator interact signal by
 signal, see [Agentic Consensus](../../architecture/agentic-consensus/).
+
+## How the subcommittee is chosen, and how it grows
+
+The subcommittee is the part of the crew that works on one thread. The coordinator chooses it from the crew's resumes, and Kubemoot does not decide who belongs to it.
+
+### The choice in ADVISORY
+
+The operator writes one resume per agent: its name, role, description and tools. In ADVISORY the coordinator reads them and selects the subcommittee in one reasoning call on its main model. The same call writes the framing brief and names the technologies involved. The selected names become the thread's inner circle, and the brief is posted as the advisory message.
+
+Resume search narrows what the coordinator reads. When the resume search service is configured, the question is embedded and matched against the resume vectors, and the coordinator reasons over the closest matches only. When the search is unavailable or returns nothing, the coordinator reads the whole crew's resumes.
+
+Two fallbacks keep a thread moving when the reasoning call fails or selects nobody:
+
+1. The similarity matches from resume search become the inner circle, and the classic advisory call writes the brief.
+2. Without similarity matches, a triage call over the resumes selects the subcommittee, on the triage model when the crew has one.
+
+When no resumes can be read at all, no inner circle is set and every agent takes part. When the reasoning call succeeds but selects nobody and the crew allows it, the coordinator answers the question itself. A crew with a single specialist turns that off, so the coordinator always delegates.
+
+### Growth during the thread
+
+The subcommittee can grow after ADVISORY. The coordinator may add crew members to the thread's subcommittee while the thread runs, including a seat that has just joined the crew after a request for help (see [Recruitment](../../reference/recruitment/)). An added agent joins the roster of the current phase, and the phase waits for it by state: it advances when the added agent has published a terminal signal, never after a set time.
+
+Kubemoot decides neither when the subcommittee grows nor whom it adds. The coordinator's model decides both, from the crew's resumes, and the agents added are crew members the resumes already describe. A crew that asks for help from outside does so through its [request_help specialist](../../reference/recruitment/#the-request_help-specialist), an ordinary agent that decides for itself.
 
 ## Clarifying questions
 
