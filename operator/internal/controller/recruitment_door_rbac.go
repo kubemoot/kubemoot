@@ -16,6 +16,8 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
 // doorRecruitRules are what the Moot's door holds on Recruitments, in the Moot's namespace only: it reads them to
@@ -23,8 +25,8 @@ import (
 // deletes none: the operator makes and moves every Recruitment.
 func doorRecruitRules() []rbacv1.PolicyRule {
 	return []rbacv1.PolicyRule{
-		{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"recruitments"}, Verbs: []string{verbGet, verbList}},
-		{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"recruitments/status"}, Verbs: []string{verbPatch}},
+		{APIGroups: []string{kubemootv1alpha1.GroupVersion.Group}, Resources: []string{"recruitments"}, Verbs: []string{verbGet, verbList}},
+		{APIGroups: []string{kubemootv1alpha1.GroupVersion.Group}, Resources: []string{"recruitments/status"}, Verbs: []string{verbPatch}},
 	}
 }
 
@@ -42,8 +44,8 @@ func (r doorReconciler) reconcileRecruitRBAC(ctx context.Context, d door) error 
 	binding := &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: d.namespace}}
 	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, binding, func() error {
 		binding.Labels = d.labels()
-		binding.RoleRef = rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: name}
-		binding.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: d.name, Namespace: d.namespace}}
+		binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: name}
+		binding.Subjects = []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: d.name, Namespace: d.namespace}}
 		return controllerutil.SetControllerReference(d.owner, binding, r.Scheme)
 	})
 	return err

@@ -149,7 +149,8 @@ func (h *Handler) decideRecruitment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if body.Outcome != string(kubemootv1alpha1.RecruitmentApprove) && body.Outcome != string(kubemootv1alpha1.RecruitmentDecline) {
+	approve, decline := string(kubemootv1alpha1.RecruitmentApprove), string(kubemootv1alpha1.RecruitmentDecline)
+	if body.Outcome != approve && body.Outcome != decline {
 		httpError(w, http.StatusBadRequest, "outcome is approve or decline")
 		return
 	}
@@ -248,7 +249,8 @@ func (k *KubeRecruitments) Decide(ctx context.Context, name, outcome, approverHa
 	if err != nil {
 		return err
 	}
-	_, err = k.client.Resource(recruitmentsGVR).Namespace(k.namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}, "status")
+	res := k.client.Resource(recruitmentsGVR).Namespace(k.namespace)
+	_, err = res.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}, "status")
 	if apierrors.IsConflict(err) {
 		return ErrRecruitmentDecided
 	}

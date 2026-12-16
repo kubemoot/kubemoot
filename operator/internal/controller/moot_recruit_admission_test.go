@@ -78,10 +78,9 @@ func seatObjects(extra ...client.Object) []client.Object {
 	return append([]client.Object{recruitTableCrew(recruitThread), recruitAgent("lead", recruitTable, recruitTool), recruitTemplate(recruitTool)}, extra...)
 }
 
-func subcrewObjects(def *kubemootv1alpha1.Crew, extra ...client.Object) []client.Object {
-	base := []client.Object{recruitTableCrew(recruitThread), recruitAgent("lead", recruitTable, recruitTool), def,
+func subcrewObjects(def *kubemootv1alpha1.Crew) []client.Object {
+	return []client.Object{recruitTableCrew(recruitThread), recruitAgent("lead", recruitTable, recruitTool), def,
 		recruitAgent("reviewer", poolDefinition, recruitTool), poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5)}
-	return append(base, extra...)
 }
 
 func seatCases() []recruitCase {

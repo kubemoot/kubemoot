@@ -28,6 +28,10 @@ const (
 	// recruitStatusSignal is the signal token of the status subject: kubemoot.lifecycle.<ns>.<crew>.recruit.operator.
 	recruitStatusSignal = "recruit"
 	recruitStatusSender = "operator"
+	// The keys of the status message.
+	statusKeyThread   = "threadId"
+	statusKeyMetadata = "metadata"
+	statusKeyAgents   = "agents"
 )
 
 // publishStatus tells the requesting crew's coordinator where the request stands, on the crew's lifecycle subject
@@ -41,16 +45,16 @@ func (r *RecruitmentReconciler) publishStatus(rec *kubemootv1alpha1.Recruitment)
 	id := mesh.Identity{Namespace: rec.Namespace, Crew: rec.Spec.Crew, Agent: recruitStatusSender}
 	subject := id.LifecycleSubject(recruitStatusSignal)
 	err := r.StatusPublisherIn(rec.Namespace).Publish(subject, map[string]any{
-		"messageId":   uuid.NewString(),
-		"threadId":    rec.Spec.ThreadID,
-		"agentName":   recruitStatusSender,
-		"messageType": recruitStatusType,
-		"content":     "",
-		"channel":     mesh.BroadcastChannel,
-		"timestamp":   time.Now().UTC().Format(time.RFC3339),
-		"metadata": map[string]any{
-			"requestId": rec.Spec.RequestID, "threadId": rec.Spec.ThreadID, "phase": string(rec.Status.Phase),
-			"reason": rec.Status.Reason, "agents": rec.Status.Agents,
+		"messageId":     uuid.NewString(),
+		statusKeyThread: rec.Spec.ThreadID,
+		"agentName":     recruitStatusSender,
+		"messageType":   recruitStatusType,
+		"content":       "",
+		"channel":       mesh.BroadcastChannel,
+		"timestamp":     time.Now().UTC().Format(time.RFC3339),
+		statusKeyMetadata: map[string]any{
+			"requestId": rec.Spec.RequestID, statusKeyThread: rec.Spec.ThreadID, jsonKeyPhase: string(rec.Status.Phase),
+			"reason": rec.Status.Reason, statusKeyAgents: rec.Status.Agents,
 		},
 	})
 	if err != nil {

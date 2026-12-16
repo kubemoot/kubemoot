@@ -62,7 +62,8 @@ const (
 // each stream may grow to against the account's cap, whether or not it is used. A cap of N bytes
 // holds N / CrewReserved crews, after the namespace's chat stream.
 func (l AssetLimits) CrewReserved() int64 {
-	total := l.DiscussMaxBytes + coordinatorLogBytes + requestQueueBytes + recruitQueueBytes + l.WorkspaceMaxBytes + l.FitnessMaxBytes
+	total := l.DiscussMaxBytes + coordinatorLogBytes + requestQueueBytes + recruitQueueBytes +
+		l.WorkspaceMaxBytes + l.FitnessMaxBytes
 	for _, b := range (kvSet{}).specs() {
 		total += b.maxBytes
 	}

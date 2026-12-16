@@ -30,7 +30,7 @@ func readySeat(t *testing.T, extra ...client.Object) *recruitFixture {
 	f := newRecruitFixture(t, poolMoot(nil), append([]client.Object{seatRecruitment(poolTemplate)}, extra...)...)
 	f.until(kubemootv1alpha1.RecruitmentSeating)
 	f.step()
-	f.markReady(seatName(), true)
+	f.markReady(seatName())
 	f.until(kubemootv1alpha1.RecruitmentReady)
 	return f
 }
@@ -180,9 +180,32 @@ func subcrewFixture(t *testing.T, extra ...client.Object) *recruitFixture {
 	def := poolCrew(poolDefinition, "", false)
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: "scribe-policy", Namespace: poolNS},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: poolDefinition, ArchetypeRef: "custom"}}
-	objs := []client.Object{subcrewRecruitment(), def, recruitAgent("reviewer", poolDefinition, recruitTool), policy,
-		poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5)}
+	objs := make([]client.Object, 0, 5+len(extra))
+	objs = append(objs, subcrewRecruitment(), def, recruitAgent("reviewer", poolDefinition, recruitTool), policy,
+		poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5))
 	return newRecruitFixture(t, poolMoot(nil), append(objs, extra...)...)
+}
+
+// assertSubcrewShape checks the formed crew: ephemeral, tied to its parent, with a purpose and several owners.
+func assertSubcrewShape(t *testing.T, crew *kubemootv1alpha1.Crew) {
+	t.Helper()
+	life := crew.Spec.Lifecycle
+	if life == nil || life.Mode != kubemootv1alpha1.CrewLifecycleEphemeral || life.Parent != recruitTable || life.FormerHash == "" || crew.Spec.Purpose == "" {
+		t.Errorf("lifecycle %+v purpose %q", life, crew.Spec.Purpose)
+	}
+	if len(crew.OwnerReferences) < 2 {
+		t.Errorf("owner references %v, want the parent crew, the Moot and the Recruitment", crew.OwnerReferences)
+	}
+}
+
+// assertPolicyCopied checks the definition's scheduling policy was copied and keyed to the sub-crew.
+func assertPolicyCopied(t *testing.T, f *recruitFixture, crew string) {
+	t.Helper()
+	policy := &kubemootv1alpha1.CrewSchedulingPolicy{}
+	key := types.NamespacedName{Namespace: poolNS, Name: madeName("scribe-policy", "req-00000001")}
+	if err := f.r.Get(context.Background(), key, policy); err != nil || policy.Spec.CrewRef != crew || policy.Spec.ArchetypeRef != "custom" {
+		t.Errorf("the definition's policy was not copied to the sub-crew: %v %+v", err, policy.Spec)
+	}
 }
 
 func TestRecruitmentFormsAnEphemeralSubcrewFromACopyOfItsDefinition(t *testing.T) {
@@ -194,22 +217,13 @@ func TestRecruitmentFormsAnEphemeralSubcrewFromACopyOfItsDefinition(t *testing.T
 	if err := f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: name}, crew); err != nil {
 		t.Fatalf("the sub-crew was not formed: %v", err)
 	}
-	life := crew.Spec.Lifecycle
-	if life == nil || life.Mode != kubemootv1alpha1.CrewLifecycleEphemeral || life.Parent != recruitTable || life.FormerHash == "" || crew.Spec.Purpose == "" {
-		t.Errorf("lifecycle %+v purpose %q", life, crew.Spec.Purpose)
-	}
-	if len(crew.OwnerReferences) < 2 {
-		t.Errorf("owner references %v, want the parent crew, the Moot and the Recruitment", crew.OwnerReferences)
-	}
+	assertSubcrewShape(t, crew)
 	copyAgent, err := f.agent(madeName("reviewer", "req-00000001"))
 	if err != nil || copyAgent.Labels[labelCrew] != name {
 		t.Fatalf("copied agent: %v %+v", err, copyAgent)
 	}
-	policy := &kubemootv1alpha1.CrewSchedulingPolicy{}
-	if err := f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: madeName("scribe-policy", "req-00000001")}, policy); err != nil || policy.Spec.CrewRef != name || policy.Spec.ArchetypeRef != "custom" {
-		t.Errorf("the definition's policy was not copied to the sub-crew: %v %+v", err, policy.Spec)
-	}
-	f.markReady(copyAgent.Name, true)
+	assertPolicyCopied(t, f, name)
+	f.markReady(copyAgent.Name)
 	if rec := f.until(kubemootv1alpha1.RecruitmentReady); rec.Status.Crew != name {
 		t.Errorf("crew %q, want %q", rec.Status.Crew, name)
 	}
@@ -234,7 +248,7 @@ func TestSubcrewRetiresByMarkThenWhenTheCrewIsGone(t *testing.T) {
 	f := subcrewFixture(t)
 	f.until(kubemootv1alpha1.RecruitmentForming)
 	f.step()
-	f.markReady(madeName("reviewer", "req-00000001"), true)
+	f.markReady(madeName("reviewer", "req-00000001"))
 	f.until(kubemootv1alpha1.RecruitmentReady)
 	f.conv.state = ConversationEnded
 	if f.step().Status.Phase != kubemootv1alpha1.RecruitmentReady {
