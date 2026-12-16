@@ -100,6 +100,7 @@ class MootStoreMemoryIT {
         var props = mock(AgentProperties.class);
         when(props.crew()).thenReturn(Optional.of(crew));
         var mem = mock(AgentProperties.Memory.class);
+        when(mem.mootRead()).thenReturn(true);
         when(mem.enabled()).thenReturn(true);
         when(mem.injectLimit()).thenReturn(8);
         when(mem.personScopeEnabled()).thenReturn(personScope);

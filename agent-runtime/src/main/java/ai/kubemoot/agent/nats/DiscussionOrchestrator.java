@@ -312,6 +312,8 @@ public class DiscussionOrchestrator {
 
     /** Writes each decision to the thread's coordinator log; does nothing unless KUBEMOOT_COORDINATOR_EVENT_LOG is true. */
     private final AtomicReference<CoordinatorEventRecorder> events = new AtomicReference<>();
+    /** Asking for help: absent until the constructor builds it. */
+    private final RecruitFlow recruitFlow;
     /** The discussion, its phases and who was convened, as trace spans. */
     private final DiscussionSpans spans = new DiscussionSpans();
 
@@ -445,6 +447,7 @@ public class DiscussionOrchestrator {
         }
 
         this.autoTransitions = buildAutoTransitions();
+        this.recruitFlow = buildRecruitFlow();
         this.events.set(CoordinatorEventRecorder.fromConfig(properties.agentName(), natsProvider, mapper, metrics));
         this.resume.set(CoordinatorResume.fromConfig(this, natsProvider, mapper, metrics));
         this.leases.set(resume.get().leases());
@@ -1054,8 +1057,8 @@ public class DiscussionOrchestrator {
         String messageType = JsonFields.text(msg, FIELD_MESSAGE_TYPE);
         String content = JsonFields.text(msg, FIELD_CONTENT);
         String channel = JsonFields.text(msg, FIELD_CHANNEL, CHANNEL_GENERAL);
-        if (MSG_PEER_ANSWER.equals(messageType) && notePeerCall(state, msg)) {
-            return; // the door saying a call began: it holds the thread, and is no evidence
+        if (isHoldingNotice(state, msg, messageType)) {
+            return; // a call began or a request moved: state for the coordinator, no evidence
         }
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
                 claimsWiring.evidenceOf(msg, FIELD_METADATA));
@@ -1065,6 +1068,7 @@ public class DiscussionOrchestrator {
             return; // a statement for the table: read by the synthesis and the reviewers, never a signal
         }
 
+        considerAskingForHelp(state, agentName, messageType, content, filter);
         trackThreadStart(state, msg, messageType, channel);
         takeUpExternalThreadStart(state, msg, agentName, messageType);
 
@@ -1081,6 +1085,96 @@ public class DiscussionOrchestrator {
 
         // Handle human reply on closed thread: reopen to EVALUATING
         handleThreadReopen(state, state.threadId, messageType, agentName);
+    }
+
+    /**
+     * True for a message that only moves a hold: the door saying a call to another crew began, or the operator
+     * saying where a request for help stands. Neither is evidence for the table.
+     */
+    private boolean isHoldingNotice(ThreadState state, JsonNode msg, String messageType) {
+        if (RecruitStatus.MESSAGE_TYPE.equals(messageType)) {
+            noteRecruitStatus(state, msg);
+            return true;
+        }
+        return MSG_PEER_ANSWER.equals(messageType) && notePeerCall(state, msg);
+    }
+
+    /** The thread, the conversation and the person a request for help or its brief is made for. */
+    private RecruitFlow.Turn recruitTurn(ThreadState state) {
+        var principal = state.asker.get().principal();
+        return new RecruitFlow.Turn(state.threadId, state.conversationId,
+                principal == null ? null : principal.id(), state.userQuery);
+    }
+
+    private RecruitFlow buildRecruitFlow() {
+        var requester = new RecruitRequester(natsProvider, properties, mapper);
+        var planner = new RecruitPlanner(mapper, (system, prompt) -> chatService.simpleLlmCallWithTokens(system, prompt).text());
+        return new RecruitFlow(mapper, requester, planner, this::loadRecruitCatalog, this::briefSubcrew,
+                RecruitFlow.randomIds());
+    }
+
+    /** The catalog the operator wrote beside the crew's resumes; empty text when there is none. */
+    private String loadRecruitCatalog() {
+        try {
+            var conn = natsProvider.getConnection();
+            if (conn == null) {
+                return "";
+            }
+            var entry = conn.keyValue(natsProvider.scope().resumesBucket())
+                    .get(natsProvider.scope().resumesKey() + ".recruit");
+            return entry == null || entry.getValue() == null ? ""
+                    : new String(entry.getValue(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            log.debug("Could not read the recruit catalog: {}", LogContent.reason(e));
+            return "";
+        }
+    }
+
+    /** Briefs a ready sub-crew through the Moot's door, as the peer call the Peers path defines. */
+    private void briefSubcrew(RecruitFlow.Turn turn, String crew, String brief) {
+        var principal = threads.containsKey(turn.threadId()) ? threads.get(turn.threadId()).asker.get().principal() : null;
+        var caller = new ai.kubemoot.agent.requester.Caller(turn.conversationId(), principal, turn.threadId());
+        var result = chatService.callToolFor(caller, "ask_crew", Map.of(
+                "crew", crew, "namespace", natsProvider.scope().namespace(), "question", brief));
+        if (!result.success()) {
+            log.warn("The sub-crew {} could not be briefed: {}", crew, LogContent.reason(new IllegalStateException(String.valueOf(result.error()))));
+        }
+    }
+
+    /**
+     * After the archetype's own signal from another agent, lets the coordinator decide whether the table needs help.
+     * The decision runs on the llmExecutor, and a request that goes out holds the thread until the operator's status
+     * says the help is there or is not coming.
+     */
+    private void considerAskingForHelp(ThreadState state, String agentName, String messageType, String content,
+                                       ReplayFilter filter) {
+        // a replay never asks again, and neither does the coordinator about its own words
+        if (filter != ReplayFilter.LIVE || properties.agentName().equals(agentName) || !recruitFlow.isTrigger(messageType)) {
+            return;
+        }
+        state.recruits.begin(RECRUIT_PENDING);
+        llmExecutor.execute(() -> {
+            try {
+                recruitFlow.onSignal(state.recruits, recruitTurn(state), messageType, content);
+            } finally {
+                state.recruits.apply(RECRUIT_PENDING, "Settled");
+            }
+        });
+    }
+
+    /** The key of the hold while the planner is deciding: the thread is not settled under it. */
+    private static final String RECRUIT_PENDING = "deciding";
+
+    private void noteRecruitStatus(ThreadState state, JsonNode msg) {
+        RecruitStatus.parse(msg).ifPresent(status -> {
+            recruitFlow.onStatus(state.recruits, recruitTurn(state), status);
+            if (status.endedWithoutHelp()) {
+                state.messages.add(new MessageRecord(DegradedNotices.SENDER, DegradedNotices.MSG_NOTICE,
+                        "Help was asked for and did not come (" + status.phase() + ", " + status.reason()
+                                + "). Answer with what the table has and say what could not be added.",
+                        CHANNEL_GENERAL, Instant.now(), false, null));
+            }
+        });
     }
 
     /** Records a call to another crew beginning or ending; true when the message is only the beginning. */
@@ -2246,7 +2340,7 @@ public class DiscussionOrchestrator {
      * refusal or the callee being unavailable, ends the hold, and so does a person's stop, which closes the thread.
      */
     private static boolean holdsPhase(ThreadState state) {
-        return state.recheck.inProgress() || state.peerCalls.holding();
+        return state.recheck.inProgress() || state.peerCalls.holding() || state.recruits.holding();
     }
 
     /** Advance once the roster has settled; otherwise hold inside the cold-start grace. */
@@ -6121,6 +6215,8 @@ public class DiscussionOrchestrator {
         final RecheckState recheck = new RecheckState();
         /** The calls this thread made to other crews that have no outcome yet; they hold the thread open. */
         final PeerCallHold peerCalls = new PeerCallHold();
+        /** The requests for help this thread made and has no outcome for yet. */
+        final RecruitHold recruits = new RecruitHold();
         /** Declared kinds outside the runtime's table that agents signalled: agent to "kind: content". */
         final ConcurrentHashMap<String, String> declaredSignals = new ConcurrentHashMap<>();
         /** The text the synthesis call answered from, kept for the revision when the table objects. */

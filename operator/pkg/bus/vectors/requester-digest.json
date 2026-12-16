@@ -1,0 +1,8 @@
+{
+  "format": "The requester digest is the lowercase hexadecimal SHA-256 of the UTF-8 bytes of the person's pseudonymous id (Principal.id). The runtime and the door compute it the same way; both read these vectors.",
+  "vectors": [
+    { "personId": "p-ann", "digest": "7f2414bf4290894ea51c14a19bcd6ba2af38ac04f9821912214c1efa0de71380" },
+    { "personId": "subscriber:oreilly:7f3a9c", "digest": "c57e278d785e6ece82e605524a613b55d0fcd03496ba4b4833f871850af2c009" },
+    { "personId": "persön-é", "digest": "8a3a83d795779aec9d4fbdbb2ae6dc1efeb89fe540bebd148d4122f568ad7810" }
+  ]
+}

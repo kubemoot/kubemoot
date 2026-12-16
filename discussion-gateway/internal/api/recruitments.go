@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,6 +17,7 @@ import (
 	"k8s.io/client-go/dynamic"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
 
@@ -53,7 +52,9 @@ type Recruitment struct {
 	RequesterHash string `json:"-"`
 	ApprovalMode  string `json:"approval,omitempty"`
 	Moot          string `json:"-"`
-	Decided       bool   `json:"decided"`
+	// SubCrew is the independent sub-crew the request formed, which only its own requesting thread may ask.
+	SubCrew string `json:"-"`
+	Decided bool   `json:"decided"`
 }
 
 // RecruitmentStore reads the namespace's Recruitments and records a decision on one.
@@ -71,12 +72,9 @@ func (h *Handler) WithRecruitments(s RecruitmentStore) *Handler {
 	return h
 }
 
-// digestOf is the SHA-256 digest, in hexadecimal, of a person's pseudonymous id: the form a request and a
-// decision carry in place of the person.
-func digestOf(personID string) string {
-	sum := sha256.Sum256([]byte(personID))
-	return hex.EncodeToString(sum[:])
-}
+// digestOf is the digest a request and a decision carry in place of a person: the one definition of the bus
+// contract, which the runtime computes the same way.
+func digestOf(personID string) string { return bus.RequesterDigest(personID) }
 
 // mayDecide says whether the caller may decide the request, by the mode on the record. A check that cannot be
 // made is an error, never a yes. An anonymous caller decides nothing.
@@ -264,6 +262,6 @@ func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 		Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"), Scope: str("spec", "scope"),
 		Purpose: str("spec", "purpose"), Phase: str("status", "phase"), Reason: str("status", "reason"),
 		RequesterHash: str("spec", "requesterHash"), ApprovalMode: str("status", "approval", "mode"),
-		Moot: str("status", "approval", "moot"), Decided: decided,
+		Moot: str("status", "approval", "moot"), SubCrew: str("status", "crew"), Decided: decided,
 	}
 }

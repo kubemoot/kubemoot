@@ -57,6 +57,7 @@ public class StoreCrewMemory implements CrewMemory {
     private final boolean enabled;
     private final int injectLimit;
     private final boolean personScopeEnabled;
+    private final boolean mootRead;
 
     @Inject
     public StoreCrewMemory(AgentProperties properties, ObjectMapper mapper) {
@@ -71,6 +72,7 @@ public class StoreCrewMemory implements CrewMemory {
         this.enabled = mem.enabled();
         this.injectLimit = mem.injectLimit();
         this.personScopeEnabled = mem.personScopeEnabled();
+        this.mootRead = mem.mootRead();
     }
 
     /**
@@ -97,7 +99,7 @@ public class StoreCrewMemory implements CrewMemory {
         List<String> crewLines = recall(crewScope(principal), crewRef(principal), query, null);
         List<String> personLines = personId == null ? List.of()
                 : recall(SCOPE_PERSON, personId, query, principal.assertion());
-        List<String> mootLines = recall(SCOPE_MOOT, null, query, null);
+        List<String> mootLines = mootRead ? recall(SCOPE_MOOT, null, query, null) : List.of();
         if (crewLines == null && personLines == null && mootLines == null) {
             return ""; // the store could not be asked: no memory this turn, never a failed turn
         }

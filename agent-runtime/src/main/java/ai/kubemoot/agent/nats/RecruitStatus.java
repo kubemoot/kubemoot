@@ -27,35 +27,42 @@ final class RecruitStatus {
     private final String phase;
     private final String reason;
     private final List<String> agents;
+    private final String crew;
 
-    private RecruitStatus(String requestId, String threadId, String phase, String reason, List<String> agents) {
+    private RecruitStatus(String requestId, String threadId, String phase, String reason, List<String> agents,
+                          String crew) {
         this.requestId = requestId;
         this.threadId = threadId;
         this.phase = phase;
         this.reason = reason;
         this.agents = agents;
+        this.crew = crew;
     }
 
     /** The status a message carries, or empty when it is no recruit status or is unreadable. */
     static Optional<RecruitStatus> parse(ObjectMapper mapper, byte[] data) {
         try {
-            JsonNode n = mapper.readTree(data);
-            if (n == null || !MESSAGE_TYPE.equals(n.path("messageType").asText())) {
-                return Optional.empty();
-            }
-            JsonNode body = n.path("metadata");
-            String requestId = body.path("requestId").asText("");
-            String phase = body.path("phase").asText("");
-            if (requestId.isEmpty() || phase.isEmpty()) {
-                return Optional.empty();
-            }
-            List<String> agents = new ArrayList<>();
-            body.path("agents").forEach(a -> agents.add(a.asText()));
-            return Optional.of(new RecruitStatus(requestId, body.path("threadId").asText(""), phase,
-                    body.path("reason").asText(""), List.copyOf(agents)));
+            return parse(mapper.readTree(data));
         } catch (IOException e) {
             return Optional.empty();
         }
+    }
+
+    /** The status a message tree carries, or empty when it is no recruit status or is unreadable. */
+    static Optional<RecruitStatus> parse(JsonNode n) {
+        if (n == null || !MESSAGE_TYPE.equals(n.path("messageType").asText())) {
+            return Optional.empty();
+        }
+        JsonNode body = n.path("metadata");
+        String requestId = body.path("requestId").asText("");
+        String phase = body.path("phase").asText("");
+        if (requestId.isEmpty() || phase.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> agents = new ArrayList<>();
+        body.path("agents").forEach(a -> agents.add(a.asText()));
+        return Optional.of(new RecruitStatus(requestId, body.path("threadId").asText(""), phase,
+                body.path("reason").asText(""), List.copyOf(agents), body.path("crew").asText("")));
     }
 
     String requestId() {
@@ -72,6 +79,11 @@ final class RecruitStatus {
 
     String reason() {
         return reason;
+    }
+
+    /** The independent sub-crew the request formed, empty for a seat. */
+    String crew() {
+        return crew;
     }
 
     List<String> agents() {

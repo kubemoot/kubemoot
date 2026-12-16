@@ -90,6 +90,8 @@ func (r *AgentReconciler) syncCrewResumes(ctx context.Context, coordinator *kube
 		return
 	}
 
+	r.publishRecruitCatalog(ctx, coordinator, scope)
+
 	resumes, err := r.compileCrewResumes(ctx, coordinator, crewName)
 	if err != nil {
 		log.Info("Crew resumes not synced: the crew's agents could not be listed", "crew", crewName, "error", err.Error())

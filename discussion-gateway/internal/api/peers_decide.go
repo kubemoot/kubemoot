@@ -53,7 +53,7 @@ func (h *Handler) checkThreadAndPolicy(
 	if thread.open() {
 		d.rec.CallerThread, d.rec.CallerChannel = thread.id, thread.channel
 	}
-	if !d.policy.Allows(caller.scope.Crew, req.Callee) {
+	if !d.policy.Allows(caller.scope.Crew, req.Callee) && !h.isOwnSubcrew(ctx, caller.scope.Crew, req) {
 		return refused(reasonPolicyOff)
 	}
 	return threadRefusal
