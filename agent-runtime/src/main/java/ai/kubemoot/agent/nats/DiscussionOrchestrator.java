@@ -2206,12 +2206,7 @@ public class DiscussionOrchestrator {
         // A clarifying question holds the phase until its asker has signalled again, whoever
         // is pending at the moment and whether or not the asker is on the roster. A deadline
         // that passes ends the question (checkEvaluationTimeouts), so this never holds forever.
-        if (state.recheck.inProgress()) return;
-
-        // A call to another crew that has no outcome holds the phase: its answer is evidence the table has not
-        // weighed. The call's outcome (an answer, a refusal, the callee unavailable) ends the hold, and so does a
-        // person's stop, which closes the thread.
-        if (state.peerCalls.holding()) return;
+        if (holdsPhase(state)) return;
 
         // State first: once every participant the phase waits for has published a
         // terminal signal in this phase, it advances without waiting out the floor or
@@ -2243,6 +2238,15 @@ public class DiscussionOrchestrator {
         if (!canSettle(state)) return;
 
         advanceIfSettled(state, now, elapsed, cfg);
+    }
+
+    /**
+     * True while something outside the roster holds the phase: a clarifying question, or a call to another crew that
+     * has no outcome (its answer is evidence the table has not weighed). The call's outcome, whether an answer, a
+     * refusal or the callee being unavailable, ends the hold, and so does a person's stop, which closes the thread.
+     */
+    private static boolean holdsPhase(ThreadState state) {
+        return state.recheck.inProgress() || state.peerCalls.holding();
     }
 
     /** Advance once the roster has settled; otherwise hold inside the cold-start grace. */
