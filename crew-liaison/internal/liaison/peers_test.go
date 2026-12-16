@@ -136,13 +136,16 @@ func crewToken(aud ...string) string {
 
 func TestPeerNamespaceOfReadsOnlyThePeerAudience(t *testing.T) {
 	for name, c := range map[string]struct{ token, want string }{
-		"a crew's token":            {crewToken("kubemoot-peers/ns"), "ns"},
-		"among other audiences":     {crewToken("https://kubernetes.default.svc", "kubemoot-peers/moot-a"), "moot-a"},
-		"another audience":          {crewToken("https://kubernetes.default.svc"), ""},
-		"an empty namespace":        {crewToken("kubemoot-peers/"), ""},
-		"a person's opaque token":   {"opaque-token", ""},
-		"not base64":                {"a.%%%.c", ""},
-		"a payload that is no JSON": {"a." + base64.RawURLEncoding.EncodeToString([]byte("nope")) + ".c", ""},
+		"a crew's token":                   {crewToken("kubemoot-peers/ns"), "ns"},
+		"among other audiences":            {crewToken("https://kubernetes.default.svc", "kubemoot-peers/moot-a"), "moot-a"},
+		"another audience":                 {crewToken("https://kubernetes.default.svc"), ""},
+		"a namespace that is no DNS label": {crewToken("kubemoot-peers/evil.example.com:80/x"), ""},
+		"an upper case namespace":          {crewToken("kubemoot-peers/Ns"), ""},
+		"a long namespace":                 {crewToken("kubemoot-peers/" + strings.Repeat("a", 64)), ""},
+		"an empty namespace":               {crewToken("kubemoot-peers/"), ""},
+		"a person's opaque token":          {"opaque-token", ""},
+		"not base64":                       {"a.%%%.c", ""},
+		"a payload that is no JSON":        {"a." + base64.RawURLEncoding.EncodeToString([]byte("nope")) + ".c", ""},
 	} {
 		if got := peerNamespaceOf(c.token); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
