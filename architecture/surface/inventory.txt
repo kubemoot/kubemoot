@@ -680,6 +680,7 @@ crd-field	Agent.apiVersion
 crd-field	Agent.kind
 crd-field	Agent.metadata
 crd-field	Agent.spec
+crd-field	Agent.spec.asleep
 crd-field	Agent.spec.capabilities
 crd-field	Agent.spec.deployment
 crd-field	Agent.spec.deployment.env

@@ -107,6 +107,10 @@ A RAGSource's search tool is listed here as `<source>_search`, for example `kube
 
 Scheduling tools (`set_reminder`, `schedule_followup`, `list_scheduled`, `cancel_scheduled`) are provided by the `scheduling-mcp` MCP server, see [Agent Self-Scheduling](../architecture/scheduling.md). Add a dedicated Tooler Agent CR for them rather than enabling on every agent.
 
+### `spec.asleep`
+
+`true` holds the Agent's workload at zero replicas. The Deployment stays and runs no pod, and the Agent, its credentials, its memory and its record stay. The Agent reports phase `Asleep` and `Ready` false. Clearing the field brings the replicas back to `spec.deployment.replicas`. Nothing sets it from a clock: a recruit whose conversation has no open thread is put to sleep by the operator, and a follow-up in the conversation wakes it (see [Recruitment](recruitment.md)). A person may set it by hand. Default `false`.
+
 ### `spec.template`
 
 `true` makes the Agent a dormant template: the operator builds no Deployment, Service or ConfigMap for it, it offers no resume to the coordinator and it counts as no crew's analyst. Its `Template` condition is `True`. A Moot copies a template into a crew it forms when the Moot's `spec.crews.pool.templates` selects it. Default `false`, and the value cannot change after the Agent is created.
