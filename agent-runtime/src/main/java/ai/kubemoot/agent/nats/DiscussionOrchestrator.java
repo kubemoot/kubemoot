@@ -1054,6 +1054,9 @@ public class DiscussionOrchestrator {
         String messageType = JsonFields.text(msg, FIELD_MESSAGE_TYPE);
         String content = JsonFields.text(msg, FIELD_CONTENT);
         String channel = JsonFields.text(msg, FIELD_CHANNEL, CHANNEL_GENERAL);
+        if (MSG_PEER_ANSWER.equals(messageType) && notePeerCall(state, msg)) {
+            return; // the door saying a call began: it holds the thread, and is no evidence
+        }
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
                 claimsWiring.evidenceOf(msg, FIELD_METADATA));
         state.messages.add(messageRecord);
@@ -1078,6 +1081,12 @@ public class DiscussionOrchestrator {
 
         // Handle human reply on closed thread: reopen to EVALUATING
         handleThreadReopen(state, state.threadId, messageType, agentName);
+    }
+
+    /** Records a call to another crew beginning or ending; true when the message is only the beginning. */
+    private static boolean notePeerCall(ThreadState state, JsonNode msg) {
+        JsonNode metadata = msg.path(FIELD_METADATA);
+        return state.peerCalls.apply(metadata.path(FIELD_REQUEST_ID).asText(""), metadata.path("peerOutcome").asText(""));
     }
 
     /**
@@ -2198,6 +2207,11 @@ public class DiscussionOrchestrator {
         // is pending at the moment and whether or not the asker is on the roster. A deadline
         // that passes ends the question (checkEvaluationTimeouts), so this never holds forever.
         if (state.recheck.inProgress()) return;
+
+        // A call to another crew that has no outcome holds the phase: its answer is evidence the table has not
+        // weighed. The call's outcome (an answer, a refusal, the callee unavailable) ends the hold, and so does a
+        // person's stop, which closes the thread.
+        if (state.peerCalls.holding()) return;
 
         // State first: once every participant the phase waits for has published a
         // terminal signal in this phase, it advances without waiting out the floor or
@@ -6101,6 +6115,8 @@ public class DiscussionOrchestrator {
         final RatifyState ratify = new RatifyState();
         /** The turn's clarifying questions (see RecheckState). */
         final RecheckState recheck = new RecheckState();
+        /** The calls this thread made to other crews that have no outcome yet; they hold the thread open. */
+        final PeerCallHold peerCalls = new PeerCallHold();
         /** Declared kinds outside the runtime's table that agents signalled: agent to "kind: content". */
         final ConcurrentHashMap<String, String> declaredSignals = new ConcurrentHashMap<>();
         /** The text the synthesis call answered from, kept for the revision when the table objects. */
