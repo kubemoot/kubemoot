@@ -45,6 +45,8 @@ const (
 	reasonRuntimeClassMissing = "RuntimeClassMissing"
 
 	phasePending = "Pending"
+	// phaseAsleep is the phase of an Agent whose spec.asleep holds its workload at zero replicas.
+	phaseAsleep = "Asleep"
 )
 
 // agentRuntimeClassName resolves the RuntimeClass an Agent's pod asks for: the Agent's
