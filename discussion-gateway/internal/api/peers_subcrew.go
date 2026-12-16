@@ -23,10 +23,16 @@ func (h *Handler) isOwnSubcrew(ctx context.Context, callerCrew string, req bus.P
 		return false
 	}
 	for _, rec := range recs {
-		if rec.Scope == scopeCrewRecruit && rec.Phase == recruitPhaseReady && rec.Crew == callerCrew &&
-			rec.ThreadID == req.ThreadID && rec.SubCrew == req.Callee {
+		if formedSubcrewFor(rec, callerCrew, req) {
 			return true
 		}
 	}
 	return false
+}
+
+// formedSubcrewFor says whether one record is a Ready independent sub-crew formed for this caller's thread and named
+// as the callee.
+func formedSubcrewFor(rec Recruitment, callerCrew string, req bus.PeerAskRequest) bool {
+	return rec.Scope == scopeCrewRecruit && rec.Phase == recruitPhaseReady && rec.Crew == callerCrew &&
+		rec.ThreadID == req.ThreadID && rec.SubCrew == req.Callee
 }
