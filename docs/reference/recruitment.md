@@ -1,0 +1,45 @@
+---
+title: "Recruitment CRD"
+weight: 14
+description: "The Recruitment resource: one request for help from a crew, admitted by the Moot and seated or formed by the operator. A v1alpha1 API."
+---
+
+## Overview
+
+A `Recruitment` is one request for help from a crew, as the operator recorded it. The coordinator asks on its crew's recruit stream and the operator's intake makes the object, named `<crew>-<requestId>` and owned by the crew that asked, so a request delivered twice is one object. A person does not write one: a chart `ValidatingAdmissionPolicy` admits a Recruitment, and the Agents it seats (labeled `kubemoot.ai/recruitment`), only from the operator. The concept is in [Crew lifecycle](../../concepts/crew-lifecycle/#asking-for-help).
+
+> **Maturity.** `Recruitment` is `kubemoot.ai/v1alpha1`: expect the fields to change. The spec is immutable.
+
+## Spec
+
+| Field | Meaning |
+|-------|---------|
+| `requestId` | Unique within the crew; the names of what the request makes come from it |
+| `threadId`, `conversationId` | The thread the request serves, and the conversation it belongs to. The request lives exactly as long as the thread |
+| `crew` | The crew that asked, taken from the stream, never from the message |
+| `scope` | `agent` seats copies of `templates` at the crew's table. `crew` forms an independent sub-crew from `definition` |
+| `purpose` | One sentence, 1 to 512 characters. Not the question and not the brief |
+| `requesterHash` | The SHA-256 digest of the person whose question caused the request |
+| `memory` | `moot` (default) or `crew-only`: whether a sub-crew reads Moot memory or its own crew memory only |
+
+## Status
+
+`phase` is one of `Pending`, `NeedsApproval`, `Approved`, `Seating`, `Forming`, `Ready`, `Asleep`, `Waking`, `Retired`, `Promoted`, `Refused` and `Failed`. Each move follows a state, never a time window.
+
+- `Pending`: admission asks the Moot ([AdmitFormation](../moot/#pool-limits-and-the-budget)). A refusal records its reason (`Refused`). A read that fails defers the request.
+- `NeedsApproval`: `status.approval` names who may decide (`asker` or `admin`) and the Moot. The door records `status.decision` (`approve` or `decline`, with the digest of who decided); once made it cannot change.
+- `Seating` and `Forming`: the operator makes the Agents, or the ephemeral Crew with copies of its definition's Agents and scheduling policies. `Ready` holds when every Agent made is ready. An Agent that cannot be scheduled fails the request as `AgentUnschedulable`.
+- `Asleep` and `Waking`: a recruit whose conversation has no open thread is set to sleep (`spec.asleep` on its Agents, zero replicas, the object kept) and woken by the conversation's next turn. A request that needs a slot while the Moot's limits or quota are full frees the least recently active sleeper first.
+- `Retired`: the conversation ended. A seat's Agents are deleted. A sub-crew is retired through the crew lifecycle, with its write-up.
+- `Promoted`: a person set the annotation `kubemoot.ai/promote` on a seat. Its Agents lose the owner reference, the recruitment label and the recruited-for annotation and stay as ordinary members of the crew.
+- `Failed` with `ThreadSettled`: the thread settled before the help was ready. What the request made is removed.
+
+`status` also holds `agents` (what the request made), `crew` (the sub-crew's name), `wakeCount`, `lastActiveTime` and `observedGeneration`.
+
+## The door
+
+The Moot's door lists the requests the caller may decide at `GET /api/v1/recruitments` and records a decision at `POST /api/v1/recruitments/{id}/decision` with `{"outcome": "approve"}` or `decline`. In `asker` mode the verified person's digest must equal `spec.requesterHash`. In `admin` mode the door asks the cluster, as the caller, whether the caller may `update` the Moot. A caller who may not decide gets `404`. The door holds `get` and `list` on Recruitments and `patch` on their status in the Moot's namespace, and nothing else.
+
+## What the ledger holds
+
+The crew ledger records `crew.recruited`, `crew.formed`, `crew.recruitment-refused`, `crew.recruit-retired` and `crew.recruit-promoted`, with ids and digests only.

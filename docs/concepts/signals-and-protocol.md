@@ -199,6 +199,10 @@ it. It is not a signal: it moves no phase and counts toward no tally. The agent'
 it before the finding of the turn, once per agent per discussion, and again only when the model
 the agent used changes. See [When no model has a required ability](../models-and-scheduling/#when-no-model-has-a-required-ability).
 
+## Asking for help
+
+A coordinator asks for help on a channel of its own, not in a discussion: a `recruit_request` goes to `kubemoot.recruit.<namespace>.<crew>.q`, a stream only that crew's coordinator may publish to and only the operator reads. The operator answers on the crew's lifecycle subject (`kubemoot.lifecycle.<namespace>.<crew>.recruit.operator`) with a `recruit_status` message holding the request id, the phase (`Ready`, `Refused`, `Failed`, `Asleep`, `Retired` and the others of [Recruitment](../../reference/recruitment/)), a reason and the names of what was made. Neither message carries the question, the brief or the person. A request that is refused or fails is a message the crew reads and answers around; it is not a signal of the discussion and counts toward no agreement.
+
 ## Discussion phases
 
 A discussion advances by **state**, not by a fixed timer. The coordinator runs a
