@@ -15,7 +15,7 @@ import (
 )
 
 // RecruitmentPhase is where a request for help stands. Every move between phases is a state, never a time window.
-// +kubebuilder:validation:Enum=Pending;NeedsApproval;Approved;Seating;Forming;Ready;Asleep;Retired;Promoted;Refused;Failed
+// +kubebuilder:validation:Enum=Pending;NeedsApproval;Approved;Seating;Forming;Ready;Asleep;Waking;Retired;Promoted;Refused;Failed
 type RecruitmentPhase string
 
 // The phases of a Recruitment.
@@ -34,6 +34,8 @@ const (
 	RecruitmentReady RecruitmentPhase = "Ready"
 	// RecruitmentAsleep: the conversation has no open thread; the recruits are scaled to zero and kept.
 	RecruitmentAsleep RecruitmentPhase = "Asleep"
+	// RecruitmentWaking: a follow-up woke the recruits and they are not Ready yet.
+	RecruitmentWaking RecruitmentPhase = "Waking"
 	// RecruitmentRetired: the recruits were written up and deleted. Final.
 	RecruitmentRetired RecruitmentPhase = "Retired"
 	// RecruitmentPromoted: a person made the recruits standing members of the crew. Final.

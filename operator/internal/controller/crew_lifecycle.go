@@ -136,6 +136,14 @@ func decideLifecycle(crew *kubemootv1alpha1.Crew, s LifecycleSettings, now time.
 	if busy.live {
 		return lifecycleDecision{step: stepWait, after: busy.until.Sub(now), stale: busy.stale}
 	}
+	if crew.Labels[labelRecruitment] != "" {
+		// A sub-crew formed by recruitment has no idle window: its Recruitment retires it by state, and marks
+		// the crew when it does.
+		if _, marked := crew.Annotations[annoRecruitRetire]; !marked {
+			return lifecycleDecision{step: stepWait, stale: busy.stale}
+		}
+		return lifecycleDecision{step: stepAsk, stale: busy.stale}
+	}
 	since := crew.CreationTimestamp.Time
 	if last := crew.Status.LastActivityTime; last != nil && last.After(since) {
 		since = last.Time

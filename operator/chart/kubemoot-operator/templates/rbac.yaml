@@ -184,6 +184,7 @@ rules:
   - moots/finalizers
   - notificationsinks/finalizers
   - ragsources/finalizers
+  - recruitments/finalizers
   - skills/finalizers
   verbs:
   - update
@@ -209,6 +210,7 @@ rules:
   - moots/status
   - notificationsinks/status
   - ragsources/status
+  - recruitments/status
   - rerankmodels/status
   - skills/status
   verbs:
@@ -251,6 +253,7 @@ rules:
   - kubemoot.ai
   resources:
   - moots
+  - recruitments
   verbs:
   - create
   - get

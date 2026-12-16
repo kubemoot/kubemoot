@@ -196,6 +196,7 @@ spec:
                 - Forming
                 - Ready
                 - Asleep
+                - Waking
                 - Retired
                 - Promoted
                 - Refused

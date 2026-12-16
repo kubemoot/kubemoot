@@ -98,7 +98,9 @@ func seatCases() []recruitCase {
 			recruitAgent(poolTemplate, "x", recruitTool)}, ReasonTemplateMissing},
 		{"template outside the pool", poolMoot(nil), seatReq(), []client.Object{recruitTableCrew(recruitThread), recruitAgent("lead", recruitTable, recruitTool),
 			poolTemplateAgent(false)}, ReasonTemplateNotInPool},
-		{"the crew would hold too many agents", poolMoot(func(c *kubemootv1alpha1.MootCrews) { c.Limits = &kubemootv1alpha1.MootLimits{MaxAgentsPerCrew: poolPtr(int32(1))} }),
+		{"the crew would hold too many agents", poolMoot(func(c *kubemootv1alpha1.MootCrews) {
+			c.Limits = &kubemootv1alpha1.MootLimits{MaxAgentsPerCrew: poolPtr(int32(1))}
+		}),
 			seatReq(), seatObjects(), ReasonOverMaxAgents},
 		{"a tool beyond the crew's", poolMoot(nil), seatReq(), []client.Object{recruitTableCrew(recruitThread), recruitAgent("lead", recruitTable, recruitTool),
 			recruitTemplate(recruitTool, "execute_code")}, ReasonToolsBeyondCrew},
@@ -117,9 +119,13 @@ func subcrewCases() []recruitCase {
 		{"an ephemeral definition", poolMoot(nil), subcrewReq(), subcrewObjects(ephemeral), ReasonDefinitionEphemeral},
 		{"a definition that is gone", poolMoot(nil), subcrewReq(), subcrewObjects(standing)[:2], ReasonDefinitionMissing},
 		{"a definition with no baseline", poolMoot(nil), subcrewReq(), subcrewObjects(standing)[:4], ReasonNoBaseline},
-		{"too many crews", poolMoot(func(c *kubemootv1alpha1.MootCrews) { c.Limits = &kubemootv1alpha1.MootLimits{MaxCrews: poolPtr(int32(2))} }),
+		{"too many crews", poolMoot(func(c *kubemootv1alpha1.MootCrews) {
+			c.Limits = &kubemootv1alpha1.MootLimits{MaxCrews: poolPtr(int32(2))}
+		}),
 			subcrewReq(), subcrewObjects(standing), ReasonOverMaxCrews},
-		{"too deep", poolMoot(func(c *kubemootv1alpha1.MootCrews) { c.Limits = &kubemootv1alpha1.MootLimits{MaxDepth: poolPtr(int32(1))} }),
+		{"too deep", poolMoot(func(c *kubemootv1alpha1.MootCrews) {
+			c.Limits = &kubemootv1alpha1.MootLimits{MaxDepth: poolPtr(int32(1))}
+		}),
 			subcrewReq(), subcrewObjects(standing), ReasonOverMaxDepth},
 		{"a tool beyond the parent's", poolMoot(nil), subcrewReq(), append(subcrewObjects(standing), recruitAgent("extra", poolDefinition, "execute_code")), ReasonToolsBeyondParent},
 		{"the thread is settled", poolMoot(nil), subcrewReq(), append([]client.Object{recruitTableCrew()}, subcrewObjects(standing)[1:]...), ReasonThreadSettled},

@@ -672,6 +672,9 @@ func runOperator() {
 				MaxThreadAge: f.maxThreadAge},
 			Activity: crewCaughtUp,
 		}).SetupWithManager},
+		{"Recruitment", (&controller.RecruitmentReconciler{
+			Client: mgr.GetClient(), Ledger: mootStore[controller.CrewLedger](),
+		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
 		}).SetupWithManager},
