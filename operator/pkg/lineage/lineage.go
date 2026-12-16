@@ -83,6 +83,9 @@ type Record struct {
 	Chain []Hop `json:"chain"`
 	// Depth is the number of calls in the chain, which is len(Chain)-1.
 	Depth int `json:"depth"`
+	// StopRequested says the caller's thread closed and the callee's thread was asked to stop: the call is
+	// not canceled until the callee's thread has closed, and a restarted door takes the call up from here.
+	StopRequested bool `json:"stopRequested,omitempty"`
 	// Outcome is how the call ended, empty while it runs.
 	Outcome string `json:"outcome,omitempty"`
 }
@@ -108,10 +111,16 @@ var (
 	ErrCallLimit = errors.New("the thread has made as many calls as it may")
 )
 
+// ErrExists means a record with that RequestID is already stored.
+var ErrExists = errors.New("a record with this request id exists")
+
 // Store keeps the records of a conversation. The door writes; every other holder reads.
 type Store interface {
 	// Put writes the record, replacing one with the same RequestID.
 	Put(ctx context.Context, r Record) error
+	// Create writes the record only when none has its RequestID, and returns ErrExists when one has. It is
+	// the compare-and-set that makes the claim of a call atomic across replicas of the door.
+	Create(ctx context.Context, r Record) error
 	// Of lists the records of a conversation, in no particular order.
 	Of(ctx context.Context, conversation string) ([]Record, error)
 	// All lists every record the store holds, which a restarted door reads to take up the calls that have
@@ -178,4 +187,23 @@ func CrewsBeside(records []Record, crew string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Claim admits one call of a thread by writing its record at the first free slot, which names the call:
+// the request id is the caller's thread and the slot's number. A slot is created, never overwritten, so
+// callers racing on one thread, in one door or in several, get distinct slots, and a thread holds at most
+// limit calls: a thread whose slots are all taken gets ErrCallLimit. The record in r is stored with its
+// RequestID set, and the stored record is returned.
+func Claim(ctx context.Context, store Store, r Record, limit int) (Record, error) {
+	for slot := 0; slot < limit; slot++ {
+		r.RequestID = fmt.Sprintf("%s-c%d", r.CallerThread, slot)
+		err := store.Create(ctx, r)
+		if err == nil {
+			return r, nil
+		}
+		if !errors.Is(err, ErrExists) {
+			return Record{}, err
+		}
+	}
+	return Record{}, ErrCallLimit
 }
