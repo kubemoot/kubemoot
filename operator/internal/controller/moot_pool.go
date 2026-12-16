@@ -218,7 +218,7 @@ func checkDefinitionBaseline(ctx context.Context, v *poolView) *Decision {
 	if err := v.reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: v.req.Definition}, def); err != nil {
 		return deferRefusal(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
 	}
-	state, err := fitnessBaseline(ctx, v.reader, ns, v.req.Definition, revisionKey(def))
+	state, err := hasFitnessBaseline(ctx, v.reader, ns, v.req.Definition, revisionKey(def))
 	if err != nil {
 		return deferRefusal(ReasonNoBaseline, "the fitness record of crew definition %s could not be read: %v", v.req.Definition, err)
 	}
@@ -357,11 +357,11 @@ const (
 	baselineCurrent
 )
 
-// fitnessBaseline reports the crew definition's baseline: a CrewFitnessSuite of the crew that has run to
+// hasFitnessBaseline reports the crew definition's baseline: a CrewFitnessSuite of the crew that has run to
 // completion with at least one iteration, its judge pass (when it has one) done, and that measured the crew's
 // current revision (revision is revisionKey of the crew now). A baseline of an older revision is stale, and a
 // suite that is still running, failed or cancelled records none.
-func fitnessBaseline(ctx context.Context, c client.Reader, namespace, crew, revision string) (baselineState, error) {
+func hasFitnessBaseline(ctx context.Context, c client.Reader, namespace, crew, revision string) (baselineState, error) {
 	suites := &kubemootv1alpha1.CrewFitnessSuiteList{}
 	if err := c.List(ctx, suites, client.InNamespace(namespace)); err != nil {
 		return baselineNone, err
@@ -369,13 +369,12 @@ func fitnessBaseline(ctx context.Context, c client.Reader, namespace, crew, revi
 	state := baselineNone
 	for i := range suites.Items {
 		s := &suites.Items[i]
-		if s.Spec.CrewRef != crew || !suiteRecordsBaseline(s) {
-			continue
+		if s.Spec.CrewRef == crew && suiteRecordsBaseline(s) {
+			if s.Status.CrewRevision == revision {
+				return baselineCurrent, nil
+			}
+			state = baselineStale
 		}
-		if s.Status.CrewRevision == revision {
-			return baselineCurrent, nil
-		}
-		state = baselineStale
 	}
 	return state, nil
 }
