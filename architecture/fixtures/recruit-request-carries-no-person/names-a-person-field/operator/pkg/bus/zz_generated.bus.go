@@ -5,6 +5,10 @@ type RecruitRequest struct {
 
 	ThreadID string `json:"threadId"`
 
+	ConversationID string `json:"conversationId,omitempty"`
+
+	Scope string `json:"scope"`
+
 	Purpose string `json:"purpose"`
 
 	Question string `json:"question"`

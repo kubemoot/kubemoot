@@ -200,7 +200,7 @@ WHEN the tree holds no peers.go of the discussion gateway THEN [peer-answer-is-a
 
 DEFINE COMPONENT crew-recruitment
 DESCRIPTION A crew asks for help on its bus and the operator decides: help is a Recruitment the operator alone makes, moves by state, and ties to the thread it serves
-PATHS operator/internal/controller/recruitment_controller.go operator/internal/controller/recruitment_make.go operator/internal/controller/recruitment_life.go operator/internal/controller/moot_recruit_admission.go operator/internal/recruitintake operator/chart/kubemoot-operator/templates/recruitment-policy.yaml operator/pkg/bus/zz_generated.bus.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitRequest.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitFlow.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java operator/internal/controller/moot_pool.go operator/internal/controller/crew_revisions.go operator/internal/controller/crewfitnesssuite_controller.go
+PATHS operator/internal/controller/recruitment_controller.go operator/internal/controller/recruitment_make.go operator/internal/controller/recruitment_life.go operator/internal/controller/moot_recruit_admission.go operator/internal/recruitintake operator/chart/kubemoot-operator/templates/recruitment-policy.yaml operator/pkg/bus/zz_generated.bus.go operator/pkg/bus/recruit_ask.go crew-liaison/internal/liaison/recruit_help.go discussion-gateway/internal/api/recruit_request.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java operator/internal/controller/moot_pool.go operator/internal/controller/crew_revisions.go operator/internal/controller/crewfitnesssuite_controller.go
 
 NEVER [recruitment-by-the-operator-only] a person or a service other than the operator creates or changes a Recruitment or an Agent a Recruitment seated, because the chart's ValidatingAdmissionPolicy admits them only from the operator's ServiceAccount and refuses when it cannot decide
 NEVER [recruitment-by-the-operator-only/policy-fails-open] the ValidatingAdmissionPolicy of the recruitment policy template does not set failurePolicy to Fail
@@ -215,7 +215,8 @@ WHEN the tree holds no file of the Recruitment controller THEN [recruitment-stat
 
 NEVER [recruit-request-carries-no-person] a request for help carries the person, the question or the brief: it carries ids, one sentence of purpose and the digest of the requester
 NEVER [recruit-request-carries-no-person/names-a-person-field] the RecruitRequest type of the generated bus contract has a field named for a person, a user, a principal, an email, a token, a question, a brief, a prompt or content
-NEVER [recruit-request-carries-no-person/runtime-sends-more] RecruitRequest of the agent runtime puts a key on the wire that the RecruitRequest type of the generated bus contract does not have
+NEVER [recruit-request-carries-no-person/tool-sends-more] the request the request_help tool of the crew liaison posts to the door, the RecruitAskRequest type of the bus package, has a key on the wire that the RecruitRequest type of the generated bus contract does not have
+NEVER [recruit-request-carries-no-person/tool-takes-a-person-argument] the input of the request_help tool of the crew liaison, the RequestHelpInput type, has a field named for a person, a user, a principal, an email, a token, a question, a brief, a prompt or content
 WHEN the tree holds no RecruitRequest type in the generated bus contract THEN [recruit-request-carries-no-person/nothing-read] the rule fails with this case, because nothing was checked
 
 NEVER [recruit-tools-within-crew] a recruit holds a tool or tool server its crew does not hold, because both kinds of request are admitted only after the tool check
@@ -248,3 +249,17 @@ NEVER [baseline-is-of-a-revision/baseline-compared-by-name] the function fitness
 NEVER [baseline-is-of-a-revision/suite-does-not-record-the-revision] the CrewFitnessSuite controller never sets the crew revision on the status of a suite it starts
 NEVER [baseline-is-of-a-revision/check-ignores-staleness] the check of a definition's baseline in the pool does not refuse a stale baseline
 WHEN the tree holds no pool file THEN [baseline-is-of-a-revision/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT agent-lifecycle
+DESCRIPTION Kubemoot creates and deletes agents and acts through tools: how an agent runs between those two is the runtime's work, and when to ask for help is the agent's own decision
+# Sleep, wake, scale to zero and packing agents onto warm workers are what an agent runtime does (Agent Substrate behind the runtime seam); the operator that grew its own would own a harness and a second lifecycle
+# A decision to ask for help made by a side model call of Kubemoot code is a decision the crew's own agents did not make: the specialist that asks for help decides with its own model and its own tools
+PATHS operator/api/v1alpha1/agent_types.go operator/internal/controller/agent_controller.go
+
+NEVER [agent-lifecycle-create-delete-only] the operator scales an Agent's workload to zero, suspends, wakes or packs agents: an Agent is created, and later deleted
+NEVER [agent-lifecycle-create-delete-only/replicas-set-to-zero] a production file of the Agent controller or of the Recruitment controller, the Go files named agent_ or recruitment_ in the controller directory, sets a replica count to zero
+NEVER [agent-lifecycle-create-delete-only/sleep-field-on-the-agent-spec] the AgentSpec type has a field named for sleeping, suspending, pausing, waking or hibernating
+WHEN the tree holds no agent_types.go THEN [agent-lifecycle-create-delete-only/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [agent-acts-through-tools] Kubemoot code makes its own model call to decide whether to ask for help: the agent that asks decides with its own model, through the request_help tool
+NEVER [agent-acts-through-tools/help-decided-by-a-side-call] a production file of any component holds a prompt that tells a model to decide whether to ask for help or to name the help to ask for, such as a recruitment role or a planner prompt
