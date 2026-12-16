@@ -278,8 +278,7 @@ public class RequestQueueConsumer {
             DiscussionOrchestrator.OrchestrateResult result;
             try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent();
                  var alive = keeper) {
-                result = orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
-                        arrivedRequester(request), request.principal(), request.requestId(), streamSequence(msg));
+                result = orchestrate(request, msg);
             }
             if (returnedAsWedged(keeper, request)) {
                 return;
@@ -352,6 +351,16 @@ public class RequestQueueConsumer {
                 log.warn("async ack also failed: {}", LogContent.reason(ex));
             }
         }
+    }
+
+    // A person's question takes the overload without a request id; a call from another crew carries one.
+    private DiscussionOrchestrator.OrchestrateResult orchestrate(RequestMessage request, Message msg) {
+        if (request.requestId() == null || request.requestId().isBlank()) {
+            return orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
+                    arrivedRequester(request), request.principal(), streamSequence(msg));
+        }
+        return orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
+                arrivedRequester(request), request.principal(), request.requestId(), streamSequence(msg));
     }
 
     // True when this pod is shutting down: orchestrate() returned because the shutdown
