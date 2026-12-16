@@ -337,6 +337,7 @@ value when there is one. Call with (list $ <explicit value>). Renders "true" or 
 - notificationsinks
 - promptmodules
 - ragsources
+- recruitments
 - rerankmodels
 - skills
 {{- end }}
