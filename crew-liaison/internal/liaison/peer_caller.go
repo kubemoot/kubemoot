@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 )
@@ -23,7 +24,8 @@ type peerAudienceKey struct{}
 const peerAudiencePrefix = "kubemoot-peers/"
 
 // peerNamespaceOf is the namespace the token's audience names, from the unverified payload of a JWT, or "". It
-// decides only whether the request is a crew's call to be passed on to a door, never what it may do there.
+// must be a DNS label, since it becomes part of the door's host. It decides only whether the request is a
+// crew's call to be passed on to a door, never what it may do there.
 func peerNamespaceOf(token string) string {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -48,7 +50,7 @@ func peerNamespaceOf(token string) string {
 		many = []string{one}
 	}
 	for _, aud := range many {
-		if ns, ok := strings.CutPrefix(aud, peerAudiencePrefix); ok && ns != "" && identity.PeerAudience(ns) == aud {
+		if ns, ok := strings.CutPrefix(aud, peerAudiencePrefix); ok && len(validation.IsDNS1123Label(ns)) == 0 {
 			return ns
 		}
 	}
