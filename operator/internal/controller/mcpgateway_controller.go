@@ -1084,6 +1084,9 @@ func (r *MCPGatewayReconciler) buildRegistrationPayload(impl kubemootv1alpha1.MC
 	if cc := callerCredentialPayload(mcp); impl == kubemootv1alpha1.ImplementationKubemoot && cc != nil {
 		payload["callerCredential"] = cc
 	}
+	if impl == kubemootv1alpha1.ImplementationKubemoot && mcp.Spec.Registry != nil && mcp.Spec.Registry.ProjectedToken != nil {
+		payload["crewToken"] = true
+	}
 
 	return payload
 }

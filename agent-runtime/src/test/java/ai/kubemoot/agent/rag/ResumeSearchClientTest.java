@@ -82,6 +82,7 @@ class ResumeSearchClientTest {
                 @Override public boolean enabled() { return false; }
                 @Override public Optional<String> endpoint() { return Optional.empty(); }
                 @Override public Optional<String> tokenFile() { return Optional.empty(); }
+                @Override public Optional<String> peerTokenFile() { return Optional.empty(); }
                 @Override public String healthCheckInterval() { return "30s"; }
                 @Override public String healthCheckTimeout() { return "5s"; }
                 @Override public boolean requiredForReadiness() { return true; }

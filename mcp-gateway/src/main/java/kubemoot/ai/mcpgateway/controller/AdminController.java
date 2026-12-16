@@ -52,6 +52,7 @@ public class AdminController {
             request.auth(),
             request.callerCredential()
         );
+        clientManager.setCrewToken(registration.id(), request.crewToken());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(registration);
     }

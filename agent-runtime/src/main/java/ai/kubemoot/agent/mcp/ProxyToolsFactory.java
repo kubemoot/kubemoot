@@ -12,4 +12,10 @@ public class ProxyToolsFactory implements ToolProxy.Factory {
     public ToolProxy create(String endpoint, ToolProxy.TokenSource token, ObjectMapper mapper) {
         return new McpClientService.ProxyTools(endpoint, token, mapper);
     }
+
+    @Override
+    public ToolProxy create(String endpoint, ToolProxy.TokenSource token, ToolProxy.TokenSource crewToken,
+                            ObjectMapper mapper) {
+        return new McpClientService.ProxyTools(endpoint, token, crewToken, mapper);
+    }
 }

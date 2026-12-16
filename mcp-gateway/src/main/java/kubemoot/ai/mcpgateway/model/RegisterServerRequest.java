@@ -8,7 +8,8 @@ public record RegisterServerRequest(
     String transport,
     List<ToolOverride> toolOverrides,
     ServerCredential auth,
-    CallerCredentialConfig callerCredential
+    CallerCredentialConfig callerCredential,
+    boolean crewToken
 ) {
     public RegisterServerRequest {
         if (name == null || name.isBlank()) {
@@ -22,6 +23,12 @@ public record RegisterServerRequest(
         }
         toolOverrides = toolOverrides == null ? List.of() : List.copyOf(toolOverrides);
         callerCredential = callerCredential == null ? CallerCredentialConfig.OFF : callerCredential;
+    }
+
+    /** A registration whose calls carry no crew token. */
+    public RegisterServerRequest(String name, String url, String transport, List<ToolOverride> toolOverrides,
+                                 ServerCredential auth, CallerCredentialConfig callerCredential) {
+        this(name, url, transport, toolOverrides, auth, callerCredential, false);
     }
 
     public RegisterServerRequest(String name, String url, String transport, List<ToolOverride> toolOverrides,

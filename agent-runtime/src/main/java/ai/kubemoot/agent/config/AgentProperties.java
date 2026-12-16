@@ -404,6 +404,13 @@ public interface AgentProperties {
          */
         Optional<String> tokenFile();
 
+        /**
+         * The projected ServiceAccount token (KUBEMOOT_GATEWAY_PEER_TOKEN_FILE) bound to the audience of calls
+         * between crews, which the agent presents on each tool call. The gateway sends it on to a server
+         * registered to take it (a Moot's door does, so it learns which crew calls) and to no other.
+         */
+        Optional<String> peerTokenFile();
+
         @WithDefault("30s")
         String healthCheckInterval();
 

@@ -882,6 +882,14 @@ func (r *AgentReconciler) buildDeployment(ctx context.Context, agent *kubemootv1
 		volumeMounts = append(volumeMounts, mount)
 	}
 
+	// The token for calls between crews, for an agent of a namespace that has a server that takes one: the
+	// runtime presents it to the tool gateway, which sends it on only to that server.
+	if source := r.peerTokenSource(ctx, agent.Namespace); source != nil {
+		volume, mount := peerTokenWiring(source)
+		volumes = append(volumes, volume)
+		volumeMounts = append(volumeMounts, mount)
+	}
+
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      agent.Name,
@@ -1312,6 +1320,9 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	env := []corev1.EnvVar{
 		{Name: "KUBEMOOT_GATEWAY_ENABLED", Value: valueTrue},
 		{Name: "KUBEMOOT_GATEWAY_ENDPOINT", Value: route.endpoint},
+	}
+	if r.peerTokenSource(ctx, agent.Namespace) != nil {
+		env = append(env, corev1.EnvVar{Name: envPeerTokenFile, Value: peerTokenFile})
 	}
 	if route.viaProxy {
 		env = append(env, corev1.EnvVar{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile})

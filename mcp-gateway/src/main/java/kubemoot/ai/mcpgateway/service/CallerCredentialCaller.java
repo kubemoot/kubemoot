@@ -130,6 +130,24 @@ public class CallerCredentialCaller {
         });
     }
 
+    /**
+     * A call made with the calling crew's own projected token and no person's: the token is sent on one session of
+     * its own and dropped. The server (a Moot's door, for a call between crews) verifies it, so the gateway never
+     * judges it. Every failure is a tool result the agent can report; none is thrown.
+     */
+    public Mono<ToolReply> callWithCrewToken(String url, CallerToken token, ToolCall request) {
+        Operation call = client -> client.callTool(
+                new McpSchema.CallToolRequest(request.name(), request.arguments(), request.metaOrNull()))
+            .map(result -> new Answer(ToolReply.of(result), null));
+        return Mono.defer(() -> runAt(URI.create(url), token, call)).map(outcome -> switch (outcome) {
+            case Replied replied -> replied.answer().reply();
+            case Refused refused -> ToolReply.toolError(refused.text());
+            case Rejected rejected -> ToolReply.toolError("The server did not accept this crew's token (HTTP "
+                + rejected.status() + " at " + rejected.where() + ").");
+            case Failed failed -> ToolReply.toolError(failed.text());
+        });
+    }
+
     /** The lease client this caller uses, so a listing for a person asks the broker the same way a call does. */
     CredentialLeaseClient leases() {
         return leases;
