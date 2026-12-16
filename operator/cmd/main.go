@@ -675,7 +675,10 @@ func runOperator() {
 		}).SetupWithManager},
 		{"RecruitIntake", (&recruitintake.Reconciler{
 			Client: mgr.GetClient(),
-			Intake: &recruitintake.Intake{Client: mgr.GetClient(), Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) }},
+			Intake: &recruitintake.Intake{
+				Client:      mgr.GetClient(),
+				Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) },
+			},
 		}).SetupWithManager},
 		{"Recruitment", (&controller.RecruitmentReconciler{
 			Client: mgr.GetClient(), Ledger: mootStore[controller.CrewLedger](),

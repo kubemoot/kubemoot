@@ -161,7 +161,7 @@ var unrecorded = map[string]bool{
 	"placement-call.json": true, "principal.json": true, "work.json": true, "model-build.json": true, "model-serving.json": true,
 	"post-discussion-request.json": true, "post-discussion-response.json": true,
 	"peer-ask-request.json": true, "peer-ask-response.json": true,
-	"recruit-request.json": true,
+	"recruit-request.json":       true,
 	"model-lifecycle-reply.json": true, "model-lifecycle-request.json": true,
 	"server-ticket.json": true, "scheduled-record.json": true, "signal-meta.json": true,
 	"stream-event-base.json": true, "subcommittee.json": true, "coordinator-event.json": true,

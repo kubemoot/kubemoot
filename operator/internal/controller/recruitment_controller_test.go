@@ -104,13 +104,13 @@ func (f *recruitFixture) until(want kubemootv1alpha1.RecruitmentPhase) *kubemoot
 	return nil
 }
 
-func (f *recruitFixture) markReady(name string, ready bool) {
+func (f *recruitFixture) markReady(name string) {
 	f.t.Helper()
 	a := &kubemootv1alpha1.Agent{}
 	if err := f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: name}, a); err != nil {
 		f.t.Fatalf("agent %s: %v", name, err)
 	}
-	a.Status.Ready = ready
+	a.Status.Ready = true
 	if err := f.r.Status().Update(context.Background(), a); err != nil {
 		f.t.Fatal(err)
 	}
@@ -121,6 +121,18 @@ func (f *recruitFixture) agent(name string) (*kubemootv1alpha1.Agent, error) {
 	return a, f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: name}, a)
 }
 
+// assertSeatShape checks a seat: a live copy of its template, labeled for the crew, owned by the Recruitment.
+func assertSeatShape(t *testing.T, seat *kubemootv1alpha1.Agent) {
+	t.Helper()
+	if seat.Spec.Template || seat.Labels[labelCrew] != recruitTable || seat.Annotations[annoTemplateFrom] != poolTemplate ||
+		seat.Annotations[annoRecruitedFor] != recruitThread {
+		t.Errorf("seat: labels %v annotations %v template %v", seat.Labels, seat.Annotations, seat.Spec.Template)
+	}
+	if ref := metav1.GetControllerOf(seat); ref == nil || ref.Kind != "Recruitment" || ref.Name != recruitName {
+		t.Errorf("owner %+v, want the Recruitment", ref)
+	}
+}
+
 func TestRecruitmentSeatsATemplateAndIsReadyWhenItsAgentIs(t *testing.T) {
 	f := newRecruitFixture(t, poolMoot(nil), seatRecruitment(poolTemplate))
 	f.until(kubemootv1alpha1.RecruitmentSeating)
@@ -129,17 +141,11 @@ func TestRecruitmentSeatsATemplateAndIsReadyWhenItsAgentIs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the seat was not made: %v", err)
 	}
-	if seat.Spec.Template || seat.Labels[labelCrew] != recruitTable || seat.Annotations[annoTemplateFrom] != poolTemplate ||
-		seat.Annotations[annoRecruitedFor] != recruitThread {
-		t.Errorf("seat: labels %v annotations %v template %v", seat.Labels, seat.Annotations, seat.Spec.Template)
-	}
-	if ref := metav1.GetControllerOf(seat); ref == nil || ref.Kind != "Recruitment" || ref.Name != recruitName {
-		t.Errorf("owner %+v, want the Recruitment", ref)
-	}
+	assertSeatShape(t, seat)
 	if got := f.get().Status.Phase; got != kubemootv1alpha1.RecruitmentSeating {
 		t.Errorf("phase %s before the agent is Ready", got)
 	}
-	f.markReady(seat.Name, true)
+	f.markReady(seat.Name)
 	rec := f.until(kubemootv1alpha1.RecruitmentReady)
 	if len(rec.Status.Agents) != 1 || rec.Status.Agents[0] != seat.Name {
 		t.Errorf("agents %v", rec.Status.Agents)

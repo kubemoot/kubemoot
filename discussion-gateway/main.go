@@ -88,12 +88,7 @@ func main() {
 		os.Exit(1)
 	}
 	handler.WithCrews(dir, settings.Restrictor)
-	recruitments, err := recruitmentStore(namespace)
-	if err != nil {
-		log.Error(err, "Cannot read the namespace's recruitments; refusing to serve without them")
-		os.Exit(1)
-	}
-	handler.WithRecruitments(recruitments)
+	withRecruitments(handler, namespace, log)
 	withPeers(ctx, handler, namespace, log)
 	leaseSrv := startCredentials(ctx, handler, log)
 	mux := http.NewServeMux()
@@ -157,6 +152,17 @@ func crewDirectory(namespace string) (*api.KubeCrews, error) {
 		return nil, err
 	}
 	return api.NewKubeCrews(dyn, namespace), nil
+}
+
+// withRecruitments gives the door the namespace's requests for help, or stops it: a door that was meant to let a
+// person decide must not serve as if it could not.
+func withRecruitments(handler *api.Handler, namespace string, log logr.Logger) {
+	store, err := recruitmentStore(namespace)
+	if err != nil {
+		log.Error(err, "Cannot read the namespace's recruitments; refusing to serve without them")
+		os.Exit(1)
+	}
+	handler.WithRecruitments(store)
 }
 
 // recruitmentStore is the namespace's Recruitments, read from the Kubernetes API.

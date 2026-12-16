@@ -63,7 +63,9 @@ func (f *fakeRecruitments) Decide(_ context.Context, name, outcome, approver str
 }
 
 // allowsUpdate is an authorizer that says yes to update on the Moot and records what it was asked.
-type allowsUpdate struct{ asked *authorizationv1.ResourceAttributes }
+type allowsUpdate struct {
+	asked *authorizationv1.ResourceAttributes
+}
 
 func (a allowsUpdate) Allowed(_ context.Context, id *identity.Identity, at authorizationv1.ResourceAttributes) (bool, error) {
 	*a.asked = at
