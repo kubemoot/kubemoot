@@ -2372,6 +2372,61 @@
     "principal.json#/trial": {
       "type": "string"
     },
+    "recruit-request.json#": {
+      "type": "object"
+    },
+    "recruit-request.json#/conversationId": {
+      "type": "string"
+    },
+    "recruit-request.json#/definition": {
+      "type": "string"
+    },
+    "recruit-request.json#/memory": {
+      "type": "string",
+      "enum": [
+        "crew-only",
+        "moot"
+      ]
+    },
+    "recruit-request.json#/purpose": {
+      "type": "string",
+      "required": true,
+      "constraints": {
+        "maxLength": "512"
+      }
+    },
+    "recruit-request.json#/requestId": {
+      "type": "string",
+      "required": true
+    },
+    "recruit-request.json#/requesterHash": {
+      "type": "string",
+      "required": true,
+      "constraints": {
+        "pattern": "\"^[0-9a-f]{64}$\""
+      }
+    },
+    "recruit-request.json#/scope": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "crew"
+      ],
+      "required": true
+    },
+    "recruit-request.json#/templates": {
+      "type": "array",
+      "constraints": {
+        "maxItems": "4"
+      }
+    },
+    "recruit-request.json#/templates[]": {
+      "type": "string"
+    },
+    "recruit-request.json#/threadId": {
+      "type": "string",
+      "required": true
+    },
     "scheduled-record.json#": {
       "type": "object"
     },

@@ -99,6 +99,26 @@ channels:
       discussionRequest:
         $ref: '#/components/messages/DiscussionRequest'
 
+  recruit:
+    address: kubemoot.recruit.{namespace}.{crew}
+    title: Recruit requests
+    description: |
+      A crew's coordinator asks for help in a discussion: a seat at its table or an
+      independent sub-crew (RecruitRequest). The stream KUBEMOOT_RECRUIT holds each
+      request until the operator records it as a Recruitment. Only the crew's
+      coordinator publishes here. The request holds ids, a purpose sentence and a
+      digest, never the question, the brief or the person.
+    servers:
+      - $ref: '#/servers/nats'
+    parameters:
+      namespace:
+        $ref: '#/components/parameters/namespace'
+      crew:
+        $ref: '#/components/parameters/crew'
+    messages:
+      recruitRequest:
+        $ref: '#/components/messages/RecruitRequest'
+
   coordinatorLog:
     address: kubemoot.coordinator.{namespace}.{crew}.{threadId}
     title: Coordinator log
@@ -532,6 +552,11 @@ components:
       title: Discussion request
       payload:
         $ref: './discussion-request.json'
+    RecruitRequest:
+      name: RecruitRequest
+      title: Recruit request
+      payload:
+        $ref: './recruit-request.json'
     CoordinatorEvent:
       name: CoordinatorEvent
       title: Coordinator event
