@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
+import kubemoot.ai.mcpgateway.model.CallerToken;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.model.ToolCall;
@@ -90,6 +91,20 @@ public class ToolRouter {
      * found, or that several servers offer, is an invalid-params error that says what to change.
      */
     public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, CallerScope scope) {
+        return route(request, scope, null);
+    }
+
+    /**
+     * As {@link #callTool(McpSchema.CallToolRequest, CallerScope)}, for a call by a crew's agent that presented its
+     * projected token: a server registered to take it is called with it.
+     */
+    public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, CallerScope scope,
+                                                   CallerToken crewToken) {
+        return route(request, scope, crewToken);
+    }
+
+    private Mono<McpSchema.CallToolResult> route(McpSchema.CallToolRequest request, CallerScope scope,
+                                                 CallerToken crewToken) {
         String toolName = request.name();
         Map<String, Object> arguments = request.arguments() == null ? Map.of() : request.arguments();
 
@@ -107,8 +122,10 @@ public class ToolRouter {
         }
 
         ToolCall forward = ToolCall.of(resolution.toolName(), arguments, request.meta());
-        return clientManager.callTool(resolution.serverId(), forward, CallerIdentity.from(request.meta()))
-            .flatMap(ToolRouter::result);
+        CallerIdentity who = CallerIdentity.from(request.meta());
+        Mono<ToolReply> reply = crewToken == null ? clientManager.callTool(resolution.serverId(), forward, who)
+            : clientManager.callTool(resolution.serverId(), forward, who, crewToken);
+        return reply.flatMap(ToolRouter::result);
     }
 
     /** The reply as the SDK server answers it: the result, or the MCP error the backend gave. */

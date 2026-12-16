@@ -266,6 +266,46 @@ func TestTheCallerHeaderIsSetFromTheVerifiedSubject(t *testing.T) {
 	}
 }
 
+// A crew's call between crews carries its projected token in X-Kubemoot-Crew-Token, which the gateway behind the
+// proxy reads. The proxy forwards a request header that no policy removes, so the policy touches the caller
+// header and nothing else: it neither sets nor removes the crew's token.
+func TestTheProxyPolicyLeavesTheCrewsTokenHeaderAlone(t *testing.T) {
+	for _, obj := range render(t, input()) {
+		if obj.GetKind() != kindPolicy {
+			continue
+		}
+		text := strings.ToLower(strings.Join(allStrings(obj.Object), " "))
+		if strings.Contains(text, "x-kubemoot-crew-token") {
+			t.Errorf("%s names the crew token header", obj.GetName())
+		}
+		if remove, _, _ := unstructured.NestedSlice(obj.Object, "spec", "traffic", "transformation", "request", "remove"); len(remove) != 0 {
+			t.Errorf("%s removes request headers: %v", obj.GetName(), remove)
+		}
+	}
+}
+
+// allStrings is every string anywhere in an object.
+func allStrings(v any) []string {
+	switch x := v.(type) {
+	case string:
+		return []string{x}
+	case map[string]any:
+		var out []string
+		for k, e := range x {
+			out = append(out, k)
+			out = append(out, allStrings(e)...)
+		}
+		return out
+	case []any:
+		var out []string
+		for _, e := range x {
+			out = append(out, allStrings(e)...)
+		}
+		return out
+	}
+	return nil
+}
+
 func TestOnlyTheProxyPodsAreNamedAsTheBackendsClient(t *testing.T) {
 	in := input()
 	got := agentgateway.New(agentgateway.Config{JWKSProxyImage: proxyImage}).ProxySelector(in)

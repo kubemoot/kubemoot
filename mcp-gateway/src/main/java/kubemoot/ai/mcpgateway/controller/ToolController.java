@@ -152,23 +152,7 @@ public class ToolController {
         }
 
         return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta(),
-            crewTokenOf(headers));
-    }
-
-    /** Header on which a crew's agent presents its projected ServiceAccount token, for a server that takes one. */
-    static final String CREW_TOKEN_HEADER = "X-Kubemoot-Crew-Token";
-
-    /** The crew's token the call presented, or null when it carried none or one that is not a single word. */
-    private static CallerToken crewTokenOf(HttpHeaders headers) {
-        String value = headers.getFirst(CREW_TOKEN_HEADER);
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            return new CallerToken(value.strip(), null);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+            CallerToken.ofCrewHeader(headers.getFirst(CallerToken.CREW_HEADER)));
     }
 
     /** As {@link #callTool(String, ToolCallRequest, HttpHeaders)}, for a call that names no caller. */

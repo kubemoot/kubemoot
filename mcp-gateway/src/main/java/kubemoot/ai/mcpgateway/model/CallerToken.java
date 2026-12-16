@@ -14,6 +14,21 @@ public record CallerToken(String value, Instant expiresAt) {
         }
     }
 
+    /** Header on which a crew's agent presents its projected ServiceAccount token, for a server that takes one. */
+    public static final String CREW_HEADER = "X-Kubemoot-Crew-Token";
+
+    /** The crew's token a header value holds, or null when there is none or it is not a single word. */
+    public static CallerToken ofCrewHeader(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new CallerToken(value.strip(), null);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     public boolean expired(Instant now) {
         return expiresAt != null && !expiresAt.isAfter(now);
     }
