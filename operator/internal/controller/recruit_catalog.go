@@ -45,30 +45,55 @@ type RecruitCatalog struct {
 // coordinator's own, sorted by name so the record is stable.
 func buildRecruitCatalog(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, namespace, crewName string) (RecruitCatalog, error) {
 	out := RecruitCatalog{Templates: []RecruitOption{}, Definitions: []RecruitOption{}}
-	agents := &kubemootv1alpha1.AgentList{}
-	if err := c.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+	templates, err := recruitTemplates(ctx, c, moot, namespace)
+	if err != nil {
 		return out, err
 	}
+	definitions, err := recruitDefinitions(ctx, c, namespace, crewName)
+	if err != nil {
+		return out, err
+	}
+	out.Templates, out.Definitions = templates, definitions
+	return out, nil
+}
+
+// recruitTemplates lists the live template Agents the Moot's pool selects, sorted by name.
+func recruitTemplates(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, namespace string) ([]RecruitOption, error) {
+	agents := &kubemootv1alpha1.AgentList{}
+	if err := c.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
 	policy := moot.EffectiveCrews()
+	out := []RecruitOption{}
 	for i := range agents.Items {
 		a := &agents.Items[i]
 		if a.Spec.Template && a.DeletionTimestamp.IsZero() && templateSelected(policy.Templates, a) {
-			out.Templates = append(out.Templates, RecruitOption{Name: a.Name, Description: a.Spec.Description})
+			out = append(out, RecruitOption{Name: a.Name, Description: a.Spec.Description})
 		}
 	}
+	sortRecruitOptions(out)
+	return out, nil
+}
+
+// recruitDefinitions lists the namespace's live standing crews other than the coordinator's own, sorted by name.
+func recruitDefinitions(ctx context.Context, c client.Reader, namespace, crewName string) ([]RecruitOption, error) {
 	crews := &kubemootv1alpha1.CrewList{}
 	if err := c.List(ctx, crews, client.InNamespace(namespace)); err != nil {
-		return out, err
+		return nil, err
 	}
+	out := []RecruitOption{}
 	for i := range crews.Items {
 		cr := &crews.Items[i]
 		if cr.Name != crewName && !cr.IsEphemeral() && cr.DeletionTimestamp.IsZero() {
-			out.Definitions = append(out.Definitions, RecruitOption{Name: cr.Name, Description: cr.Spec.Description})
+			out = append(out, RecruitOption{Name: cr.Name, Description: cr.Spec.Description})
 		}
 	}
-	sort.Slice(out.Templates, func(i, j int) bool { return out.Templates[i].Name < out.Templates[j].Name })
-	sort.Slice(out.Definitions, func(i, j int) bool { return out.Definitions[i].Name < out.Definitions[j].Name })
+	sortRecruitOptions(out)
 	return out, nil
+}
+
+func sortRecruitOptions(opts []RecruitOption) {
+	sort.Slice(opts, func(i, j int) bool { return opts[i].Name < opts[j].Name })
 }
 
 // publishRecruitCatalog writes the catalog for a coordinator whose archetype lets it ask for help. Non-fatal, like
