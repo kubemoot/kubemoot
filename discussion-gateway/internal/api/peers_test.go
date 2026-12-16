@@ -1,0 +1,382 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"github.com/kubemoot/kubemoot/operator/pkg/lineage"
+	"github.com/kubemoot/kubemoot/operator/pkg/peerpolicy"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
+)
+
+const (
+	tokenCrewA    = "agents-of-crew-a"
+	tokenCrewB    = "agents-of-crew-b"
+	tokenStranger = "someone-else"
+	callerTid     = "ta"
+	peerConv      = "conv-peer"
+	peerAskPath   = "/api/v1/peers/ask"
+)
+
+// crewVerifier gives each agents' ServiceAccount token the identity the API server would.
+type crewVerifier struct{}
+
+func (crewVerifier) Review(_ context.Context, token string) (*identity.Identity, error) {
+	subject := map[string]string{
+		tokenCrewA:    "system:serviceaccount:ns:crew-a-agents",
+		tokenCrewB:    "system:serviceaccount:ns:crew-b-agents",
+		tokenStranger: "system:serviceaccount:ns:default",
+	}[token]
+	if subject == "" {
+		return nil, identity.ErrInvalid
+	}
+	return &identity.Identity{Issuer: identity.IssuerKubernetes, Subject: subject}, nil
+}
+
+type peerSetup struct {
+	mootSetup
+	policy string
+}
+
+func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
+	t.Helper()
+	nc, js := jetStreamServer(t)
+	createConversationsBucket(t, js)
+	kv, err := js.KeyValue(context.Background(), ownersBucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), peerpolicy.FileName)
+	setPolicy(t, file, policy)
+	auth := identity.NewAuthenticator(identity.Hasher{Key: []byte("install-key")}, false, tokenVerifier{})
+	authz := refuses{inner: identity.OIDCAuthorizer{Crew: identity.CrewRef{Namespace: "ns", Name: identity.AnyCrew}}}
+	mux := http.NewServeMux()
+	h := NewHandler(nc, "ns").WithAccess(auth, authz).WithCrews(fakeCrews{standardCrews()}, identity.Restrictor{}).
+		WithPeers(PeerSettings{PolicyFile: file, Verifier: crewVerifier{}})
+	h.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return peerSetup{mootSetup: mootSetup{srv: srv, js: js, kv: kv}, policy: file}
+}
+
+func setPolicy(t *testing.T, file string, p peerpolicy.Policy) {
+	t.Helper()
+	data, err := p.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func policyAB() peerpolicy.Policy {
+	p := peerpolicy.Default()
+	p.Enabled = true
+	p.Calls = map[string][]string{crewA: {crewB}}
+	return p
+}
+
+// openCallerThread has the person ask crew A and the crew's thread start, so the call has a thread to be
+// made from and a person to ask for.
+func (m peerSetup) openCallerThread(t *testing.T) {
+	t.Helper()
+	if got := m.ask(t, tokenStaff, crewA, peerConv); got != http.StatusOK {
+		t.Fatalf("the person asks crew A: %d", got)
+	}
+	data, _ := json.Marshal(turnStart(callerTid, peerConv, "q"))
+	if _, err := m.js.Publish(context.Background(), "kubemoot.discuss.ns."+crewA+".broadcast."+callerTid, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (m peerSetup) call(t *testing.T, token, body string) (int, bus.PeerAskResponse) {
+	t.Helper()
+	resp := do(t, http.MethodPost, m.srv.URL+peerAskPath, token, body)
+	var got bus.PeerAskResponse
+	_ = json.NewDecoder(resp.Body).Decode(&got)
+	_ = resp.Body.Close()
+	return resp.StatusCode, got
+}
+
+func callBody(callee, thread string) string {
+	return `{"callee":"` + callee + `","question":"what runs on the nodes","threadId":"` + thread + `"}`
+}
+
+// requestsOfB are the questions queued on crew B's request subject by the door.
+func (m peerSetup) requestsOfB(t *testing.T) []bus.DiscussionRequest {
+	t.Helper()
+	pending, err := readRequestQueue(context.Background(), m.js, mustScope(t, crewB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]bus.DiscussionRequest, 0, len(pending))
+	for _, p := range pending {
+		out = append(out, p.req)
+	}
+	return out
+}
+
+func recordsOf(t *testing.T, m peerSetup) []lineage.Record {
+	t.Helper()
+	records, err := lineage.KV{Bucket: m.kv}.Of(context.Background(), peerConv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+// A listed pair, from an open thread of the caller, as the person who asked it: the question is queued on
+// the callee with the call's request id, the caller crew and the person's principal, and the lineage records it.
+func TestAListedPairCallsTheCalleeAsTheCallersPerson(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusAccepted || got.Outcome != bus.PeerAskResponseOutcomeAccepted || got.RequestID == "" {
+		t.Fatalf("the call: %d %+v", code, got)
+	}
+	assertCalleeQueued(t, m, got.RequestID)
+	records := recordsOf(t, m)
+	if len(records) != 1 || records[0].CallerThread != callerTid || records[0].CalleeCrew != crewB || records[0].Depth != 1 {
+		t.Fatalf("the lineage: %+v", records)
+	}
+}
+
+// assertCalleeQueued checks the callee's request names the call, its caller, the conversation and a person.
+func assertCalleeQueued(t *testing.T, m peerSetup, requestID string) {
+	t.Helper()
+	queued := m.requestsOfB(t)
+	if len(queued) != 1 {
+		t.Fatalf("the callee's queue: %+v", queued)
+	}
+	q := queued[0]
+	if q.RequestID != requestID || q.CallerCrew != crewA || q.ConversationID != peerConv || q.Principal == nil {
+		t.Fatalf("the callee's request: %+v", q)
+	}
+}
+
+// Each refusal keeps the call off the callee's queue and writes no lineage.
+func TestACallTheDoorRefusesQueuesNothing(t *testing.T) {
+	cases := map[string]struct {
+		token  string
+		body   string
+		policy func(*peerpolicy.Policy)
+		code   int
+	}{
+		"policy off":           {tokenCrewA, callBody(crewB, callerTid), func(p *peerpolicy.Policy) { p.Enabled = false }, http.StatusForbidden},
+		"pair not listed":      {tokenCrewA, callBody(crewOff, callerTid), nil, http.StatusForbidden},
+		"reverse of a pair":    {tokenCrewB, callBody(crewA, callerTid), nil, http.StatusForbidden},
+		"no such thread":       {tokenCrewA, callBody(crewB, "nope"), nil, http.StatusForbidden},
+		"another conversation": {tokenCrewA, `{"callee":"crew-b","question":"q","threadId":"ta","conversationId":"other-conv"}`, nil, http.StatusForbidden},
+		"not a crew account":   {tokenStranger, callBody(crewB, callerTid), nil, http.StatusForbidden},
+		"no token":             {"", callBody(crewB, callerTid), nil, http.StatusUnauthorized},
+		"blank question":       {tokenCrewA, `{"callee":"crew-b","question":" ","threadId":"ta"}`, nil, http.StatusBadRequest},
+		"callee as a path":     {tokenCrewA, callBody("../crew-b", callerTid), nil, http.StatusBadRequest},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := policyAB()
+			if c.policy != nil {
+				c.policy(&p)
+			}
+			m := newPeerSetup(t, p)
+			m.openCallerThread(t)
+			code, _ := m.call(t, c.token, c.body)
+			if code != c.code && (c.token != "" || code != http.StatusForbidden) {
+				t.Errorf("status %d, want %d", code, c.code)
+			}
+			if len(m.requestsOfB(t)) != 0 || len(recordsOf(t, m)) != 0 {
+				t.Errorf("a refused call left a trace")
+			}
+		})
+	}
+}
+
+// The callee's asker rule is the person's: crew B admits staff only, and a guest's conversation is refused.
+func TestThePersonsStandingDecidesWhetherTheCalleeIsCalled(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	if got := m.ask(t, tokenGuest, crewA, peerConv); got != http.StatusOK {
+		t.Fatalf("the guest asks crew A: %d", got)
+	}
+	data, _ := json.Marshal(turnStart(callerTid, peerConv, "q"))
+	if _, err := m.js.Publish(context.Background(), "kubemoot.discuss.ns."+crewA+".broadcast."+callerTid, data); err != nil {
+		t.Fatal(err)
+	}
+	code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || got.Outcome != bus.PeerAskResponseOutcomeRefused {
+		t.Fatalf("the guest's crew calls a crew the guest may not ask: %d %+v", code, got)
+	}
+	if len(m.requestsOfB(t)) != 0 {
+		t.Fatal("the callee was queued")
+	}
+	if !strings.Contains(peerAnswerOf(t, m, crewA, callerTid), reasonPerson) {
+		t.Fatal("the refusal is not a peer_answer in the caller's thread")
+	}
+}
+
+// peerAnswerOf is the content of the last peer_answer in the thread of the crew.
+func peerAnswerOf(t *testing.T, m peerSetup, crew, thread string) string {
+	t.Helper()
+	out := ""
+	err := readSubject(context.Background(), m.js, mustScope(t, crew), threadFilter(mustScope(t, crew), thread), func(d discussMsg) {
+		if d.data.MessageType == msgPeerAnswer {
+			out = d.data.Content
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Depth, a repeat of a crew and the per-thread count are the lineage's: a callee that calls back is
+// refused as a cycle, and a call past the limit is refused, with no clock anywhere.
+func TestTheLineageRefusesACycleAndTheCallLimit(t *testing.T) {
+	p := policyAB()
+	p.Calls[crewB] = []string{crewA}
+	p.MaxCallsPerThread = 1
+	m := newPeerSetup(t, p)
+	m.openCallerThread(t)
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("the first call: %d", code)
+	}
+	code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || !strings.Contains(got.Reason, lineage.ErrCallLimit.Error()) {
+		t.Fatalf("a second call of the thread: %d %+v", code, got)
+	}
+	if len(m.requestsOfB(t)) != 1 {
+		t.Fatal("the refused call was queued")
+	}
+}
+
+// A door with no peer settings refuses every call; so does one whose policy file is missing.
+func TestADoorWithoutPeersOrPolicyAllowsNoCall(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	if err := os.Remove(m.policy); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusForbidden {
+		t.Fatalf("a missing policy: %d", code)
+	}
+	setPolicy(t, m.policy, policyAB())
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("a policy edited back in is read at once: %d", code)
+	}
+	plain := newMootSetup(t, false, standardCrews(), "")
+	if resp := do(t, http.MethodPost, plain.srv.URL+peerAskPath, tokenCrewA, callBody(crewB, callerTid)); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("a door with no peers: %d", resp.StatusCode)
+	}
+}
+
+// Stopping the conversation through the caller stops the callee's thread too.
+func TestStoppingTheCallersThreadEndsTheCall(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusAccepted {
+		t.Fatalf("the call: %d", code)
+	}
+	// the callee's coordinator takes the request and starts a thread
+	start := turnStart("tb", peerConv, "q")
+	start["metadata"].(map[string]interface{})[metaRequestID] = got.RequestID
+	data, _ := json.Marshal(start)
+	publish(t, m.js, "kubemoot.discuss.ns."+crewB+".broadcast.tb", data)
+	close := func(crew, thread string) {
+		d, _ := json.Marshal(msgOf(thread, thread+"-close", msgThreadClose, ""))
+		publish(t, m.js, "kubemoot.discuss.ns."+crew+".broadcast."+thread, d)
+	}
+	waitFor(t, func() bool { return joined(t, m) })
+	close(crewA, callerTid)
+	waitFor(t, func() bool {
+		r := recordsOf(t, m)
+		return len(r) == 1 && r[0].Outcome == lineage.OutcomeCanceled
+	})
+}
+
+func joined(t *testing.T, m peerSetup) bool {
+	t.Helper()
+	r := recordsOf(t, m)
+	return len(r) == 1 && r[0].CalleeThread == "tb"
+}
+
+func publish(t *testing.T, js jetstream.JetStream, subject string, data []byte) {
+	t.Helper()
+	if _, err := js.Publish(context.Background(), subject, data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// waitFor polls a state until it holds; the deadline is the test's safety net, not its flow.
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatal("the state did not come about")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func mustScope(t *testing.T, crew string) crewscope.Scope {
+	t.Helper()
+	s, err := crewscope.New("ns", crew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// controlsOf are the control messages in the thread of the crew, by their action.
+func controlsOf(t *testing.T, m peerSetup, crew, thread string) []string {
+	t.Helper()
+	var out []string
+	err := readSubject(context.Background(), m.js, mustScope(t, crew), threadFilter(mustScope(t, crew), thread), func(d discussMsg) {
+		if d.data.MessageType == bus.DiscussionMessageMessageTypeThreadPause {
+			out = append(out, d.data.Content)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A pause of the conversation through the caller reaches the callee's open thread, which the lineage names,
+// and a delete erases the lineage with the conversation.
+func TestConversationControlsReachThePeerThreadsTheLineageNames(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	_, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	start := turnStart("tb", peerConv, "q")
+	start["metadata"].(map[string]interface{})[metaRequestID] = got.RequestID
+	data, _ := json.Marshal(start)
+	publish(t, m.js, "kubemoot.discuss.ns."+crewB+".broadcast.tb", data)
+	waitFor(t, func() bool { return joined(t, m) })
+
+	if resp := do(t, http.MethodPost, m.srv.URL+"/api/v1/discussions/"+crewA+"/"+peerConv+"/pause", tokenStaff, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("pause: %d", resp.StatusCode)
+	}
+	if len(controlsOf(t, m, crewB, "tb")) == 0 || len(controlsOf(t, m, crewA, callerTid)) == 0 {
+		t.Fatal("the pause did not reach both crews' threads")
+	}
+	url := m.srv.URL + "/api/v1/discussions/" + crewA + "/" + peerConv + "?force=true"
+	if resp := do(t, http.MethodDelete, url, tokenStaff, ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("delete: %d", resp.StatusCode)
+	}
+	if len(recordsOf(t, m)) != 0 {
+		t.Fatal("the lineage outlived the conversation")
+	}
+}

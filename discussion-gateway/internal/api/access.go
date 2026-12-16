@@ -76,11 +76,8 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		caller, err := h.auth.Authenticate(r)
-		if err == nil && !caller.Anonymous() {
-			err = h.mayUseCrew(r, caller)
-		}
 		if err == nil {
-			err = h.mayAskCrew(r, caller)
+			err = h.admits(r.Context(), r.PathValue("crew"), caller)
 		}
 		if err != nil {
 			h.refuseCrew(w, r, err)
@@ -88,6 +85,19 @@ func (h *Handler) guard(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r.WithContext(identity.WithCaller(r.Context(), caller)))
 	}
+}
+
+// admits is the one rule for whether a verified caller may ask the named crew: a Kubernetes caller
+// must be allowed to get that Crew, and the crew itself must exist, be served and admit the caller
+// through its own restriction. A direct ask and a call another crew makes for a person both go through
+// it, so there is one rule. A check that could not be made refuses, never admits.
+func (h *Handler) admits(ctx context.Context, crew string, caller identity.Caller) error {
+	if !caller.Anonymous() {
+		if err := h.mayUseCrewNamed(ctx, crew, caller); err != nil {
+			return err
+		}
+	}
+	return h.mayAskCrewNamed(ctx, crew, caller)
 }
 
 // refuseCrew answers a refused request: 404 for a crew that is not served, else the refusal.
@@ -107,20 +117,25 @@ func (h *Handler) refuseCrew(w http.ResponseWriter, r *http.Request, err error) 
 // as well. A restriction only narrows: it is asked after the Moot's rule and never instead of it,
 // and an anonymous caller passes none. A crew that cannot be read refuses, never admits.
 func (h *Handler) mayAskCrew(r *http.Request, caller identity.Caller) error {
-	if h.crews == nil || r.PathValue("crew") == "" {
+	return h.mayAskCrewNamed(r.Context(), r.PathValue("crew"), caller)
+}
+
+// mayAskCrewNamed is mayAskCrew for the crew named name.
+func (h *Handler) mayAskCrewNamed(ctx context.Context, name string, caller identity.Caller) error {
+	if h.crews == nil || name == "" {
 		return nil
 	}
-	crew, err := h.crews.Get(r.Context(), r.PathValue("crew"))
+	crew, err := h.crews.Get(ctx, name)
 	switch {
 	case errors.Is(err, ErrCrewNotFound):
 		return errCrewUnavailable
 	case err != nil:
-		handlerLog.Error(err, "Could not read the crew", "crew", r.PathValue("crew"))
+		handlerLog.Error(err, "Could not read the crew", "crew", name)
 		return errCheckFailed
 	case !crew.Enabled:
 		return errCrewUnavailable
 	}
-	return h.restrictionAdmits(r.Context(), caller, crew)
+	return h.restrictionAdmits(ctx, caller, crew)
 }
 
 // restrictionAdmits asks the crew's restriction about the caller.
@@ -142,13 +157,13 @@ func (h *Handler) restrictionAdmits(ctx context.Context, caller identity.Caller,
 	return nil
 }
 
-// mayUseCrew asks whether a verified caller may use the crew in the request's path:
-// get on that Crew. A review that could not be made refuses: it never allows.
-func (h *Handler) mayUseCrew(r *http.Request, caller identity.Caller) error {
+// mayUseCrewNamed asks whether a verified caller may use the crew named name: get on that Crew. A review
+// that could not be made refuses: it never allows.
+func (h *Handler) mayUseCrewNamed(ctx context.Context, name string, caller identity.Caller) error {
 	if h.authz == nil {
 		return identity.ErrForbidden
 	}
-	allowed, err := h.authz.Allowed(r.Context(), caller.Identity, identity.UseAccess(h.namespace, r.PathValue("crew")))
+	allowed, err := h.authz.Allowed(ctx, caller.Identity, identity.UseAccess(h.namespace, name))
 	if err != nil {
 		return err
 	}

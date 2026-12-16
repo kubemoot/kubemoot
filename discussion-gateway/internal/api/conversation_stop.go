@@ -73,6 +73,9 @@ func (h *Handler) stopHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.stop(ctx, r.Context(), js, scope, read, waiting)
+	if err == nil {
+		err = h.stopPeers(ctx, r.Context(), js, scope, id, &res)
+	}
 	if err != nil {
 		handlerLog.Error(err, "Could not stop the conversation", "crew", scope.Crew, "conversationId", id)
 		httpError(w, http.StatusServiceUnavailable, "could not send the stop")

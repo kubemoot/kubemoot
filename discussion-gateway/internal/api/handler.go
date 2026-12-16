@@ -69,6 +69,8 @@ type Handler struct {
 	passIssuers map[string]struct{}
 	// now is the clock the grants' expiry is computed on; nil means time.Now.
 	now func() time.Time
+	// peers answers calls between crews; nil refuses them. See WithPeers.
+	peers *peerSupport
 	// deprecatedRoute logs the first call of a deprecated route once.
 	deprecatedRoute sync.Once
 }
@@ -119,6 +121,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /health", h.healthHandler)
 	mux.HandleFunc("GET /ready", h.readyHandler)
 	mux.HandleFunc("POST /api/v1/discussions/{crew}", h.guard(h.postDiscussion))
+	mux.HandleFunc("POST /api/v1/peers/ask", h.peerAsk)
 	mux.HandleFunc("GET /api/v1/crews", h.guardMoot(h.listCrewsHandler))
 	mux.HandleFunc("GET /api/v1/conversations", h.guardMoot(h.listMootConversationsHandler))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}", h.guard(h.listConversationsHandler))
@@ -259,6 +262,7 @@ func (h *Handler) postDiscussion(w http.ResponseWriter, r *http.Request) {
 	if !h.holdForAsk(w, r, conversationID) {
 		return
 	}
+	h.rememberAsker(r, conversationID)
 	h.queueDiscussion(w, r, scope, req, conversationID)
 }
 
