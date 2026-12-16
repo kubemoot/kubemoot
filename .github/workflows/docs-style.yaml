@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  STYLE_REF: 3bbbbb0d6306f20b1639fff4fd4f0efd54b4b73b # kubemoot-docs, branch agent/docs-review-crew; re-pin to the merged commit
+  STYLE_REF: 068a69fda597b8198e792fcdf00fd1ada070c9d7 # kubemoot-docs, branch agent/docs-review-crew; re-pin to the merged commit
 
 jobs:
   vale:
