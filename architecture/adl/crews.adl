@@ -162,3 +162,38 @@ NEVER [template-is-dormant/builds-a-workload] the agent controller reaches the c
 ASSERT [template-is-dormant/check-in-a-helper] the template check may sit in a helper that the reconcile calls before it builds any workload, and the reconcile then returns for an Agent the helper reports as handled: the check is not required to be in the body of Reconcile itself
 NEVER [template-is-dormant/resume-lists-a-template] compileCrewResumes does not skip an Agent that isTemplate, so the coordinator is offered a template as a specialist
 NEVER [template-is-dormant/analyst-count-takes-a-template] crewHasAnalysts counts an analyst Agent that isTemplate
+
+DEFINE COMPONENT crew-peers
+DESCRIPTION Crews reach each other only through the Moot's door, as a tool call the Moot's policy lists, as the person who asked, with the limits a lineage record decides and never a clock
+PATHS operator/pkg/peerpolicy operator/pkg/lineage operator/pkg/mesh operator/api/v1alpha1 operator/config/crd/bases discussion-gateway/internal/api agent-runtime/src/main/java/ai/kubemoot/agent/nats
+NEVER [peers-off-unless-listed] a crew calls another crew when the Moot's policy has peers off or does not list the pair of crews
+NEVER [peers-off-unless-listed/default-on] the default of peer calls is on: the Default function of the peer policy sets Enabled to true, or the Moot CRD gives spec.peers.enabled a default of true
+NEVER [peers-off-unless-listed/pair-test-skipped] the door makes a peer call without asking the policy whether it allows the pair, or the policy's Allows answers without reading Enabled
+WHEN the tree holds no peer policy THEN [peers-off-unless-listed/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [peer-path-is-the-door] a crew reaches another crew by any path but the Moot's door, such as a NATS subject for peers, or a request subject in a crew's own grant
+NEVER [peer-path-is-the-door/peer-subject] the NATS permission profiles of operator/pkg/mesh name a subject for peers, so a crew could talk to another crew on the bus
+NEVER [peer-path-is-the-door/request-subject-granted] a grant of a crew's agents or its sidecar, agentPermissions, coordinatorGrants or sidecarPermissions in permissions.go, names RequestSubject, the one subject only the door publishes a crew's request to
+WHEN the tree holds no permissions.go of operator/pkg/mesh THEN [peer-path-is-the-door/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [lineage-written-by-the-door-only] the lineage of a peer call, the record of who called whom in a conversation, is written or read from anyone but the door
+NEVER [lineage-written-by-the-door-only/read-from-body] the door's peer code takes the lineage, the chain, the depth, the caller crew or the person from the request body or the caller's arguments instead of its own records and the verified token
+NEVER [lineage-written-by-the-door-only/second-writer] production code outside the discussion gateway and the lineage package imports the lineage package and puts or erases a record
+WHEN the tree holds no peers.go of the discussion gateway THEN [lineage-written-by-the-door-only/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [peer-limits-by-lineage-not-timers] a peer call is limited or ended by a clock: the depth, a repeat of a crew and the number of calls of a thread are decided by the lineage records, and a call lives as long as the caller's thread
+NEVER [peer-limits-by-lineage-not-timers/clock-in-the-check] the lineage package, the peer policy package or peers_call.go of the discussion gateway imports the time package
+NEVER [peer-limits-by-lineage-not-timers/timer-ends-a-call] the peer code of the discussion gateway sleeps, waits on a timer or a ticker, or calls time.After or time.AfterFunc
+NEVER [peer-limits-by-lineage-not-timers/window-in-policy] the peer policy type or the Moot's peers section has a field for a window, a timeout, a duration, a deadline or seconds
+WHEN the tree holds no peers_call.go of the discussion gateway THEN [peer-limits-by-lineage-not-timers/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [peer-asker-rule-is-the-persons] a peer call is judged by the calling crew's own account instead of the person the conversation belongs to
+NEVER [peer-asker-rule-is-the-persons/check-skipped] the door's peer code never applies the callee's asker rule, the admits function that a direct ask meets
+NEVER [peer-asker-rule-is-the-persons/check-on-the-callers-account] the door's peer code applies admits to anything but the caller it resolves from the conversation's owner record with personOf
+NEVER [peer-asker-rule-is-the-persons/person-from-body] the door's peer code takes the person from the request body
+WHEN the tree holds no peers.go of the discussion gateway THEN [peer-asker-rule-is-the-persons/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [peer-answer-is-a-message] a peer call ends without a message in the caller's thread, or its answer counts as a signal of the discussion
+NEVER [peer-answer-is-a-message/refusal-swallowed] the door refuses or fails a peer call, or the call is canceled or settles, without publishing a peer_answer into the caller's thread through answerCaller
+NEVER [peer-answer-is-a-message/answer-is-a-signal] the agent runtime does not return early for a peer_answer when it applies a message to a thread, so the answer of another crew could count as agreement or a concern
+WHEN the tree holds no peers.go of the discussion gateway THEN [peer-answer-is-a-message/nothing-read] the rule fails with this case, because nothing was checked
