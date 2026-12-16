@@ -275,7 +275,12 @@ type ArchetypeReview struct {
 // +kubebuilder:validation:Enum=never;gap
 type RecruitWhen string
 
-// RecruitScope says what a recruit request asks for.
+// ArchetypeRecruitScope says what the archetype lets the coordinator ask for: one more agent, a sub-crew, or
+// either (the coordinator chooses per request).
+// +kubebuilder:validation:Enum=agent;crew;both
+type ArchetypeRecruitScope string
+
+// RecruitScope says what one recruit request asks for.
 // +kubebuilder:validation:Enum=agent;crew
 type RecruitScope string
 
@@ -288,6 +293,8 @@ const (
 	RecruitScopeAgent RecruitScope = "agent"
 	// RecruitScopeCrew asks for a sub-crew.
 	RecruitScopeCrew RecruitScope = "crew"
+	// ArchetypeRecruitBoth lets the coordinator ask for an agent or a sub-crew, whichever the gap needs.
+	ArchetypeRecruitBoth ArchetypeRecruitScope = "both"
 )
 
 // ArchetypeRecruit declares when and how the coordinator may ask for more help.
@@ -304,10 +311,10 @@ type ArchetypeRecruit struct {
 	// +optional
 	Signal string `json:"signal,omitempty"`
 
-	// Scope is whether a request is for one more agent or for a sub-crew. Unset: agent.
+	// Scope is whether a request is for one more agent, for a sub-crew, or either (both). Unset: agent.
 	// +kubebuilder:default=agent
 	// +optional
-	Scope RecruitScope `json:"scope,omitempty"`
+	Scope ArchetypeRecruitScope `json:"scope,omitempty"`
 
 	// MaxPerDiscussion is the requests honored per discussion. A request past it is not forwarded
 	// and the signal is answered as declined. Unset: 1.

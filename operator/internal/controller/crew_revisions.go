@@ -207,3 +207,14 @@ func namespaceCrewsPatch(value string) []byte {
 	b, _ := json.Marshal(patch)
 	return b
 }
+
+// revisionKey is the identity of the crew's newest recorded revision, the one a fitness baseline is of: the
+// revision, the deployed-at stamp and the crew version (the parts sameRevision compares), joined by "|". A crew
+// that records none has the empty key.
+func revisionKey(crew *kubemootv1alpha1.Crew) string {
+	if crew == nil || len(crew.Status.Revisions) == 0 {
+		return ""
+	}
+	r := crew.Status.Revisions[0]
+	return r.Revision + "|" + r.DeployedAt + "|" + r.CrewVersion
+}

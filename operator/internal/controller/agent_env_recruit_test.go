@@ -20,7 +20,7 @@ import (
 func TestRecruitEnvVarsFollowTheArchetypeBlock(t *testing.T) {
 	two := int32(2)
 	env := recruitEnvVars(&kubemootv1alpha1.ArchetypeRecruit{
-		When: kubemootv1alpha1.RecruitWhenGap, Scope: kubemootv1alpha1.RecruitScopeCrew, Signal: "concern", MaxPerDiscussion: &two})
+		When: kubemootv1alpha1.RecruitWhenGap, Scope: kubemootv1alpha1.ArchetypeRecruitScope("crew"), Signal: "concern", MaxPerDiscussion: &two})
 	want := map[string]string{envRecruitWhen: "gap", envRecruitScope: "crew", envRecruitSignal: "concern", envRecruitMaxPerDiscussion: "2"}
 	for name, value := range want {
 		if got, ok := envValue(env, name); !ok || got != value {

@@ -164,11 +164,12 @@ spec:
                     type: integer
                   scope:
                     default: agent
-                    description: 'Scope is whether a request is for one more agent
-                      or for a sub-crew. Unset: agent.'
+                    description: 'Scope is whether a request is for one more agent,
+                      for a sub-crew, or either (both). Unset: agent.'
                     enum:
                     - agent
                     - crew
+                    - both
                     type: string
                   signal:
                     description: |-

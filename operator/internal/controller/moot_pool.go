@@ -33,6 +33,8 @@ const (
 	ReasonDefinitionMissing = "DefinitionMissing"
 	// ReasonNoBaseline: the crew definition has no recorded fitness baseline.
 	ReasonNoBaseline = "NoBaseline"
+	// ReasonBaselineStale: the crew definition's fitness baseline measured an older revision of it.
+	ReasonBaselineStale = "BaselineStale"
 	// ReasonTemplateMissing: a template the request names does not exist.
 	ReasonTemplateMissing = "TemplateMissing"
 	// ReasonTemplateNotInPool: the template exists but the pool's selector does not select it.
@@ -211,12 +213,20 @@ func checkDefinitionExists(ctx context.Context, v *poolView) *Decision {
 // checkDefinitionBaseline refuses a definition with no recorded fitness baseline: assembly waits until fitness
 // can measure what is formed.
 func checkDefinitionBaseline(ctx context.Context, v *poolView) *Decision {
-	ok, err := hasFitnessBaseline(ctx, v.reader, v.moot.Status.Namespace, v.req.Definition)
+	ns := v.moot.Status.Namespace
+	def := &kubemootv1alpha1.Crew{}
+	if err := v.reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: v.req.Definition}, def); err != nil {
+		return deferRefusal(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
+	}
+	state, err := fitnessBaseline(ctx, v.reader, ns, v.req.Definition, revisionKey(def))
 	if err != nil {
 		return deferRefusal(ReasonNoBaseline, "the fitness record of crew definition %s could not be read: %v", v.req.Definition, err)
 	}
-	if ok {
+	switch state {
+	case baselineCurrent:
 		return nil
+	case baselineStale:
+		return refuse(ReasonBaselineStale, "crew definition %s changed since its fitness baseline: run its suite again", v.req.Definition)
 	}
 	return refuse(ReasonNoBaseline, "crew definition %s has no fitness baseline: no CrewFitnessSuite of it has completed", v.req.Definition)
 }
@@ -338,20 +348,36 @@ func templateSelected(sel *metav1.LabelSelector, tmpl *kubemootv1alpha1.Agent) b
 	return err == nil && s.Matches(labels.Set(tmpl.Labels))
 }
 
-// hasFitnessBaseline reports whether the crew definition has a recorded fitness baseline: a CrewFitnessSuite
-// of the crew that has run to completion with at least one iteration, its judge pass (when it has one) done.
-// A suite that is still running, failed or cancelled records no baseline.
-func hasFitnessBaseline(ctx context.Context, c client.Reader, namespace, crew string) (bool, error) {
+// The state of a crew definition's fitness baseline.
+type baselineState int
+
+const (
+	baselineNone baselineState = iota
+	baselineStale
+	baselineCurrent
+)
+
+// fitnessBaseline reports the crew definition's baseline: a CrewFitnessSuite of the crew that has run to
+// completion with at least one iteration, its judge pass (when it has one) done, and that measured the crew's
+// current revision (revision is revisionKey of the crew now). A baseline of an older revision is stale, and a
+// suite that is still running, failed or cancelled records none.
+func fitnessBaseline(ctx context.Context, c client.Reader, namespace, crew, revision string) (baselineState, error) {
 	suites := &kubemootv1alpha1.CrewFitnessSuiteList{}
 	if err := c.List(ctx, suites, client.InNamespace(namespace)); err != nil {
-		return false, err
+		return baselineNone, err
 	}
+	state := baselineNone
 	for i := range suites.Items {
-		if suites.Items[i].Spec.CrewRef == crew && suiteRecordsBaseline(&suites.Items[i]) {
-			return true, nil
+		s := &suites.Items[i]
+		if s.Spec.CrewRef != crew || !suiteRecordsBaseline(s) {
+			continue
 		}
+		if s.Status.CrewRevision == revision {
+			return baselineCurrent, nil
+		}
+		state = baselineStale
 	}
-	return false, nil
+	return state, nil
 }
 
 func suiteRecordsBaseline(s *kubemootv1alpha1.CrewFitnessSuite) bool {

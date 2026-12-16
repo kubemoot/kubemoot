@@ -163,7 +163,13 @@ var _ = Describe("Moot crews, Agent template and archetype recruit declarations"
 			Expect(archetype(nil)).To(Succeed())
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenNever})).To(Succeed())
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "gap",
-				Scope: kubemootv1alpha1.RecruitScopeCrew, MaxPerDiscussion: i32(4)}, "agree", "gap")).To(Succeed())
+				Scope: kubemootv1alpha1.ArchetypeRecruitScope("crew"), MaxPerDiscussion: i32(4)}, "agree", "gap")).To(Succeed())
+		})
+		It("takes the scopes agent and crew as before, and both", func() {
+			for _, scope := range []string{"agent", "crew", "both"} {
+				Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "gap",
+					Scope: kubemootv1alpha1.ArchetypeRecruitScope(scope)}, "gap")).To(Succeed(), scope)
+			}
 		})
 		It("refuses gap with no signal, or a signal that names none of spec.signals", func() {
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap}, "gap")).NotTo(Succeed())
