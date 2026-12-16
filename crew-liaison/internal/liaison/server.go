@@ -23,6 +23,7 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name: "kubemoot-crew-liaison", Title: svc.displayName(), Version: Version,
 	}, nil)
+	server.AddReceivingMiddleware(onlyAskCrewForCrews)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_crews",
 		Description: "List the Kubemoot crews you can ask: name, namespace, the Moot whose door it is asked through, " +

@@ -2,7 +2,9 @@ package liaison
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +20,8 @@ import (
 const (
 	peerToken  = "agents-token"
 	peerThread = "thread-7"
+	// peerConversation is the conversation of the turn the tool call is made in.
+	peerConversation = "conv-7"
 )
 
 // peerDoor imitates the Moot's door for POST /api/v1/peers/ask: it keeps the last body and the credential,
@@ -52,7 +56,7 @@ func peerService(door *peerDoor) *Service {
 func callAskCrew(svc *Service, ctx context.Context, thread string, in AskCrewInput) (*mcp.CallToolResult, AskCrewOutput) {
 	req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{}}
 	if thread != "" {
-		req.Params.SetMeta(map[string]any{metaThreadID: thread})
+		req.Params.SetMeta(map[string]any{metaThreadID: thread, metaConversationID: peerConversation})
 	}
 	res, out, _ := svc.AskCrew(ctx, req, in)
 	return res, out
@@ -68,7 +72,7 @@ func TestAskCrewForwardsTheThreadFromMetaAndTheCallersToken(t *testing.T) {
 	if res != nil || out.Outcome != "accepted" || out.RequestID != "r1" || out.Hint != hintPeerAccepted {
 		t.Fatalf("result %+v %+v", res, out)
 	}
-	if door.auth != "Bearer "+peerToken || door.body.ThreadID != peerThread || door.body.Callee != "b" || door.body.Question != "why?" {
+	if door.auth != "Bearer "+peerToken || door.body.ThreadID != peerThread || door.body.ConversationID != peerConversation || door.body.Callee != "b" || door.body.Question != "why?" {
 		t.Fatalf("the door saw %q %+v", door.auth, door.body)
 	}
 }
@@ -120,5 +124,62 @@ func TestAskCrewReportsADoorThatAnswersNothingReadable(t *testing.T) {
 	res, _ := callAskCrew(peerService(door), ctx, peerThread, AskCrewInput{Crew: "b", Namespace: "ns", Question: "q"})
 	if res == nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "502") {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// crewToken is a token as a crew's agents present it: not signed here, since the door verifies it.
+func crewToken(aud ...string) string {
+	enc := func(v string) string { return base64.RawURLEncoding.EncodeToString([]byte(v)) }
+	list, _ := json.Marshal(aud)
+	return enc(`{"alg":"none"}`) + "." + enc(fmt.Sprintf(`{"aud":%s}`, list)) + ".sig"
+}
+
+func TestPeerNamespaceOfReadsOnlyThePeerAudience(t *testing.T) {
+	for name, c := range map[string]struct{ token, want string }{
+		"a crew's token":            {crewToken("kubemoot-peers/ns"), "ns"},
+		"among other audiences":     {crewToken("https://kubernetes.default.svc", "kubemoot-peers/moot-a"), "moot-a"},
+		"another audience":          {crewToken("https://kubernetes.default.svc"), ""},
+		"an empty namespace":        {crewToken("kubemoot-peers/"), ""},
+		"a person's opaque token":   {"opaque-token", ""},
+		"not base64":                {"a.%%%.c", ""},
+		"a payload that is no JSON": {"a." + base64.RawURLEncoding.EncodeToString([]byte("nope")) + ".c", ""},
+	} {
+		if got := peerNamespaceOf(c.token); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Across the token check and the liaison: a crew's token is not verified by the liaison, reaches ask_crew,
+// is carried to the door of the namespace its audience names, and reaches no other tool.
+func TestACrewsTokenReachesAskCrewAndNothingElse(t *testing.T) {
+	door := newPeerDoor(http.StatusAccepted, `{"outcome":"accepted","requestId":"r9"}`)
+	defer door.srv.Close()
+	svc := peerService(door)
+	srv := httptest.NewServer(NewHandlerWithAuth(svc, sharedToken, clusterAuth(false)))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	token := crewToken("kubemoot-peers/ns")
+	session := connectSession(ctx, t, srv.URL+"/mcp", token)
+
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "ask_crew", Arguments: map[string]any{"crew": "b", "namespace": "ns", "question": "why"},
+		Meta: mcp.Meta{metaThreadID: peerThread, metaConversationID: peerConversation}})
+	if err != nil || res.IsError {
+		t.Fatalf("ask_crew: %v %+v", err, res)
+	}
+	if door.auth != "Bearer "+token || door.body.ThreadID != peerThread || door.body.ConversationID != peerConversation {
+		t.Fatalf("the door saw %q %+v", door.auth, door.body)
+	}
+	other, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_crews", Arguments: map[string]any{}})
+	if err != nil || !other.IsError {
+		t.Fatalf("a crew's token reached another tool: %v %+v", err, other)
+	}
+	wrong, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "ask_crew", Arguments: map[string]any{"crew": "b", "namespace": "elsewhere", "question": "why"},
+		Meta: mcp.Meta{metaThreadID: peerThread, metaConversationID: peerConversation}})
+	if err != nil || !wrong.IsError {
+		t.Fatalf("a crew's token was carried to another namespace's door: %v %+v", err, wrong)
 	}
 }
