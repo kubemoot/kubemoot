@@ -1225,6 +1225,7 @@ func (r *MCPServerReconciler) updateStatus(ctx context.Context, mcpServer *kubem
 		condition.Status = metav1.ConditionTrue
 	}
 	meta.SetStatusCondition(&mcpServer.Status.Conditions, condition)
+	reportProjectedToken(mcpServer)
 
 	if err := r.Status().Update(ctx, mcpServer); err != nil {
 		log.Error(err, "Failed to update MCPServer status")
