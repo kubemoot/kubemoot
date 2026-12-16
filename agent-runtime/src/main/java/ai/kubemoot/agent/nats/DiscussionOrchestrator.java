@@ -1068,7 +1068,6 @@ public class DiscussionOrchestrator {
             return; // a statement for the table: read by the synthesis and the reviewers, never a signal
         }
 
-        considerAskingForHelp(state, agentName, messageType, content, filter);
         trackThreadStart(state, msg, messageType, channel);
         takeUpExternalThreadStart(state, msg, agentName, messageType);
 
@@ -1107,27 +1106,7 @@ public class DiscussionOrchestrator {
     }
 
     private RecruitFlow buildRecruitFlow() {
-        var requester = new RecruitRequester(natsProvider, properties, mapper);
-        var planner = new RecruitPlanner(mapper, (system, prompt) -> chatService.simpleLlmCallWithTokens(system, prompt).text());
-        return new RecruitFlow(mapper, requester, planner, this::loadRecruitCatalog, this::briefSubcrew,
-                RecruitFlow.randomIds());
-    }
-
-    /** The catalog the operator wrote beside the crew's resumes; empty text when there is none. */
-    private String loadRecruitCatalog() {
-        try {
-            var conn = natsProvider.getConnection();
-            if (conn == null) {
-                return "";
-            }
-            var entry = conn.keyValue(natsProvider.scope().resumesBucket())
-                    .get(natsProvider.scope().resumesKey() + ".recruit");
-            return entry == null || entry.getValue() == null ? ""
-                    : new String(entry.getValue(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            log.debug("Could not read the recruit catalog: {}", LogContent.reason(e));
-            return "";
-        }
+        return new RecruitFlow(this::briefSubcrew);
     }
 
     /** Briefs a ready sub-crew through the Moot's door, as the peer call the Peers path defines. */
@@ -1140,30 +1119,6 @@ public class DiscussionOrchestrator {
             log.warn("The sub-crew {} could not be briefed: {}", crew, LogContent.reason(new IllegalStateException(String.valueOf(result.error()))));
         }
     }
-
-    /**
-     * After the archetype's own signal from another agent, lets the coordinator decide whether the table needs help.
-     * The decision runs on the llmExecutor, and a request that goes out holds the thread until the operator's status
-     * says the help is there or is not coming.
-     */
-    private void considerAskingForHelp(ThreadState state, String agentName, String messageType, String content,
-                                       ReplayFilter filter) {
-        // a replay never asks again, and neither does the coordinator about its own words
-        if (filter != ReplayFilter.LIVE || properties.agentName().equals(agentName) || !recruitFlow.isTrigger(messageType)) {
-            return;
-        }
-        state.recruits.begin(RECRUIT_PENDING);
-        llmExecutor.execute(() -> {
-            try {
-                recruitFlow.onSignal(state.recruits, recruitTurn(state), messageType, content);
-            } finally {
-                state.recruits.apply(RECRUIT_PENDING, "Settled");
-            }
-        });
-    }
-
-    /** The key of the hold while the planner is deciding: the thread is not settled under it. */
-    private static final String RECRUIT_PENDING = "deciding";
 
     private void noteRecruitStatus(ThreadState state, JsonNode msg) {
         RecruitStatus.parse(msg).ifPresent(status -> {

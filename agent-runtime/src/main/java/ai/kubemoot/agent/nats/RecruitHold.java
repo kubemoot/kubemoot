@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RecruitHold {
 
     /** The phases of a request that is still on its way: nothing is ready and nothing has ended. */
-    private static final Set<String> IN_PROGRESS = Set.of("Pending", "NeedsApproval", "Approved", "Seating", "Forming", "Waking");
+    private static final Set<String> IN_PROGRESS = Set.of("Pending", "NeedsApproval", "Approved", "Seating", "Forming");
 
     private final Set<String> outstanding = ConcurrentHashMap.newKeySet();
 
