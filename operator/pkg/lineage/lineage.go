@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 )
 
 // The outcomes of a peer call. A call that is still running has none.
@@ -159,4 +160,22 @@ func Extend(records []Record, callerCrew, callerThread string, callee Hop, lim L
 		return nil, 0, fmt.Errorf("%w (%d)", ErrDepth, lim.MaxDepth)
 	}
 	return chain, len(chain) - 1, nil
+}
+
+// CrewsBeside are the other crews that hold threads of the conversation the records belong to: every caller
+// and callee of a call, other than the crew itself, sorted and without repeats. A conversation's controls and
+// its export reach those crews through this, and nothing a request says.
+func CrewsBeside(records []Record, crew string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, r := range records {
+		for _, name := range []string{r.CallerCrew, r.CalleeCrew} {
+			if name != "" && name != crew && !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }

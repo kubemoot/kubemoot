@@ -35,15 +35,7 @@ func (h *Handler) peerScopes(
 
 // scopesOf are the crews of the records other than the one the control came through.
 func scopesOf(records []lineage.Record, through crewscope.Scope) []crewscope.Scope {
-	var crews []string
-	for _, r := range records {
-		for _, crew := range []string{r.CallerCrew, r.CalleeCrew} {
-			if crew != through.Crew && !slices.Contains(crews, crew) {
-				crews = append(crews, crew)
-			}
-		}
-	}
-	slices.Sort(crews)
+	crews := lineage.CrewsBeside(records, through.Crew)
 	out := make([]crewscope.Scope, 0, len(crews))
 	for _, crew := range crews {
 		if s, err := crewscope.New(through.Namespace, crew); err == nil {
