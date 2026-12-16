@@ -45,6 +45,10 @@
       "$ref": "principal.json",
       "description": "Who asked, as the gateway verified it. The gateway overwrites any principal a client sends. Absent on a request from a gateway that predates the field, which readers treat as anonymous."
     },
+    "incognito": {
+      "type": "boolean",
+      "description": "The question belongs to an incognito conversation. The door sets it from the conversation's flag, and a peer call inherits it."
+    },
     "requestId": {
       "type": "string",
       "description": "Names a request the door made for a crew that another crew called. The coordinator copies it onto the thread_start of the thread it starts (metadata.requestId), and the door joins that thread to its lineage record by it. Set only by the door; absent on a person's question and on a request from a door that predates the field, which are never a call between crews."

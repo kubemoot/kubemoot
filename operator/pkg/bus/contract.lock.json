@@ -1505,6 +1505,7 @@
     "discussion-metadata.json#/peerOutcome": {
       "type": "string",
       "enum": [
+        "calling",
         "canceled",
         "failed",
         "refused",
@@ -1697,6 +1698,9 @@
     "discussion-request.json#/crew": {
       "type": "string",
       "required": true
+    },
+    "discussion-request.json#/incognito": {
+      "type": "boolean"
     },
     "discussion-request.json#/localDateTime": {
       "type": "string"
@@ -2085,7 +2089,8 @@
       "required": true
     },
     "peer-ask-request.json#/conversationId": {
-      "type": "string"
+      "type": "string",
+      "required": true
     },
     "peer-ask-request.json#/question": {
       "type": "string",
@@ -2312,6 +2317,9 @@
     },
     "post-discussion-request.json#/conversationId": {
       "type": "string"
+    },
+    "post-discussion-request.json#/incognito": {
+      "type": "boolean"
     },
     "post-discussion-request.json#/localDateTime": {
       "type": "string"

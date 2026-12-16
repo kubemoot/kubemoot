@@ -262,7 +262,7 @@ func (h *Handler) postDiscussion(w http.ResponseWriter, r *http.Request) {
 	if !h.holdForAsk(w, r, conversationID) {
 		return
 	}
-	h.rememberAsker(r, conversationID)
+	h.rememberAsker(r, conversationID, req.Incognito)
 	h.queueDiscussion(w, r, scope, req, conversationID)
 }
 
@@ -285,6 +285,7 @@ func (h *Handler) queueDiscussion(
 		TimeZone:       askerZone(req.TimeZone),
 		LocalDateTime:  req.LocalDateTime,
 		Principal:      h.askerOf(r, conversationID, req.Trial),
+		Incognito:      req.Incognito,
 	})
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

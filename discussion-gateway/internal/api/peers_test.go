@@ -111,7 +111,7 @@ func (m peerSetup) call(t *testing.T, token, body string) (int, bus.PeerAskRespo
 }
 
 func callBody(callee, thread string) string {
-	return `{"callee":"` + callee + `","question":"what runs on the nodes","threadId":"` + thread + `"}`
+	return `{"callee":"` + callee + `","question":"what runs on the nodes","threadId":"` + thread + `","conversationId":"` + peerConv + `"}`
 }
 
 // requestsOfB are the questions queued on crew B's request subject by the door.
@@ -181,7 +181,7 @@ func TestACallTheDoorRefusesQueuesNothing(t *testing.T) {
 		"another conversation": {tokenCrewA, `{"callee":"crew-b","question":"q","threadId":"ta","conversationId":"other-conv"}`, nil, http.StatusForbidden},
 		"not a crew account":   {tokenStranger, callBody(crewB, callerTid), nil, http.StatusForbidden},
 		"no token":             {"", callBody(crewB, callerTid), nil, http.StatusUnauthorized},
-		"blank question":       {tokenCrewA, `{"callee":"crew-b","question":" ","threadId":"ta"}`, nil, http.StatusBadRequest},
+		"blank question":       {tokenCrewA, `{"callee":"crew-b","question":" ","threadId":"ta","conversationId":"conv-peer"}`, nil, http.StatusBadRequest},
 		"callee as a path":     {tokenCrewA, callBody("../crew-b", callerTid), nil, http.StatusBadRequest},
 	}
 	for name, c := range cases {
@@ -301,6 +301,15 @@ func TestStoppingTheCallersThreadEndsTheCall(t *testing.T) {
 	close(crewA, callerTid)
 	waitFor(t, func() bool {
 		r := recordsOf(t, m)
+		return len(r) == 1 && r[0].StopRequested && r[0].Outcome == ""
+	})
+	if len(controlsOfType(t, m, crewB, "tb", bus.DiscussionMessageMessageTypeStopRequested)) == 0 {
+		t.Fatal("the callee's thread was not asked to stop")
+	}
+	// the call is canceled once the callee's thread has closed, and not before
+	close(crewB, "tb")
+	waitFor(t, func() bool {
+		r := recordsOf(t, m)
 		return len(r) == 1 && r[0].Outcome == lineage.OutcomeCanceled
 	})
 }
@@ -342,9 +351,15 @@ func mustScope(t *testing.T, crew string) crewscope.Scope {
 // controlsOf are the control messages in the thread of the crew, by their action.
 func controlsOf(t *testing.T, m peerSetup, crew, thread string) []string {
 	t.Helper()
+	return controlsOfType(t, m, crew, thread, bus.DiscussionMessageMessageTypeThreadPause)
+}
+
+// controlsOfType are the messages of one type in the thread of the crew.
+func controlsOfType(t *testing.T, m peerSetup, crew, thread string, typ bus.DiscussionMessageMessageType) []string {
+	t.Helper()
 	var out []string
 	err := readSubject(context.Background(), m.js, mustScope(t, crew), threadFilter(mustScope(t, crew), thread), func(d discussMsg) {
-		if d.data.MessageType == bus.DiscussionMessageMessageTypeThreadPause {
+		if d.data.MessageType == typ {
 			out = append(out, d.data.Content)
 		}
 	})
@@ -378,5 +393,66 @@ func TestConversationControlsReachThePeerThreadsTheLineageNames(t *testing.T) {
 	}
 	if len(recordsOf(t, m)) != 0 {
 		t.Fatal("the lineage outlived the conversation")
+	}
+}
+
+// Calls racing on one thread, as the agent may make by calling the tool several times at once, admit exactly
+// the policy's limit: the slot of each call is claimed atomically in the bucket, not decided from a read.
+func TestParallelCallsFromOneThreadAdmitExactlyTheLimit(t *testing.T) {
+	p := policyAB()
+	p.MaxCallsPerThread = 3
+	p.MaxDepth = 3
+	m := newPeerSetup(t, p)
+	m.openCallerThread(t)
+	const callers = 10
+	codes := make(chan int, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+			codes <- code
+		}()
+	}
+	accepted := 0
+	for i := 0; i < callers; i++ {
+		if <-codes == http.StatusAccepted {
+			accepted++
+		}
+	}
+	if accepted != 3 || len(m.requestsOfB(t)) != 3 || len(recordsOf(t, m)) != 3 {
+		t.Fatalf("accepted %d, queued %d, records %d", accepted, len(m.requestsOfB(t)), len(recordsOf(t, m)))
+	}
+}
+
+// A conversation id of another conversation than the thread's is refused, and a body with none is invalid.
+func TestACallMustNameTheConversationOfItsThread(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	none := `{"callee":"crew-b","question":"q","threadId":"ta"}`
+	if code, _ := m.call(t, tokenCrewA, none); code != http.StatusBadRequest {
+		t.Fatalf("no conversation id: %d", code)
+	}
+	other := `{"callee":"crew-b","question":"q","threadId":"ta","conversationId":"someone-elses"}`
+	if code, _ := m.call(t, tokenCrewA, other); code != http.StatusForbidden {
+		t.Fatalf("another conversation: %d", code)
+	}
+	if len(m.requestsOfB(t)) != 0 {
+		t.Fatal("a refused call was queued")
+	}
+}
+
+// A conversation asked incognito stays incognito on the callee.
+func TestAnIncognitoConversationIsIncognitoOnTheCallee(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	body := `{"message":"hi","conversationId":"` + peerConv + `","incognito":true}`
+	if resp := do(t, http.MethodPost, m.srv.URL+"/api/v1/discussions/"+crewA, tokenStaff, body); resp.StatusCode != http.StatusOK {
+		t.Fatalf("ask: %d", resp.StatusCode)
+	}
+	data, _ := json.Marshal(turnStart(callerTid, peerConv, "q"))
+	publish(t, m.js, "kubemoot.discuss.ns."+crewA+".broadcast."+callerTid, data)
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("the call: %d", code)
+	}
+	if queued := m.requestsOfB(t); len(queued) != 1 || !queued[0].Incognito {
+		t.Fatalf("the callee's request: %+v", queued)
 	}
 }

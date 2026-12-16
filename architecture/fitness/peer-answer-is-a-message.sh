@@ -13,6 +13,9 @@ if ! code="$(arch_read_production_code)"; then code=""; fi
 # file_text <path>: the production lines of one file with the path and line number cut off.
 file_text() { grep -F "./$1:" <<<"${code}" | sed -E 's/^[^:]+:[0-9]+://' || true; }
 
+# door_text: the production lines of every peers file of the door, with the path and line number cut off.
+door_text() { grep -E '^\./discussion-gateway/internal/api/peers[a-z_]*\.go:' <<<"${code}" | sed -E 's/^[^:]+:[0-9]+://' || true; }
+
 # body_of <text> <func-regex>: the lines of the functions whose declaration matches, up to the next function.
 body_of() { RE="$2" awk '/^func / { on = ($0 ~ ENVIRON["RE"]) } on { print }' <<<"$1"; }
 
@@ -23,10 +26,11 @@ door_path='discussion-gateway/internal/api/peers.go'
 call_path='discussion-gateway/internal/api/peers_call.go'
 follow_path='discussion-gateway/internal/api/peers_follow.go'
 java_path='agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java'
-door="$(file_text "${door_path}")"
+door_head="$(file_text "${door_path}")"
+door="$(door_text)"
 
 # peer-answer-is-a-message/nothing-read: with no peers.go of the door in the tree nothing was checked, and the other cases are not judged.
-if [ -z "${door}" ]; then
+if [ -z "${door_head}" ]; then
   arch_fail nothing-read "the tree holds no ${door_path}, so nothing can be checked"
   arch_done
   exit $?
