@@ -36,6 +36,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/natspod"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
+	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 )
 
@@ -148,7 +149,7 @@ type storeCaller struct {
 
 // crewAgentServiceAccount is the ServiceAccount a crew's agents run as unless an Agent names its own:
 // one per crew, so the store can tell the crews apart.
-func crewAgentServiceAccount(crew string) string { return crew + "-agents" }
+func crewAgentServiceAccount(crew string) string { return identity.CrewAgentServiceAccount(crew) }
 
 // storeCallers are the ServiceAccounts the Moot's store admits: its own door, the operator, and for
 // each crew the ServiceAccounts its agents run as. A ServiceAccount two crews name is the first crew's

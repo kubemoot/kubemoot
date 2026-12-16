@@ -12,6 +12,7 @@ package lineage
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -87,5 +88,21 @@ func TestKVOfAConversationWithNoRecordsIsEmpty(t *testing.T) {
 	got, err := KV{Bucket: testBucket(t)}.Of(context.Background(), "none")
 	if err != nil || len(got) != 0 {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// All lists the records of every conversation, which a restarted door reads to take up unfinished calls.
+func TestKVAllListsEveryConversationsRecords(t *testing.T) {
+	store := KV{Bucket: testBucket(t)}
+	ctx := context.Background()
+	for i, conv := range []string{"conv-1", "conv-10", "conv-2"} {
+		rec := Record{RequestID: fmt.Sprintf("r%d", i), Conversation: conv, CallerCrew: "a", CalleeCrew: "b"}
+		if err := store.Put(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.All(ctx)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("All: %d records, %v", len(got), err)
 	}
 }

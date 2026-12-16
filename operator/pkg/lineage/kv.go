@@ -38,28 +38,50 @@ func (s KV) Put(ctx context.Context, r Record) error {
 // Of implements Store. A record that cannot be read is an error, so a limit is never decided on a
 // partial list.
 func (s KV) Of(ctx context.Context, conversation string) ([]Record, error) {
-	keys, err := s.Bucket.ListKeysFiltered(ctx, ConversationPrefix(conversation)+">")
+	return s.read(ctx, ConversationPrefix(conversation)+">")
+}
+
+// All implements Store.
+func (s KV) All(ctx context.Context) ([]Record, error) {
+	return s.read(ctx, KeyPrefix+">")
+}
+
+// read lists the records whose keys match filter.
+func (s KV) read(ctx context.Context, filter string) ([]Record, error) {
+	keys, err := s.Bucket.ListKeysFiltered(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
-	var out []Record
+	var names []string
 	for key := range keys.Keys() {
-		entry, err := s.Bucket.Get(ctx, key)
-		if errors.Is(err, jetstream.ErrKeyNotFound) {
-			continue
-		}
+		names = append(names, key)
+	}
+	var out []Record
+	for _, key := range names {
+		r, found, err := s.get(ctx, key)
 		if err != nil {
-			_ = keys.Stop()
 			return nil, err
 		}
-		var r Record
-		if err := json.Unmarshal(entry.Value(), &r); err != nil {
-			_ = keys.Stop()
-			return nil, fmt.Errorf("a lineage record of the conversation cannot be read: %w", err)
+		if found {
+			out = append(out, r)
 		}
-		out = append(out, r)
 	}
 	return out, nil
+}
+
+// get reads one record; found is false for a key that went away.
+func (s KV) get(ctx context.Context, key string) (r Record, found bool, err error) {
+	entry, err := s.Bucket.Get(ctx, key)
+	if errors.Is(err, jetstream.ErrKeyNotFound) {
+		return Record{}, false, nil
+	}
+	if err != nil {
+		return Record{}, false, err
+	}
+	if err := json.Unmarshal(entry.Value(), &r); err != nil {
+		return Record{}, false, fmt.Errorf("a lineage record cannot be read: %w", err)
+	}
+	return r, true, nil
 }
 
 // Erase implements Store.
