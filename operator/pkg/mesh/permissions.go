@@ -160,7 +160,7 @@ func (i Identity) RequestSubject() string {
 	return fmt.Sprintf("kubemoot.request.%s.%s.q", i.Namespace, i.Crew)
 }
 
-// RecruitSubject is the one subject a crew's coordinator publishes its requests for help to. The recruit stream
+// RecruitSubject is the one subject the crew's door publishes its requests for help to. The recruit stream
 // captures kubemoot.recruit.<ns>.<crew>.> and not a literal subject, for the reason RequestSubject gives.
 func (i Identity) RecruitSubject() string {
 	return fmt.Sprintf("kubemoot.recruit.%s.%s.q", i.Namespace, i.Crew)
@@ -231,7 +231,6 @@ func (i Identity) coordinatorGrants() []string {
 	req, log := i.RequestStream(), i.CoordinatorStream()
 	g := []string{
 		fmt.Sprintf("kubemoot.coordinator.%s.%s.*", i.Namespace, i.Crew),
-		i.RecruitSubject(),
 		fmt.Sprintf(jsStreamInfo, req),
 		fmt.Sprintf(jsConsumerInfo, req, i.RequestConsumer()),
 		fmt.Sprintf("$JS.API.CONSUMER.MSG.NEXT.%s.%s", req, i.RequestConsumer()),
@@ -269,7 +268,8 @@ func (i Identity) materializerPermissions() Permissions {
 }
 
 // doorCrewPublish is what a Moot's door may publish for one crew: the only user that may publish the
-// crew's request subject, which closes the forged thread start. It reads the discussion and the decision
+// crew's request subject, which closes the forged thread start, and the one that publishes its recruit subject,
+// which closes a forged request for help. It reads the discussion and the decision
 // log (by ordered and pull consumers), publishes a thread's control messages (stop, pause, resume), owns
 // the conversations, reads the crew's state, memory and fitness artifacts, and erases what a deleted
 // conversation or person left: queued requests, a thread's messages, memory keys, scheduled wake-ups and
@@ -278,6 +278,7 @@ func (i Identity) doorCrewPublish() []string {
 	req, discuss, log := i.RequestStream(), i.DiscussStream(), i.CoordinatorStream()
 	pub := slices.Concat([]string{
 		i.RequestSubject(),
+		i.RecruitSubject(),
 		i.DiscussWildcard(),
 		fmt.Sprintf(jsStreamInfo, req),
 		fmt.Sprintf(jsStreamMsgGet, req),

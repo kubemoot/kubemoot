@@ -125,6 +125,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/discussions/{crew}", h.guard(h.postDiscussion))
 	mux.HandleFunc("POST /api/v1/peers/ask", h.peerAsk)
 	mux.HandleFunc("GET /api/v1/crews", h.guardMoot(h.listCrewsHandler))
+	mux.HandleFunc("POST /api/v1/recruitments/request", h.requestHelp)
 	mux.HandleFunc("GET /api/v1/recruitments", h.guardMoot(h.listRecruitments))
 	mux.HandleFunc("POST /api/v1/recruitments/{id}/decision", h.guardMoot(h.decideRecruitment))
 	mux.HandleFunc("GET /api/v1/conversations", h.guardMoot(h.listMootConversationsHandler))

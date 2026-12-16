@@ -168,4 +168,4 @@ func recruitmentOf(scope crewscope.Scope, req *request) *kubemootv1alpha1.Recrui
 }
 
 // NameOf is the name of the Recruitment of a crew's request.
-func NameOf(crew, requestID string) string { return crew + "-" + requestID }
+func NameOf(crew, requestID string) string { return bus.RecruitmentName(crew, requestID) }

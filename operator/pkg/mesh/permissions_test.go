@@ -151,6 +151,20 @@ func TestOnlyTheDoorPublishesRequests(t *testing.T) {
 	}
 }
 
+// Only the Moot's door may publish a crew's recruit subject: a request for help comes from a verified crew's
+// agent through the door, and no component of the crew itself can forge one.
+func TestOnlyTheDoorPublishesRecruitRequests(t *testing.T) {
+	const subject = "kubemoot.recruit.team.alpha.q"
+	for _, c := range allComponents() {
+		if slices.Contains(identity("alpha").CrewPermissions(c).Publish, subject) {
+			t.Errorf("%s may publish the crew's recruit subject", c)
+		}
+	}
+	if !slices.Contains(mesh.DoorPermissions(testNamespace, []string{"alpha"}).Publish, subject) {
+		t.Error("the Moot's door may not publish the crew's recruit subject")
+	}
+}
+
 // Each component replies on an inbox of its own, and no two overlap.
 func TestEveryComponentHasAnInboxOfItsOwn(t *testing.T) {
 	id := identity("alpha")
