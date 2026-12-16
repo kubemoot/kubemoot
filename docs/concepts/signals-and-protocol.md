@@ -201,7 +201,7 @@ the agent used changes. See [When no model has a required ability](../models-and
 
 ## Asking for help
 
-A coordinator asks for help on a channel of its own, not in a discussion: a `recruit_request` goes to `kubemoot.recruit.<namespace>.<crew>.q`, a stream only that crew's coordinator may publish to and only the operator reads. The operator answers on the crew's lifecycle subject (`kubemoot.lifecycle.<namespace>.<crew>.recruit.operator`) with a `recruit_status` message holding the request id, the phase (`Ready`, `Refused`, `Failed`, `Asleep`, `Retired` and the others of [Recruitment](../../reference/recruitment/)), a reason and the names of what was made. Neither message carries the question, the brief or the person. A request that is refused or fails is a message the crew reads and answers around; it is not a signal of the discussion and counts toward no agreement.
+A crew asks for help on a channel of its own, not in a discussion: the `request_help` tool of the crew liaison posts to the Moot's door, and the door sends a `recruit_request` to `kubemoot.recruit.<namespace>.<crew>.q`, a stream only the door may publish to and only the operator reads. The operator answers on the crew's lifecycle subject (`kubemoot.lifecycle.<namespace>.<crew>.recruit.operator`) with a `recruit_status` message holding the request id, the phase (`Ready`, `Refused`, `Failed`, `Retired` and the others of [Recruitment](../../reference/recruitment/)), a reason and the names of what was made. Neither message carries the question, the brief or the person. A request that is refused or fails is a message the crew reads and answers around; it is not a signal of the discussion and counts toward no agreement.
 
 ## Discussion phases
 

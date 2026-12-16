@@ -59,7 +59,7 @@ stuck agents; the normal path never hits them.
 |-------|---------------|
 | `SUBMITTED` | The user question has arrived; no deliberation has begun yet. |
 | `ADVISORY` | The coordinator is generating the framing advisory and selecting the tooler subcommittee from the crew's resumes. See [How the subcommittee is chosen, and how it grows](#how-the-subcommittee-is-chosen-and-how-it-grows). |
-| `EVALUATING` | Selected Toolers are calling their domain MCP tools and publishing findings. An agent may ask another to recheck a finding. The coordinator may add crew members, which join this phase's roster. |
+| `EVALUATING` | Selected Toolers are calling their domain MCP tools and publishing findings. An agent may ask another to recheck a finding. A concern or question that names a domain re-convenes the agents that own it, including a seat that joined the thread's crew mid-thread. |
 | `REVIEW` | Analysts are reasoning over the Toolers' gathered data and contributing interpretive findings before synthesis. An Analyst that doubts a finding asks the agent that made it to recheck. |
 | `SYNTHESIZING` | The coordinator is composing a draft answer from all contributions. |
 | `RATIFY` | The draft is on the table. The agents that contributed check it against what they found and publish `agree`, `concern` or `block`; the coordinator revises once on their objections and puts the revision to the table again. See [Ratification](#ratification). |
@@ -156,9 +156,11 @@ When no resumes can be read at all, no inner circle is set and every agent takes
 
 ### Growth during the thread
 
-The subcommittee can grow after ADVISORY. The coordinator may add crew members to the thread's subcommittee while the thread runs, including a seat that has just joined the crew after a request for help (see [Recruitment](../../reference/recruitment/)). An added agent joins the roster of the current phase, and the phase waits for it by state: it advances when the added agent has published a terminal signal, never after a set time.
+The subcommittee grows by re-engagement, and a seat that joins the crew takes part in it. While a thread gathers or reviews, an agent's concern or question names the domains it touches, in the words the crew's resumes use. The coordinator re-convenes each agent that declares a named domain and stood aside or never took part, within the bounds listed under "Bounded" below. It reads the resumes as they are at that moment, so an agent that joined the crew after the thread began is found like any other.
 
-Kubemoot decides neither when the subcommittee grows nor whom it adds. The coordinator's model decides both, from the crew's resumes, and the agents added are crew members the resumes already describe. A crew that asks for help from outside does so through its [request_help specialist](../../reference/recruitment/#the-request_help-specialist), an ordinary agent that decides for itself.
+A seat arrives through the [request_help specialist](../../reference/recruitment/#the-request_help-specialist), an ordinary agent that decides with its own model whether to ask for help and for what. When the seat is ready, the specialist says which domain it covers, and the next concern or question that names that domain re-convenes it. The phase waits for the re-convened agent by state: it advances when the agent has published a terminal signal, never after a set time.
+
+Kubemoot decides neither when to ask for help nor whom to bring in. The coordinator adds no one on its own.
 
 ## Clarifying questions
 
@@ -237,13 +239,14 @@ metrics question. The owner should answer the concern, not stay silent.
 
 **Bounded.**
 
-- An owner is re-convened at most once per thread, which keeps it to once per concern. The count and the owners carry over when a human reply reopens the thread.
+- An owner is re-convened at most once per thread. The count and the owners carry over when a human reply reopens the thread.
 - Never for its own signals, and never the agent a concern or question is addressed to: that
   agent is already asked to recheck, so one concern does not start both a recheck and a
   re-engagement of the same agent.
-- At most three owners per thread. A re-engagement holds the phase for a model turn, and an
-  answer that needs more owners pulled back in points at a question the convened crew was
-  wrong for, which waiting longer does not mend.
+- An owner is re-convened once, so the bound is the crew: never more agents than the crew holds.
+  Each agent brought in costs a model turn on accelerators the crew shares, so an agent names a
+  domain only when its owner's answer would change the outcome. The agents' roles teach that
+  judgment; no code enforces it.
 - An agent answering a question or a re-engagement does not re-convene anyone from that answer.
 - Only while the crew is gathering or reviewing (EVALUATING or REVIEW). While it gathers, the
   analysts are left to the review, which convenes them by their declared domains.

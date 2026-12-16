@@ -36,7 +36,7 @@ A permission can name a stream or bucket in the JetStream API subject, but it ca
 
 A crew's memory is not among them: it lives in the [Moot store](../../reference/moot-store/), which the agent calls over its own authenticated API. Releases before 0.98 kept it in a `kubemoot_crew_memory_<crew>` bucket; that bucket and its grants are gone (a clean cut, not migrated).
 
-The recruit stream holds a crew's requests for help until the operator takes them (a work queue of at most 64 messages, 1 MiB). Only the crew's coordinator may publish to `kubemoot.recruit.<namespace>.<crew>.q`, and only the operator reads it, through the durable consumer `recruit-<namespace>-<crew>`.
+The recruit stream holds a crew's requests for help until the operator takes them (a work queue of at most 64 messages, 1 MiB). Only the Moot's door may publish to `kubemoot.recruit.<namespace>.<crew>.q`, on behalf of the `request_help` tool of the crew liaison, and only the operator reads it, through the durable consumer `recruit-<namespace>-<crew>`.
 
 **The operator creates every stream, bucket, object store and durable consumer. No agent-side user can create one.** A component that finds its asset missing waits and retries.
 
