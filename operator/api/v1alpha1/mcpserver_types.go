@@ -102,7 +102,26 @@ type ProxyInjectionConfig struct {
 	Port int32 `json:"port,omitempty"`
 }
 
+// ProjectedTokenSource makes a call to this server carry a short-lived ServiceAccount token that is
+// projected for the calling crew's agents, bound to one audience. There is no Secret: the token is minted
+// by the API server and expires on its own. A server that verifies it (a Moot's door does, for calls between
+// crews) learns which crew calls without a shared credential.
+type ProjectedTokenSource struct {
+	// Audience is the one audience the token is bound to, so it is accepted by this server and by no other.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Audience string `json:"audience"`
+
+	// ExpirationSeconds is how long a token lives before the kubelet projects a new one.
+	// +kubebuilder:validation:Minimum=600
+	// +kubebuilder:validation:Maximum=86400
+	// +kubebuilder:default=3600
+	// +optional
+	ExpirationSeconds *int64 `json:"expirationSeconds,omitempty"`
+}
+
 // RegistryConfig configures how this MCPServer is registered with MCPGateways
+// +kubebuilder:validation:XValidation:rule="!has(self.projectedToken) || !has(self.authSecretRef) || size(self.authSecretRef) == 0",message="projectedToken and authSecretRef are mutually exclusive: a projected token has no Secret"
 type RegistryConfig struct {
 	// Enabled controls whether this MCPServer registers with matching MCPGateways
 	// +kubebuilder:default=true
@@ -128,6 +147,11 @@ type RegistryConfig struct {
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9!#$%&'*+.^_|~-]+$`
 	// +optional
 	AuthHeader string `json:"authHeader,omitempty"`
+
+	// ProjectedToken makes a call to this server carry a projected ServiceAccount token of the calling
+	// crew's agents, bound to one audience, in place of a Secret. Mutually exclusive with authSecretRef.
+	// +optional
+	ProjectedToken *ProjectedTokenSource `json:"projectedToken,omitempty"`
 
 	// CallerCredential makes a call to this server carry the token of the person who asked,
 	// instead of the server's own credential. Unset, or mode Off, the server's own credential

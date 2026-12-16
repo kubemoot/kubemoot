@@ -584,7 +584,34 @@ spec:
                     description: Enabled controls whether this MCPServer registers
                       with matching MCPGateways
                     type: boolean
+                  projectedToken:
+                    description: |-
+                      ProjectedToken makes a call to this server carry a projected ServiceAccount token of the calling
+                      crew's agents, bound to one audience, in place of a Secret. Mutually exclusive with authSecretRef.
+                    properties:
+                      audience:
+                        description: Audience is the one audience the token is bound
+                          to, so it is accepted by this server and by no other.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      expirationSeconds:
+                        default: 3600
+                        description: ExpirationSeconds is how long a token lives before
+                          the kubelet projects a new one.
+                        format: int64
+                        maximum: 86400
+                        minimum: 600
+                        type: integer
+                    required:
+                    - audience
+                    type: object
                 type: object
+                x-kubernetes-validations:
+                - message: 'projectedToken and authSecretRef are mutually exclusive:
+                    a projected token has no Secret'
+                  rule: '!has(self.projectedToken) || !has(self.authSecretRef) ||
+                    size(self.authSecretRef) == 0'
               replicas:
                 default: 2
                 description: Replicas is the number of MCP server instances
