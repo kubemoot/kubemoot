@@ -279,7 +279,7 @@ public class RequestQueueConsumer {
             try (var ignored = AgentTrace.extract(msg.getHeaders()).makeCurrent();
                  var alive = keeper) {
                 result = orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),
-                        arrivedRequester(request), request.principal(), streamSequence(msg));
+                        arrivedRequester(request), request.principal(), request.requestId(), streamSequence(msg));
             }
             if (returnedAsWedged(keeper, request)) {
                 return;
@@ -427,7 +427,8 @@ public class RequestQueueConsumer {
                 node.path("use_rag").asBoolean(true),
                 node.path("use_tools").asBoolean(true),
                 Requester.fromJson(node).orElse(null),
-                Principal.fromJson(node.get(Principal.METADATA_KEY)).orElse(null)
+                Principal.fromJson(node.get(Principal.METADATA_KEY)).orElse(null),
+                textOrNull(node.get("requestId"))
         );
     }
 
@@ -439,11 +440,21 @@ public class RequestQueueConsumer {
             boolean useRag,
             boolean useTools,
             Requester requester,
-            Principal principal
+            Principal principal,
+            String requestId
     ) {
         RequestMessage(String message, String conversationId, String crew, String timestamp,
                        boolean useRag, boolean useTools, Requester requester) {
-            this(message, conversationId, crew, timestamp, useRag, useTools, requester, null);
+            this(message, conversationId, crew, timestamp, useRag, useTools, requester, null, null);
         }
+
+        RequestMessage(String message, String conversationId, String crew, String timestamp,
+                       boolean useRag, boolean useTools, Requester requester, Principal principal) {
+            this(message, conversationId, crew, timestamp, useRag, useTools, requester, principal, null);
+        }
+    }
+
+    private static String textOrNull(JsonNode node) {
+        return node != null && node.isTextual() && !node.asText().isBlank() ? node.asText() : null;
     }
 }
