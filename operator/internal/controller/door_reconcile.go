@@ -94,6 +94,9 @@ func (r doorReconciler) reconcile(ctx context.Context, d door) (ready bool, err 
 	if err := r.reconcilePersonKey(ctx, d); err != nil {
 		return false, err
 	}
+	if err := r.reconcilePeersPolicy(ctx, d); err != nil {
+		return false, fmt.Errorf("write the peer policy: %w", err)
+	}
 	deployment, err := r.reconcileDeployment(ctx, d)
 	if err != nil {
 		return false, fmt.Errorf("reconcile deployment: %w", err)
@@ -327,6 +330,7 @@ func (r doorReconciler) buildDeployment(d door) *appsv1.Deployment {
 		},
 	}
 	applyBusCreds(&dep.Spec.Template.Spec, MootDoorSecretName(), meshcontract.DoorInboxPrefix, netpol.ComponentDiscussionGateway)
+	withPeersPolicy(&dep.Spec.Template.Spec)
 	return dep
 }
 

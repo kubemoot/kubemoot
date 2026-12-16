@@ -203,6 +203,11 @@ type MootSpec struct {
 	// off, no template selected, no budget.
 	// +optional
 	Crews *MootCrews `json:"crews,omitempty"`
+
+	// Peers is the policy for crews that call other crews of the Moot through the door. Absent, no
+	// crew may call another: see EffectivePeers.
+	// +optional
+	Peers *MootPeers `json:"peers,omitempty"`
 }
 
 // MootDoor is the namespace's front door: the one discussion gateway that serves every crew of
@@ -377,6 +382,11 @@ type MootStatus struct {
 	// Pool counts the namespace's crews and agents against the limits of spec.crews.
 	// +optional
 	Pool *MootPoolStatus `json:"pool,omitempty"`
+
+	// Peers is spec.peers as the operator observes it: whether calls between crews are on, how many pairs
+	// the policy lists and how many name crews the Moot holds.
+	// +optional
+	Peers *MootPeersStatus `json:"peers,omitempty"`
 
 	// Budget is the budget window as the placement service's meter holds it. The operator writes
 	// it from the meter; the placement service never writes status.

@@ -987,6 +987,78 @@ spec:
                     with exactly one *
                   rule: self.matches('^[a-z0-9*-]+$') && self.split('*').size() ==
                     2
+              peers:
+                description: |-
+                  Peers is the policy for crews that call other crews of the Moot through the door. Absent, no
+                  crew may call another: see EffectivePeers.
+                properties:
+                  calls:
+                    description: |-
+                      Calls are the pairs allowed: each entry names a crew and the crews it may call. Nothing is allowed
+                      that is not listed here. The same crew is not listed twice as the caller.
+                    items:
+                      description: MootPeerCall allows one crew to call others.
+                      properties:
+                        from:
+                          description: From is the calling crew.
+                          maxLength: 63
+                          minLength: 1
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        to:
+                          description: To are the crews From may call.
+                          items:
+                            description: MootPeerName is the name of a crew of the
+                              Moot.
+                            maxLength: 63
+                            minLength: 1
+                            pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                            type: string
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                          x-kubernetes-list-type: set
+                      required:
+                      - from
+                      - to
+                      type: object
+                      x-kubernetes-validations:
+                      - message: 'a crew does not call itself: a call back to the
+                          crew that made it is a cycle by definition'
+                        rule: self.to.all(t, t != self.from)
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - from
+                    x-kubernetes-list-type: map
+                  enabled:
+                    default: false
+                    description: |-
+                      Enabled lets crews call other crews. Off by default: with it off, or when it is on and a pair is not
+                      listed in calls, the door refuses the call. Changing the policy takes effect on the next call and
+                      stops nothing that is running.
+                    type: boolean
+                  maxCallsPerThread:
+                    description: 'MaxCallsPerThread is the most calls one thread may
+                      make. Unset: 4.'
+                    format: int32
+                    maximum: 16
+                    minimum: 1
+                    type: integer
+                  maxDepth:
+                    description: |-
+                      MaxDepth is the most calls in one chain, counted from the crew a person asked: with 2, A may call
+                      B and B may call C, and C may call no one. Unset: 2.
+                    format: int32
+                    maximum: 5
+                    minimum: 1
+                    type: integer
+                type: object
+                x-kubernetes-validations:
+                - message: 'enabled needs at least one entry in calls: a Moot that
+                    allows peer calls but lists no pair allows none'
+                  rule: '!has(self.enabled) || !self.enabled || (has(self.calls) &&
+                    size(self.calls) >= 1)'
               store:
                 default: {}
                 description: Store is where the namespace's durable state lives. Reserved.
@@ -1188,6 +1260,30 @@ spec:
                   describes.
                 format: int64
                 type: integer
+              peers:
+                description: |-
+                  Peers is spec.peers as the operator observes it: whether calls between crews are on, how many pairs
+                  the policy lists and how many name crews the Moot holds.
+                properties:
+                  enabled:
+                    description: Enabled is whether the policy allows calls between
+                      crews.
+                    type: boolean
+                  pairs:
+                    description: Pairs is how many caller-to-callee pairs the policy
+                      lists.
+                    format: int32
+                    type: integer
+                  resolved:
+                    description: Resolved is how many of those pairs name two crews
+                      the Moot holds now.
+                    format: int32
+                    type: integer
+                required:
+                - enabled
+                - pairs
+                - resolved
+                type: object
               pool:
                 description: Pool counts the namespace's crews and agents against
                   the limits of spec.crews.
