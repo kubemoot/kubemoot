@@ -1,0 +1,45 @@
+name: Docs Style
+
+# Checks the prose of this repository with the Kubemoot writing style (Vale). The rules live once,
+# in kubemoot/kubemoot-docs (.vale/), and are read from the commit pinned in STYLE_REF; a finding
+# at level error fails the check, and the adopted Google and Microsoft rules and the judgment
+# rules are warnings. To take newer rules, set STYLE_REF to a newer kubemoot-docs commit.
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'docs/**'
+      - '.github/workflows/docs-style.yaml'
+
+permissions:
+  contents: read
+
+env:
+  STYLE_REF: 3bbbbb0d6306f20b1639fff4fd4f0efd54b4b73b # kubemoot-docs, branch agent/docs-review-crew; re-pin to the merged commit
+
+jobs:
+  vale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the style, the check script and the pinned tool versions are fetched. The script
+      # installs Vale at a pinned version and checks its sha256 before it runs it.
+      - name: Checkout the shared style
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kubemoot/kubemoot-docs
+          ref: ${{ env.STYLE_REF }}
+          path: .kubemoot-docs-style
+          sparse-checkout: |
+            scripts
+            tapes
+            .vale
+          persist-credentials: false
+
+      - name: Check the writing style
+        run: .kubemoot-docs-style/scripts/check-style.sh README.md docs
