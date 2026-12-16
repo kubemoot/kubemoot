@@ -2922,6 +2922,7 @@ go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/pau
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/resume
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/stop
 go-route	discussion-gateway	POST /api/v1/peers/ask
+go-route	discussion-gateway	POST /api/v1/recruitments/request
 go-route	discussion-gateway	POST /api/v1/recruitments/{id}/decision
 go-route	discussion-gateway	POST /internal/v1/lease
 go-route	discussion-gateway	PUT /api/v1/discussions/{crew}/{conversationId}/credential
@@ -2975,6 +2976,7 @@ mcp-tool	crew-liaison	get_answer
 mcp-tool	crew-liaison	list_conversations
 mcp-tool	crew-liaison	list_crews
 mcp-tool	crew-liaison	my_accounts
+mcp-tool	crew-liaison	request_help
 mcp-tool	query-service-go	kubemoot_query_fingerprint_match
 mcp-tool	scheduling-mcp	cancel_scheduled
 mcp-tool	scheduling-mcp	list_scheduled
