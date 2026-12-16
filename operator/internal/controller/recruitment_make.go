@@ -277,13 +277,13 @@ func (r *RecruitmentReconciler) stepMaking(ctx context.Context, rec *kubemootv1a
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	switch {
-	case state == madeUnschedulable:
+	switch state {
+	case madeUnschedulable:
 		if err := r.removeMade(ctx, rec); err != nil {
 			return ctrl.Result{}, err
 		}
 		return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentFailed, reasonUnschedule, msg)
-	case state == madeReady:
+	case madeReady:
 		return r.becomeReady(ctx, rec, names)
 	}
 	return ctrl.Result{}, r.recordMade(ctx, rec, names)
