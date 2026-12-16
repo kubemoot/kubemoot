@@ -1714,6 +1714,9 @@ crd-field	MCPServer.spec.registry.callerCredential.toolRequirements.tool
 crd-field	MCPServer.spec.registry.callerCredential.verifier
 crd-field	MCPServer.spec.registry.categories
 crd-field	MCPServer.spec.registry.enabled
+crd-field	MCPServer.spec.registry.projectedToken
+crd-field	MCPServer.spec.registry.projectedToken.audience
+crd-field	MCPServer.spec.registry.projectedToken.expirationSeconds
 crd-field	MCPServer.spec.replicas
 crd-field	MCPServer.spec.resources
 crd-field	MCPServer.spec.resources.claims
@@ -2349,6 +2352,13 @@ crd-field	Moot.spec.namespaceMetadata
 crd-field	Moot.spec.namespaceMetadata.annotations
 crd-field	Moot.spec.namespaceMetadata.labels
 crd-field	Moot.spec.namespacePattern
+crd-field	Moot.spec.peers
+crd-field	Moot.spec.peers.calls
+crd-field	Moot.spec.peers.calls.from
+crd-field	Moot.spec.peers.calls.to
+crd-field	Moot.spec.peers.enabled
+crd-field	Moot.spec.peers.maxCallsPerThread
+crd-field	Moot.spec.peers.maxDepth
 crd-field	Moot.spec.store
 crd-field	Moot.spec.store.backend
 crd-field	Moot.status
@@ -2378,6 +2388,10 @@ crd-field	Moot.status.doorAddress
 crd-field	Moot.status.namespace
 crd-field	Moot.status.namespaceOrigin
 crd-field	Moot.status.observedGeneration
+crd-field	Moot.status.peers
+crd-field	Moot.status.peers.enabled
+crd-field	Moot.status.peers.pairs
+crd-field	Moot.status.peers.resolved
 crd-field	Moot.status.pool
 crd-field	Moot.status.pool.agents
 crd-field	Moot.status.pool.crews
@@ -2878,6 +2892,7 @@ go-route	discussion-gateway	POST /api/v1/discussions/{crew}
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/pause
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/resume
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/stop
+go-route	discussion-gateway	POST /api/v1/peers/ask
 go-route	discussion-gateway	POST /internal/v1/lease
 go-route	discussion-gateway	PUT /api/v1/discussions/{crew}/{conversationId}/credential
 go-route	harness-shim	GET /.well-known/agent-card.json
@@ -2924,6 +2939,7 @@ mcp-tool	accelerator-mcp	server_state
 mcp-tool	code-sandbox	execute_code
 mcp-tool	code-sandbox	validate_code
 mcp-tool	crew-liaison	ask
+mcp-tool	crew-liaison	ask_crew
 mcp-tool	crew-liaison	export_conversation
 mcp-tool	crew-liaison	get_answer
 mcp-tool	crew-liaison	list_conversations
