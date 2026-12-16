@@ -160,6 +160,12 @@ func (i Identity) RequestSubject() string {
 	return fmt.Sprintf("kubemoot.request.%s.%s.q", i.Namespace, i.Crew)
 }
 
+// RecruitSubject is the one subject a crew's coordinator publishes its requests for help to. The recruit stream
+// captures kubemoot.recruit.<ns>.<crew>.> and not a literal subject, for the reason RequestSubject gives.
+func (i Identity) RecruitSubject() string {
+	return fmt.Sprintf("kubemoot.recruit.%s.%s.q", i.Namespace, i.Crew)
+}
+
 func (i Identity) isCoordinator() bool { return i.Role == "coordinator" }
 
 func (i Identity) lifecyclePublish() string {
@@ -225,6 +231,7 @@ func (i Identity) coordinatorGrants() []string {
 	req, log := i.RequestStream(), i.CoordinatorStream()
 	g := []string{
 		fmt.Sprintf("kubemoot.coordinator.%s.%s.*", i.Namespace, i.Crew),
+		i.RecruitSubject(),
 		fmt.Sprintf(jsStreamInfo, req),
 		fmt.Sprintf(jsConsumerInfo, req, i.RequestConsumer()),
 		fmt.Sprintf("$JS.API.CONSUMER.MSG.NEXT.%s.%s", req, i.RequestConsumer()),

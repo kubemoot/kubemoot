@@ -59,7 +59,9 @@ var _ = Describe("Recruitment declarations", func() {
 	})
 
 	It("refuses a sub-crew with no definition, or with templates", func() {
-		Expect(create(newRec("rc-nodef", func(s *kubemootv1alpha1.RecruitmentSpec) { s.Scope, s.Templates = kubemootv1alpha1.RecruitScopeCrew, nil }))).NotTo(Succeed())
+		Expect(create(newRec("rc-nodef", func(s *kubemootv1alpha1.RecruitmentSpec) {
+			s.Scope, s.Templates = kubemootv1alpha1.RecruitScopeCrew, nil
+		}))).NotTo(Succeed())
 		Expect(create(newRec("rc-crewtmpl", func(s *kubemootv1alpha1.RecruitmentSpec) {
 			s.Scope, s.Definition = kubemootv1alpha1.RecruitScopeCrew, "scribe"
 		}))).NotTo(Succeed())

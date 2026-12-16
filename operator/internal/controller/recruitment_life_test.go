@@ -270,3 +270,39 @@ func TestRecruitedCrewHasNoIdleWindow(t *testing.T) {
 		t.Errorf("an idle ephemeral crew of the Moot keeps its window: step %v, want ask", d.step)
 	}
 }
+
+type statusPublish struct {
+	subject string
+	payload map[string]any
+}
+
+type statusPublisher struct{ got *[]statusPublish }
+
+func (p statusPublisher) Publish(subject string, payload interface{}) error {
+	*p.got = append(*p.got, statusPublish{subject, payload.(map[string]any)})
+	return nil
+}
+
+// The requesting coordinator is told each phase change on its lifecycle subject, with ids and the reason only.
+func TestRecruitmentTellsTheCoordinatorEachPhaseChange(t *testing.T) {
+	var got []statusPublish
+	f := newRecruitFixture(t, poolMoot(nil), seatRecruitment("ghost"))
+	f.r.StatusPublisherIn = func(string) busPublisher { return statusPublisher{&got} }
+	f.until(kubemootv1alpha1.RecruitmentRefused)
+	if len(got) == 0 {
+		t.Fatal("nothing was published")
+	}
+	last := got[len(got)-1]
+	if last.subject != "kubemoot.lifecycle."+poolNS+"."+recruitTable+".recruit.operator" {
+		t.Errorf("subject %s", last.subject)
+	}
+	meta := last.payload["metadata"].(map[string]any)
+	if meta["phase"] != "Refused" || meta["reason"] != ReasonTemplateMissing || meta["requestId"] != "req-00000001" {
+		t.Errorf("metadata %v", meta)
+	}
+	for _, k := range []string{"question", "brief", "principal"} {
+		if _, ok := meta[k]; ok {
+			t.Errorf("metadata carries %s", k)
+		}
+	}
+}

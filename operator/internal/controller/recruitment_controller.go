@@ -85,6 +85,9 @@ type RecruitmentReconciler struct {
 	Ledger StoreOf[CrewLedger]
 	// Conversations says where a recruitment's conversation stands. Nil reads the requesting crew's open threads.
 	Conversations ConversationStates
+	// StatusPublisherIn returns the publisher of a namespace's bus account, to tell a coordinator where its request stands.
+	// Nil tells no one.
+	StatusPublisherIn func(namespace string) busPublisher
 	// Now is the clock for recorded times. Nil is time.Now. It decides nothing.
 	Now func() metav1.Time
 }
@@ -130,9 +133,16 @@ func (r *RecruitmentReconciler) now() metav1.Time {
 
 // setPhase records a phase with its reason and message through the status client.
 func (r *RecruitmentReconciler) setPhase(ctx context.Context, rec *kubemootv1alpha1.Recruitment, phase kubemootv1alpha1.RecruitmentPhase, reason, msg string) error {
+	changed := rec.Status.Phase != phase
 	rec.Status.Phase, rec.Status.Reason, rec.Status.Message = phase, reason, msg
 	rec.Status.ObservedGeneration = rec.Generation
-	return r.Status().Update(ctx, rec)
+	if err := r.Status().Update(ctx, rec); err != nil {
+		return err
+	}
+	if changed {
+		r.publishStatus(rec)
+	}
+	return nil
 }
 
 // settle ends the request with a final phase, after its ledger entry.

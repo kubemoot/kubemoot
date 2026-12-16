@@ -53,6 +53,7 @@ func DefaultAssetLimits() AssetLimits {
 const (
 	coordinatorLogBytes = 64 * mib
 	requestQueueBytes   = 16 * mib
+	recruitQueueBytes   = 1 * mib
 	chatStreamBytes     = 16 * mib
 	ownersBucketBytes   = 8 * mib
 )
@@ -61,7 +62,7 @@ const (
 // each stream may grow to against the account's cap, whether or not it is used. A cap of N bytes
 // holds N / CrewReserved crews, after the namespace's chat stream.
 func (l AssetLimits) CrewReserved() int64 {
-	total := l.DiscussMaxBytes + coordinatorLogBytes + requestQueueBytes + l.WorkspaceMaxBytes + l.FitnessMaxBytes
+	total := l.DiscussMaxBytes + coordinatorLogBytes + requestQueueBytes + recruitQueueBytes + l.WorkspaceMaxBytes + l.FitnessMaxBytes
 	for _, b := range (kvSet{}).specs() {
 		total += b.maxBytes
 	}
@@ -138,6 +139,8 @@ func CrewStreams(id mesh.Identity, lim AssetLimits) []jetstream.StreamConfig {
 			MaxBytes: coordinatorLogBytes},
 		{Name: id.RequestStream(), Subjects: []string{fmt.Sprintf("kubemoot.request.%s.%s.>", id.Namespace, id.Crew)},
 			Retention: jetstream.WorkQueuePolicy, MaxAge: 24 * time.Hour, MaxMsgs: 1000, MaxBytes: requestQueueBytes},
+		{Name: id.RecruitStream(), Subjects: []string{fmt.Sprintf("kubemoot.recruit.%s.%s.>", id.Namespace, id.Crew)},
+			Retention: jetstream.WorkQueuePolicy, MaxAge: 24 * time.Hour, MaxMsgs: 64, MaxBytes: recruitQueueBytes},
 	}
 }
 
@@ -263,7 +266,7 @@ func DeleteCrewAssets(ctx context.Context, nc *nats.Conn, namespace, crew string
 	}
 	id := mesh.Identity{Namespace: namespace, Crew: crew}
 	var errs []error
-	for _, s := range []string{id.DiscussStream(), id.CoordinatorStream(), id.RequestStream()} {
+	for _, s := range []string{id.DiscussStream(), id.CoordinatorStream(), id.RequestStream(), id.RecruitStream()} {
 		errs = append(errs, ignoreMissing(js.DeleteStream(ctx, s)))
 	}
 	for _, b := range (kvSet{id}).specs() {
