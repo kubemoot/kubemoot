@@ -71,6 +71,8 @@ type Handler struct {
 	now func() time.Time
 	// peers answers calls between crews; nil refuses them. See WithPeers.
 	peers *peerSupport
+	// recruitments are the requests for help the door lets a person decide; nil answers 503. See WithRecruitments.
+	recruitments RecruitmentStore
 	// deprecatedRoute logs the first call of a deprecated route once.
 	deprecatedRoute sync.Once
 }
@@ -123,6 +125,8 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/discussions/{crew}", h.guard(h.postDiscussion))
 	mux.HandleFunc("POST /api/v1/peers/ask", h.peerAsk)
 	mux.HandleFunc("GET /api/v1/crews", h.guardMoot(h.listCrewsHandler))
+	mux.HandleFunc("GET /api/v1/recruitments", h.guardMoot(h.listRecruitments))
+	mux.HandleFunc("POST /api/v1/recruitments/{id}/decision", h.guardMoot(h.decideRecruitment))
 	mux.HandleFunc("GET /api/v1/conversations", h.guardMoot(h.listMootConversationsHandler))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}", h.guard(h.listConversationsHandler))
 	mux.HandleFunc("GET /api/v1/discussions/{crew}/events", h.guard(h.streamConversationEvents))
