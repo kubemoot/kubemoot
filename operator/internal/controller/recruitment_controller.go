@@ -86,8 +86,6 @@ type RecruitmentReconciler struct {
 	// StatusPublisherIn returns the publisher of a namespace's bus account, to tell a coordinator where its request stands.
 	// Nil tells no one.
 	StatusPublisherIn func(namespace string) busPublisher
-	// Now is the clock for recorded times. Nil is time.Now. It decides nothing.
-	Now func() metav1.Time
 }
 
 type recruitStep func(r *RecruitmentReconciler, ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error)
@@ -118,13 +116,6 @@ func (r *RecruitmentReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, fmt.Errorf("recruitment %s is in phase %q, which has no step", rec.Name, rec.Status.Phase)
 	}
 	return step(r, ctx, rec)
-}
-
-func (r *RecruitmentReconciler) now() metav1.Time {
-	if r.Now != nil {
-		return r.Now()
-	}
-	return metav1.Now()
 }
 
 // setPhase records a phase with its reason and message through the status client.
