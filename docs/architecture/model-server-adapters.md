@@ -41,7 +41,7 @@ The operator fills `MetricsReadAt` and `GenerationTokensPerSecond` from consecut
 ### Must
 
 - **Fail only when the server gave no usable answer.** `Probe` returns an error when the server is down, answers an error status for everything, or answers nothing the adapter can read. A partial answer returns a `Snapshot` with the unread fields unknown.
-- **Report a server that does not report the model truthfully.** Either refuse the probe or leave the model out. Never report a missing model as ready.
+- **Report a server that does not report the model faithfully.** Either refuse the probe or leave the model out. Never report a missing model as ready.
 - **Treat unreadable metrics as unknown.** A malformed `/metrics` page must not become a count of zero.
 - **Honor the caller's context.** A probe the caller cancels returns promptly with an error.
 - **Act by state, not by time.** `Ready` returns when the engine accepted and the model is in the state asked for; the caller reads the result back through `Probe`. Do not add sleeps or timeouts to pace a switch.
