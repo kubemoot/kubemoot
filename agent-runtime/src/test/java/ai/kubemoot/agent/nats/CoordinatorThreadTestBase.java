@@ -68,6 +68,11 @@ abstract class CoordinatorThreadTestBase {
         // The defaults stand.
     }
 
+    /** Lets a test set more of the agent's own properties before the orchestrator is built. */
+    protected void configureProperties(AgentProperties properties) {
+        // The defaults stand.
+    }
+
     /** True when the orchestrator should get a connection that records its publishes. */
     protected boolean withBus() {
         return false;
@@ -150,6 +155,7 @@ abstract class CoordinatorThreadTestBase {
         // The threads these tests drive are about the phases before the answer; a test of ratification opts in.
         when(discuss.ratifyEnabled()).thenReturn(Optional.of("false"));
         configureDiscuss(discuss);
+        configureProperties(properties);
 
         orchestrator = new DiscussionOrchestrator(natsProvider, properties, chatService,
                 new DiscussionMetrics(new SimpleMeterRegistry()), mock(LatencyTracker.class),
