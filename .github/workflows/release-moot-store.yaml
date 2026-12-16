@@ -17,6 +17,7 @@ on:
       - 'operator/pkg/filereload/**'
       - 'operator/pkg/identity/**'
       - 'operator/pkg/natsconn/**'
+      - 'operator/pkg/peerpolicy/**'
       - 'operator/pkg/netguard/**'
       - 'operator/pkg/secretscreen/**'
       - 'operator/go.mod'
