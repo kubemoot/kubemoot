@@ -426,6 +426,18 @@ A few project rules a reviewer looks for:
   management are handled in the operator with finalizers and owner references, not in
   client-side tools.
 
+## Writing style checks
+
+A pull request that changes `README.md` or anything under `docs/` runs Vale with the
+Kubemoot writing style. The rules live once, in the `.vale/` directory of the
+[kubemoot-docs](https://github.com/kubemoot/kubemoot-docs) repository, and the workflow
+`docs-style.yaml` reads them from a pinned commit of that repository. A finding at level
+error fails the check: dashes, hedge words, brand spellings, words that read as
+machine-written, a denial set up to be knocked down (`not X but Y`), and a sentence that
+opens with `There is` or `There are`. A finding at level warning (passive voice, future
+tense, first person plural, sentence length and the like) does not block. To see both before
+you push, run `scripts/check-style.sh docs README.md` from a `kubemoot-docs` checkout.
+
 ## Naming
 
 | Item | Convention | Example |
