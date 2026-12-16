@@ -2711,7 +2711,6 @@ crd-field	Recruitment.status.decision.decidedAt
 crd-field	Recruitment.status.decision.outcome
 crd-field	Recruitment.status.lastActiveTime
 crd-field	Recruitment.status.message
-crd-field	Recruitment.status.observedGeneration
 crd-field	Recruitment.status.phase
 crd-field	Recruitment.status.reason
 crd-field	Recruitment.status.wakeCount

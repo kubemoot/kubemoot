@@ -135,7 +135,6 @@ func (r *RecruitmentReconciler) now() metav1.Time {
 func (r *RecruitmentReconciler) setPhase(ctx context.Context, rec *kubemootv1alpha1.Recruitment, phase kubemootv1alpha1.RecruitmentPhase, reason, msg string) error {
 	changed := rec.Status.Phase != phase
 	rec.Status.Phase, rec.Status.Reason, rec.Status.Message = phase, reason, msg
-	rec.Status.ObservedGeneration = rec.Generation
 	if err := r.Status().Update(ctx, rec); err != nil {
 		return err
 	}

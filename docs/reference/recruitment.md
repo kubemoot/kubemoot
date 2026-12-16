@@ -34,7 +34,7 @@ A `Recruitment` is one request for help from a crew, as the operator recorded it
 - `Promoted`: a person set the annotation `kubemoot.ai/promote` on a seat. Its Agents lose the owner reference, the recruitment label and the recruited-for annotation and stay as ordinary members of the crew.
 - `Failed` with `ThreadSettled`: the thread settled before the help was ready. What the request made is removed.
 
-`status` also holds `agents` (what the request made), `crew` (the sub-crew's name), `wakeCount`, `lastActiveTime` and `observedGeneration`.
+`status` also holds `agents` (what the request made), `crew` (the sub-crew's name), `wakeCount` and `lastActiveTime`.
 
 ## The door
 

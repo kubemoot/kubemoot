@@ -134,10 +134,19 @@ var formationChecks = []formationCheck{
 // It reads the cluster and creates nothing. A request for help goes through AdmitRecruitment, which adds the
 // checks of its scope and runs the same ones.
 func AdmitFormation(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest) Decision {
-	return runAdmission(ctx, c, moot, req, formationChecks)
+	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
+	for _, check := range formationChecks {
+		if refusal := check(ctx, v); refusal != nil {
+			refusal.Approval = v.policy.Approval
+			return *refusal
+		}
+	}
+	return approvalDecision(v.policy.Approval)
 }
 
-// runAdmission runs the checks in order and answers with the first refusal, or with the approval decision.
+// runAdmission is the same walk over the checks of a request for help (seatChecks, subcrewChecks): in order,
+// the first refusal answers, and the approval is decided last. AdmitFormation keeps its own loop over
+// formationChecks, which the rule formation-off-unless-enabled reads. and answers with the first refusal, or with the approval decision.
 func runAdmission(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest, checks []formationCheck) Decision {
 	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
 	for _, check := range checks {

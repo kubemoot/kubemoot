@@ -202,10 +202,6 @@ type RecruitmentStatus struct {
 	// Moot's limits need a slot: the least recently active gives its slot up first. No duration decides anything.
 	// +optional
 	LastActiveTime *metav1.Time `json:"lastActiveTime,omitempty"`
-
-	// ObservedGeneration is the generation the status was written for.
-	// +optional
-	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 }
 
 // +kubebuilder:object:root=true
