@@ -5,7 +5,7 @@
     "DiscussionArtifacts", "DiscussionFeed", "DiscussionOrchestrator", "DiscussionSubscriber",
     "LatencyTracker", "NatsBusReader", "NatsCallArtifactStore", "NatsConnectionProvider",
     "NatsCoordinatorEventLog", "NoClusterBus", "OnboardingSubscriber", "OutageAwarePublisher",
-    "PerformanceHistory", "ProvenanceCheck", "RequestQueueConsumer", "RecruitRequester", "ReviewCatalog", "ReviewWorking",
+    "PerformanceHistory", "ProvenanceCheck", "RequestQueueConsumer", "ReviewCatalog", "ReviewWorking",
     "RtfmSubscriber", "StoredResults", "SubscribeRetry", "ThreadCatalog", "WakeUpSignalService",
     "CredsReload", "DemandBoard", "KvKeys", "KvLeaseStore", "KvTicketStore", "LeaseStore", "NatsCapacityWatch",
     "NatsConnectionSettings", "NatsLink", "NatsModelLifecycle", "PlacementBeans", "ServerSelector", "TicketManager"
@@ -14,7 +14,7 @@
   "subjectLiterals": [
     "kubemoot.artifacts.", "kubemoot.chat.", "kubemoot.coordinator.", "kubemoot.discuss.",
     "kubemoot.lifecycle.", "kubemoot.operator.onboarding.", "kubemoot.operator.onboarding.progress",
-    "kubemoot.recruit.", "kubemoot.request.", "kubemoot.server.model."
+    "kubemoot.request.", "kubemoot.server.model."
   ],
   "notSubjectLiterals": [
     "kubemoot.agent", "kubemoot.coordinator.lease", "kubemoot.discuss.crew-resumes-path",
@@ -48,7 +48,6 @@
   "coordinator": {
     "publish": [
       "kubemoot.coordinator.{ns}.{crew}.*",
-      "kubemoot.recruit.{ns}.{crew}.q",
       "$JS.API.STREAM.INFO.KUBEMOOT_REQUEST_{crew}",
       "$JS.API.CONSUMER.INFO.KUBEMOOT_REQUEST_{crew}.request-{ns}-{crew}",
       "$JS.API.CONSUMER.MSG.NEXT.KUBEMOOT_REQUEST_{crew}.request-{ns}-{crew}",

@@ -103,11 +103,11 @@ channels:
     address: kubemoot.recruit.{namespace}.{crew}
     title: Recruit requests
     description: |
-      A crew's coordinator asks for help in a discussion: a seat at its table or an
-      independent sub-crew (RecruitRequest). The stream KUBEMOOT_RECRUIT holds each
-      request until the operator records it as a Recruitment. Only the crew's
-      coordinator publishes here. The request holds ids, a purpose sentence and a
-      digest, never the question, the brief or the person.
+      A crew's specialist asks for help in a discussion through the request_help tool: a seat at
+      its table or an independent sub-crew (RecruitRequest). The stream KUBEMOOT_RECRUIT holds each
+      request until the operator records it as a Recruitment. Only the Moot's door publishes here,
+      for the verified crew. The request holds ids, a purpose sentence and a digest, never the
+      question, the brief or the person.
     servers:
       - $ref: '#/servers/nats'
     parameters:

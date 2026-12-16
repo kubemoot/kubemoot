@@ -41,7 +41,6 @@
       "$O.kubemoot_workspace_alpha.M.*",
       "$JS.API.STREAM.PURGE.OBJ_kubemoot_workspace_alpha",
       "kubemoot.coordinator.team.alpha.*",
-      "kubemoot.recruit.team.alpha.q",
       "$JS.API.STREAM.INFO.KUBEMOOT_REQUEST_alpha",
       "$JS.API.CONSUMER.INFO.KUBEMOOT_REQUEST_alpha.request-team-alpha",
       "$JS.API.CONSUMER.MSG.NEXT.KUBEMOOT_REQUEST_alpha.request-team-alpha",

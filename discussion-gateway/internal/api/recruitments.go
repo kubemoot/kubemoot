@@ -54,7 +54,9 @@ type Recruitment struct {
 	Moot          string `json:"-"`
 	// SubCrew is the independent sub-crew the request formed, which only its own requesting thread may ask.
 	SubCrew string `json:"-"`
-	Decided bool   `json:"decided"`
+	// Agents are the Agents the request made.
+	Agents  []string `json:"-"`
+	Decided bool     `json:"decided"`
 }
 
 // RecruitmentStore reads the namespace's Recruitments and records a decision on one.
@@ -258,8 +260,9 @@ func (k *KubeRecruitments) Decide(ctx context.Context, name, outcome, approverHa
 func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 	str := func(path ...string) string { v, _, _ := unstructured.NestedString(obj.Object, path...); return v }
 	_, decided, _ := unstructured.NestedMap(obj.Object, "status", "decision")
+	agents, _, _ := unstructured.NestedStringSlice(obj.Object, "status", "agents")
 	return Recruitment{
-		Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"), Scope: str("spec", "scope"),
+		Agents: agents, Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"), Scope: str("spec", "scope"),
 		Purpose: str("spec", "purpose"), Phase: str("status", "phase"), Reason: str("status", "reason"),
 		RequesterHash: str("spec", "requesterHash"), ApprovalMode: str("status", "approval", "mode"),
 		Moot: str("status", "approval", "moot"), SubCrew: str("status", "crew"), Decided: decided,
