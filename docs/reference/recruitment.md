@@ -6,7 +6,7 @@ description: "The Recruitment resource: one request for help from a crew, admitt
 
 ## Overview
 
-A `Recruitment` is one request for help from a crew, as the operator recorded it. The coordinator asks on its crew's recruit stream and the operator's intake makes the object, named `<crew>-<requestId>` and owned by the crew that asked, so a request delivered twice is one object. A person does not write one: a chart `ValidatingAdmissionPolicy` admits a Recruitment, and the Agents it seats (labeled `kubemoot.ai/recruitment`), only from the operator. The concept is in [Crew lifecycle](../../concepts/crew-lifecycle/#asking-for-help).
+A `Recruitment` is one request for help from a crew, as the operator recorded it. The crew's `request_help` specialist asks through the Moot's door, the door publishes on the crew's recruit stream, and the operator's intake makes the object, named `<crew>-<requestId>` and owned by the crew that asked, so a request delivered twice is one object. A person does not write one: a chart `ValidatingAdmissionPolicy` admits a Recruitment, and the Agents it seats (labeled `kubemoot.ai/recruitment`), only from the operator. The concept is in [Crew lifecycle](../../concepts/crew-lifecycle/#asking-for-help).
 
 > **Maturity.** `Recruitment` is `kubemoot.ai/v1alpha1`: expect the fields to change. The spec is immutable.
 
@@ -38,7 +38,7 @@ A `Recruitment` is one request for help from a crew, as the operator recorded it
 
 ## The request_help specialist
 
-A crew asks for help through an ordinary agent, the `request_help` specialist, which any crew that enables recruitment can include. It holds two tools, `request_help` and `ask_crew`. Its own model looks at what the table has, decides whether to ask and for what, writes the brief as only what the receiver needs, and asks a Ready sub-crew through `ask_crew`. `request_help` returns when the Recruitment reaches a final state (`Ready`, `Refused` or `Failed`), and the specialist says plainly when help was refused. Kubemoot decides neither when to ask nor whom to recruit. A seat that joins the crew can be added to the thread's subcommittee, see [How the subcommittee is chosen, and how it grows](../../concepts/consensus-model/#how-the-subcommittee-is-chosen-and-how-it-grows).
+A crew asks for help through an ordinary agent, the `request_help` specialist, which any crew that enables recruitment can include. It holds two tools, `request_help` and `ask_crew`. Its own model looks at what the table has, decides whether to ask and for what, writes the brief as only what the receiver needs, and asks a Ready sub-crew through `ask_crew`. `request_help` posts to the door's `POST /api/v1/recruitments/request` with the crew's own token, which the door verifies as it does for `ask_crew`. The door takes the thread, the conversation and the requester's digest from the conversation, never from the tool's arguments, publishes the request, and holds the call until the Recruitment reaches a final state. `request_help` returns when the Recruitment reaches a final state (`Ready`, `Refused` or `Failed`), and the specialist says plainly when help was refused. Kubemoot decides neither when to ask nor whom to recruit. A seat that joins the crew can be added to the thread's subcommittee, see [How the subcommittee is chosen, and how it grows](../../concepts/consensus-model/#how-the-subcommittee-is-chosen-and-how-it-grows).
 
 ## The door
 
