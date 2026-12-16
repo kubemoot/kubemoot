@@ -64,6 +64,23 @@ type FormationRequest struct {
 	Agents int32
 	// Parent is the crew that forms this one as a sub-crew; empty when the Moot forms it.
 	Parent string
+
+	// The fields below are set by a request for help (AdmitRecruitment); a formation the Moot makes leaves
+	// them empty.
+
+	// Scope is agent (a seat) or crew (an independent sub-crew); empty for a formation by the Moot.
+	Scope kubemootv1alpha1.RecruitScope
+	// Crew is the crew whose coordinator asked.
+	Crew string
+	// ThreadID is the thread the request serves.
+	ThreadID string
+	// RequestID is the request, so a count of the thread's requests leaves the request itself out.
+	RequestID string
+	// Templates are the template Agents a seat copies.
+	Templates []string
+	// MaxPerDiscussion is the archetype's limit on requests honored per thread, resolved by the caller (the
+	// default is 1); 0 honors none.
+	MaxPerDiscussion int32
 }
 
 // Decision is the answer of AdmitFormation. It never creates anything.
@@ -89,6 +106,8 @@ type poolView struct {
 	policy kubemootv1alpha1.EffectiveCrewsPolicy
 	req    FormationRequest
 	crews  []kubemootv1alpha1.Crew
+	// asker is the crew that asked, read by checkRequestingCrew; nil for a formation by the Moot.
+	asker  *kubemootv1alpha1.Crew
 	reader client.Reader
 }
 
@@ -112,11 +131,16 @@ var formationChecks = []formationCheck{
 
 // AdmitFormation answers whether the Moot may form a crew now: the formation is on, the crew definition
 // has a fitness baseline, the template is in the pool, the limits hold and the namespace's quota has the pods.
-// It reads the cluster and creates nothing. No production code calls it yet: the assembler, which calls it
-// before it forms a crew and does the forming, lands in a later change, so today only tests ask it.
+// It reads the cluster and creates nothing. A request for help goes through AdmitRecruitment, which adds the
+// checks of its scope and runs the same ones.
 func AdmitFormation(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest) Decision {
+	return runAdmission(ctx, c, moot, req, formationChecks)
+}
+
+// runAdmission runs the checks in order and answers with the first refusal, or with the approval decision.
+func runAdmission(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest, checks []formationCheck) Decision {
 	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
-	for _, check := range formationChecks {
+	for _, check := range checks {
 		if refusal := check(ctx, v); refusal != nil {
 			refusal.Approval = v.policy.Approval
 			return *refusal
@@ -189,19 +213,29 @@ func checkDefinitionBaseline(ctx context.Context, v *poolView) *Decision {
 }
 
 func checkTemplateInPool(ctx context.Context, v *poolView) *Decision {
-	if v.req.Template == "" {
-		return nil
+	names := v.req.Templates
+	if v.req.Template != "" {
+		names = append([]string{v.req.Template}, names...)
 	}
+	for _, name := range names {
+		if refusal := checkOneTemplate(ctx, v, name); refusal != nil {
+			return refusal
+		}
+	}
+	return nil
+}
+
+func checkOneTemplate(ctx context.Context, v *poolView, name string) *Decision {
 	tmpl := &kubemootv1alpha1.Agent{}
-	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: v.req.Template}, tmpl)
+	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: name}, tmpl)
 	if apierrors.IsNotFound(err) || (err == nil && !tmpl.Spec.Template) {
-		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s", v.req.Template, v.moot.Status.Namespace)
+		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s", name, v.moot.Status.Namespace)
 	}
 	if err != nil {
-		return deferRefusal(ReasonTemplateMissing, "template %s could not be read: %v", v.req.Template, err)
+		return deferRefusal(ReasonTemplateMissing, "template %s could not be read: %v", name, err)
 	}
 	if !templateSelected(v.policy.Templates, tmpl) {
-		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates", v.req.Template)
+		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates", name)
 	}
 	return nil
 }
