@@ -36,6 +36,10 @@ A `Recruitment` is one request for help from a crew, as the operator recorded it
 
 `status` also holds `agents` (what the request made), `crew` (the sub-crew's name).
 
+## The request_help specialist
+
+A crew asks for help through an ordinary agent, the `request_help` specialist, which any crew that enables recruitment can include. It holds two tools, `request_help` and `ask_crew`. Its own model looks at what the table has, decides whether to ask and for what, writes the brief as only what the receiver needs, and asks a Ready sub-crew through `ask_crew`. `request_help` returns when the Recruitment reaches a final state (`Ready`, `Refused` or `Failed`), and the specialist says plainly when help was refused. Kubemoot decides neither when to ask nor whom to recruit. A seat that joins the crew can be added to the thread's subcommittee, see [How the subcommittee is chosen, and how it grows](../../concepts/consensus-model/#how-the-subcommittee-is-chosen-and-how-it-grows).
+
 ## The door
 
 The Moot's door lists the requests the caller may decide at `GET /api/v1/recruitments` and records a decision at `POST /api/v1/recruitments/{id}/decision` with `{"outcome": "approve"}` or `decline`. In `asker` mode the verified person's digest must equal `spec.requesterHash`. In `admin` mode the door asks the cluster, as the caller, whether the caller may `update` the Moot. A caller who may not decide gets `404`. The door holds `get` and `list` on Recruitments and `patch` on their status in the Moot's namespace, and nothing else.

@@ -92,7 +92,8 @@ Within a crew an agent plays a **role** (`spec.discussRole`):
 ## How they compose
 
 A question enters through the crew's discussion gateway, the coordinator selects a
-subcommittee of relevant Toolers, each Tooler calls its domain tools and deliberates
+subcommittee of relevant Toolers from the crew's resumes (and may add members while the thread runs, see
+[How the subcommittee is chosen, and how it grows](../consensus-model/#how-the-subcommittee-is-chosen-and-how-it-grows)), each Tooler calls its domain tools and deliberates
 over the message bus, Analysts self-select in the REVIEW phase to reason over the
 Toolers' findings, and the coordinator composes the result. The crew is the unit you
 deploy and operate; the agents are how it thinks. The deliberation itself, signals,
