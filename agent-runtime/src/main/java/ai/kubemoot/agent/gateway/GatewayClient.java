@@ -39,6 +39,10 @@ public class GatewayClient {
     /** Set when a token file is configured: tools go through the tool gateway's proxy over MCP. */
     private final ToolProxy proxy;
     private final java.util.Optional<java.nio.file.Path> tokenFile;
+    /** Set when the agent has a token for calls between crews. */
+    private final java.util.Optional<java.nio.file.Path> crewTokenFile;
+    /** The header on which the agent presents it; the gateway sends it on only to a server registered for it. */
+    public static final String CREW_TOKEN_HEADER = "X-Kubemoot-Crew-Token";
     /** Why the last tool-list read failed; null when it succeeded. */
     private volatile String lastListError;
 
@@ -50,13 +54,20 @@ public class GatewayClient {
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
         this.tokenFile = gatewayConfig.tokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
+        this.crewTokenFile = gatewayConfig.peerTokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
         this.proxy = tokenFile.isPresent() && !endpoint.isEmpty()
-                ? proxies.create(endpoint, this::readToken, mapper) : null;
+                ? proxies.create(endpoint, this::readToken, crewTokenFile.isPresent() ? this::readCrewToken : null, mapper)
+                : null;
     }
 
     /** The agent's token as the file holds it now; the kubelet renews the file in place, so it is read for each request. */
     private String readToken() throws java.io.IOException {
         return java.nio.file.Files.readString(tokenFile.orElseThrow());
+    }
+
+    /** The crew's token for calls between crews, as its file holds it now. */
+    private String readCrewToken() throws java.io.IOException {
+        return java.nio.file.Files.readString(crewTokenFile.orElseThrow());
     }
 
     /** True when tools go through the tool gateway's proxy, with the agent's token. */
@@ -244,10 +255,12 @@ public class GatewayClient {
                     .uri(URI.create(endpoint + "/tools/" + toolName + "/call"))
                     .timeout(DEFAULT_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
+                    .POST(HttpRequest.BodyPublishers.ofString(body));
+            if (crewTokenFile.isPresent()) {
+                request.header(CREW_TOKEN_HEADER, readCrewToken().strip());
+            }
 
-            var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            var response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 var msg = "Gateway returned HTTP " + response.statusCode() + ": " + response.body();
                 log.error("Tool call {} failed: gateway returned HTTP {} ({})", toolName, response.statusCode(),

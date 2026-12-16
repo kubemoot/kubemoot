@@ -10,6 +10,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
+import kubemoot.ai.mcpgateway.model.CallerToken;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.model.ToolCall;
 import kubemoot.ai.mcpgateway.model.ToolReply;
@@ -150,7 +151,24 @@ public class ToolController {
             return Mono.just(new ToolCallResponse(true, resolution.failure()));
         }
 
-        return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta());
+        return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta(),
+            crewTokenOf(headers));
+    }
+
+    /** Header on which a crew's agent presents its projected ServiceAccount token, for a server that takes one. */
+    static final String CREW_TOKEN_HEADER = "X-Kubemoot-Crew-Token";
+
+    /** The crew's token the call presented, or null when it carried none or one that is not a single word. */
+    private static CallerToken crewTokenOf(HttpHeaders headers) {
+        String value = headers.getFirst(CREW_TOKEN_HEADER);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return new CallerToken(value.strip(), null);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** As {@link #callTool(String, ToolCallRequest, HttpHeaders)}, for a call that names no caller. */
@@ -177,12 +195,13 @@ public class ToolController {
      * response (or error) into a ToolCallResponse.
      */
     private Mono<ToolCallResponse> forwardToolCall(String serverId, String serverName, String toolName,
-                                                   Map<String, Object> arguments, Map<String, Object> meta) {
+                                                   Map<String, Object> arguments, Map<String, Object> meta,
+                                                   CallerToken crewToken) {
         ToolCall call = ToolCall.of(toolName, arguments, meta);
         long started = System.nanoTime();
 
         // The ids come from _meta only; the call drops them from what is forwarded.
-        return clientManager.callTool(serverId, call, CallerIdentity.from(meta))
+        return clientManager.callTool(serverId, call, CallerIdentity.from(meta), crewToken)
             .map(ToolController::toToolCallResponse)
             .onErrorResume(e -> {
                 log.error("Tool call failed: {}", LogContent.reason(e));

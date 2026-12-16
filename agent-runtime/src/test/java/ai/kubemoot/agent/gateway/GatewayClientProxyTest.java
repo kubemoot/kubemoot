@@ -41,6 +41,7 @@ class GatewayClientProxyTest {
     private final List<String> authorizations = new CopyOnWriteArrayList<>();
     private final List<String> calledNames = new CopyOnWriteArrayList<>();
     private final List<String> restPaths = new CopyOnWriteArrayList<>();
+    private final List<String> crewTokens = new CopyOnWriteArrayList<>();
     @TempDir
     Path dir;
 
@@ -64,6 +65,7 @@ class GatewayClientProxyTest {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         String auth = exchange.getRequestHeaders().getFirst("Authorization");
         authorizations.add(String.valueOf(auth));
+        crewTokens.add(String.valueOf(exchange.getRequestHeaders().getFirst(GatewayClient.CREW_TOKEN_HEADER)));
         if (!("Bearer " + ALLOWED).equals(auth)) {
             reply(exchange, 401, "{\"error\":\"unauthorized\"}");
             return;
@@ -112,12 +114,17 @@ class GatewayClientProxyTest {
     }
 
     private GatewayClient client(Path tokenFile) {
+        return client(tokenFile, null);
+    }
+
+    private GatewayClient client(Path tokenFile, Path crewTokenFile) {
         var props = mock(AgentProperties.class);
         var gateway = mock(AgentProperties.Gateway.class);
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of("http://127.0.0.1:" + server.getAddress().getPort()));
         when(gateway.tokenFile()).thenReturn(Optional.ofNullable(tokenFile).map(Path::toString));
-        return new GatewayClient(props, MAPPER, ai.kubemoot.agent.mcp.McpClientService.ProxyTools::new);
+        when(gateway.peerTokenFile()).thenReturn(Optional.ofNullable(crewTokenFile).map(Path::toString));
+        return new GatewayClient(props, MAPPER, new ai.kubemoot.agent.mcp.ProxyToolsFactory());
     }
 
     private Path token(String value) throws IOException {
@@ -221,5 +228,52 @@ class GatewayClientProxyTest {
         client(token(ALLOWED)).listToolsFor("conv-1", "principal-1");
 
         assertEquals(List.of("Bearer " + ALLOWED), seen);
+    }
+
+    @Test
+    void theCrewsTokenIsPresentedOnEachProxyRequestWhenTheAgentHasOne() throws IOException {
+        Path crew = dir.resolve("peer-token");
+        Files.writeString(crew, "crew-token-1\n");
+        var client = client(token(ALLOWED), crew);
+        client.listTools();
+        Files.writeString(crew, "crew-token-2");
+
+        assertTrue(client.callTool("a", "echo", Map.of(), Map.of()).success());
+
+        assertTrue(crewTokens.contains("crew-token-1"), crewTokens.toString());
+        assertEquals("crew-token-2", crewTokens.get(crewTokens.size() - 1), "the renewed token is read for each request");
+    }
+
+    @Test
+    void noCrewTokenHeaderIsSentWhenTheAgentHasNone() throws IOException {
+        var client = client(token(ALLOWED));
+        client.listTools();
+        client.callTool("a", "echo", Map.of(), Map.of());
+
+        assertTrue(crewTokens.stream().allMatch("null"::equals), crewTokens.toString());
+    }
+
+    @Test
+    void anUnreadableCrewTokenFileSendsNoHeaderAndTheCallStillGoes() throws IOException {
+        var client = client(token(ALLOWED), dir.resolve("absent"));
+
+        assertTrue(client.callTool("a", "echo", Map.of(), Map.of()).success());
+        assertTrue(crewTokens.stream().allMatch("null"::equals), crewTokens.toString());
+    }
+
+    @Test
+    void theDirectRouteCarriesTheCrewsTokenToo() throws IOException {
+        var seen = new CopyOnWriteArrayList<String>();
+        server.createContext("/tools/echo/call", exchange -> {
+            seen.add(String.valueOf(exchange.getRequestHeaders().getFirst(GatewayClient.CREW_TOKEN_HEADER)));
+            reply(exchange, 200, "{\"isError\":false,\"content\":\"ok\"}");
+        });
+        Path crew = dir.resolve("peer-token");
+        Files.writeString(crew, "crew-token-3\n");
+
+        var result = client(null, crew).callTool("echo", Map.of(), Map.of());
+
+        assertTrue(result.success());
+        assertEquals(List.of("crew-token-3"), seen);
     }
 }

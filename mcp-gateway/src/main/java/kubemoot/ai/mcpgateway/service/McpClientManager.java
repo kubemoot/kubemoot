@@ -26,6 +26,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.config.McpWire;
 import kubemoot.ai.mcpgateway.model.CallerCredentialConfig;
+import kubemoot.ai.mcpgateway.model.CallerToken;
 import kubemoot.ai.mcpgateway.model.CallerIdentity;
 import kubemoot.ai.mcpgateway.model.FeedbackEntry;
 import kubemoot.ai.mcpgateway.model.ServerCredential;
@@ -95,6 +96,9 @@ public class McpClientManager {
     private final Map<String, ServerCredential> credentials = new ConcurrentHashMap<>();
     // Servers whose tools/call carries the asking person's own token (mode Required), by server ID
     private final Map<String, CallerCredentialConfig> callerCredentials = new ConcurrentHashMap<>();
+    // Servers whose tools/call carries the calling crew's projected token (a server that verifies it, as a
+    // Moot's door does for calls between crews), by server ID.
+    private final java.util.Set<String> crewTokenServers = ConcurrentHashMap.newKeySet();
     private final CallerCredentialCaller callerCredentialCaller;
     private final PersonToolLists personToolLists;
     // The MCP path per server ID: /mcp for a streamable server (or the path its URL ends in), /sse for an SSE one
@@ -441,6 +445,7 @@ public class McpClientManager {
         builders.remove(serverId);
         credentials.remove(serverId);
         callerCredentials.remove(serverId);
+        crewTokenServers.remove(serverId);
         personToolLists.evictServer(serverId);
         endpoints.remove(serverId);
         boolean hadTools = serverTools.remove(serverId) != null;
@@ -709,6 +714,33 @@ public class McpClientManager {
             call = call.withContext(caller);
         }
         return forward(serverId, call, true);
+    }
+
+    /** Whether calls to the server carry the calling crew's projected token. */
+    public void setCrewToken(String serverId, boolean carried) {
+        if (carried) {
+            crewTokenServers.add(serverId);
+        } else {
+            crewTokenServers.remove(serverId);
+        }
+    }
+
+    /**
+     * As {@link #callTool(String, ToolCall, CallerIdentity)}, for a call made by a crew's agent that presented
+     * its projected token. A server registered to take that token is called with it on a session of its own, and
+     * with no other credential; a call to it that carries no token is refused without an upstream call. Any other
+     * server is called as before, and the token goes no further.
+     */
+    public Mono<ToolReply> callTool(String serverId, ToolCall call, CallerIdentity caller, CallerToken crewToken) {
+        ServerRegistration target = servers.get(serverId);
+        if (!crewTokenServers.contains(serverId) || target == null) {
+            return callTool(serverId, call, caller);
+        }
+        if (crewToken == null) {
+            return Mono.just(ToolReply.toolError("This tool needs the calling crew's identity and the call carried "
+                + "none: it works only from inside a crew's discussion."));
+        }
+        return callerCredentialCaller.callWithCrewToken(callEndpoint(target), crewToken, call);
     }
 
     /** The streamable-HTTP endpoint of a server, as the shared client reaches it: the URL when it ends in /mcp, else with /mcp added. */

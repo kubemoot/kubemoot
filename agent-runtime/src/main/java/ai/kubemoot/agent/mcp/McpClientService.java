@@ -669,14 +669,23 @@ public class McpClientService {
 
         private final URI endpoint;
         private final ToolProxy.TokenSource token;
+        /** The token for calls between crews, or null when the agent has none. */
+        private final ToolProxy.TokenSource crewToken;
         private final ObjectMapper mapper;
         private volatile McpSyncClient client;
         /** The name the gateway lists each tool by, from the last list: a call is made under that name. */
         private final Map<String, String> listedNames = new ConcurrentHashMap<>();
 
         public ProxyTools(String endpoint, ToolProxy.TokenSource token, ObjectMapper mapper) {
+            this(endpoint, token, null, mapper);
+        }
+
+        /** As above, also presenting the crew's token on each request, for a server that takes it. */
+        public ProxyTools(String endpoint, ToolProxy.TokenSource token, ToolProxy.TokenSource crewToken,
+                          ObjectMapper mapper) {
             this.endpoint = URI.create(endpoint);
             this.token = token;
+            this.crewToken = crewToken;
             this.mapper = mapper;
         }
 
@@ -777,7 +786,10 @@ public class McpClientService {
                     .endpoint(endpoint.getPath().isEmpty() ? "/mcp" : endpoint.getPath())
                     // HTTP/1.1: the proxy is not asked to upgrade a plain connection.
                     .customizeClient(builder -> builder.version(HttpClient.Version.HTTP_1_1).connectTimeout(CONNECT_TIMEOUT))
-                    .httpRequestCustomizer((request, method, uri, body, context) -> request.header("Authorization", bearer()))
+                    .httpRequestCustomizer((request, method, uri, body, context) -> {
+                        request.header("Authorization", bearer());
+                        crewTokenValue().ifPresent(value -> request.header(GatewayClient.CREW_TOKEN_HEADER, value));
+                    })
                     .jsonMapper(MCP_JSON)
                     .build();
             var created = McpClient.sync(transport)
@@ -791,6 +803,19 @@ public class McpClientService {
                 throw e;
             }
             return created;
+        }
+
+        /** The crew's token as its file holds it now; none when the agent has no file or it cannot be read. */
+        private java.util.Optional<String> crewTokenValue() {
+            if (crewToken == null) {
+                return java.util.Optional.empty();
+            }
+            try {
+                String value = crewToken.read().strip();
+                return value.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(value);
+            } catch (IOException e) {
+                return java.util.Optional.empty();
+            }
         }
 
         /** The header of one request, from the token file as it is now. An unreadable token sends no request. */

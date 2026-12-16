@@ -23,6 +23,11 @@ public interface ToolProxy {
     @FunctionalInterface
     interface Factory {
         ToolProxy create(String endpoint, TokenSource token, ObjectMapper mapper);
+
+        /** As {@link #create(String, TokenSource, ObjectMapper)}, also presenting the crew's token for calls between crews. */
+        default ToolProxy create(String endpoint, TokenSource token, TokenSource crewToken, ObjectMapper mapper) {
+            return create(endpoint, token, mapper);
+        }
     }
 
     /** The tools the proxy lists for this agent. */
