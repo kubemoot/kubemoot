@@ -346,6 +346,7 @@ func (r *CrewFitnessSuiteReconciler) startSuite(ctx context.Context, suite *kube
 	suite.Status.Phase = kubemootv1alpha1.CrewFitnessSuitePhaseRunning
 	suite.Status.RunID = generateRunID(suite)
 	suite.Status.StartedAt = &now
+	suite.Status.CrewRevision = r.crewRevisionOf(ctx, suite)
 	suite.Status.IterationsTotal = int32(len(suite.Spec.Scripts)) * suite.Spec.Iterations
 	suite.Status.IterationsCompleted = 0
 	suite.Status.Passed = 0
@@ -1093,4 +1094,14 @@ func (r *CrewFitnessSuiteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&kubemootv1alpha1.CrewFitness{}).
 		Named("crewfitnesssuite").
 		Complete(r)
+}
+
+// crewRevisionOf is the revision key of the suite's crew as the operator records it now, the revision the suite
+// measures. A crew that cannot be read, or records none, gives the empty key.
+func (r *CrewFitnessSuiteReconciler) crewRevisionOf(ctx context.Context, suite *kubemootv1alpha1.CrewFitnessSuite) string {
+	crew := &kubemootv1alpha1.Crew{}
+	if err := r.Get(ctx, client.ObjectKey{Namespace: suite.Namespace, Name: suite.Spec.CrewRef}, crew); err != nil {
+		return ""
+	}
+	return revisionKey(crew)
 }

@@ -431,6 +431,13 @@ spec:
                     format: int32
                     type: integer
                 type: object
+              crewRevision:
+                description: |-
+                  CrewRevision is the identity of the crew's newest revision (its status.revisions[0]: the revision,
+                  the deployed-at stamp and the crew version, joined by "|") when the suite started. A baseline is of
+                  this revision: when the crew's current revision differs, the baseline is stale. Empty for a crew
+                  that records no revision.
+                type: string
               error:
                 description: Error provides details when Phase is Error.
                 type: string

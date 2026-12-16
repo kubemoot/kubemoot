@@ -691,6 +691,13 @@ type CrewFitnessSuiteStatus struct {
 	// +optional
 	TimeScale string `json:"timeScale,omitempty"`
 
+	// CrewRevision is the identity of the crew's newest revision (its status.revisions[0]: the revision,
+	// the deployed-at stamp and the crew version, joined by "|") when the suite started. A baseline is of
+	// this revision: when the crew's current revision differs, the baseline is stale. Empty for a crew
+	// that records no revision.
+	// +optional
+	CrewRevision string `json:"crewRevision,omitempty"`
+
 	// StartedAt records when the reconciler began iteration scheduling.
 	// +optional
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`

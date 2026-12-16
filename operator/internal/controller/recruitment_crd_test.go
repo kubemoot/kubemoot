@@ -67,6 +67,10 @@ var _ = Describe("Recruitment declarations", func() {
 		}))).NotTo(Succeed())
 	})
 
+	It("refuses the archetype-only scope both on one request", func() {
+		Expect(create(newRec("rc-scopeboth", func(s *kubemootv1alpha1.RecruitmentSpec) { s.Scope = "both" }))).NotTo(Succeed())
+	})
+
 	It("refuses a purpose of 513 characters and a requester that is not a digest", func() {
 		Expect(create(newRec("rc-long", func(s *kubemootv1alpha1.RecruitmentSpec) { s.Purpose = strings.Repeat("x", 513) }))).NotTo(Succeed())
 		Expect(create(newRec("rc-person", func(s *kubemootv1alpha1.RecruitmentSpec) { s.RequesterHash = "alice@example.org" }))).NotTo(Succeed())

@@ -1060,6 +1060,7 @@ crd-field	CrewFitnessSuite.status.consistency
 crd-field	CrewFitnessSuite.status.consistency.meanPassAllK
 crd-field	CrewFitnessSuite.status.consistency.regressions
 crd-field	CrewFitnessSuite.status.consistency.scenariosToCheck
+crd-field	CrewFitnessSuite.status.crewRevision
 crd-field	CrewFitnessSuite.status.error
 crd-field	CrewFitnessSuite.status.errored
 crd-field	CrewFitnessSuite.status.failed
