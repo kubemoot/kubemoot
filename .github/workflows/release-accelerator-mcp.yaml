@@ -18,6 +18,7 @@ on:
       - 'operator/api/v1alpha1/**'
       - 'operator/pkg/bus/**'
       - 'operator/pkg/natsconn/**'
+      - 'operator/pkg/peerpolicy/**'
       - 'operator/pkg/perf/**'
       - 'operator/go.mod'
       - 'operator/go.sum'

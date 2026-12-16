@@ -17,6 +17,7 @@ on:
       - 'operator/pkg/identity/**'
       - 'operator/pkg/sse/**'
       - 'operator/pkg/natsconn/**'
+      - 'operator/pkg/peerpolicy/**'
       - 'operator/pkg/filereload/**'
       - 'operator/pkg/catransport/**'
       - 'operator/pkg/netguard/**'

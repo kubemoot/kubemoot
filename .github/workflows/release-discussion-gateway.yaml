@@ -21,6 +21,8 @@ on:
       - 'operator/pkg/mesh/**'
       - 'operator/pkg/mootstore/**'
       - 'operator/pkg/natsconn/**'
+      - 'operator/pkg/peerpolicy/**'
+      - 'operator/pkg/lineage/**'
       - 'operator/pkg/filereload/**'
       - 'operator/pkg/catransport/**'
       - 'operator/pkg/netguard/**'
