@@ -100,6 +100,36 @@ func (i *Identity) IsFitnessRunner(namespace string) bool {
 		i.Subject == "system:serviceaccount:"+namespace+":"+FitnessRunnerAccount
 }
 
+// agentAccountSuffix ends the name of the ServiceAccount a crew's agents run as.
+const agentAccountSuffix = "-agents"
+
+// CrewAgentServiceAccount is the ServiceAccount a crew's agents run as unless an Agent names its own: one
+// per crew, so the Moot's store and its door can tell the crews apart.
+func CrewAgentServiceAccount(crew string) string { return crew + agentAccountSuffix }
+
+// AgentCrew is the crew whose agents the identity is: a Kubernetes caller whose verified subject is the
+// ServiceAccount of a crew's agents in the namespace. The second result is false for any other identity,
+// including a nil one and a ServiceAccount of another namespace.
+func (i *Identity) AgentCrew(namespace string) (string, bool) {
+	if i == nil || i.Issuer != IssuerKubernetes {
+		return "", false
+	}
+	name, ok := strings.CutPrefix(i.Subject, "system:serviceaccount:"+namespace+":")
+	if !ok {
+		return "", false
+	}
+	crew, ok := strings.CutSuffix(name, agentAccountSuffix)
+	if !ok || crew == "" || strings.Contains(crew, ":") {
+		return "", false
+	}
+	return crew, true
+}
+
+// PeerAudience is the audience of a token a crew presents to its Moot's door to call another crew: bound
+// to this door alone, so a token taken from the caller cannot be replayed against the API server or
+// another Moot.
+func PeerAudience(namespace string) string { return "kubemoot-peers/" + namespace }
+
 // Verifier checks one kind of credential on a request. It returns ErrNoCredential when the
 // request has none of its kind, ErrInvalid when it has one that is not valid, and any other
 // error when it could not decide (the door answers 503).

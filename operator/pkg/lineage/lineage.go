@@ -71,9 +71,13 @@ type Record struct {
 	// CallerCrew and CallerThread are the thread that made the call.
 	CallerCrew   string `json:"callerCrew"`
 	CallerThread string `json:"callerThread"`
-	// CalleeCrew is the crew called. CalleeThread is the thread it started, empty until the door joined it.
-	CalleeCrew   string `json:"calleeCrew"`
-	CalleeThread string `json:"calleeThread,omitempty"`
+	// CallerChannel is the channel of the caller's thread, where the door puts the answer.
+	CallerChannel string `json:"callerChannel,omitempty"`
+	// CalleeCrew is the crew called. CalleeThread is the thread it started, empty until the door joined it,
+	// and CalleeChannel is the channel that thread is on.
+	CalleeCrew    string `json:"calleeCrew"`
+	CalleeThread  string `json:"calleeThread,omitempty"`
+	CalleeChannel string `json:"calleeChannel,omitempty"`
 	// Chain runs from the crew that began the chain to the callee, so its last hop is the callee.
 	Chain []Hop `json:"chain"`
 	// Depth is the number of calls in the chain, which is len(Chain)-1.
@@ -109,6 +113,9 @@ type Store interface {
 	Put(ctx context.Context, r Record) error
 	// Of lists the records of a conversation, in no particular order.
 	Of(ctx context.Context, conversation string) ([]Record, error)
+	// All lists every record the store holds, which a restarted door reads to take up the calls that have
+	// not ended.
+	All(ctx context.Context) ([]Record, error)
 	// Erase removes every record of a conversation.
 	Erase(ctx context.Context, conversation string) error
 }

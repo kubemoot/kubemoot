@@ -344,3 +344,29 @@ func TestOperatorAccessAuditTimesItselfWhenNoTimeIsGiven(t *testing.T) {
 		t.Errorf("no time of today: %s", line)
 	}
 }
+
+func TestAgentCrewIsTheCrewWhoseAgentsTheAccountRuns(t *testing.T) {
+	sa := func(subject string) *Identity { return &Identity{Issuer: IssuerKubernetes, Subject: subject} }
+	for name, c := range map[string]struct {
+		id   *Identity
+		crew string
+		ok   bool
+	}{
+		"a crew's agents":        {sa("system:serviceaccount:ns:chat-agents"), "chat", true},
+		"another namespace":      {sa("system:serviceaccount:other:chat-agents"), "", false},
+		"another account":        {sa("system:serviceaccount:ns:fitness-runner"), "", false},
+		"no crew name":           {sa("system:serviceaccount:ns:-agents"), "", false},
+		"a person":               {&Identity{Issuer: "oidc", Subject: "system:serviceaccount:ns:chat-agents"}, "", false},
+		"a nested name":          {sa("system:serviceaccount:ns:a:b-agents"), "", false},
+		"a user, not an account": {sa("alice-agents"), "", false},
+		"nil":                    {nil, "", false},
+	} {
+		crew, ok := c.id.AgentCrew("ns")
+		if crew != c.crew || ok != c.ok {
+			t.Errorf("%s: got %q %v", name, crew, ok)
+		}
+	}
+	if CrewAgentServiceAccount("chat") != "chat-agents" || PeerAudience("ns") != "kubemoot-peers/ns" {
+		t.Error("names")
+	}
+}
