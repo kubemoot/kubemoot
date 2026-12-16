@@ -55,13 +55,11 @@ const (
 	reasonDeclined   = "Declined"
 	reasonUnschedule = "AgentUnschedulable"
 	reasonRetireEnd  = "ConversationEnded"
-	reasonSlotNeeded = "SlotNeeded"
 	reasonNoMoot     = "NoMoot"
 	phaseUnsched     = "Unschedulable"
 )
 
-// ConversationState is where the conversation a recruit belongs to stands. A recruit sleeps, wakes and retires by it,
-// never by a clock.
+// ConversationState is where the conversation a recruit belongs to stands. A recruit retires by it, never by a clock.
 type ConversationState int
 
 const (
@@ -102,9 +100,7 @@ var recruitSteps = map[kubemootv1alpha1.RecruitmentPhase]recruitStep{
 	kubemootv1alpha1.RecruitmentApproved:      (*RecruitmentReconciler).stepApproved,
 	kubemootv1alpha1.RecruitmentSeating:       (*RecruitmentReconciler).stepMaking,
 	kubemootv1alpha1.RecruitmentForming:       (*RecruitmentReconciler).stepMaking,
-	kubemootv1alpha1.RecruitmentWaking:        (*RecruitmentReconciler).stepMaking,
 	kubemootv1alpha1.RecruitmentReady:         (*RecruitmentReconciler).stepLife,
-	kubemootv1alpha1.RecruitmentAsleep:        (*RecruitmentReconciler).stepLife,
 }
 
 // Reconcile takes the request one step. A final phase is left alone; every other phase is a state the step reads,
@@ -199,8 +195,6 @@ func (r *RecruitmentReconciler) applyAdmission(ctx context.Context, rec *kubemoo
 		return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentNeedsApproval, d.Reason, d.Message)
 	case d.Allowed:
 		return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentApproved, d.Reason, d.Message)
-	case r.needsSlot(d) && r.freeSlot(ctx, rec):
-		return ctrl.Result{}, nil
 	case d.Deferred:
 		// A state that can change (quota headroom, a read): stay Pending. The watches on quotas, crews and
 		// agents run this step again when it does.
@@ -212,15 +206,6 @@ func (r *RecruitmentReconciler) applyAdmission(ctx context.Context, rec *kubemoo
 		return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentFailed, d.Reason, d.Message)
 	}
 	return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentRefused, d.Reason, d.Message)
-}
-
-// needsSlot says whether the refusal is for want of room that a sleeping recruit holds.
-func (r *RecruitmentReconciler) needsSlot(d Decision) bool {
-	switch d.Reason {
-	case ReasonOverMaxCrews, ReasonOverMaxAgents, ReasonQuotaHeadroom:
-		return true
-	}
-	return false
 }
 
 func (r *RecruitmentReconciler) stepNeedsApproval(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {

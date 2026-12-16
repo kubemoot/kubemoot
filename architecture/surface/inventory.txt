@@ -680,7 +680,6 @@ crd-field	Agent.apiVersion
 crd-field	Agent.kind
 crd-field	Agent.metadata
 crd-field	Agent.spec
-crd-field	Agent.spec.asleep
 crd-field	Agent.spec.capabilities
 crd-field	Agent.spec.deployment
 crd-field	Agent.spec.deployment.env
@@ -2710,11 +2709,9 @@ crd-field	Recruitment.status.decision
 crd-field	Recruitment.status.decision.approverHash
 crd-field	Recruitment.status.decision.decidedAt
 crd-field	Recruitment.status.decision.outcome
-crd-field	Recruitment.status.lastActiveTime
 crd-field	Recruitment.status.message
 crd-field	Recruitment.status.phase
 crd-field	Recruitment.status.reason
-crd-field	Recruitment.status.wakeCount
 crd-field	RerankModel.apiVersion
 crd-field	RerankModel.kind
 crd-field	RerankModel.metadata

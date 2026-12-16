@@ -59,13 +59,6 @@ spec:
           spec:
             description: AgentSpec defines the desired state of Agent
             properties:
-              asleep:
-                description: |-
-                  Asleep holds the Agent's workload at zero replicas: the Deployment stays and runs no pod, and the
-                  Agent, its credentials, its memory and its record stay. Clearing it brings the workload back. A person
-                  or the operator sets it from a state (a recruit whose conversation has no open thread), never from a
-                  clock. The Agent reports phase Asleep and Ready false while it is set.
-                type: boolean
               capabilities:
                 description: |-
                   Capabilities is the open string set of capabilities this Agent provides

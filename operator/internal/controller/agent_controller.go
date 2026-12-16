@@ -1007,9 +1007,6 @@ func (r *AgentReconciler) resolveDeploymentParams(agent *kubemootv1alpha1.Agent)
 		}
 		serviceAccountName = agent.Spec.Deployment.ServiceAccountName
 	}
-	if agent.Spec.Asleep {
-		replicas = 0
-	}
 	return replicas, port, image, agentServiceAccount(agent, serviceAccountName)
 }
 
@@ -1498,11 +1495,6 @@ func (r *AgentReconciler) refreshStatus(ctx context.Context, agent *kubemootv1al
 		agent.Status.Phase = phasePending
 		agent.Status.Ready = false
 		agent.Status.Message = msg
-	}
-	if agent.Spec.Asleep {
-		agent.Status.Phase = phaseAsleep
-		agent.Status.Ready = false
-		agent.Status.Message = "asleep: the workload is held at zero replicas and the Agent, its credentials and its memory stay"
 	}
 	return r.Status().Update(ctx, agent)
 }

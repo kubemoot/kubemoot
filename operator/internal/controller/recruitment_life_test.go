@@ -43,32 +43,6 @@ func (l *actionLedger) AppendAudit(_ context.Context, _, action string, _ []stri
 	return nil
 }
 
-// A recruit sleeps when the conversation has no open thread, keeps its Agent, wakes on a follow-up and is Ready again
-// when its agent is.
-func TestRecruitSleepsWithNoOpenThreadAndWakesOnAFollowUp(t *testing.T) {
-	f := readySeat(t)
-	f.conv.state = ConversationIdle
-	rec := f.until(kubemootv1alpha1.RecruitmentAsleep)
-	if rec.Status.LastActiveTime == nil {
-		t.Error("no last-active time recorded when the recruit went to sleep")
-	}
-	if seat, err := f.agent(seatName()); err != nil || !seat.Spec.Asleep {
-		t.Fatalf("the Agent must stay and sleep: %v %+v", err, seat)
-	}
-	if f.step().Status.Phase != kubemootv1alpha1.RecruitmentAsleep {
-		t.Error("an idle conversation moved a sleeping recruit")
-	}
-	f.conv.state = ConversationOpen
-	rec = f.until(kubemootv1alpha1.RecruitmentWaking)
-	if rec.Status.WakeCount != 1 {
-		t.Errorf("wake count %d, want 1", rec.Status.WakeCount)
-	}
-	if seat, _ := f.agent(seatName()); seat.Spec.Asleep {
-		t.Error("the Agent still sleeps after the follow-up")
-	}
-	f.until(kubemootv1alpha1.RecruitmentReady)
-}
-
 func TestRecruitRetiresWhenItsConversationEndsAndWritesOneLedgerEntry(t *testing.T) {
 	ledger := &actionLedger{}
 	f := readySeat(t)
@@ -108,70 +82,14 @@ func TestRecruitPromotedOnlyByAPersonKeepsItsAgentAndDropsTheOwner(t *testing.T)
 	}
 }
 
-func recruitSleeping(name, requestID string, active *metav1.Time) *kubemootv1alpha1.Recruitment {
-	rec := seatRecruitment(poolTemplate)
-	rec.Name, rec.Spec.RequestID, rec.UID, rec.Spec.ThreadID = name, requestID, types.UID(name), "earlier-thread"
-	rec.Status = kubemootv1alpha1.RecruitmentStatus{Phase: kubemootv1alpha1.RecruitmentAsleep, LastActiveTime: active}
-	return rec
-}
-
-// When the limits need a slot, the least recently active sleeping recruit is asked to retire first.
-func TestPendingRequestFreesTheLeastRecentlyActiveSleepingRecruit(t *testing.T) {
-	older, newer := metav1.Unix(1000, 0), metav1.Unix(2000, 0)
-	limit := poolMoot(func(c *kubemootv1alpha1.MootCrews) {
-		c.Limits = &kubemootv1alpha1.MootLimits{MaxAgentsPerCrew: poolPtr(int32(1))}
-	})
-	f := newRecruitFixture(t, limit, seatRecruitment(poolTemplate),
-		recruitSleeping("sleep-new", "req-0000000b", &newer), recruitSleeping("sleep-old", "req-0000000a", &older))
-	f.until(kubemootv1alpha1.RecruitmentPending)
-	f.step()
-	got := map[string]string{}
-	for _, name := range []string{"sleep-old", "sleep-new"} {
-		rec := &kubemootv1alpha1.Recruitment{}
-		if err := f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: name}, rec); err != nil {
-			t.Fatal(err)
-		}
-		got[name] = rec.Annotations[annoRecruitRetire]
-	}
-	if got["sleep-old"] != reasonSlotNeeded || got["sleep-new"] != "" {
-		t.Errorf("retire marks %v, want only the older one", got)
-	}
-	if rec := f.get(); rec.Status.Phase != kubemootv1alpha1.RecruitmentPending {
-		t.Errorf("the request left Pending to %s while it waits for the slot", rec.Status.Phase)
-	}
-}
-
-// With nothing asleep to give up, a request over a limit is refused, never held.
-func TestRequestOverALimitWithNoSleepingRecruitIsRefused(t *testing.T) {
+// A request over a limit is refused with its reason, and nothing is retired to make room.
+func TestRequestOverALimitIsRefused(t *testing.T) {
 	limit := poolMoot(func(c *kubemootv1alpha1.MootCrews) {
 		c.Limits = &kubemootv1alpha1.MootLimits{MaxAgentsPerCrew: poolPtr(int32(1))}
 	})
 	f := newRecruitFixture(t, limit, seatRecruitment(poolTemplate))
 	if rec := f.until(kubemootv1alpha1.RecruitmentRefused); rec.Status.Reason != ReasonOverMaxAgents {
 		t.Errorf("reason %s", rec.Status.Reason)
-	}
-}
-
-func TestLessActiveOrdersByLastActivityThenName(t *testing.T) {
-	older, newer := metav1.Unix(1, 0), metav1.Unix(2, 0)
-	mk := func(name string, at *metav1.Time) *kubemootv1alpha1.Recruitment {
-		return &kubemootv1alpha1.Recruitment{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: kubemootv1alpha1.RecruitmentStatus{LastActiveTime: at}}
-	}
-	cases := []struct {
-		a, b *kubemootv1alpha1.Recruitment
-		want bool
-	}{
-		{mk("a", &older), mk("b", &newer), true},
-		{mk("a", &newer), mk("b", &older), false},
-		{mk("a", nil), mk("b", &older), true},
-		{mk("a", &older), mk("b", nil), false},
-		{mk("a", &older), mk("b", &older), true},
-		{mk("b", nil), mk("a", nil), false},
-	}
-	for i, c := range cases {
-		if got := lessActive(c.a, c.b); got != c.want {
-			t.Errorf("case %d: %v, want %v", i, got, c.want)
-		}
 	}
 }
 

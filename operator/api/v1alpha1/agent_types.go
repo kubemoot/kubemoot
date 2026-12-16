@@ -295,13 +295,6 @@ type AgentSpec struct {
 	// +optional
 	Template bool `json:"template,omitempty"`
 
-	// Asleep holds the Agent's workload at zero replicas: the Deployment stays and runs no pod, and the
-	// Agent, its credentials, its memory and its record stay. Clearing it brings the workload back. A person
-	// or the operator sets it from a state (a recruit whose conversation has no open thread), never from a
-	// clock. The Agent reports phase Asleep and Ready false while it is set.
-	// +optional
-	Asleep bool `json:"asleep,omitempty"`
-
 	// Type is the agent type (chat, task, workflow)
 	// +kubebuilder:validation:Enum=chat;task;workflow
 	// +kubebuilder:default=chat

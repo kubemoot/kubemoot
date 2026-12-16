@@ -58,7 +58,7 @@ func copyAgent(rec *kubemootv1alpha1.Recruitment, src *kubemootv1alpha1.Agent, n
 	a.Labels[labelCrew] = crew
 	a.Labels[labelRecruitment] = rec.Name
 	src.Spec.DeepCopyInto(&a.Spec)
-	a.Spec.Template, a.Spec.Asleep = false, false
+	a.Spec.Template = false
 	return a
 }
 
@@ -264,13 +264,10 @@ func (r *RecruitmentReconciler) readiness(ctx context.Context, rec *kubemootv1al
 }
 
 // stepMaking makes what the request asks for, then waits for the made agents to be Ready. A request still bound to
-// its thread ends as Failed when the thread settles first; a woken recruit is not bound to it.
+// its thread ends as Failed when the thread settles first.
 func (r *RecruitmentReconciler) stepMaking(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {
-	first := rec.Status.Phase != kubemootv1alpha1.RecruitmentWaking
-	if first {
-		if ended, err := r.endIfThreadSettled(ctx, rec); ended || err != nil {
-			return ctrl.Result{}, err
-		}
+	if ended, err := r.endIfThreadSettled(ctx, rec); ended || err != nil {
+		return ctrl.Result{}, err
 	}
 	names, err := r.ensureMade(ctx, rec)
 	if err != nil {
@@ -281,7 +278,7 @@ func (r *RecruitmentReconciler) stepMaking(ctx context.Context, rec *kubemootv1a
 		return ctrl.Result{}, err
 	}
 	switch {
-	case state == madeUnschedulable && first:
+	case state == madeUnschedulable:
 		if err := r.removeMade(ctx, rec); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -306,13 +303,10 @@ func (r *RecruitmentReconciler) recordMade(ctx context.Context, rec *kubemootv1a
 }
 
 func (r *RecruitmentReconciler) becomeReady(ctx context.Context, rec *kubemootv1alpha1.Recruitment, names []string) (ctrl.Result, error) {
-	woken := rec.Status.Phase == kubemootv1alpha1.RecruitmentWaking
 	rec.Status.Agents = names
 	if rec.Spec.Scope == kubemootv1alpha1.RecruitScopeCrew {
 		rec.Status.Crew = madeName(rec.Spec.Definition, rec.Spec.RequestID)
 	}
-	if !woken {
-		r.record(ctx, rec, readyAction(rec.Spec.Scope), ReasonAdmitted)
-	}
+	r.record(ctx, rec, readyAction(rec.Spec.Scope), ReasonAdmitted)
 	return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentReady, rec.Status.Reason, "the recruits are Ready")
 }
