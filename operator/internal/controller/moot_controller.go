@@ -316,6 +316,7 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 	if err := r.reportPool(ctx, moot); err != nil {
 		return err
 	}
+	reportPeers(moot)
 	budgetErr := r.reportBudget(ctx, moot, time.Now())
 	var doorErr, storeErr error
 	if r.runsDoor() {
