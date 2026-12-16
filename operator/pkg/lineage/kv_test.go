@@ -1,0 +1,91 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+*/
+
+package lineage
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+func testBucket(t *testing.T) jetstream.KeyValue {
+	t.Helper()
+	srv, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, JetStream: true, StoreDir: t.TempDir(), NoLog: true, NoSigs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Start()
+	if !srv.ReadyForConnections(5 * time.Second) {
+		t.Fatal("NATS server did not start")
+	}
+	t.Cleanup(srv.Shutdown)
+	nc, err := nats.Connect(srv.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kv, err := js.CreateKeyValue(context.Background(), jetstream.KeyValueConfig{Bucket: "owners"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return kv
+}
+
+func TestKVKeepsOneConversationsRecordsApart(t *testing.T) {
+	ctx := context.Background()
+	store := KV{Bucket: testBucket(t)}
+	a := rec("a", "t1", "b", "t2", "a", "b")
+	a.Conversation, a.RequestID = "conv-1", "r1"
+	b := rec("a", "t1", "c", "t3", "a", "c")
+	b.Conversation, b.RequestID = "conv-1", "r2"
+	other := rec("a", "t9", "b", "t8", "a", "b")
+	other.Conversation, other.RequestID = "conv-10", "r3"
+	for _, r := range []Record{a, b, other} {
+		if err := store.Put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.Of(ctx, "conv-1")
+	if err != nil || len(got) != 2 {
+		t.Fatalf("a conversation reads its own records and no other's (conv-10 shares a prefix): %v %v", got, err)
+	}
+	a.Outcome = OutcomeSettled
+	if err := store.Put(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = store.Of(ctx, "conv-1"); len(got) != 2 {
+		t.Fatalf("a rewritten record is still one record: %v", got)
+	}
+	if err := store.Erase(ctx, "conv-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = store.Of(ctx, "conv-1"); len(got) != 0 {
+		t.Fatalf("erased: %v", got)
+	}
+	if got, _ = store.Of(ctx, "conv-10"); len(got) != 1 {
+		t.Fatalf("erase reached another conversation: %v", got)
+	}
+}
+
+func TestKVOfAConversationWithNoRecordsIsEmpty(t *testing.T) {
+	got, err := KV{Bucket: testBucket(t)}.Of(context.Background(), "none")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+}
