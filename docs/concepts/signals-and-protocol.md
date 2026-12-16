@@ -110,7 +110,7 @@ message carries `metadata.ratification`: `state` (`ratified`, `released_with_obj
 `not_ratified`), `rounds`, `roster`, `objections` and `failures` (agents that did not ratify), and
 its content ends with the objections that stand when there are any.
 
-Additional protocol signals facilitate the discussion itself - `triaging`,
+Additional protocol signals support the discussion itself - `triaging`,
 `evaluating`, `waiting`, `advisory`, `proposal`. An agent publishes `waiting`
 (with `metadata.model` and `metadata.reason: accelerator-busy`) once when every accelerator that can
 hold its model is busy, and `evaluating` again when an accelerator frees up. Which signals a crew exercises is fixed

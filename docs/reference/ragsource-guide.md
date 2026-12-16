@@ -661,7 +661,7 @@ The gateway reaches the query service without a network policy of its own: the q
 
 The tool returns each passage inside a `<passage n="..." source="..." score="...">` block, and a passage cannot close its own block. A search that fails because of the database or an unexpected error returns a fixed message (`Search failed; the reference store is unavailable.`) and the detail goes to the query service's log; a missing collection and an embedding service failure are reported with their reason.
 
-An agent opts in by listing `<ragsource>_search` in `spec.enabledTools`. There is no RAGSource or Agent field for it.
+An agent opts in by listing `<ragsource>_search` in `spec.enabledTools`. Neither the RAGSource nor the Agent has a field for it.
 
 ## Vector Store Verification
 

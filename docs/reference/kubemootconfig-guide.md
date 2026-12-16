@@ -239,7 +239,7 @@ enforces are in [Network policies](../../concepts/network-policies/).
 
 | Value | Default | Meaning |
 |-------|---------|---------|
-| `security.networkPolicies.enabled` | `true` | Master switch. Off creates nothing and deletes only the objects the operator generated (label `kubemoot.ai/generated-by=network-policy`). Needs a CNI that enforces NetworkPolicy. |
+| `security.networkPolicies.enabled` | `true` | Main switch. Off creates nothing and deletes only the objects the operator generated (label `kubemoot.ai/generated-by=network-policy`). Needs a CNI that enforces NetworkPolicy. |
 | `security.networkPolicies.ingress` | `true` | The ingress set, with `enabled`. |
 | `security.networkPolicies.egress.mode` | `Off` | `Off`, or `Declared` to restrict only the MCPServers and Agents that set `spec.egress`. |
 | `security.networkPolicies.cilium` | `auto` | `auto` emits CiliumNetworkPolicy objects when that kind is installed (read when the operator starts); `on` always; `off` never. |

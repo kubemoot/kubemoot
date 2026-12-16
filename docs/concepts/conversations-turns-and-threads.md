@@ -93,7 +93,7 @@ contract.
 channel and the identifier you see in streaming events, traces, and the dashboard; the
 *discussion* is the deliberation that runs on it - the coordinator convening the crew,
 agents contributing findings and consensus signals, and the answer being synthesized.
-There is no separate discussion object; a thread advancing through its phases *is* the
+Kubemoot has no separate discussion object; a thread advancing through its phases *is* the
 discussion.
 
 How that deliberation is organized - its phases, its signal vocabulary, how it

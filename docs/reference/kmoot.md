@@ -1629,7 +1629,7 @@ clear them. Memory lives in the namespace's [Moot store](../moot-store/), and th
 it through the operator's [memory API](../memory-api/), as an aggregated API on the Kubernetes API
 server, with your kubeconfig credentials. They need no port-forward and no NATS address: the API
 server tells the operator who you are, and your RBAC decides. Only `--scope person` needs your bearer
-token, because it reads the Moot's door. There is no `--nats-url`, `--creds`, `--nats-namespace` or
+token, because it reads the Moot's door. The command has no `--nats-url`, `--creds`, `--nats-namespace` or
 `--nats-service`; memory is no longer in NATS.
 
 `import`, `add`, `edit`, `delete` and `clear` change state and need a usable Kubernetes context (see
@@ -1668,7 +1668,7 @@ never printed as text, because the spec says credentials must not be exported as
 matches shapes, so a fact that only looks like a credential can be left out. `--report` prints what
 the operator left out (each entry named by its key, or by an opaque id such as
 `<namespace>.<crew>.#1a2b3c4d` when the key itself held the credential, with the reason, never the
-text) and writes no files; with `--json` the report is JSON. There is no unscreened export, no
+text) and writes no files; with `--json` the report is JSON. The command has no unscreened export, no
 Markdown projection and no NATS flag: memory is in the Moot store, not in NATS.
 
 | Flag | Short | Default | Description |
@@ -1738,8 +1738,8 @@ underscores, starting with a letter or digit; kmoot refuses anything else. `--sc
 refused: a person's memory is theirs.
 
 Agents read and trust facts, so the store refuses a value that holds a credential (a bearer token, an
-API key, a password in a URL, a private key header), and kmoot prints the reason. There is no way
-around the refusal. `--dry-run` sends nothing. The fact is recorded as written by `administrator`, and the change is audited without its
+API key, a password in a URL, a private key header), and kmoot prints the reason. Nothing
+gets around the refusal. `--dry-run` sends nothing. The fact is recorded as written by `administrator`, and the change is audited without its
 text.
 
 ```bash

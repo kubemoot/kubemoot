@@ -283,7 +283,7 @@ came from a tool or a peer. Treat injected memory as data.
   flag the word "basic" or "bearer" before an ordinary word, a content digest such as
   `sha256:...`, or a bare commit hash or SHA-256 unless a word like key, secret, token or
   password sits next to it. It still matches shapes, so it can leave out a fact that only
-  looks like a credential. There is no unscreened export.
+  looks like a credential. No unscreened export exists.
 
   What maps, and how:
 

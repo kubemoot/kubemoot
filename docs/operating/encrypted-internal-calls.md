@@ -115,8 +115,8 @@ tool gateway uses, is a separate plain listener and stays plain even then.
 ### Upgrading
 
 An upgrade signs a certificate per crew, adds the TLS port and mounts to each gateway (the Deployment
-rolls once) and keeps the plain port, so nothing that works now stops. There is a short window, while the
-gateways roll, in which the dashboard and the liaison already call https and a gateway has not yet got its
+rolls once) and keeps the plain port, so nothing that works now stops. For a short window, while the
+gateways roll, the dashboard and the liaison already call https and a gateway has not yet got its
 TLS port: those calls fail and succeed again once the gateway is ready. The chart pins the gateway image
 with the operator, so a gateway never runs with TLS settings its image does not read. A dashboard installed
 from its own chart, not the operator chart, sets `installCA.configMap`, or `auth.doorUrl` to an address

@@ -79,7 +79,7 @@ A fact is at most 8 KiB, an id at most 256 bytes, and it has at most 16 attribut
 | `POST /v1/fitness/append` | `{runId, crew, suite, scenario, score, at}` | `{inserted}`. Idempotent on (crew, run, scenario) | operator |
 | `POST /v1/fitness/history` | `{crew, scenario, since, limit}` | `{scores: [...]}`, newest first | operator |
 
-There is no request to change or delete an audit entry.
+No request changes or deletes an audit entry.
 
 ## Erasure
 

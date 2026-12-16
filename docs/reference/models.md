@@ -941,7 +941,7 @@ Temperature is not written here: it travels as `KUBEMOOT_MODEL_TEMPERATURE` and 
 
 ## Load on Demand - We Do Not Preload
 
-Kubemoot loads a model into server VRAM **when an agent asks for it, not before**. There is no preload field, no warm-up CRD, no eager-loading hook. This is intentional design, not a missing feature.
+Kubemoot loads a model into server VRAM **when an agent asks for it, not before**. Kubemoot has no preload field, no warm-up CRD, no eager-loading hook. This is intentional design, not a missing feature.
 
 ### The principle
 

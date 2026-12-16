@@ -40,7 +40,7 @@ published prompt and committed, so the result is the same on every run.
 | `bus-bind-never-create` | Components bind to streams and buckets and never create them | source scan with a short allow list |
 | `bus-clients-recover` | Every NATS client reconnects forever and re-reads its credential file on each reconnect, in Go (through `natsconn`) and in Java (through `NatsConnectionSettings`) | source scan of the shared options and every direct dial |
 | `bus-account-release-before-delete` | The operator releases a deleted account's storage cap before it deletes the account, so the next account is not refused until the server restarts | source scan of the account deletion |
-| `bus-cluster-credentials-without-crew` | A fresh install with no crew has the KUBEMOOT account and every cluster component's credentials once the trust Secret exists | source scan, and the tests that prove it |
+| `bus-cluster-credentials-without-crew` | A fresh install with no crew has the `KUBEMOOT` account and every cluster component's credentials once the trust Secret exists | source scan, and the tests that prove it |
 | `bus-prod-profile-never-skips` | A test under the production NATS profile fails on a violation and never skips | test source scan |
 | `generated-matches-types` | Generated CRDs, RBAC and deepcopy code match the API types, and the chart's CRD copy matches | regenerates and diffs |
 | `versions-only-in-tags` | Every `Chart.yaml` and `package.json` holds `0.0.0` | file scan |
@@ -95,7 +95,7 @@ model (a rebuild is the rule working), and a part either side does not report is
 `moot-healthy-after-deploy` reads the signals the operator already reports. That a Moot's crews reach
 their store is judged from the store Service's EndpointSlices: the address the agents call has a ready
 endpoint, which the kubelet confirms by the store's own readiness probe. The agent runtime reports no
-store-client readiness of its own, and that endpoint is the cheapest honest signal.
+store-client readiness of its own, and that endpoint is the cheapest truthful signal.
 
 ## A recorded decision
 
@@ -164,7 +164,7 @@ function has no rule.
 
 ## How the checks check themselves
 
-Four checks keep the rules honest. The ADL linter checks the structure, the unique ids of rules and cases, that
+Four checks keep the rules accurate. The ADL linter checks the structure, the unique ids of rules and cases, that
 every named path exists, that a case line holds no regular expression, and that every case has its tree. The
 traceability check requires one function and one fixture per rule, that each function quotes its rule's headline
 verbatim and names every case, and that every tree is the healthy base plus one change. The fixture check runs every

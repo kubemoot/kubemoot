@@ -131,7 +131,7 @@ A crew that deletes takes its streams and buckets with it. A namespace with no c
 
 ## Break-glass access
 
-There is no standing credential that reads every namespace. A person troubleshooting one namespace asks for a short-lived one by creating a `BusAccess`, which is cluster scoped and which nobody may create until a ClusterRole is bound to them (the chart ships `<release>-bus-breakglass`):
+No standing credential reads every namespace. A person troubleshooting one namespace asks for a short-lived one by creating a `BusAccess`, which is cluster scoped and which nobody may create until a ClusterRole is bound to them (the chart ships `<release>-bus-breakglass`):
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1

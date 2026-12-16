@@ -6,7 +6,7 @@ weight: 13
 
 A Moot is the namespace-level resource that holds a namespace's door, who may ask, memory, retention and the crews that work there. The Moot store is the service that keeps what must outlive any one crew: the conversations people have, the facts the crews and the Moot learn, and the records of what happened (audit and fitness history).
 
-There is one store per Moot, never one per install, and the operator runs it. It is a small Go service. The discussion gateway (conversations), the operator (fitness history and audit) and the agent runtime (memory) call it over an authenticated API, described in [the Moot store API](../moot-store-api/). Nothing else touches the data, so the schema and the rules about what may be kept are written once, in one place.
+Each Moot has one store, never one per install, and the operator runs it. It is a small Go service. The discussion gateway (conversations), the operator (fitness history and audit) and the agent runtime (memory) call it over an authenticated API, described in [the Moot store API](../moot-store-api/). Nothing else touches the data, so the schema and the rules about what may be kept are written once, in one place.
 
 The store is new in 0.98, and it is where every crew's memory lives, because every crew has a Moot and every Moot has a store. The agent runtime recalls and writes through it, the operator calls it when a crew retires and for an administrator's memory edits, and the door reads, exports and erases through it. The earlier memory in NATS key-value buckets is gone.
 
@@ -129,7 +129,7 @@ mootStore:
   tolerations: []
 ```
 
-There is nothing per namespace to set: no namespace, no callers list, no key Secret. The one choice that is a Moot's own, whether it keeps anything about people, is on the Moot: `spec.memory.personScope.enabled`, off by default. A Moot that keeps nothing about people holds a conversation for at most 24 hours, refuses person memory, and refuses a fact that names a person as its source.
+Nothing per namespace needs setting: no namespace, no callers list, no key Secret. The one choice that is a Moot's own, whether it keeps anything about people, is on the Moot: `spec.memory.personScope.enabled`, off by default. A Moot that keeps nothing about people holds a conversation for at most 24 hours, refuses person memory, and refuses a fact that names a person as its source.
 
 ### Network policy
 

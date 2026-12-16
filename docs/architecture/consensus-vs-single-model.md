@@ -10,7 +10,7 @@ linkTitle: "Consensus vs Single-Model"
 
 ## Purpose
 
-There are two broad shapes an agentic system can take. Kubemoot is one of them; most well-known agent systems are the other. The fastest way to understand *why Kubemoot is built the way it is* - many small models, a coordinator, consensus signals over a message bus - is to hold it next to its opposite and see what each shape buys and costs.
+An agentic system can take two broad shapes. Kubemoot is one of them; most well-known agent systems are the other. The fastest way to understand *why Kubemoot is built the way it is* - many small models, a coordinator, consensus signals over a message bus - is to hold it next to its opposite and see what each shape buys and costs.
 
 This document does that. It is an architectural orientation, not a sales pitch and not an API reference.
 
@@ -33,7 +33,7 @@ Single-model systems scale **vertically**: a bigger model does more, and breadth
 This is the cleanest distributed-systems distinction:
 
 - **Single-model: shared memory.** The model's context window *is* the coordination medium. Tool results, sub-agent returns, retrieved documents, and instructions all funnel into one context. Keeping that context coherent (and summarizing it as it grows) is the central engineering concern.
-- **Kubemoot: message-passing.** There is no shared brainspace. Each agent has its own small context and coordinates by publishing signals over NATS JetStream (`kubemoot.discuss.<namespace>.<crew>.<channel>.<thread>`). The coordinator assembles a conclusion from the messages; Toolers and Analysts never share a window.
+- **Kubemoot: message-passing.** Agents share no brainspace. Each agent has its own small context and coordinates by publishing signals over NATS JetStream (`kubemoot.discuss.<namespace>.<crew>.<channel>.<thread>`). The coordinator assembles a conclusion from the messages; Toolers and Analysts never share a window.
 
 Shared-memory versus message-passing is the same dichotomy as threads versus actors. The single-model approach keeps everything coherent in one place but is bounded by one context window; Kubemoot's approach scales across many nodes but must carry meaning explicitly in messages.
 

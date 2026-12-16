@@ -88,7 +88,7 @@ Every field is optional. Absent means the secure defaults.
 | `crews.formation.enabled` | bool | Lets the Moot form crews on its own. Default `false`; needs `crews.pool.templates` |
 | `crews.formation.approval` | `none`, `asker`, `admin` | Who approves each formation: nobody, the person whose question caused it, or an administrator. Default `asker` |
 
-The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. There is no `store.retainOnDelete`: deleting a Moot deletes its data.
+The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. The Moot has no `store.retainOnDelete`: deleting a Moot deletes its data.
 
 ## Pool, limits and the budget
 
@@ -109,7 +109,7 @@ A Moot's `spec.crews` says what may form next. It never stops what already runs:
 - A call placed by the service is checked first: when a dimension has reached its limit the service refuses the call, a plan made at selection and the first call that takes it, with `409` and the code `budget_exhausted` before it places anything or claims a ticket, naming the dimension, the figures and the reset time. The agent runtime does not wait, retry or place the call elsewhere. An agent reports the failure cause `budget_exhausted`, and the coordinator answers the asker that the Moot has used its budget for this window, with the figures and the reset time, and that no model call was made, whether or not other agents had contributed. The `Budget` condition says the same.
 - A call that skips placement (the declared endpoint when the service is unreachable, the last-known server, a static fallback when no server state or footprint is known, the triage fallbacks, and a sidecar call on the bound server) is not checked first, by design: the budget is a limit and never a dependency of a call, so it fails open. It is still counted afterwards with the same usage report.
 
-*What is not metered.* Embedding calls: the query service's embedding of a question, the indexer, the operator's embedding and the fitness embedding scorer report nothing, so they use no budget and are never refused. A report that is lost is not counted: the reports go out off the call's path and are not retried, and each lost one is counted in `kubemoot_placement_reports_lost_total` (and `kubemoot_sidecar_usage_reports_lost_total` for the sidecar), and a write the placement service could not land is counted in `kubemoot_moot_budget_dropped_writes_total`. Use can therefore run a little under what the models really used.
+*What is not metered.* Embedding calls: the query service's embedding of a question, the indexer, the operator's embedding and the fitness embedding scorer report nothing, so they use no budget and are never refused. A report that is lost is not counted: the reports go out off the call's path and are not retried, and each lost one is counted in `kubemoot_placement_reports_lost_total` (and `kubemoot_sidecar_usage_reports_lost_total` for the sidecar), and a write the placement service could not land is counted in `kubemoot_moot_budget_dropped_writes_total`. Use can therefore run a little under what the models used.
 
 The namespace on `/place` and `/outcomes` is the caller's own word, the same trust the placement service already places in the caller's agent and crew names: the meter counts against the namespace the report names and does not authenticate it.
 
