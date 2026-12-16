@@ -1,27 +1,16 @@
 package ai.kubemoot.agent.nats;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 
 /**
- * The coordinator's side of asking for help, in one place: a signal the archetype names starts the planner, a plan
- * becomes a request on the recruit stream, the thread holds until the operator's status says the help is there (or
- * is not coming), and an independent sub-crew is briefed through the Moot's door as a peer call once it is Ready.
- * Nothing here waits a set time and nothing matches words: the trigger is a declared signal kind, the decision is the
- * model's, and every step after it follows a status the operator wrote.
+ * The coordinator's side of a request for help: the thread holds until the operator's status says the help is there
+ * or is not coming, and an independent sub-crew is briefed through the Moot's door as a peer call once it is Ready.
+ * Nothing here waits a set time and nothing matches words: every step follows a status the operator wrote.
  */
 final class RecruitFlow {
 
-    private static final Logger log = LoggerFactory.getLogger(RecruitFlow.class);
-
-    /** The thread a request serves, and who asked: ids only, plus the person's question for the planner. */
+    /** The thread a request serves, and who asked: ids only, plus the person's question. */
     record Turn(String threadId, String conversationId, String principalId, String userQuery) {}
 
     /** Asks another crew a question through the door: the peer call. */
@@ -30,72 +19,23 @@ final class RecruitFlow {
         void ask(Turn turn, String crew, String brief);
     }
 
-    private final ObjectMapper mapper;
-    private final RecruitRequester requester;
-    private final RecruitPlanner planner;
-    private final Supplier<String> catalog;
     private final Briefer briefer;
-    private final Supplier<String> ids;
     /** The briefs of sub-crew requests, kept until the sub-crew is Ready; never sent anywhere else. */
     private final Map<String, String> briefs = new ConcurrentHashMap<>();
 
-    RecruitFlow(ObjectMapper mapper, RecruitRequester requester, RecruitPlanner planner, Supplier<String> catalog,
-                Briefer briefer, Supplier<String> ids) {
-        this.mapper = mapper;
-        this.requester = requester;
-        this.planner = planner;
-        this.catalog = catalog;
+    RecruitFlow(Briefer briefer) {
         this.briefer = briefer;
-        this.ids = ids;
-    }
-
-    static Supplier<String> randomIds() {
-        return () -> UUID.randomUUID().toString();
-    }
-
-    /** True when a message of this kind, said at the table, is the signal the archetype names to ask for help. */
-    boolean isTrigger(String signalKind) {
-        RecruitPolicy policy = requester.policy();
-        return policy.mayAsk() && !policy.signal().isBlank() && policy.signal().equals(signalKind);
     }
 
     /**
-     * Considers a request after the archetype's signal. The model decides whether the discussion needs help and which
-     * kind; the request goes out only when it names something the catalog has.
-     *
-     * @return true when a request was published and the thread now holds
+     * Notes a request the coordinator made through its request_help tool: the thread holds until the operator's
+     * status says the help is there or is not coming, and a sub-crew's brief is kept until it is Ready.
      */
-    boolean onSignal(RecruitHold hold, Turn turn, String signalKind, String finding) {
-        if (!isTrigger(signalKind)) {
-            return false;
-        }
-        RecruitCatalog options = RecruitCatalog.parse(mapper, catalog.get());
-        Optional<RecruitPlanner.Plan> plan = planner.plan(requester.policy(), options, turn.userQuery(), finding);
-        if (plan.isEmpty()) {
-            return false;
-        }
-        return publish(hold, turn, plan.get());
-    }
-
-    private boolean publish(RecruitHold hold, Turn turn, RecruitPlanner.Plan plan) {
-        String requestId = ids.get();
-        RecruitRequest request;
-        try {
-            request = RecruitRequest.of(mapper, requestId, turn.threadId(), Optional.ofNullable(turn.conversationId()),
-                    plan.scope(), plan.templates(), plan.definition().isBlank() ? Optional.empty() : Optional.of(plan.definition()),
-                    plan.purpose(), RecruitRequest.hash(turn.principalId() == null ? "" : turn.principalId()), plan.crewOnlyMemory());
-        } catch (IllegalArgumentException e) {
-            log.debug("A plan for help broke the contract: {}", e.getMessage());
-            return false;
-        }
-        if (requester.request(request) != RecruitRequester.Outcome.PUBLISHED) {
-            return false;
-        }
+    void expect(RecruitHold hold, String requestId, String brief) {
         hold.begin(requestId);
-        if (plan.scope() == RecruitPolicy.Scope.CREW) {
-            briefs.put(requestId, plan.brief());
+        if (brief != null && !brief.isBlank()) {
+            briefs.put(requestId, brief);
         }
-        return true;
     }
 
     /**
