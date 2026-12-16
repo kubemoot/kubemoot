@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
@@ -126,21 +127,48 @@ func (h *Handler) controlHandler(c controlOf) http.HandlerFunc {
 			httpError(w, http.StatusNotFound, errConversationNotFound)
 			return
 		}
-		open := running(threads)
-		if len(open) == 0 {
-			httpError(w, http.StatusConflict, errNoRunningDiscussion)
-			return
-		}
-		for _, thread := range open {
-			if err := h.sendControl(ctx, scope, thread, c); err != nil {
-				handlerLog.Error(err, "Could not send a control", "crew", scope.Crew, "thread", thread.id, "action", c.op)
-				httpError(w, http.StatusServiceUnavailable, "could not send the control")
-				return
-			}
-		}
-		handlerLog.Info("Sent a control", "crew", scope.Crew, "conversationId", id, "action", c.op)
-		writeJSON(w, http.StatusOK, bus.ConversationControl{ConversationID: id, Action: c.action, Threads: threadIDs(open)})
+		h.controlConversation(ctx, w, js, scope, id, c, running(threads))
 	}
+}
+
+// controlConversation sends the control to the running threads of the conversation, in this crew and in the
+// other crews its lineage names, and answers with their ids.
+func (h *Handler) controlConversation(
+	ctx context.Context, w http.ResponseWriter, js jetstream.JetStream, scope crewscope.Scope, id string,
+	c controlOf, open []conversationThread,
+) {
+	peerOpen, err := h.peerOpenThreads(ctx, js, scope, id)
+	if err != nil {
+		handlerLog.Error(err, "Could not read the conversation's threads in other crews", "crew", scope.Crew)
+		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		return
+	}
+	if len(open) == 0 && len(peerOpen) == 0 {
+		httpError(w, http.StatusConflict, errNoRunningDiscussion)
+		return
+	}
+	ids, err := h.sendToAll(ctx, scope, open, peerOpen, c)
+	if err != nil {
+		handlerLog.Error(err, "Could not send a control", "crew", scope.Crew, "action", c.op)
+		httpError(w, http.StatusServiceUnavailable, "could not send the control")
+		return
+	}
+	handlerLog.Info("Sent a control", "crew", scope.Crew, "conversationId", id, "action", c.op)
+	writeJSON(w, http.StatusOK, bus.ConversationControl{ConversationID: id, Action: c.action, Threads: ids})
+}
+
+// sendToAll sends the control to the crew's own threads, then to the other crews' threads.
+func (h *Handler) sendToAll(
+	ctx context.Context, scope crewscope.Scope, open []conversationThread, peerOpen map[string][]conversationThread,
+	c controlOf,
+) ([]string, error) {
+	for _, thread := range open {
+		if err := h.sendControl(ctx, scope, thread, c); err != nil {
+			return nil, err
+		}
+	}
+	peerIDs, err := h.sendToPeers(ctx, scope, peerOpen, c)
+	return append(threadIDs(open), peerIDs...), err
 }
 
 // sendControl publishes the control on the thread's own subject, from the gateway.
@@ -184,12 +212,8 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
 		return
 	}
-	if len(running(threads)) > 0 && r.URL.Query().Get("force") != valueTrue {
-		httpError(w, http.StatusConflict, errStillRunning)
+	if !h.endRunningBeforeDelete(ctx, w, r, js, scope, id, threads) {
 		return
-	}
-	if open := running(threads); len(open) > 0 {
-		h.stopBeforeDelete(ctx, scope, open)
 	}
 	crews, err := h.crewNames(ctx, scope)
 	if err != nil {
@@ -197,8 +221,38 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report := newEraser(js, scope, id).withCrews(crews).withStore(h.memory).erase(ctx, threadIDs(threads))
+	if err := h.erasePeers(ctx, js, scope, id, crews, &report); err != nil {
+		handlerLog.Error(err, "Could not erase the conversation from another crew", "crew", scope.Crew)
+		report.Failed = append(report.Failed, "peers: could not be cleared")
+	}
 	h.requests.forget(id)
 	answerErasure(w, scope, id, report)
+}
+
+// endRunningBeforeDelete stops what still runs of the conversation, in this crew and the crews its lineage
+// names, when force=true, and answers a conflict when it is not. It returns false when it answered.
+func (h *Handler) endRunningBeforeDelete(
+	ctx context.Context, w http.ResponseWriter, r *http.Request, js jetstream.JetStream, scope crewscope.Scope,
+	id string, threads []conversationThread,
+) bool {
+	peerOpen, err := h.peerOpenThreads(ctx, js, scope, id)
+	if err != nil {
+		handlerLog.Error(err, "Could not read the conversation's threads in other crews", "crew", scope.Crew)
+		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		return false
+	}
+	open := running(threads)
+	if (len(open) > 0 || len(peerOpen) > 0) && r.URL.Query().Get("force") != valueTrue {
+		httpError(w, http.StatusConflict, errStillRunning)
+		return false
+	}
+	if len(open) > 0 {
+		h.stopBeforeDelete(ctx, scope, open)
+	}
+	if _, err := h.sendToPeers(ctx, scope, peerOpen, stopControl); err != nil {
+		handlerLog.Error(err, "Could not stop a thread of another crew before the delete", "crew", scope.Crew)
+	}
+	return true
 }
 
 // answerErasure answers a delete with what it did: 500 with the report when a store could not be

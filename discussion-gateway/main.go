@@ -88,6 +88,7 @@ func main() {
 		os.Exit(1)
 	}
 	handler.WithCrews(dir, settings.Restrictor)
+	withPeers(ctx, handler, namespace, log)
 	leaseSrv := startCredentials(ctx, handler, log)
 	mux := http.NewServeMux()
 	handler.RegisterRoutes(mux)
@@ -103,6 +104,31 @@ func main() {
 	shutdownLease(shutdownCtx, leaseSrv, log)
 
 	fmt.Println("Stopped")
+}
+
+// peersPolicyFileEnv names the file the operator writes the Moot's policy for calls between crews to.
+const peersPolicyFileEnv = "PEERS_POLICY_FILE"
+
+// withPeers makes the door answer calls between crews. The calling crew's token is checked with a
+// TokenReview for the one audience that is this Moot's door; a door that verifies no one has no one to
+// check it with and refuses every call. A call that was running when the door stopped is taken up again.
+func withPeers(ctx context.Context, handler *api.Handler, namespace string, log logr.Logger) {
+	settings := api.PeerSettings{PolicyFile: os.Getenv(peersPolicyFileEnv)}
+	if os.Getenv(identity.EnvEnforce) == identity.EnvTrue {
+		client, err := kubernetesClient()
+		if err != nil {
+			log.Error(err, "Cannot set up the check of calls between crews; refusing to serve open")
+			os.Exit(1)
+		}
+		settings.Verifier = identity.Reviewer{Client: client, Audiences: []string{identity.PeerAudience(namespace)}}
+	}
+	handler.WithPeers(settings)
+	taken, err := handler.ResumePeerCalls(ctx)
+	if err != nil {
+		log.Error(err, "Could not take up the calls between crews that were running")
+		return
+	}
+	log.Info("Took up calls between crews that were running", "calls", taken)
 }
 
 // kubernetesClient is the in-cluster client the gateway checks tokens with.
