@@ -176,7 +176,10 @@ func TestRecruitmentRefusedByAdmissionIsFinalWithItsReason(t *testing.T) {
 func TestRecruitmentApprovalApproveDeclineAndRepeatedDecision(t *testing.T) {
 	asker := poolMoot(func(c *kubemootv1alpha1.MootCrews) { c.Formation.Approval = kubemootv1alpha1.FormationApprovalAsker })
 	f := newRecruitFixture(t, asker, seatRecruitment(poolTemplate))
-	f.until(kubemootv1alpha1.RecruitmentNeedsApproval)
+	rec := f.until(kubemootv1alpha1.RecruitmentNeedsApproval)
+	if a := rec.Status.Approval; a == nil || a.Mode != kubemootv1alpha1.FormationApprovalAsker || a.Moot != poolNS {
+		t.Errorf("approval %+v, want asker on Moot %s", a, poolNS)
+	}
 	if f.step().Status.Phase != kubemootv1alpha1.RecruitmentNeedsApproval {
 		t.Fatal("moved without a decision")
 	}

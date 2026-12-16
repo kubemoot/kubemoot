@@ -147,6 +147,27 @@ spec:
                 items:
                   type: string
                 type: array
+              approval:
+                description: Approval says who may decide, set when the request waits
+                  for a person.
+                properties:
+                  mode:
+                    description: Mode is asker (the person whose digest is spec.requesterHash)
+                      or admin (a caller with update on the Moot).
+                    enum:
+                    - none
+                    - asker
+                    - admin
+                    type: string
+                  moot:
+                    description: Moot is the name of the Moot whose update right an
+                      admin needs.
+                    maxLength: 253
+                    type: string
+                required:
+                - mode
+                - moot
+                type: object
               crew:
                 description: Crew is the name of the sub-crew formed. Scope crew only.
                 type: string

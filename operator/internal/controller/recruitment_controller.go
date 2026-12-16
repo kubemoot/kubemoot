@@ -189,13 +189,14 @@ func (r *RecruitmentReconciler) stepPending(ctx context.Context, rec *kubemootv1
 		return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentRefused, reasonNoMoot, "no Moot owns namespace "+rec.Namespace)
 	}
 	d := AdmitRecruitment(ctx, r.Client, moot, r.formationRequest(ctx, rec))
-	return r.applyAdmission(ctx, rec, d)
+	return r.applyAdmission(ctx, rec, moot, d)
 }
 
 // applyAdmission moves the request by the decision: on, to a person, back to wait for a state to change, or out.
-func (r *RecruitmentReconciler) applyAdmission(ctx context.Context, rec *kubemootv1alpha1.Recruitment, d Decision) (ctrl.Result, error) {
+func (r *RecruitmentReconciler) applyAdmission(ctx context.Context, rec *kubemootv1alpha1.Recruitment, moot *kubemootv1alpha1.Moot, d Decision) (ctrl.Result, error) {
 	switch {
 	case d.Allowed && d.NeedsApproval:
+		rec.Status.Approval = &kubemootv1alpha1.RecruitmentApproval{Mode: d.Approval, Moot: moot.Name}
 		return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentNeedsApproval, d.Reason, d.Message)
 	case d.Allowed:
 		return ctrl.Result{}, r.setPhase(ctx, rec, kubemootv1alpha1.RecruitmentApproved, d.Reason, d.Message)
