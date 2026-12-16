@@ -96,7 +96,7 @@ The `store` section is always present: a Moot with an empty spec has `store.back
 
 ## Peers
 
-`spec.peers` lets crews of the Moot call each other through the door. It is off by default and the policy is a list of one-direction pairs. The operator writes it to the ConfigMap `moot-door-peers`, owned by the Moot, which the door reads for every call. The door also needs no change to the NATS account: peer calls use no subject of their own. See [Crews as Peers](../../concepts/crews-as-peers/).
+`spec.peers` lets crews of the Moot call each other through the door. It is off by default and the policy is a list of one-direction pairs. The operator writes it to the ConfigMap `moot-door-peers`, owned by the Moot, which the door reads for every call. The door also needs no change to the NATS account: peer calls use no subject of their own. See [Crews as Peers](../../concepts/crews-as-peers/). The door remembers who asked, in memory, for at most 4096 live conversations (the one asked longest ago is forgotten first), so a peer call into a forgotten or restarted conversation is refused until the person asks again. A call's slot is claimed atomically in the owner bucket, so `maxCallsPerThread` holds across door replicas and parallel calls. See [crews as peers](../../concepts/crews-as-peers/).
 
 ## Pool, limits and the budget
 

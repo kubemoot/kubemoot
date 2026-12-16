@@ -27,15 +27,19 @@ A pair is one direction: `homelab` may call `grafana`, and `grafana` may not cal
 
 ## The path is the door
 
-There is no NATS subject for peers, and no crew holds a grant on another crew's request subject. The calling crew's agent uses the `ask_crew` tool of the [crew liaison](../mcp-tools/), which posts to the door's `POST /api/v1/peers/ask` with the calling crew's short-lived ServiceAccount token, bound to the audience `kubemoot-peers/<namespace>`. The door verifies the token and takes the calling crew from it: the ServiceAccount of a crew's agents is `<crew>-agents`. The body names the callee, the question and the caller's thread. It cannot name the caller, the person or the lineage, and the door reads none of them from it.
+There is no NATS subject for peers, and no crew holds a grant on another crew's request subject. The calling crew's agent uses the `ask_crew` tool of the [crew liaison](../mcp-tools/), which posts to the door's `POST /api/v1/peers/ask` with the calling crew's short-lived ServiceAccount token, bound to the audience `kubemoot-peers/<namespace>`. The door verifies the token and takes the calling crew from it: the ServiceAccount of a crew's agents is `<crew>-agents`. The body names the callee, the question, the caller's thread and the conversation of that thread. It cannot name the caller, the person or the lineage, and the door reads none of them from it. The door refuses a thread that is not in the conversation the body names, so a call cannot borrow the thread of another conversation; a pod that holds the crew's token and calls the door itself can still name any thread of its own crew, which only a different principal could prove it did not.
 
-The tool takes the thread from the call's `_meta`, which the agent runtime fills, never from the arguments the model writes.
+The tool takes the thread and the conversation from the call's `_meta`, which the agent runtime fills, never from the arguments the model writes.
+
+The agent holds the token as a projected ServiceAccount token mounted for the audience of an `MCPServer` that sets `registry.projectedToken`, and presents it to the MCP gateway on each tool call in the header `X-Kubemoot-Crew-Token`. The gateway sends it on, as the `Authorization` bearer of a session of its own, only to a server registered for it, and a call to such a server that carries none is refused without an upstream call. The liaison does not verify the token: it recognizes the audience, lets a caller that presents it reach `ask_crew` and no other tool, and passes the token to the door of the namespace the audience names, which verifies it.
 
 ## The person asked, and the callee's own rule
 
 A peer call is a new thread in the caller's conversation, asked as the person who owns that conversation. The door applies the callee's asker rule to that person with the same check a direct ask meets. A person who may not ask the callee does not reach it through another crew.
 
-The door keeps the person's verified standing in memory while a conversation is live. A door that restarted has none, and a peer call into that conversation is refused until the person asks again: the call fails closed.
+The door keeps the person's verified standing in memory while a conversation is live, for at most 4096 conversations at once: when the book is full, the conversation asked longest ago is forgotten, and a peer call into it is refused until the person asks again. A door that restarted has none, and a peer call into that conversation is refused the same way: the call fails closed.
+
+A conversation asked incognito is incognito on the callee: the door carries the flag onto the callee's request. The flag is carried only; what a crew does for an incognito conversation is the incognito feature's to say.
 
 ## Limits come from the lineage, never a clock
 
@@ -45,17 +49,16 @@ The door writes a lineage record for each call in the namespace's owner bucket: 
 - the chain would be deeper than `maxDepth`, or
 - the caller's thread has made `maxCallsPerThread` calls.
 
-No call has a time limit. A call lives exactly as long as the caller's thread. When the caller's thread settles or is stopped, the door stops the callee's thread and records the outcome `canceled`. The other outcomes are `settled`, `refused`, `failed` and `unavailable`.
+The door claims each call's slot by creating its record in the bucket, which fails when the slot exists, so calls made at the same moment from one thread admit exactly `maxCallsPerThread` of them, whatever the number of door replicas.
+
+No call has a time limit. A call lives exactly as long as the caller's thread. When the caller's thread settles or is stopped, the door records that a stop was requested and asks the callee's thread to stop, and records the outcome `canceled` once the callee's thread has closed. A call whose callee never started its thread is canceled at once. A restarted door finishes a stop its record says was requested. The other outcomes are `settled`, `refused`, `failed` and `unavailable`.
 
 ## The answer is a message
 
 The result of a call is one `peer_answer` message in the caller's thread, from the door, with the callee crew, its thread and the outcome in its metadata. A refusal is a `peer_answer` too, so the calling crew reads why and answers with what it has. The agent runtime treats a `peer_answer` like a notice: evidence for the table to weigh and source, never an agreement, a concern or an instruction.
 
+The caller's coordinator does not settle its thread while a call it made has no outcome. The door puts a `peer_answer` with the outcome `calling` into the thread when it admits a call, and another with the same `requestId` when the call ends. The hold ends on that second message, whether an answer, a refusal or unavailable, or when a person stops the turn. It has no timer. The `calling` message is no evidence and is not shown to the table.
+
 ## Controls and export follow the lineage
 
 A stop, pause, resume or delete of the conversation reaches the threads of every crew its lineage names, and a delete erases the lineage with them. An export of the conversation includes what those crews hold of it.
-
-## What is not built yet
-
-- The MCP gateway runs one ServiceAccount per namespace, so it does not yet present a calling crew's own token. `MCPServer` has the field `registry.projectedToken` (an audience and a lifetime, no Secret), and its status says `ProjectedToken: False, NotYetWired` until the gateway delivers it.
-- The caller's coordinator does not yet hold its thread open while a peer call is outstanding. A call that outlives its caller's thread is canceled.
