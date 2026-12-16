@@ -35,6 +35,19 @@ func (s KV) Put(ctx context.Context, r Record) error {
 	return err
 }
 
+// Create implements Store: the write succeeds only when the key does not exist.
+func (s KV) Create(ctx context.Context, r Record) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	_, err = s.Bucket.Create(ctx, Key(r.Conversation, r.RequestID), data)
+	if errors.Is(err, jetstream.ErrKeyExists) {
+		return ErrExists
+	}
+	return err
+}
+
 // Of implements Store. A record that cannot be read is an error, so a limit is never decided on a
 // partial list.
 func (s KV) Of(ctx context.Context, conversation string) ([]Record, error) {

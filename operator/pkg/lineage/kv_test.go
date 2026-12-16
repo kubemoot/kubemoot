@@ -12,6 +12,7 @@ package lineage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -104,5 +105,47 @@ func TestKVAllListsEveryConversationsRecords(t *testing.T) {
 	got, err := store.All(ctx)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("All: %d records, %v", len(got), err)
+	}
+}
+
+// Claim gives each racing caller of one thread its own slot and refuses past the limit, in any order.
+func TestClaimAdmitsExactlyTheLimitUnderRace(t *testing.T) {
+	store := KV{Bucket: testBucket(t)}
+	const limit, callers = 3, 12
+	results := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			_, err := Claim(context.Background(), store, Record{Conversation: "c", CallerCrew: "a", CallerThread: "t", CalleeCrew: "b"}, limit)
+			results <- err
+		}()
+	}
+	admitted, refused := 0, 0
+	for i := 0; i < callers; i++ {
+		switch err := <-results; {
+		case err == nil:
+			admitted++
+		case errors.Is(err, ErrCallLimit):
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if admitted != limit || refused != callers-limit {
+		t.Fatalf("admitted %d refused %d", admitted, refused)
+	}
+	records, err := store.Of(context.Background(), "c")
+	if err != nil || len(records) != limit {
+		t.Fatalf("stored %d: %v", len(records), err)
+	}
+}
+
+func TestCreateRefusesAnExistingRecord(t *testing.T) {
+	store := KV{Bucket: testBucket(t)}
+	r := Record{RequestID: "r", Conversation: "c"}
+	if err := store.Create(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Create(context.Background(), r); !errors.Is(err, ErrExists) {
+		t.Fatalf("second create: %v", err)
 	}
 }
