@@ -13,6 +13,9 @@ if ! code="$(arch_read_production_code)"; then code=""; fi
 # file_text <path>: the production lines of one file with the path and line number cut off.
 file_text() { grep -F "./$1:" <<<"${code}" | sed -E 's/^[^:]+:[0-9]+://' || true; }
 
+# door_text: the production lines of every peers file of the door, with the path and line number cut off.
+door_text() { grep -E '^\./discussion-gateway/internal/api/peers[a-z_]*\.go:' <<<"${code}" | sed -E 's/^[^:]+:[0-9]+://' || true; }
+
 # body_of <text> <func-regex>: the lines of the functions whose declaration matches, up to the next function.
 body_of() { RE="$2" awk '/^func / { on = ($0 ~ ENVIRON["RE"]) } on { print }' <<<"$1"; }
 
@@ -48,7 +51,7 @@ if [ -n "${crd}" ]; then
 fi
 
 # peers-off-unless-listed/pair-test-skipped: the door asks the policy about the pair, and the policy's Allows reads Enabled.
-door="$(file_text "${door_path}")"
+door="$(door_text)"
 if ! has '\.Allows\(' "${door}"; then
   arch_fail pair-test-skipped "${door_path} never asks the policy whether it allows the pair"
 fi

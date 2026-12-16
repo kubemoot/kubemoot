@@ -412,8 +412,8 @@
     },
     "peerOutcome": {
       "type": "string",
-      "enum": ["settled", "refused", "failed", "unavailable", "canceled"],
-      "description": "On peer_answer, how the call ended: settled (the content is the callee's synthesis), refused (the door refused the call and the content says why), failed (the callee's thread ended without a synthesis), unavailable (the callee crew was gone or not ready) or canceled (the caller's thread ended first; the door stops the callee's thread and records it, and the caller reads nothing)."
+      "enum": ["calling", "settled", "refused", "failed", "unavailable", "canceled"],
+      "description": "On peer_answer, how the call stands: calling (the door admitted the call, which has no end yet: the caller's coordinator keeps its thread open until another peer_answer of the same requestId ends it, and the message is no evidence), or how it ended: settled (the content is the callee's synthesis), refused (the door refused the call and the content says why), failed (the callee's thread ended without a synthesis), unavailable (the callee crew was gone or not ready) or canceled (the caller's thread ended first; the door stops the callee's thread and records it, and the caller reads nothing)."
     },
     "sourceThreadId": {
       "type": "string",

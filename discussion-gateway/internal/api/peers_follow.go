@@ -88,7 +88,9 @@ func (w peerWorld) answerCaller(ctx context.Context, rec lineage.Record, outcome
 	if err != nil {
 		return err
 	}
-	meta := bus.DiscussionMessageMetadata{metaPeerCrew: rec.CalleeCrew, metaPeerOutcome: outcome}
+	meta := bus.DiscussionMessageMetadata{
+		metaPeerCrew: rec.CalleeCrew, metaPeerOutcome: outcome, metaRequestID: rec.RequestID,
+	}
 	if rec.CalleeThread != "" {
 		meta[metaPeerThreadID] = rec.CalleeThread
 	}
@@ -211,6 +213,7 @@ func (h *Handler) ResumePeerCalls(ctx context.Context) (int, error) {
 			continue
 		}
 		call := newPeerCall(rec, peerWorld{h: h, store: lineage.KV{Bucket: kv}})
+		call.resume(ctx)
 		if _, err := h.followPeerCall(ctx, js, call, true); err != nil {
 			handlerLog.Error(err, "Could not take up a peer call again", "callee", rec.CalleeCrew)
 			continue

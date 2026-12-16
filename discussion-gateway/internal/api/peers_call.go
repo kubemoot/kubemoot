@@ -20,6 +20,13 @@ const (
 	metaPeerOutcome  = "peerOutcome"
 	// msgPeerAnswer is the message the door puts into the caller's thread.
 	msgPeerAnswer = "peer_answer"
+	// outcomeCalling is the outcome of the peer_answer the door sends when it admits a call: the call began and has
+	// no end yet. The caller's coordinator holds its thread open until the call's outcome arrives.
+	outcomeCalling = "calling"
+	// contentCalling and contentNotQueued are the content of the peer_answer of a call that began, and of one whose
+	// question could not be queued.
+	contentCalling   = "The call to the other crew is made. Its answer, or why there is none, follows."
+	contentNotQueued = "The call to the other crew could not be made."
 )
 
 // peerEffects is what the state of a call needs done in the world: the door's three acts.
@@ -50,7 +57,34 @@ type peerCall struct {
 }
 
 func newPeerCall(rec lineage.Record, fx peerEffects) *peerCall {
-	return &peerCall{rec: rec, fx: fx, done: make(chan struct{}), finished: rec.Done()}
+	c := &peerCall{rec: rec, fx: fx, done: make(chan struct{}), finished: rec.Done(), callerClosed: rec.StopRequested}
+	if c.finished {
+		close(c.done)
+	}
+	return c
+}
+
+// resume takes up a call a restarted door read from its record: a call whose stop was requested goes on from
+// there, and the callee is asked again to stop, since the first ask may never have been sent. A stop requested
+// before the callee's thread was known has nothing to wait for and ends canceled.
+func (c *peerCall) resume(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.finished || !c.rec.StopRequested {
+		return
+	}
+	if c.rec.CalleeThread == "" {
+		c.cancelLocked(ctx)
+		return
+	}
+	c.stopLocked(ctx)
+}
+
+// cancelLocked ends the call canceled, with no answer: its caller's thread is closed.
+func (c *peerCall) cancelLocked(ctx context.Context) {
+	c.rec.Outcome = lineage.OutcomeCanceled
+	c.saveLocked(ctx)
+	c.finishIf(true)
 }
 
 // Done is closed when the call needs nothing more from the door.
@@ -93,8 +127,10 @@ func (c *peerCall) join(ctx context.Context, m discussMsg) {
 	}
 }
 
-// onCaller takes a message of the caller's thread. Its close ends the call: the callee is stopped, the
-// call is recorded canceled, and no answer is delivered to a thread that is closed.
+// onCaller takes a message of the caller's thread. Its close ends the call. The stop is recorded first, so
+// a restarted door still knows the callee must stop, and the callee is asked to stop. The call is canceled
+// when the callee's thread has closed, and no answer is delivered to a thread that is closed. A call
+// whose callee never started a thread has nothing to wait for and is canceled at once.
 func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -102,9 +138,13 @@ func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 		return
 	}
 	c.callerClosed = true
-	c.rec.Outcome = lineage.OutcomeCanceled
+	c.rec.StopRequested = true
+	if c.rec.CalleeThread == "" {
+		c.cancelLocked(ctx)
+		return
+	}
 	c.saveLocked(ctx)
-	if c.rec.CalleeThread != "" && !c.calleeClosed {
+	if !c.calleeClosed {
 		c.stopLocked(ctx)
 	}
 }
@@ -112,7 +152,7 @@ func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 // settle is the callee's thread closing: the call ends with the answer it has, or without one.
 func (c *peerCall) settle(ctx context.Context) {
 	if c.callerClosed {
-		c.finishIf(true)
+		c.cancelLocked(ctx)
 		return
 	}
 	outcome, content := lineage.OutcomeSettled, c.synthesis

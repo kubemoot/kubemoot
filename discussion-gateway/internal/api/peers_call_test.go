@@ -136,50 +136,84 @@ func TestACalleeThreadThatWasStoppedIsACanceledCall(t *testing.T) {
 	}
 }
 
-// The caller's thread closing ends the call: the callee is stopped, the record says canceled, and the
-// callee's late answer is dropped, since nobody is there to read it.
+// The caller's thread closing asks the callee to stop and records that; the call is canceled when the
+// callee's thread has closed, and the callee's late answer is dropped, since nobody is there to read it.
 func TestTheCallersCloseStopsTheCalleeAndDropsItsAnswer(t *testing.T) {
 	ctx := context.Background()
 	c, w := newCall()
 	c.onCallee(ctx, calleeStart(calleeThr, callReq))
-	c.onCaller(ctx, msg(otherThr, msgThreadClose, nil, ""))
-	if len(w.stopped) != 0 {
-		t.Fatal("another thread's close stopped the callee")
-	}
-	c.onCaller(ctx, msg(callerThr, msgSynthesis, nil, "mid"))
-	if len(w.stopped) != 0 {
-		t.Fatal("a message that is not the close stopped the callee")
-	}
 	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
-	if len(w.stopped) != 1 || w.stopped[0] != calleeThr || w.last().Outcome != lineage.OutcomeCanceled {
+	if len(w.stopped) != 1 || w.stopped[0] != calleeThr || !w.last().StopRequested || w.last().Outcome != "" || isDone(c) {
 		t.Fatalf("stopped %v, record %+v", w.stopped, w.last())
-	}
-	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
-	if len(w.stopped) != 1 {
-		t.Fatal("a second close stopped the callee again")
 	}
 	c.onCallee(ctx, msg(calleeThr, msgSynthesis, nil, callAnswer))
 	c.onCallee(ctx, msg(calleeThr, msgThreadClose, nil, ""))
-	if len(w.answered) != 0 || !isDone(c) {
-		t.Fatalf("an answer went to a closed thread: %+v", w.answered)
+	if len(w.answered) != 0 || !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled {
+		t.Fatalf("answers %+v, record %+v", w.answered, w.last())
 	}
 }
 
-// A caller that closed before the callee's thread began stops it the moment it joins.
+// Only the close of the caller's own thread stops the callee, and a second close does not stop it again.
+func TestOnlyTheCallersOwnCloseStopsTheCalleeAndOnlyOnce(t *testing.T) {
+	ctx := context.Background()
+	c, w := newCall()
+	c.onCallee(ctx, calleeStart(calleeThr, callReq))
+	c.onCaller(ctx, msg(otherThr, msgThreadClose, nil, ""))
+	c.onCaller(ctx, msg(callerThr, msgSynthesis, nil, "mid"))
+	if len(w.stopped) != 0 {
+		t.Fatal("a message that is not the caller's own close stopped the callee")
+	}
+	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
+	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
+	if len(w.stopped) != 1 {
+		t.Fatalf("stopped %v", w.stopped)
+	}
+}
+
+// A caller that closes before any callee thread began has nothing to wait for: the call is canceled at once
+// and its followers end, so a callee that is down leaves nothing running in the door.
 func TestACallerThatClosedBeforeTheCalleeBeganStopsItAtTheJoin(t *testing.T) {
 	ctx := context.Background()
 	c, w := newCall()
 	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
-	if len(w.stopped) != 0 || isDone(c) {
-		t.Fatalf("nothing of the callee is running yet: %v", w.stopped)
-	}
-	c.onCallee(ctx, calleeStart(calleeThr, callReq))
-	if len(w.stopped) != 1 || w.last().CalleeThread != calleeThr || w.last().Outcome != lineage.OutcomeCanceled {
+	if len(w.stopped) != 0 || !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled || len(w.answered) != 0 {
 		t.Fatalf("stopped %v, record %+v", w.stopped, w.last())
 	}
+	c.onCallee(ctx, calleeStart(calleeThr, callReq))
+	if len(w.saved) != 1 {
+		t.Fatal("a callee thread that began after the cancel was joined")
+	}
+}
+
+// A door that restarts after it asked the callee to stop, and before the callee closed, is not done with the
+// call: the record says a stop was requested, so the callee is asked again and the call is canceled when its
+// thread closes.
+func TestARestartedDoorFinishesAStopItHadRequested(t *testing.T) {
+	ctx := context.Background()
+	rec := lineage.Record{RequestID: callReq, Conversation: "c1", CallerCrew: "a", CallerThread: callerThr,
+		CalleeCrew: "b", CalleeThread: calleeThr, StopRequested: true}
+	w := &fakeWorld{}
+	c := newPeerCall(rec, w)
+	if isDone(c) {
+		t.Fatal("a call with a stop requested was taken for done")
+	}
+	c.resume(ctx)
+	if len(w.stopped) != 1 || w.stopped[0] != calleeThr {
+		t.Fatalf("the callee was not asked to stop again: %v", w.stopped)
+	}
 	c.onCallee(ctx, msg(calleeThr, msgThreadClose, nil, ""))
-	if !isDone(c) || len(w.answered) != 0 {
-		t.Fatal("the call did not end with the callee's close")
+	if !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled || len(w.answered) != 0 {
+		t.Fatalf("record %+v answers %+v", w.last(), w.answered)
+	}
+}
+
+// A stop requested before the callee's thread was known ends canceled on restart, with nothing to wait for.
+func TestARestartedDoorCancelsACallWhoseCalleeNeverStarted(t *testing.T) {
+	w := &fakeWorld{}
+	c := newPeerCall(lineage.Record{RequestID: callReq, CallerThread: callerThr, StopRequested: true}, w)
+	c.resume(context.Background())
+	if !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled {
+		t.Fatalf("record %+v", w.last())
 	}
 }
 
@@ -191,7 +225,7 @@ func TestACallThatEndedIsNotCanceledByALaterClose(t *testing.T) {
 	c.onCallee(ctx, msg(calleeThr, msgSynthesis, nil, callAnswer))
 	c.onCallee(ctx, msg(calleeThr, msgThreadClose, nil, ""))
 	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
-	if len(w.stopped) != 0 || w.last().Outcome != lineage.OutcomeSettled {
+	if len(w.stopped) != 0 || w.last().Outcome != lineage.OutcomeSettled || w.last().StopRequested {
 		t.Fatalf("stopped %v, record %+v", w.stopped, w.last())
 	}
 }

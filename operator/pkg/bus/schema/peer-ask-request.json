@@ -3,11 +3,11 @@
   "title": "PeerAskRequest",
   "description": "The body of POST /api/v1/peers/ask: a crew asks another crew of its Moot a question, in the conversation of one of its own open threads. The caller is the crew whose agents' ServiceAccount token carries the request; the door never reads a crew, a person or a lineage from the body.",
   "type": "object",
-  "required": ["callee", "question", "threadId"],
+  "required": ["callee", "question", "threadId", "conversationId"],
   "properties": {
     "callee": { "type": "string", "description": "The crew to ask: a crew of the same Moot, named by the pairs of spec.peers." },
     "question": { "type": "string", "description": "The question; must not be blank." },
     "threadId": { "type": "string", "description": "The caller crew's open thread that makes the call. The call belongs to that thread's conversation and ends with that thread." },
-    "conversationId": { "type": "string", "description": "The conversation the thread belongs to. Optional: the door reads it from the thread, and refuses a call that names another conversation." }
+    "conversationId": { "type": "string", "description": "The conversation the thread belongs to, from the tool call's _meta, which the agent runtime sets. Required: the door refuses a call whose thread is not in this conversation, so the thread id of another conversation cannot be used." }
   }
 }
