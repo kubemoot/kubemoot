@@ -363,7 +363,7 @@ them.
 
 ## Connection to the source books
 
-Kubemoot's crew fitness functions are **holistic** fitness functions in the taxonomy of *Building Evolutionary Architectures* (Ford, Parsons, and Kua), which *Architecture as Code* (Richards, Ford, and Johnson) carries forward - they test the combined behavior of coordinator, Toolers, Analysts, discussion gateway, NATS messaging, and LLM inference as a single system. They are also **triggered** (run on demand via CR creation) rather than continuous, though nothing prevents scheduling them via a CronJob that creates CrewFitness CRs on a cadence.
+Kubemoot's crew fitness functions are **whole-system** fitness functions in the taxonomy of *Building Evolutionary Architectures* (Ford, Parsons, and Kua), which *Architecture as Code* (Richards, Ford, and Johnson) carries forward - they test the combined behavior of coordinator, Toolers, Analysts, discussion gateway, NATS messaging, and LLM inference as a single system. They are also **triggered** (run on demand via CR creation) rather than continuous, though nothing prevents scheduling them via a CronJob that creates CrewFitness CRs on a cadence.
 
 The ADL format is intentionally human-readable and LLM-interpretable. As *Architecture as Code* notes, the pseudo-code declaration is the "source of truth about the architecture" - the fitness runner translates it into concrete HTTP assertions. The same ADL test file could be translated by an LLM into a different test framework if needed, maintaining the cross-platform portability that ADL was designed for.
 

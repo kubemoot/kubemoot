@@ -10,7 +10,7 @@ models on the accelerators you choose, governs what they say, and lets them deli
 to one answer you can measure.
 
 You declare the crew and how it decides; Kubemoot runs the discussion. A question is
-answered not by one model but by a **crew** of small, specialized agents that deliberate
+answered by a **crew** of small, specialized agents instead of one model. The agents deliberate
 over a message bus and settle by signal. The crew, its agents, their prompts, and the
 models they use are all Kubernetes resources you declare and version like any other
 workload.

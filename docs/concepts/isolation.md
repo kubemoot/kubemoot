@@ -83,8 +83,7 @@ not replaced until the class exists again.
 
 The setting applies to the pods the operator creates for Agents and for MCP servers. An MCP
 server sets its own class with `spec.runtimeClassName`, described in the
-[MCPServer reference](../../reference/mcpserver-guide/). There is no realm default for MCP
-servers, so each server that should run sandboxed names the class. The same
+[MCPServer reference](../../reference/mcpserver-guide/). MCP servers have no realm default, so each server that should run sandboxed names the class. The same
 `RuntimeClassAvailable` condition and the same hold apply to an MCPServer whose class is
 missing, with the phase `Pending`.
 

@@ -5,8 +5,8 @@ description: "What Kubemoot is, its building blocks, and how a question becomes 
 ---
 
 Kubemoot is a Kubernetes operator and runtime for **multi-agent AI consensus**. A
-question is answered not by one model but by a **crew** of small, specialized agents
-that deliberate over a message bus and settle by signal. Everything - the crew, its
+question is answered by a **crew** of small, specialized agents instead of one model.
+The agents deliberate over a message bus and settle by signal. Everything - the crew, its
 agents, their prompts, and the models they use - is a Kubernetes resource you
 declare and version like any other.
 

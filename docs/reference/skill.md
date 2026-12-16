@@ -120,7 +120,7 @@ Because skills belong to the crew and not to one specialist, a selected skill re
 ## What it does not do yet
 
 - **`ragSources` and `mcpServers` do nothing.** The fields are in the schema so a skill can carry them later. Listing a source or server there does not retrieve from it or give the agent its tools. Agents read their tools from the `MCPServer` and `RAGSource` references on the agent itself.
-- **Skills carry instructions only.** There are no bundled files and no scripts.
+- **Skills carry instructions only.** A skill bundles no files and no scripts.
 - **Selection is per crew, not per agent.** Every agent on the thread receives every selected skill.
 
 ## Related

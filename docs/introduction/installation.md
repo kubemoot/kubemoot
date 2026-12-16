@@ -593,7 +593,7 @@ your values. A chart with `kubemootConfig.create: false` now also needs `placeme
 
 ### The Moot is cluster scoped: delete the Moot CRD first
 
-The `Moot` CRD changed scope, from namespaced to cluster scoped, and Kubernetes does not allow a CRD's scope to change in place. Helm does not change it either: the CRDs in the chart's `crds/` directory are installed once and never upgraded, and `kubectl apply --server-side` (the quickstart's way) and Flux's `upgrade.crds: CreateReplace` both fail on the immutable `spec.scope`. There is no migration (a namespaced Moot named `moot` is not read), so this is a clean cut. Before upgrading an install that has the namespaced Moot:
+The `Moot` CRD changed scope, from namespaced to cluster scoped, and Kubernetes does not allow a CRD's scope to change in place. Helm does not change it either: the CRDs in the chart's `crds/` directory are installed once and never upgraded, and `kubectl apply --server-side` (the quickstart's way) and Flux's `upgrade.crds: CreateReplace` both fail on the immutable `spec.scope`. Kubemoot does not migrate (a namespaced Moot named `moot` is not read), so this is a clean cut. Before upgrading an install that has the namespaced Moot:
 
 1. Save what you want to keep: `kubectl get moots -A -o yaml`, and export each Moot's memory ([OMPI](../../reference/memory-api/)).
 2. Delete the old Moots and then the CRD: `kubectl delete moots --all -A` (each finalizer holds until its crews have gone, so delete or suspend the crews' sources first), then `kubectl delete crd moots.kubemoot.ai`. Deleting the CRD deletes every Moot.

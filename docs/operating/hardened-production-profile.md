@@ -9,7 +9,7 @@ Kubemoot installs in one of two modes, chosen once with `global.mode`:
 - **`demo`** (the default) is for the quickstart and a first look. It favors getting started: the installer holds the audited cross-person roles, a Moot accepts anonymous callers, the dashboard can be read without signing in.
 - **`production`** is the hardened profile for a security team. Every grant a person does not need to use Kubemoot ships unbound, and every listener that trusted a caller by its network position now asks who the caller is.
 
-There are no other modes. A setting the mode does not cover keeps its own default, and every setting the mode touches stays overridable on its own: **an explicit value wins over the mode**, in both directions.
+The profile has no other modes. A setting the mode does not cover keeps its own default, and every setting the mode touches stays overridable on its own: **an explicit value wins over the mode**, in both directions.
 
 ```bash
 helm upgrade --install kubemoot-operator \

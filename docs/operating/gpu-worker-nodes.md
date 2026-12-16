@@ -110,8 +110,8 @@ How you get them depends on the node operating system:
 
 ## Advertise the GPU to Kubernetes
 
-Kubernetes learns about the GPU through the NVIDIA device plugin. There are two ways to
-run it:
+Kubernetes learns about the GPU through the NVIDIA device plugin. Two ways to
+run it exist:
 
 - **The NVIDIA GPU Operator**, a Helm chart that deploys the device plugin, GPU feature
   discovery (node labels such as GPU product and memory), and a validator. It can also

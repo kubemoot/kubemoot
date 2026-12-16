@@ -105,7 +105,7 @@ The crew learns facts about *its* environment at runtime and recalls them later,
 
 Memory is kept in the namespace's [Moot store](../moot-store/), not in the crew's own NATS buckets. This is a clean cut: facts a crew kept in a `kubemoot_crew_memory_<crew>` bucket before are not migrated, and the bucket is gone. A crew starts with empty memory in the store.
 
-Every crew has memory, because every crew has a Moot and every Moot has a store. The operator gives the crew's agents the store's address and a projected ServiceAccount token (audience `kubemoot-moot-store`), runs the agents as the crew's own ServiceAccount, `<crew>-agents` (unless an Agent names its own), and lists that ServiceAccount as the crew's caller of the store. There is nothing to configure per crew or per namespace. If the store is not ready the turn is never failed for it: recall is empty and nothing is kept until it is.
+Every crew has memory, because every crew has a Moot and every Moot has a store. The operator gives the crew's agents the store's address and a projected ServiceAccount token (audience `kubemoot-moot-store`), runs the agents as the crew's own ServiceAccount, `<crew>-agents` (unless an Agent names its own), and lists that ServiceAccount as the crew's caller of the store. Nothing needs configuring per crew or per namespace. If the store is not ready the turn is never failed for it: recall is empty and nothing is kept until it is.
 
 Storage is cheap (facts are a few hundred bytes); injection into LLM context is expensive (tokens and tool-calling degradation). They are separate:
 

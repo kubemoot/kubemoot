@@ -214,9 +214,9 @@ scenarios without asking the crew again, so old and new runs compare on the same
 To stop a single `CrewFitness`, delete it. See the
 [CrewFitnessSuite reference](../../reference/crewfitnesssuite/) for every field and phase.
 
-## Holistic by design
+## Whole-system by design
 
-These are **holistic** fitness functions: each run exercises the whole crew at once -
+These are **whole-system** fitness functions: each run exercises the whole crew at once -
 coordinator, Toolers, Analysts, tool gateway, message bus, and live model inference - against
 real, measurable behavior, not a mocked unit. That is what makes "does the crew still do
 its job?" an objective, repeatable check instead of a transcript you eyeball.

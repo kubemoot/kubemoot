@@ -354,7 +354,7 @@ The mean quality in `status.judge` says how good the answers are on average. It 
 
 The XLSX carries the same figures: the Scenarios sheet has `pass_all_k_estimated`, `check_scenario` and `all_passed` columns after `fabrication_pct`, and the Overview tab lists the trial isolation, the purpose, the estimated mean pass^k, and the scenarios to check. The Overview tab reads them from the suite status, so they are absent on a suite that finished before the fields existed.
 
-Balanced scenarios keep these numbers honest. Include scenarios where the right answer is to stand aside or to say the data is unavailable beside the ones where the crew should act, so tuning toward one side shows up as a drop in the other.
+Balanced scenarios keep these numbers accurate. Include scenarios where the right answer is to stand aside or to say the data is unavailable beside the ones where the crew should act, so tuning toward one side shows up as a drop in the other.
 
 ### Independent trials
 

@@ -82,8 +82,8 @@ be **operable infrastructure**.
   state from other servers is on the [Roadmap](../roadmap/). See [Related Projects](../related-projects/).
 - **vs. hosted agent platforms** - it runs on **your** infrastructure and accelerators, stays
   portable across clusters, and keeps your data and models in your control.
-- **vs. agent harnesses such as Claude Code** - not a competitor but a table they can
-  use. A harness can ask a whole crew a question as one of its tools through the
+- **vs. agent harnesses such as Claude Code** - a table they can
+  use, and no competitor. A harness can ask a whole crew a question as one of its tools through the
   [crew liaison](../../integrations/crew-liaison/), and a crew is itself a harness made
   of harnesses; see [The Table and the Harnesses](../../concepts/the-table-and-the-harnesses/).
 

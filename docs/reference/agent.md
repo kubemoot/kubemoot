@@ -42,7 +42,7 @@ Optional. How the agent keeps its own conversation memory.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `type` | `in-memory` | The backend: `in-memory` or `postgres`. There is no Redis backend; NATS carries the shared state of a crew. |
+| `type` | `in-memory` | The backend: `in-memory` or `postgres`. Kubemoot has no Redis backend; NATS carries the shared state of a crew. |
 | `maxMessages` | `100` | Messages to retain. |
 | `maxTokens` | `4096` | Context window to use for memory. |
 | `ttlSeconds` | forever | How long to retain conversations. |
@@ -714,7 +714,7 @@ A well-sized Tooler tends to have:
 ### Heuristics for deciding to merge
 
 1. **Always-co-agreeing pair.** If two agents always end up agreeing in the same discussions with substantively identical answers, they have overlapping cohesion - merge them or differentiate their roles.
-2. **Sequential dependency.** If question type Z always requires Agent A to answer first and Agent B to follow up, consider a single agent that owns both steps (or a coordinator-level orchestration if it's really common).
+2. **Sequential dependency.** If question type Z always requires Agent A to answer first and Agent B to follow up, consider a single agent that owns both steps (or a coordinator-level orchestration if it is common).
 3. **Underused capability.** If a tool sits in its own agent but is invoked < 5% of discussions, it's adding triage overhead without earning it - fold it into a related agent.
 
 ### Real-world example: nvidia-gpu

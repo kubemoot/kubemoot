@@ -593,7 +593,7 @@ spec:
   qualityPolicyRef: quality-policy
 ```
 
-**Warning:** Auto-syncing the official MCP registry can deploy community servers that crash. Keep MCPCatalog disabled until quality filtering is robust enough to prevent broken deployments.
+**Warning:** Auto-syncing the official MCP registry can deploy community servers that crash. Keep MCPCatalog disabled until quality filtering is dependable enough to prevent broken deployments.
 
 ### MCPQualityPolicy
 

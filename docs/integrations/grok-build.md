@@ -179,7 +179,7 @@ What the documentation lists as separate switches, each in `~/.grok/config.toml`
 | `[cli] auto_update` | the update check on launch | `auto_update = false`, or `--no-auto-update` |
 
 Grok Build can also stream usage data to a collector you run (external OpenTelemetry). The
-documentation says it is off by default and needs a master switch plus an exporter, so leave
+documentation says it is off by default and needs a main switch plus an exporter, so leave
 `GROK_EXTERNAL_OTEL` unset.
 
 The example above already holds all of them.

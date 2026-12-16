@@ -679,7 +679,7 @@ exceeds it. With `none` nothing is added. A volume the MCPServer already mounts 
 
 **Why SQLite is the recommended engine.**
 
-- It runs inside the workspace-access process. There is no extra image, no extra process
+- It runs inside the workspace-access process. It needs no extra image, no extra process
   to start and no program to install, and it needs a few MB of memory.
 - Its database is a new in-memory one for each query and holds nothing afterward; see
   [What persists](#what-persists).
