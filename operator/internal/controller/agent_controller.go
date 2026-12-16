@@ -1288,6 +1288,7 @@ func (r *AgentReconciler) agentDiscussRoleEnvVars(ctx context.Context, agent *ku
 		env = append(env, r.coordinatorResumeEnvVars()...)
 		env = append(env, r.coordinatorLeaseEnvVars()...)
 		env = append(env, r.coordinatorReviewEnvVars(ctx, agent)...)
+		env = append(env, r.coordinatorRecruitEnvVars(ctx, agent)...)
 		env = append(env, r.coordinatorRatifyEnvVars(ctx, agent)...)
 		env = append(env, r.coordinatorRecheckEnvVars(ctx, agent)...)
 		// If the crew declares any analyst-role agent, the coordinator must run
