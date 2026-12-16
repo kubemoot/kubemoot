@@ -141,6 +141,10 @@ func (h *Handler) followPeerCall(
 		}
 		stops = append(stops, stop)
 	}
+	if err := h.watchCallee(run, call); err != nil {
+		cleanup()
+		return nil, err
+	}
 	go func() {
 		select {
 		case <-call.Done():
@@ -149,6 +153,38 @@ func (h *Handler) followPeerCall(
 		cleanup()
 	}()
 	return cleanup, nil
+}
+
+// watchCallee ends the call as unavailable when its callee crew stops being served or ready before it began
+// a thread, so a caller held for the answer is released by the state of the crew and not by a time. It reads
+// the crew once the watch begins and again at each change, and stops with the call. A directory that cannot
+// say when a crew changes (one that is not a CrewWatcher) leaves the call to the callee's own messages.
+func (h *Handler) watchCallee(run context.Context, call *peerCall) error {
+	watcher, ok := h.crews.(CrewWatcher)
+	if !ok {
+		return nil
+	}
+	changes, err := watcher.Changes(run)
+	if err != nil {
+		return err
+	}
+	go func() {
+		for {
+			select {
+			case <-call.Done():
+				return
+			case _, open := <-changes:
+				if !open {
+					return
+				}
+			}
+			if refusal := h.calleeAvailable(run, call.rec.CalleeCrew); refusal != nil &&
+				refusal.outcome == bus.PeerAskResponseOutcomeUnavailable {
+				call.onCalleeUnavailable(run, refusal.reason)
+			}
+		}
+	}()
+	return nil
 }
 
 // peerFollower is one consumer of a crew's discussion stream that feeds a call.

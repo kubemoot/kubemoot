@@ -238,3 +238,31 @@ func TestACallTakenUpAgainThatHadEndedFollowsNothing(t *testing.T) {
 		t.Fatal("an ended call was written again")
 	}
 }
+
+// A callee that is unavailable ends a call that has no thread, with the reason as the caller's answer.
+func TestACalleeThatIsUnavailableEndsACallWithNoThread(t *testing.T) {
+	ctx := context.Background()
+	c, w := newCall()
+	c.onCalleeUnavailable(ctx, "the crew is not ready")
+	if !isDone(c) || w.last().Outcome != lineage.OutcomeUnavailable ||
+		len(w.answered) != 1 || w.answered[0].outcome != lineage.OutcomeUnavailable {
+		t.Fatalf("answers %+v, record %+v", w.answered, w.last())
+	}
+}
+
+// A callee whose thread began, a call that ended, and a call whose caller closed are not ended unavailable.
+func TestACalleeUnavailableDoesNotEndACallThatAlreadyHasAThreadOrAnEnd(t *testing.T) {
+	ctx := context.Background()
+	began, w := newCall()
+	began.onCallee(ctx, calleeStart(calleeThr, callReq))
+	began.onCalleeUnavailable(ctx, "gone")
+	if isDone(began) || len(w.answered) != 0 {
+		t.Fatalf("a call with a callee thread was ended: %+v", w.answered)
+	}
+	closed, w2 := newCall()
+	closed.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
+	closed.onCalleeUnavailable(ctx, "gone")
+	if w2.last().Outcome != lineage.OutcomeCanceled || len(w2.answered) != 0 {
+		t.Fatalf("a canceled call answered: %+v", w2.answered)
+	}
+}

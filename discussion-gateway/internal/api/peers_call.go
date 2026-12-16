@@ -149,6 +149,23 @@ func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 	}
 }
 
+// onCalleeUnavailable ends a call whose callee has not begun a thread: the crew stopped being served or ready, so
+// no thread will come, and the caller's thread, which is held while the call has no outcome, reads why. A call
+// whose callee began, or whose caller closed, is not this call's to end.
+func (c *peerCall) onCalleeUnavailable(ctx context.Context, reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.finished || c.rec.CalleeThread != "" || c.callerClosed {
+		return
+	}
+	c.rec.Outcome = lineage.OutcomeUnavailable
+	c.saveLocked(ctx)
+	if err := c.fx.answerCaller(ctx, c.rec, lineage.OutcomeUnavailable, reason); err != nil {
+		handlerLog.Error(err, "Could not put a peer answer into the caller's thread", "callee", c.rec.CalleeCrew)
+	}
+	c.finishIf(true)
+}
+
 // settle is the callee's thread closing: the call ends with the answer it has, or without one.
 func (c *peerCall) settle(ctx context.Context) {
 	if c.callerClosed {
