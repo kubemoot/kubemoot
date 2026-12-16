@@ -239,6 +239,21 @@ public interface AgentProperties {
         Optional<String> reviewWhen();
 
         /**
+         * When the coordinator may ask for help: {@code never} or {@code gap}. Set on the coordinator
+         * (KUBEMOOT_DISCUSS_RECRUIT_WHEN) from the crew's consensus archetype; absent or unknown means never.
+         */
+        Optional<String> recruitWhen();
+
+        /** What a request asks for: {@code agent} (a seat) or {@code crew} (an independent sub-crew). KUBEMOOT_DISCUSS_RECRUIT_SCOPE. */
+        Optional<String> recruitScope();
+
+        /** The archetype signal that carries a request. KUBEMOOT_DISCUSS_RECRUIT_SIGNAL. */
+        Optional<String> recruitSignal();
+
+        /** Requests honored per discussion; the operator counts them again. KUBEMOOT_DISCUSS_RECRUIT_MAX_PER_DISCUSSION. */
+        Optional<Integer> recruitMaxPerDiscussion();
+
+        /**
          * Whether the contributors ratify the coordinator's draft before it is released
          * ({@code true} or {@code false}). Set on the coordinator
          * (KUBEMOOT_DISCUSS_RATIFY_ENABLED) from the crew's consensus archetype; absent means false (ratification is opt-in).

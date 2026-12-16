@@ -55,6 +55,7 @@ import (
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
 	"github.com/kubemoot/kubemoot/operator/internal/notifications"
+	"github.com/kubemoot/kubemoot/operator/internal/recruitintake"
 	"github.com/kubemoot/kubemoot/operator/internal/retention"
 	"github.com/kubemoot/kubemoot/operator/internal/retrievalcheck"
 	kubemootscheduler "github.com/kubemoot/kubemoot/operator/internal/scheduler"
@@ -672,8 +673,13 @@ func runOperator() {
 				MaxThreadAge: f.maxThreadAge},
 			Activity: crewCaughtUp,
 		}).SetupWithManager},
+		{"RecruitIntake", (&recruitintake.Reconciler{
+			Client: mgr.GetClient(),
+			Intake: &recruitintake.Intake{Client: mgr.GetClient(), Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) }},
+		}).SetupWithManager},
 		{"Recruitment", (&controller.RecruitmentReconciler{
 			Client: mgr.GetClient(), Ledger: mootStore[controller.CrewLedger](),
+			StatusPublisherIn: controller.StatusPublishers(natsPool),
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),

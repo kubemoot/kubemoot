@@ -96,6 +96,9 @@ func (i Identity) CoordinatorStream() string { return bus.CoordinatorStream(i.Cr
 // RequestStream is the crew's work queue of requests from its door.
 func (i Identity) RequestStream() string { return bus.RequestStream(i.Crew) }
 
+// RecruitStream is the crew's queue of recruit requests: the coordinator publishes, the operator takes.
+func (i Identity) RecruitStream() string { return bus.RecruitStream(i.Crew) }
+
 // StateBucket is the KV bucket of the crew's agent heartbeats.
 func (i Identity) StateBucket() string { return bus.CrewAsset(bus.AgentStateBase, i.Crew) }
 
@@ -162,6 +165,11 @@ func (i Identity) SidecarDeliverSubject() string { return i.InboxPrefix(Componen
 // AgentConsumerName is the durable consumer the agent-runtime binds.
 func (i Identity) AgentConsumerName() string {
 	return strings.Join([]string{"agent", i.Namespace, i.Crew, i.Agent}, "-")
+}
+
+// RecruitConsumer is the operator's durable consumer of the crew's recruit queue: recruit-<ns>-<crew>.
+func (i Identity) RecruitConsumer() string {
+	return strings.Join([]string{"recruit", i.Namespace, i.Crew}, "-")
 }
 
 // RequestConsumer is the durable pull consumer of the crew's request queue: request-<ns>-<crew>.
