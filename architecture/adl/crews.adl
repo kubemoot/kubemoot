@@ -197,3 +197,28 @@ NEVER [peer-answer-is-a-message] a peer call ends without a message in the calle
 NEVER [peer-answer-is-a-message/refusal-swallowed] the door refuses or fails a peer call, or the call is canceled or settles, without publishing a peer_answer into the caller's thread through answerCaller
 NEVER [peer-answer-is-a-message/answer-is-a-signal] the agent runtime does not return early for a peer_answer when it applies a message to a thread, so the answer of another crew could count as agreement or a concern
 WHEN the tree holds no peers.go of the discussion gateway THEN [peer-answer-is-a-message/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT crew-recruitment
+DESCRIPTION A crew asks for help on its bus and the operator decides: help is a Recruitment the operator alone makes, moves by state, and ties to the thread it serves
+PATHS operator/internal/controller/recruitment_controller.go operator/internal/controller/recruitment_make.go operator/internal/controller/recruitment_life.go operator/internal/controller/moot_recruit_admission.go operator/internal/recruitintake operator/chart/kubemoot-operator/templates/recruitment-policy.yaml operator/pkg/bus/zz_generated.bus.go agent-runtime/src/main/java/ai/kubemoot/agent/nats/RecruitRequest.java
+
+NEVER [recruitment-by-the-operator-only] a person or a service other than the operator creates or changes a Recruitment or an Agent a Recruitment seated, because the chart's ValidatingAdmissionPolicy admits them only from the operator's ServiceAccount and refuses when it cannot decide
+NEVER [recruitment-by-the-operator-only/policy-fails-open] the ValidatingAdmissionPolicy of the recruitment policy template does not set failurePolicy to Fail
+NEVER [recruitment-by-the-operator-only/policy-admits-others] the validation of that policy does not require request.userInfo.username to equal the operator's ServiceAccount user, the system:serviceaccount name built from the release namespace and the chart's serviceAccountName
+NEVER [recruitment-by-the-operator-only/binding-does-not-deny] the ValidatingAdmissionPolicyBinding of that template does not set validationActions to Deny, or names another policy than the one the file defines
+
+NEVER [recruitment-state-not-timers] the recruitment code decides when a request moves by the clock: it moves on a state it observes (a watch event, a status change, a thread settling), and a timeout is only a safety net
+NEVER [recruitment-state-not-timers/requeues-after-a-delay] a file of the Recruitment controller or the recruit intake asks for a later reconcile with RequeueAfter or a helper that does
+NEVER [recruitment-state-not-timers/waits-on-a-clock] a file of the Recruitment controller or the recruit intake sleeps, starts a timer or a ticker, or waits on time.After
+ASSERT [recruitment-state-not-timers/tests-may-wait] a test of the recruitment code that sleeps or waits on a clock is allowed, because a test is not production code and the function reads none
+WHEN the tree holds no file of the Recruitment controller THEN [recruitment-state-not-timers/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [recruit-request-carries-no-person] a request for help carries the person, the question or the brief: it carries ids, one sentence of purpose and the digest of the requester
+NEVER [recruit-request-carries-no-person/names-a-person-field] the RecruitRequest type of the generated bus contract has a field named for a person, a user, a principal, an email, a token, a question, a brief, a prompt or content
+NEVER [recruit-request-carries-no-person/runtime-sends-more] RecruitRequest of the agent runtime puts a key on the wire that the RecruitRequest type of the generated bus contract does not have
+WHEN the tree holds no RecruitRequest type in the generated bus contract THEN [recruit-request-carries-no-person/nothing-read] the rule fails with this case, because nothing was checked
+
+NEVER [recruit-tools-within-crew] a recruit holds a tool or tool server its crew does not hold, because both kinds of request are admitted only after the tool check
+NEVER [recruit-tools-within-crew/seat-skips-the-tool-check] the list seatChecks of the recruit admission does not include checkToolsWithinCrew
+NEVER [recruit-tools-within-crew/subcrew-skips-the-tool-check] the list subcrewChecks of the recruit admission does not include checkToolsWithinParent
+WHEN the tree holds no recruit admission file THEN [recruit-tools-within-crew/nothing-read] the rule fails with this case, because nothing was checked

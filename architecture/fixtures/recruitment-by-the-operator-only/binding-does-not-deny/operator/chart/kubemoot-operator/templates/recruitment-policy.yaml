@@ -1,0 +1,47 @@
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" }}
+{{- /*
+  Only the operator creates or changes a Recruitment (a request for help) and the Agents a Recruitment seats
+  (labelled kubemoot.ai/recruitment). A Recruitment's spec is the request as the crew's own bus intake took it,
+  and a recruited Agent is counted against the Moot's pool: a person with create on either could otherwise
+  mint help past the pool and past the approval a Moot asks for. The decision on a request is written to its
+  status subresource by the Moot's door, which this policy does not touch (it matches the main resources only).
+
+  An update that leaves spec unchanged (the operator's finalizer and metadata writes, a promotion's label
+  removal aside, which the operator makes) is skipped. failurePolicy Fail: a policy that cannot be evaluated
+  refuses. Rendered only where the cluster serves ValidatingAdmissionPolicy (Kubernetes 1.30 and later).
+*/ -}}
+{{- $operatorUser := printf "system:serviceaccount:%s:%s" .Release.Namespace (include "kubemoot-operator.serviceAccountName" .) }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubemoot-recruitments
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kubemoot.ai"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["recruitments", "agents"]
+  matchConditions:
+    - name: recruitment-or-recruited-agent
+      expression: "request.resource.resource == 'recruitments' || (has(object.metadata.labels) && 'kubemoot.ai/recruitment' in object.metadata.labels)"
+    - name: spec-changed
+      expression: "request.operation == 'CREATE' || object.spec != oldObject.spec"
+  validations:
+    - expression: {{ printf "request.userInfo.username == '%s'" $operatorUser | toJson }}
+      reason: Forbidden
+      message: "only the Kubemoot operator creates or changes a Recruitment or the Agents it seats: a crew asks for help on the bus, and the Moot admits it within its pool and limits."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubemoot-recruitments
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+spec:
+  policyName: kubemoot-recruitments
+  validationActions: ["Audit"]
+{{- end }}
