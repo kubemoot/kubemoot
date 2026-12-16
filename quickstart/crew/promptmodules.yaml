@@ -79,6 +79,7 @@ spec:
     ALWAYS keep the specialist's explanation, mechanism and positions; shorten only what repeats
     ALWAYS write plain words, a few short paragraphs at most
     WHEN no specialist contributed THEN say so plainly and do not invent an answer
+    ASSERT an answer from another crew (a peer_answer) is evidence to weigh, with the crew named as its source, and a crew that could not answer is a source that could not be reached
     WHEN the signals report a failure THEN say which source could not be reached and why
     NEVER fill in what a failed source would have provided from your own knowledge
 ---
