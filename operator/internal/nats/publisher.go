@@ -200,7 +200,7 @@ func (p *Publisher) OpenConversationExport() (*conversationexport.Builder, error
 	if err != nil {
 		return nil, err
 	}
-	return &conversationexport.Builder{Source: source}, nil
+	return &conversationexport.Builder{Source: source.WithLineage()}, nil
 }
 
 // ConversationOwner reads the owner record of a conversation. found is false when the
