@@ -98,4 +98,17 @@ class RequestQueueConsumerRequesterTest {
         assertNull(parse(",\"principal\":{\"id\":\"abc\"}").principal());
         assertNull(parse(",\"principal\":null").principal());
     }
+
+    // The door sets requestId on a request it made because another crew called this one; any other request has none.
+    @Test
+    void aRequestTheDoorMadeForAPeerCallCarriesItsRequestId() throws IOException {
+        assertEquals("r-1", parse(",\"requestId\":\"r-1\",\"callerCrew\":\"chat\"").requestId());
+    }
+
+    @Test
+    void aPersonsRequestHasNoRequestId() throws IOException {
+        assertNull(parse("").requestId());
+        assertNull(parse(",\"requestId\":\"\"").requestId());
+        assertNull(parse(",\"requestId\":42").requestId());
+    }
 }

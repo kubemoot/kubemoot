@@ -13,12 +13,24 @@ import java.util.Map;
  * <p>No token is held here or anywhere in this runtime: the principal id is a handle, and a
  * credential reaches a tool only through the gateway that looks it up for that handle.
  */
-public record Caller(String conversationId, Principal principal) {
+public record Caller(String conversationId, Principal principal, String threadId) {
+
+    /** A caller whose turn is not tied to a thread the runtime knows. */
+    public Caller(String conversationId, Principal principal) {
+        this(conversationId, principal, null);
+    }
 
     /** The {@code _meta} key that names the conversation. */
     public static final String META_CONVERSATION_ID = "conversationId";
     /** The {@code _meta} key that names the asking principal, set only for a principal that has an id. */
     public static final String META_PRINCIPAL_ID = "principalId";
+
+    /**
+     * The {@code _meta} key that names the thread of the running turn. It lets a tool that reaches another
+     * crew through the Moot's door say which of this crew's threads is calling; the door checks that the
+     * thread is this crew's and open, so the key grants nothing by itself.
+     */
+    public static final String META_THREAD_ID = "threadId";
 
     /** True when there is nothing to send: no conversation and no principal id. */
     public boolean isEmpty() {
@@ -36,6 +48,9 @@ public record Caller(String conversationId, Principal principal) {
         }
         if (principal != null && !blank(principal.id())) {
             meta.put(META_PRINCIPAL_ID, principal.id());
+        }
+        if (!blank(threadId)) {
+            meta.put(META_THREAD_ID, threadId);
         }
         return meta;
     }

@@ -700,6 +700,23 @@ class DiscussionOrchestratorReasoningSelectTest {
         assertFalse(md.containsKey("principal"));
     }
 
+    // A call between crews: the thread_start names the door's request so the door joins the thread to its record.
+    @Test
+    void threadStartMetadata_carriesTheRequestId_whenTheDoorMadeTheRequestForAPeerCall() {
+        var md = orchestrator.buildThreadStartMetadata("q", "general", "conv-1", List.of(), "coach", "thread-s",
+                new DiscussionOrchestrator.Asker(null, null, "req-1"));
+
+        assertEquals("req-1", md.get("requestId"));
+    }
+
+    @Test
+    void threadStartMetadata_omitsTheRequestId_forAPersonsQuestionAndABlankOne() {
+        assertFalse(orchestrator.buildThreadStartMetadata("q", "general", "conv-1", List.of(), "coach", "thread-t",
+                DiscussionOrchestrator.Asker.NONE).containsKey("requestId"));
+        assertFalse(orchestrator.buildThreadStartMetadata("q", "general", "conv-1", List.of(), "coach", "thread-u",
+                new DiscussionOrchestrator.Asker(null, null, " ")).containsKey("requestId"));
+    }
+
     @Test
     void threadStartMetadata_neverCarriesAToken() {
         var principal = new ai.kubemoot.agent.requester.Principal("subscriber", "oreilly", "abc123", null);
