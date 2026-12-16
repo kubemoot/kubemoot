@@ -23,6 +23,7 @@ const (
 	DiscussStreamBase     = "KUBEMOOT_DISCUSS"
 	CoordinatorStreamBase = "KUBEMOOT_COORDINATOR"
 	RequestStreamBase     = "KUBEMOOT_REQUEST"
+	RecruitStreamBase     = "KUBEMOOT_RECRUIT"
 
 	// ChatStream is the one stream of a namespace account that is not per crew: chat subjects
 	// (kubemoot.chat.<namespace>.<agent>) are addressed by agent, and no agent holds a consumer on it.
@@ -57,6 +58,9 @@ func CoordinatorStream(crew string) string { return CrewAsset(CoordinatorStreamB
 
 // RequestStream is the crew's work queue of requests from its door.
 func RequestStream(crew string) string { return CrewAsset(RequestStreamBase, crew) }
+
+// RecruitStream is the crew's queue of requests for help from its coordinator, taken by the operator.
+func RecruitStream(crew string) string { return CrewAsset(RecruitStreamBase, crew) }
 
 // The Moot store's assets inside its Moot's namespace account. The operator creates every one and the store only binds
 // them (the store's user may create nothing). Names are "<prefix>_<kind>[_<crew>]".

@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RecruitRequest",
+  "description": "A crew's coordinator asks for help in a discussion: a seat for recruits at its table (scope agent) or an independent sub-crew (scope crew). The operator takes it from the crew's recruit stream and records it as a Recruitment. It holds ids, one purpose sentence and a digest: never the question, the brief or the person.",
+  "type": "object",
+  "required": ["requestId", "threadId", "scope", "purpose", "requesterHash"],
+  "properties": {
+    "requestId": { "type": "string", "description": "The id of this request, unique within the crew. The names of what the request makes come from it, so a request sent twice makes nothing twice." },
+    "threadId": { "type": "string", "description": "The discussion thread the request serves. The request lives exactly as long as the thread." },
+    "conversationId": { "type": "string", "description": "The conversation the thread belongs to. A recruit belongs to the conversation, not to one discussion." },
+    "scope": { "type": "string", "enum": ["agent", "crew"], "description": "agent: seat recruits at the crew's table. crew: brief an independent sub-crew." },
+    "templates": {
+      "type": "array",
+      "maxItems": 4,
+      "items": { "type": "string" },
+      "description": "For scope agent, the template Agents to copy, by name."
+    },
+    "definition": { "type": "string", "description": "For scope crew, the crew definition to form the sub-crew from, by name." },
+    "purpose": { "type": "string", "maxLength": 512, "description": "One sentence on what the help is for. Not the question and not the brief." },
+    "requesterHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 digest, in hexadecimal, of the person whose question caused the request." },
+    "memory": { "type": "string", "enum": ["moot", "crew-only"], "description": "For scope crew, whether the sub-crew reads Moot-scope memory (moot, the default) or its own crew-scope memory only." }
+  }
+}
