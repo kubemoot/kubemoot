@@ -30,6 +30,12 @@ The Moot owns each crew in its namespace, so deleting the Moot removes its crews
 
 Only the operator forms an ephemeral crew, and only within its Moot's pool and limits (`spec.crews`): a chart `ValidatingAdmissionPolicy` refuses a person who writes one, and the operator's admission (`AdmitFormation`) refuses a formation when formation is off, the definition has no fitness baseline, the template is not in the pool, a limit is reached or the namespace's quota has no room. A limit never retires or stops a crew that already runs. See [Moot](../reference/moot/#pool-limits-and-the-budget).
 
+## Asking for help
+
+A crew that cannot settle a question can ask for help: its coordinator publishes a request on its own recruit stream, and the operator records it as a [Recruitment](../../reference/recruitment/). A request carries ids, one sentence of purpose and a digest of the person who asked, never the question, the brief or the person. Help comes in two forms: a **seat**, where copies of template Agents sit at the crew's table for the conversation, and an **independent sub-crew**, formed from a standing crew definition that has a fitness baseline, which the coordinator asks through the door like any other crew.
+
+The same admission that gates a formation gates a request, and approval comes last: a Moot whose approval is `asker` or `admin` holds the request in `NeedsApproval` until the person decides at the door (`GET /api/v1/recruitments`, `POST /api/v1/recruitments/{id}/decision`). A recruit's life has four states and no clock: active, asleep (the Agent's workload at zero replicas, woken by the next turn of its conversation), retired (the conversation ended) or promoted (a person made it permanent). A request ends with its thread: when the thread settles, what the request made is removed. A refusal or failure reaches the coordinator as a message, and the crew answers best effort without the help.
+
 ## Idle is a state
 
 An ephemeral crew is idle when it has no open discussion thread and its last turn settled, and has stayed that way for its idle window. The window is `spec.lifecycle.idleWindow`; a crew that sets none takes the operator's default of 15 minutes (the chart value `ephemeralCrews.idleWindow`, the operator flag `--ephemeral-idle-window`).

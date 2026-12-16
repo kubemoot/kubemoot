@@ -26,7 +26,7 @@ Inside its namespace's account every crew has streams and buckets of its own, na
 
 | Kind | Name |
 |------|------|
-| Streams | `KUBEMOOT_DISCUSS_<crew>`, `KUBEMOOT_COORDINATOR_<crew>`, `KUBEMOOT_REQUEST_<crew>` |
+| Streams | `KUBEMOOT_DISCUSS_<crew>`, `KUBEMOOT_COORDINATOR_<crew>`, `KUBEMOOT_REQUEST_<crew>`, `KUBEMOOT_RECRUIT_<crew>` |
 | KV buckets | `kubemoot_agent_state_<crew>` (the heartbeats), `kubemoot_conversations_<crew>`, `kubemoot_coordinator_leases_<crew>`, `kubemoot_latency_<crew>`, `kubemoot_crew_resumes_<crew>`, `kubemoot_scheduled_<crew>` |
 | Object stores | `kubemoot_workspace_<crew>`, `kubemoot_fitness_artifacts_<crew>` |
 
@@ -35,6 +35,8 @@ The namespace's chat stream `KUBEMOOT_CHAT` is the one asset that is not a crew'
 A permission can name a stream or bucket in the JetStream API subject, but it cannot narrow what a request carries in its body. A list of a shared bucket asks for every key, and no permission can cut that down. So a bucket is never shared between crews: a crew name is a DNS label with no underscore, so `<kind>_<crew>` cannot be another crew's name, and `alpha` never covers `alpha-b`.
 
 A crew's memory is not among them: it lives in the [Moot store](../../reference/moot-store/), which the agent calls over its own authenticated API. Releases before 0.98 kept it in a `kubemoot_crew_memory_<crew>` bucket; that bucket and its grants are gone (a clean cut, not migrated).
+
+The recruit stream holds a crew's requests for help until the operator takes them (a work queue of at most 64 messages, 1 MiB). Only the crew's coordinator may publish to `kubemoot.recruit.<namespace>.<crew>.q`, and only the operator reads it, through the durable consumer `recruit-<namespace>-<crew>`.
 
 **The operator creates every stream, bucket, object store and durable consumer. No agent-side user can create one.** A component that finds its asset missing waits and retries.
 
