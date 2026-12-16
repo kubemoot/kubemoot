@@ -63,7 +63,7 @@ func TestBaselineIsOfTheCurrentRevision(t *testing.T) {
 	}
 	for _, tt := range tests {
 		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tt.objs...).Build()
-		got, err := hasFitnessBaseline(context.Background(), c, poolNS, poolDefinition, now)
+		got, err := fitnessBaseline(context.Background(), c, poolNS, poolDefinition, now)
 		if err != nil || got != tt.want {
 			t.Errorf("%s: %v %v, want %v", tt.name, got, err, tt.want)
 		}
