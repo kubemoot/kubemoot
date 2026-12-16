@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -36,6 +38,13 @@ type Crew struct {
 type CrewDirectory interface {
 	Get(ctx context.Context, name string) (Crew, error)
 	List(ctx context.Context) ([]Crew, error)
+}
+
+// CrewWatcher is a CrewDirectory that says when a crew of the namespace changed, so a call waiting on a crew
+// reads its state again at that moment and not after a time. Changes sends once when it begins, so a change
+// between a read and the watch is not missed, and again on each change, until ctx ends.
+type CrewWatcher interface {
+	Changes(ctx context.Context) (<-chan struct{}, error)
 }
 
 var crewsGVR = schema.GroupVersionResource{Group: "kubemoot.ai", Version: "v1alpha1", Resource: "crews"}
@@ -121,4 +130,59 @@ func crewOf(obj *unstructured.Unstructured) (Crew, error) {
 // restrictToError names the crew whose restrictTo could not be read.
 func restrictToError(crew string, err error) error {
 	return fmt.Errorf("crew %s: restrictTo: %w", crew, err)
+}
+
+// Changes implements CrewWatcher over a watch of the namespace's Crews. A watch the API server ends is made
+// again, and each new watch sends once, so the state is read again after any gap.
+func (k *KubeCrews) Changes(ctx context.Context) (<-chan struct{}, error) {
+	first, err := k.client.Resource(crewsGVR).Namespace(k.namespace).Watch(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := make(chan struct{}, 1)
+	go k.relay(ctx, first, out)
+	return out, nil
+}
+
+// relay passes the watch's events on as one wake-up each, and replaces a watch that ended.
+func (k *KubeCrews) relay(ctx context.Context, w watch.Interface, out chan<- struct{}) {
+	defer close(out)
+	for {
+		wake(out)
+		for range w.ResultChan() {
+			wake(out)
+		}
+		w.Stop()
+		var ok bool
+		if w, ok = k.rewatch(ctx); !ok {
+			return
+		}
+	}
+}
+
+// rewatch watches again, trying until it can or ctx ends. The wait between tries is a safety net for an API
+// server that cannot be reached, and decides nothing else.
+func (k *KubeCrews) rewatch(ctx context.Context) (watch.Interface, bool) {
+	for ctx.Err() == nil {
+		w, err := k.client.Resource(crewsGVR).Namespace(k.namespace).Watch(ctx, metav1.ListOptions{})
+		if err == nil {
+			return w, true
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(watchRetry):
+		}
+	}
+	return nil, false
+}
+
+// watchRetry is how long a failed re-watch waits before it tries again.
+const watchRetry = time.Second
+
+// wake queues one wake-up; one already queued says the same thing.
+func wake(out chan<- struct{}) {
+	select {
+	case out <- struct{}{}:
+	default:
+	}
 }

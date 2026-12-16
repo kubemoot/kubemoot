@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -71,5 +73,33 @@ func TestARestrictionTheDoorCannotReadIsAnErrorNotAnOpenCrew(t *testing.T) {
 		if c, err := crewOf(obj); err == nil {
 			t.Errorf("%s: served as %+v", name, c)
 		}
+	}
+}
+
+// The directory says when a crew changes: once when the watch begins, and again for each change.
+func TestTheDirectorySaysWhenACrewChanges(t *testing.T) {
+	dyn := fake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{crewsGVR: "CrewList"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes, err := NewKubeCrews(dyn, "ns").Changes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitChange(t, changes)
+	if _, err := dyn.Resource(crewsGVR).Namespace("ns").Create(ctx, crewObject("a", map[string]interface{}{}, nil), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitChange(t, changes)
+}
+
+func waitChange(t *testing.T, changes <-chan struct{}) {
+	t.Helper()
+	select {
+	case _, ok := <-changes:
+		if !ok {
+			t.Fatal("the watch ended")
+		}
+	case <-time.After(10 * time.Second): // a safety net for a failing test
+		t.Fatal("no change was reported")
 	}
 }

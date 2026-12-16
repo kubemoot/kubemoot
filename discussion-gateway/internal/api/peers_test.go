@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -51,6 +52,11 @@ type peerSetup struct {
 
 func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
 	t.Helper()
+	return newPeerSetupWith(t, policy, fakeCrews{standardCrews()})
+}
+
+func newPeerSetupWith(t *testing.T, policy peerpolicy.Policy, crews CrewDirectory) peerSetup {
+	t.Helper()
 	nc, js := jetStreamServer(t)
 	createConversationsBucket(t, js)
 	kv, err := js.KeyValue(context.Background(), ownersBucket)
@@ -62,7 +68,7 @@ func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
 	auth := identity.NewAuthenticator(identity.Hasher{Key: []byte("install-key")}, false, tokenVerifier{})
 	authz := refuses{inner: identity.OIDCAuthorizer{Crew: identity.CrewRef{Namespace: "ns", Name: identity.AnyCrew}}}
 	mux := http.NewServeMux()
-	h := NewHandler(nc, "ns").WithAccess(auth, authz).WithCrews(fakeCrews{standardCrews()}, identity.Restrictor{}).
+	h := NewHandler(nc, "ns").WithAccess(auth, authz).WithCrews(crews, identity.Restrictor{}).
 		WithPeers(PeerSettings{PolicyFile: file, Verifier: crewVerifier{}})
 	h.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
@@ -454,5 +460,82 @@ func TestAnIncognitoConversationIsIncognitoOnTheCallee(t *testing.T) {
 	}
 	if queued := m.requestsOfB(t); len(queued) != 1 || !queued[0].Incognito {
 		t.Fatalf("the callee's request: %+v", queued)
+	}
+}
+
+// liveCrews is a namespace's crews that change while a test runs, and say so as a CrewWatcher does.
+type liveCrews struct {
+	mu      sync.Mutex
+	crews   map[string]Crew
+	changed chan struct{}
+}
+
+func newLiveCrews() *liveCrews {
+	return &liveCrews{crews: standardCrews(), changed: make(chan struct{}, 1)}
+}
+
+func (l *liveCrews) Get(ctx context.Context, name string) (Crew, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return fakeCrews{l.crews}.Get(ctx, name)
+}
+
+func (l *liveCrews) List(ctx context.Context) ([]Crew, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return fakeCrews{l.crews}.List(ctx)
+}
+
+func (l *liveCrews) Changes(context.Context) (<-chan struct{}, error) {
+	l.changed <- struct{}{} // a watch says so once when it begins
+	return l.changed, nil
+}
+
+// set changes a crew and wakes the watchers.
+func (l *liveCrews) set(c Crew) {
+	l.mu.Lock()
+	l.crews[c.Name] = c
+	l.mu.Unlock()
+	select {
+	case l.changed <- struct{}{}:
+	default:
+	}
+}
+
+// A call whose callee crew stops being ready before it began a thread is ended unavailable, and the caller's
+// thread, which is held while the call has no outcome, reads why. Nothing waits for a time to pass.
+func TestACalleeThatStopsBeingReadyEndsTheCallUnavailable(t *testing.T) {
+	crews := newLiveCrews()
+	m := newPeerSetupWith(t, policyAB(), crews)
+	m.openCallerThread(t)
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("the call: %d", code)
+	}
+	down := crews.crews[crewB]
+	down.Ready = false
+	crews.set(down)
+
+	waitFor(t, func() bool {
+		r := recordsOf(t, m)
+		return len(r) == 1 && r[0].Outcome == lineage.OutcomeUnavailable
+	})
+	waitFor(t, func() bool { return strings.Contains(peerAnswerOf(t, m, crewA, callerTid), reasonNotReady) })
+}
+
+// A crew that stays ready leaves the call alone, whatever else about the crews changes.
+func TestAChangeToAnotherCrewLeavesTheCallAlone(t *testing.T) {
+	crews := newLiveCrews()
+	m := newPeerSetupWith(t, policyAB(), crews)
+	m.openCallerThread(t)
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("the call: %d", code)
+	}
+	other := crews.crews[crewA]
+	other.Ready = false
+	crews.set(other)
+	crews.set(crews.crews[crewB])
+	time.Sleep(200 * time.Millisecond)
+	if r := recordsOf(t, m); len(r) != 1 || r[0].Outcome != "" {
+		t.Fatalf("%+v", r)
 	}
 }

@@ -122,6 +122,9 @@ func (r doorReconciler) reconcileServiceAccount(ctx context.Context, d door) err
 // verbList is the Kubernetes verb for listing.
 const verbList = "list"
 
+// verbWatch is the Kubernetes verb for watching: the door watches Crews to end a peer call whose callee stops being ready.
+const verbWatch = "watch"
+
 // doorClusterRules are the rights every door has: read the Agents (to find a coordinator) and the
 // Crews (to list the crews it serves and read each one's own restriction), and the rights the
 // access it enforces needs.
@@ -130,7 +133,7 @@ func doorClusterRules(access *kubemootv1alpha1.DiscussionAccess) []rbacv1.Policy
 	rules := make([]rbacv1.PolicyRule, 0, 2+len(access2))
 	rules = append(rules,
 		rbacv1.PolicyRule{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"agents"}, Verbs: []string{verbGet, verbList}},
-		rbacv1.PolicyRule{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"crews"}, Verbs: []string{verbGet, verbList}})
+		rbacv1.PolicyRule{APIGroups: []string{"kubemoot.ai"}, Resources: []string{"crews"}, Verbs: []string{verbGet, verbList, verbWatch}})
 	return append(rules, access2...)
 }
 
