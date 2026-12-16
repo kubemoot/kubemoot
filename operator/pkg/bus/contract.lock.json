@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
+  "version": "3.1.0",
   "surface": {
     "agent-activity.json#": {
       "type": "object"
@@ -912,6 +912,7 @@
         "gap_detected",
         "heartbeat",
         "notice",
+        "peer_answer",
         "proposal",
         "question",
         "question_answered",
@@ -1498,6 +1499,22 @@
     "discussion-metadata.json#/overallConfidence": {
       "type": "number"
     },
+    "discussion-metadata.json#/peerCrew": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/peerOutcome": {
+      "type": "string",
+      "enum": [
+        "canceled",
+        "failed",
+        "refused",
+        "settled",
+        "unavailable"
+      ]
+    },
+    "discussion-metadata.json#/peerThreadId": {
+      "type": "string"
+    },
     "discussion-metadata.json#/pickReason": {
       "type": "string"
     },
@@ -1535,6 +1552,9 @@
       "type": "boolean"
     },
     "discussion-metadata.json#/replayOf": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/requestId": {
       "type": "string"
     },
     "discussion-metadata.json#/requester": {
@@ -1667,6 +1687,9 @@
     "discussion-request.json#": {
       "type": "object"
     },
+    "discussion-request.json#/callerCrew": {
+      "type": "string"
+    },
     "discussion-request.json#/conversationId": {
       "type": "string",
       "required": true
@@ -1688,6 +1711,9 @@
     },
     "discussion-request.json#/principal": {
       "ref": "principal.json"
+    },
+    "discussion-request.json#/requestId": {
+      "type": "string"
     },
     "discussion-request.json#/timeZone": {
       "type": "string"

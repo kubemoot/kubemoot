@@ -398,6 +398,23 @@
       "type": "string",
       "description": "The kind of a scheduled message: reminder or followup."
     },
+    "requestId": {
+      "type": "string",
+      "description": "On thread_start, the requestId of the request the thread answers, when the door made that request for a crew that another crew called. The door joins the thread to its lineage record by it. Absent on a thread a person's question started."
+    },
+    "peerCrew": {
+      "type": "string",
+      "description": "On peer_answer, the crew that was called."
+    },
+    "peerThreadId": {
+      "type": "string",
+      "description": "On peer_answer, the thread the called crew started. Absent when none started (a refused or unavailable call)."
+    },
+    "peerOutcome": {
+      "type": "string",
+      "enum": ["settled", "refused", "failed", "unavailable", "canceled"],
+      "description": "On peer_answer, how the call ended: settled (the content is the callee's synthesis), refused (the door refused the call and the content says why), failed (the callee's thread ended without a synthesis), unavailable (the callee crew was gone or not ready) or canceled (the caller's thread ended first; the door stops the callee's thread and records it, and the caller reads nothing)."
+    },
     "sourceThreadId": {
       "type": "string",
       "description": "The thread a scheduled message continues."

@@ -44,6 +44,14 @@
     "principal": {
       "$ref": "principal.json",
       "description": "Who asked, as the gateway verified it. The gateway overwrites any principal a client sends. Absent on a request from a gateway that predates the field, which readers treat as anonymous."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Names a request the door made for a crew that another crew called. The coordinator copies it onto the thread_start of the thread it starts (metadata.requestId), and the door joins that thread to its lineage record by it. Set only by the door; absent on a person's question and on a request from a door that predates the field, which are never a call between crews."
+    },
+    "callerCrew": {
+      "type": "string",
+      "description": "The crew that made the call, set with requestId by the door and never by a client. Absent on a question that is not a call between crews."
     }
   }
 }
