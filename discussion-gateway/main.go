@@ -88,6 +88,12 @@ func main() {
 		os.Exit(1)
 	}
 	handler.WithCrews(dir, settings.Restrictor)
+	recruitments, err := recruitmentStore(namespace)
+	if err != nil {
+		log.Error(err, "Cannot read the namespace's recruitments; refusing to serve without them")
+		os.Exit(1)
+	}
+	handler.WithRecruitments(recruitments)
 	withPeers(ctx, handler, namespace, log)
 	leaseSrv := startCredentials(ctx, handler, log)
 	mux := http.NewServeMux()
@@ -151,6 +157,19 @@ func crewDirectory(namespace string) (*api.KubeCrews, error) {
 		return nil, err
 	}
 	return api.NewKubeCrews(dyn, namespace), nil
+}
+
+// recruitmentStore is the namespace's Recruitments, read from the Kubernetes API.
+func recruitmentStore(namespace string) (*api.KubeRecruitments, error) {
+	cfg, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, err
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return api.NewKubeRecruitments(dyn, namespace), nil
 }
 
 // startCredentials turns on keeping callers' tokens for the turn when a verifier passes them

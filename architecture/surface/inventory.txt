@@ -2701,6 +2701,9 @@ crd-field	Recruitment.spec.templates
 crd-field	Recruitment.spec.threadId
 crd-field	Recruitment.status
 crd-field	Recruitment.status.agents
+crd-field	Recruitment.status.approval
+crd-field	Recruitment.status.approval.mode
+crd-field	Recruitment.status.approval.moot
 crd-field	Recruitment.status.crew
 crd-field	Recruitment.status.decision
 crd-field	Recruitment.status.decision.approverHash
@@ -2914,6 +2917,7 @@ go-route	discussion-gateway	GET /api/v1/discussions/{crew}/workspace
 go-route	discussion-gateway	GET /api/v1/discussions/{crew}/{conversationId}/state
 go-route	discussion-gateway	GET /api/v1/discussions/{crew}/{conversationId}/stream
 go-route	discussion-gateway	GET /api/v1/memory/person/export
+go-route	discussion-gateway	GET /api/v1/recruitments
 go-route	discussion-gateway	GET /health
 go-route	discussion-gateway	GET /ready
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}
@@ -2921,6 +2925,7 @@ go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/pau
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/resume
 go-route	discussion-gateway	POST /api/v1/discussions/{crew}/{conversationId}/stop
 go-route	discussion-gateway	POST /api/v1/peers/ask
+go-route	discussion-gateway	POST /api/v1/recruitments/{id}/decision
 go-route	discussion-gateway	POST /internal/v1/lease
 go-route	discussion-gateway	PUT /api/v1/discussions/{crew}/{conversationId}/credential
 go-route	harness-shim	GET /.well-known/agent-card.json
