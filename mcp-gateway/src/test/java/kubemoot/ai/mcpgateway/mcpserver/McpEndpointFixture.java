@@ -111,6 +111,20 @@ public final class McpEndpointFixture {
         return McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
     }
 
+    /** As {@link #streamable(int, String)}, also presenting a crew's token on every request. */
+    public static McpSyncClient streamable(int port, String subject, String crewToken) {
+        var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + port)
+            .endpoint("/mcp").requestBuilder(requestAs(subject).header("X-Kubemoot-Crew-Token", crewToken)).build();
+        return McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
+    }
+
+    /** As {@link #sse(int, String)}, also presenting a crew's token on every request. */
+    public static McpSyncClient sse(int port, String subject, String crewToken) {
+        var transport = HttpClientSseClientTransport.builder("http://127.0.0.1:" + port)
+            .sseEndpoint("/mcp").requestBuilder(requestAs(subject).header("X-Kubemoot-Crew-Token", crewToken)).build();
+        return McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
+    }
+
     public static HttpRequest.Builder requestAs(String subject) {
         HttpRequest.Builder builder = HttpRequest.newBuilder();
         if (subject != null) {

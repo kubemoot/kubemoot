@@ -8,6 +8,7 @@ import io.modelcontextprotocol.server.McpAsyncServerExchange;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.config.McpWire;
+import kubemoot.ai.mcpgateway.model.CallerToken;
 import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
@@ -49,6 +50,7 @@ public class McpServerConfig {
     static final String MCP_PATH = "/mcp";
     static final String MESSAGES_PATH = "/mcp/messages";
     private static final String CALLER_KEY = "kubemoot.caller";
+    private static final String CREW_TOKEN_KEY = "kubemoot.crewToken";
     private static final Duration SESSIONS_END_DEADLINE = Duration.ofSeconds(5);
 
     @Bean
@@ -83,7 +85,12 @@ public class McpServerConfig {
     /** The caller admitted for the request, as the tool handlers read it. */
     private static McpTransportContext contextOf(ServerRequest request) {
         Object caller = request.attribute(SessionGuard.CALLER_ATTRIBUTE).orElse(null);
-        return caller == null ? McpTransportContext.EMPTY : McpTransportContext.create(Map.of(CALLER_KEY, caller));
+        if (caller == null) {
+            return McpTransportContext.EMPTY;
+        }
+        CallerToken crew = CallerToken.ofCrewHeader(request.headers().firstHeader(CallerToken.CREW_HEADER));
+        return crew == null ? McpTransportContext.create(Map.of(CALLER_KEY, caller))
+            : McpTransportContext.create(Map.of(CALLER_KEY, caller, CREW_TOKEN_KEY, crew));
     }
 
     /** The server behind Streamable HTTP; it binds each session it opens to the request's caller. */
@@ -145,7 +152,9 @@ public class McpServerConfig {
         // A call with no caller on it (never made through the guard) sees no tools: it fails closed.
         CallerScope scope = exchange.transportContext().get(CALLER_KEY) instanceof CallerScopes.Caller caller
             ? caller.scope() : CallerScope.none();
-        return router.callTool(request, scope);
+        // The crew's token rides on the same request as the call, whether it came by the proxy or straight.
+        return exchange.transportContext().get(CREW_TOKEN_KEY) instanceof CallerToken crew
+            ? router.callTool(request, scope, crew) : router.callTool(request, scope);
     }
 
     /**

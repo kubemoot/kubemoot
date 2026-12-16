@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -192,6 +193,31 @@ class McpServerControllerTest {
         assertTrue(scope.getValue().allows("wx", "forecast"));
         assertFalse(scope.getValue().allows("wx", "radar"));
         assertEquals(List.of("forecast"), backend.called);
+    }
+
+    @Test
+    void aCrewsTokenOnTheMcpPathReachesTheRouterOverBothTransports() {
+        for (McpSyncClient client : List.of(McpEndpointFixture.streamable(port, ONE, "crew.token.a"),
+                McpEndpointFixture.sse(port, ONE, "crew.token.b"))) {
+            opened.add(client);
+            client.initialize();
+            client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
+        }
+
+        var token = ArgumentCaptor.forClass(kubemoot.ai.mcpgateway.model.CallerToken.class);
+        verify(router, times(2)).callTool(any(), any(), token.capture());
+        assertEquals(List.of("crew.token.a", "crew.token.b"),
+            token.getAllValues().stream().map(kubemoot.ai.mcpgateway.model.CallerToken::value).toList());
+    }
+
+    @Test
+    void aCallWithNoCrewTokenReachesTheRouterAsItAlwaysDid() {
+        McpSyncClient client = streamable(ONE);
+        client.initialize();
+        client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
+
+        verify(router).callTool(any(), any());
+        verify(router, never()).callTool(any(), any(), any());
     }
 
     @Test
