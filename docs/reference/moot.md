@@ -85,10 +85,18 @@ Every field is optional. Absent means the secure defaults.
 | `crews.limits.maxAgentsPerCrew` | int | Most agents in one crew, templates not counted. Default `8`, 1 to 64 |
 | `crews.limits.maxDepth` | int | Longest chain of a crew formed by a crew formed by a crew. Default `2`, 1 to 5; above `1` needs `formation.enabled` |
 | `crews.limits.budget` | object | `tokens` and `acceleratorSeconds` (each at least `1`, one of them required) and `window` (default `24h`, `1m` to `720h`). Unset, the Moot is unmetered: nothing is limited and nothing is counted |
+| `peers.enabled` | bool | Lets crews call other crews of the Moot through the door. Default `false`. Needs at least one `peers.calls` entry |
+| `peers.calls` | list | Each entry is `from` (a crew name) and `to` (one to sixteen crew names, none equal to `from`): the pairs allowed, one direction each. At most 64 entries, one per `from` |
+| `peers.maxDepth` | int | Longest chain of crews that call crews. Default `2`, 1 to 5. The lineage decides it, not a clock |
+| `peers.maxCallsPerThread` | int | Most peer calls one thread makes. Default `4`, 1 to 16 |
 | `crews.formation.enabled` | bool | Lets the Moot form crews on its own. Default `false`; needs `crews.pool.templates` |
 | `crews.formation.approval` | `none`, `asker`, `admin` | Who approves each formation: nobody, the person whose question caused it, or an administrator. Default `asker` |
 
 The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. The Moot has no `store.retainOnDelete`: deleting a Moot deletes its data.
+
+## Peers
+
+`spec.peers` lets crews of the Moot call each other through the door. It is off by default and the policy is a list of one-direction pairs. The operator writes it to the ConfigMap `moot-door-peers`, owned by the Moot, which the door reads for every call. The door also needs no change to the NATS account: peer calls use no subject of their own. See [Crews as Peers](../../concepts/crews-as-peers/).
 
 ## Pool, limits and the budget
 
@@ -127,7 +135,8 @@ The limit is soft. The call that crosses it was already placed, and calls in fli
 | `bus` | The namespace's NATS account: `account` (its public key, the name the server knows it by), `storageCap` and `storageReserved` (what the namespace's crews may grow to, which the cap counts). Present while the account is ready |
 | `pool` | What the namespace holds against its limits: `crews`, `ephemeralCrews`, `agents` (templates not counted), `templates` (those the pool selects), `deepestChain` and, where a `ResourceQuota` covers pods, `podsRemaining`. The `Pool` condition is `False` with the reason `OverLimit` when formation is on and the namespace holds more crews than `maxCrews` or a chain deeper than `maxDepth`; with formation off the limits gate nothing, so it is `True` with the reason `FormationOff` and the counts. It never changes `Ready` |
 | `budget` | The budget window while a budget is set: `windowStart` and `windowEnd` (unset until the first metered call), and `tokensUsed` and `acceleratorSecondsUsed` (call-seconds). The `Budget` condition is `False` with the reason `Exhausted` while a dimension has reached its limit, and `True` with `Unmetered` when the Moot has no budget or `Available` when it has room |
-| `conditions` | `Ready`, `NamespaceAvailable`, and one for each section: `Authentication`, `Store`, `Bus`, `Pool`, `Budget` |
+| `peers` | `enabled`, `pairs` (how many caller-to-callee pairs the policy lists) and `resolved` (how many of them name crews that exist). The `Peers` condition is `True` with `Off` or `CallsResolved`, and `False` with `UnresolvedCalls` while a listed pair names a crew that does not exist. It never changes `Ready` |
+| `conditions` | `Ready`, `NamespaceAvailable`, and one for each section: `Authentication`, `Store`, `Bus`, `Pool`, `Budget`, `Peers` |
 
 The `Ready` condition is `True` while the door has a ready replica. While it does not, it is `False` with the reason `Starting`, and its message names why a pod of the door does not start when its pod reports one: `The door is starting, but container gateway is ImagePullBackOff.` The causes it names are a container waiting as `ImagePullBackOff`, `ErrImagePull`, `CrashLoopBackOff`, `InvalidImageName`, `CreateContainerConfigError` or `CreateContainerError`, and a pod that is `Unschedulable` with the scheduler's message. The `Store` condition's `Starting` message does the same for the store. A pod that is only starting adds nothing: the message is `The door is starting.` The Moot's status follows the pod: it updates when a pod enters or leaves such a state.
 

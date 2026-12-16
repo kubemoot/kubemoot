@@ -100,6 +100,10 @@ no crew memory path, so a seat does not read or write crew memory. A harness wit
 built-in tools of its own (a shell, file editing) widens what an injected instruction can
 reach; see `nativeTools` below.
 
+### 8. A peer call carries it to another crew
+
+When the Moot lists a pair, one crew can pass a question to another, and the answer comes back into the caller's thread. A hostile instruction in the callee's answer has the same reach as one in a tool result: it is a `peer_answer` message, evidence for the table to weigh, never a signal or an instruction, and the agent runtime does not count it as agreement or concern. The call itself is narrow. It goes only through the Moot's door with the calling crew's audience-bound token, only for a listed pair, as the person who owns the conversation, under the callee's own asker rule, and within the depth, cycle and per-thread limits of the door's lineage record. See [Crews as Peers](../crews-as-peers/).
+
 ### Crews that act
 
 When a crew's tools can write (scale a workload, send mail, open a pull request), an

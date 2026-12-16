@@ -153,6 +153,7 @@ Every issue and every end is an Event on the `BusAccess`, a line in the operator
 - An account's certificate lists the live feed of every namespace it is shown, so the `KUBEMOOT` account's certificate grows with the number of namespaces, and the server limits how large an account certificate may be.
 - The read-only break-glass credential cannot read an object store's chunks, because that needs a consumer; use a write credential for that.
 - An Agent outside a Crew has no crew's streams and gets no credential.
+- Crews do not talk to each other on the bus. A call from one crew to another goes through the Moot's door as an HTTP call carrying the calling crew's ServiceAccount token, and the door alone publishes to the callee's request subject. No profile holds a subject for peers, and the lineage records the door writes live in the namespace's existing conversation owner bucket. See [Crews as Peers](../../concepts/crews-as-peers/).
 
 ## A reissued credential reaches the clients that are already connected
 
