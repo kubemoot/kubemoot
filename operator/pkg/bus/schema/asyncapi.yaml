@@ -427,7 +427,10 @@ channels:
       /api/v1/discussions/{crew}/{conversationId}/state says where the
       conversation and each turn stand (ConversationState);
       DELETE /api/v1/discussions/{crew}/{conversationId} erases the conversation
-      from every store that holds it (ConversationErasure). Failures answer with
+      from every store that holds it (ConversationErasure). POST /api/v1/peers/ask
+      (PeerAskRequest, answered with PeerAskResponse) is how a crew asks another
+      crew of its Moot, carrying the crew's ServiceAccount token; the answer, or the
+      reason there is none, arrives as a peer_answer message in the caller's thread. Failures answer with
       ErrorResponse.
     servers:
       - $ref: '#/servers/gateway'
@@ -489,6 +492,10 @@ components:
       $ref: './post-discussion-request.json'
     PostDiscussionResponse:
       $ref: './post-discussion-response.json'
+    PeerAskRequest:
+      $ref: './peer-ask-request.json'
+    PeerAskResponse:
+      $ref: './peer-ask-response.json'
     ConversationList:
       $ref: './conversation-list.json'
     ConversationEvent:

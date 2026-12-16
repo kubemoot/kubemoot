@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PeerAskResponse",
+  "description": "The answer to POST /api/v1/peers/ask: whether the door admitted the call. The call's own end, the callee's answer or why there is none, arrives as a peer_answer message in the caller's thread. A refusal is also a peer_answer there, with the same reason, so the crew answers best effort around it.",
+  "type": "object",
+  "required": ["outcome"],
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": ["accepted", "refused", "unavailable"],
+      "description": "accepted: the callee's question is queued and a peer_answer follows. refused: the policy, the person's access or a limit of the lineage forbids the call. unavailable: the callee crew is gone, not served or not ready."
+    },
+    "requestId": { "type": "string", "description": "Names an accepted call. Absent on a refusal." },
+    "reason": { "type": "string", "description": "Why the call was refused or the crew is unavailable. Absent on an accepted call." }
+  }
+}

@@ -2077,6 +2077,42 @@
       "type": "string",
       "required": true
     },
+    "peer-ask-request.json#": {
+      "type": "object"
+    },
+    "peer-ask-request.json#/callee": {
+      "type": "string",
+      "required": true
+    },
+    "peer-ask-request.json#/conversationId": {
+      "type": "string"
+    },
+    "peer-ask-request.json#/question": {
+      "type": "string",
+      "required": true
+    },
+    "peer-ask-request.json#/threadId": {
+      "type": "string",
+      "required": true
+    },
+    "peer-ask-response.json#": {
+      "type": "object"
+    },
+    "peer-ask-response.json#/outcome": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "refused",
+        "unavailable"
+      ],
+      "required": true
+    },
+    "peer-ask-response.json#/reason": {
+      "type": "string"
+    },
+    "peer-ask-response.json#/requestId": {
+      "type": "string"
+    },
     "pinned-thread.json#": {
       "type": "object"
     },
