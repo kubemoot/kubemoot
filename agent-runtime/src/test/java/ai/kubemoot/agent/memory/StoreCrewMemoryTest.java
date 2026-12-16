@@ -78,9 +78,14 @@ class StoreCrewMemoryTest {
     }
 
     private StoreCrewMemory memory(String crew, boolean personScope) {
+        return memory(crew, personScope, true);
+    }
+
+    private StoreCrewMemory memory(String crew, boolean personScope, boolean mootRead) {
         var props = mock(AgentProperties.class);
         when(props.crew()).thenReturn(Optional.ofNullable(crew));
         var mem = mock(AgentProperties.Memory.class);
+        when(mem.mootRead()).thenReturn(mootRead);
         when(mem.enabled()).thenReturn(true);
         when(mem.injectLimit()).thenReturn(8);
         when(mem.personScopeEnabled()).thenReturn(personScope);
@@ -125,6 +130,17 @@ class StoreCrewMemoryTest {
         JsonNode moot = mapper.readTree(seen.get(1).body()).path("scope");
         assertEquals("moot", moot.path("scope").asText());
         assertFalse(moot.has("ref"), "the Moot's scope names nothing");
+    }
+
+    /** The agents of a crew-only sub-crew never ask for the Moot's memory: only their own crew's scope is read. */
+    @Test
+    void aCrewOnlyAgentNeverAsksTheStoreForTheMootsScope() throws Exception {
+        answers.put("/v1/memory/recall", "{\"hits\":[]}");
+        memory("alpha", false, false).recallForContext("q", null);
+        assertFalse(seen.isEmpty());
+        for (Seen call : seen) {
+            assertEquals("crew", mapper.readTree(call.body()).path("scope").path("scope").asText());
+        }
     }
 
     @Test
@@ -297,6 +313,7 @@ class StoreCrewMemoryTest {
         var props = mock(AgentProperties.class);
         when(props.crew()).thenReturn(Optional.of("alpha"));
         var mem = mock(AgentProperties.Memory.class);
+        when(mem.mootRead()).thenReturn(true);
         when(mem.enabled()).thenReturn(true);
         when(mem.injectLimit()).thenReturn(8);
         when(props.memory()).thenReturn(mem);

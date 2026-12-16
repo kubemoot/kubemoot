@@ -375,6 +375,14 @@ public interface AgentProperties {
         @WithDefault("false")
         boolean personScopeEnabled();
 
+        /**
+         * Whether the agent recalls the Moot's memory (KUBEMOOT_MEMORY_MOOT_READ). The operator turns it off for the
+         * agents of an independent sub-crew formed with memory crew-only, so that crew's view does not rest on what
+         * the table already holds.
+         */
+        @WithDefault("true")
+        boolean mootRead();
+
         /** Where facts are kept: the Moot's store service. */
         Store store();
 

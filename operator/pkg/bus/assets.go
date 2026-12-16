@@ -10,7 +10,11 @@ You may obtain a copy of the License at
 
 package bus
 
-import "strings"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+)
 
 // The bases of the assets every crew owns inside its namespace's NATS account. A crew's asset is
 // "<base>_<crew>": every JetStream API subject then carries the crew's own stream or bucket name,
@@ -84,3 +88,11 @@ func MootStoreStream(kind string) string { return MootStorePrefix + "_" + kind }
 
 // MootStoreSubject is the subject space of a store stream: "<prefix>.<kind>.>".
 func MootStoreSubject(kind string) string { return MootStorePrefix + "." + kind + ".>" }
+
+// RequesterDigest is the digest a request for help and a decision carry in place of a person: the lowercase
+// hexadecimal SHA-256 of the UTF-8 bytes of the person's pseudonymous id (Principal.id). The runtime computes the
+// same value for a request, and vectors/requester-digest.json holds the vectors both sides test.
+func RequesterDigest(personID string) string {
+	sum := sha256.Sum256([]byte(personID))
+	return hex.EncodeToString(sum[:])
+}

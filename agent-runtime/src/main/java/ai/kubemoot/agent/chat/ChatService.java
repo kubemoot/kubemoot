@@ -2327,6 +2327,20 @@ public class ChatService {
      * The text and token counts of a no-tool call, and the model and server it ran
      * on ({@code modelUse}, null when the call's placement is not known).
      */
+    /**
+     * Calls a tool on the coordinator's own behalf for a thread: the call carries the conversation, the person and the
+     * thread the way a turn's tool calls do, so the door can check them. A crew with no tool client answers a failed result.
+     */
+    public McpClientService.ToolResult callToolFor(ai.kubemoot.agent.requester.Caller caller, String toolName,
+                                                  Map<String, Object> arguments) {
+        if (mcpClient == null) {
+            return new McpClientService.ToolResult(toolName, false, null, "no tool client");
+        }
+        try (var scope = CallerScope.bind(caller)) {
+            return mcpClient.callTool(toolName, arguments);
+        }
+    }
+
     public record SimpleLlmResult(String text, long inputTokens, long outputTokens, ModelUse modelUse) {
         public SimpleLlmResult(String text, long inputTokens, long outputTokens) {
             this(text, inputTokens, outputTokens, null);

@@ -54,7 +54,7 @@ func (r *RecruitmentReconciler) publishStatus(rec *kubemootv1alpha1.Recruitment)
 		"timestamp":     time.Now().UTC().Format(time.RFC3339),
 		statusKeyMetadata: map[string]any{
 			"requestId": rec.Spec.RequestID, statusKeyThread: rec.Spec.ThreadID, jsonKeyPhase: string(rec.Status.Phase),
-			"reason": rec.Status.Reason, statusKeyAgents: rec.Status.Agents,
+			"reason": rec.Status.Reason, statusKeyAgents: rec.Status.Agents, "crew": rec.Status.Crew,
 		},
 	})
 	if err != nil {

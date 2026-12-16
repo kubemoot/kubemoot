@@ -34,16 +34,18 @@ final class RecruitPolicy {
     /** The most the CRD allows. */
     static final int MAX_ALLOWED = 4;
 
-    static final RecruitPolicy NEVER = new RecruitPolicy(When.NEVER, Scope.AGENT, "", 0);
+    static final RecruitPolicy NEVER = new RecruitPolicy(When.NEVER, Scope.AGENT, false, "", 0);
 
     private final When when;
     private final Scope scope;
+    private final boolean both;
     private final String signal;
     private final int maxPerDiscussion;
 
-    private RecruitPolicy(When when, Scope scope, String signal, int maxPerDiscussion) {
+    private RecruitPolicy(When when, Scope scope, boolean both, String signal, int maxPerDiscussion) {
         this.when = when;
         this.scope = scope;
+        this.both = both;
         this.signal = signal;
         this.maxPerDiscussion = maxPerDiscussion;
     }
@@ -55,7 +57,7 @@ final class RecruitPolicy {
             return NEVER;
         }
         int max = maxPerDiscussion.orElse(DEFAULT_MAX_PER_DISCUSSION);
-        return new RecruitPolicy(When.GAP, parseScope(scope), signal.map(String::strip).orElse(""),
+        return new RecruitPolicy(When.GAP, parseScope(scope), parseBoth(scope), signal.map(String::strip).orElse(""),
                 Math.max(0, Math.min(max, MAX_ALLOWED)));
     }
 
@@ -65,6 +67,15 @@ final class RecruitPolicy {
 
     private static Scope parseScope(Optional<String> raw) {
         return raw.map(v -> v.strip().toLowerCase(Locale.ROOT)).filter("crew"::equals).isPresent() ? Scope.CREW : Scope.AGENT;
+    }
+
+    private static boolean parseBoth(Optional<String> raw) {
+        return raw.map(v -> v.strip().toLowerCase(Locale.ROOT)).filter("both"::equals).isPresent();
+    }
+
+    /** True when the archetype lets the coordinator ask for this kind of help: its scope, or both. */
+    boolean allows(Scope wanted) {
+        return both || scope == wanted;
     }
 
     /** True when the archetype lets the coordinator ask at all. */

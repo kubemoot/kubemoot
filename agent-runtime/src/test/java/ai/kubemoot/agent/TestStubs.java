@@ -13,6 +13,7 @@ public final class TestStubs {
             @Override public boolean enabled() { return true; }
             @Override public int injectLimit() { return 8; }
             @Override public boolean personScopeEnabled() { return false; }
+            @Override public boolean mootRead() { return true; }
             @Override public Store store() { return storeUnset(); }
         };
     }

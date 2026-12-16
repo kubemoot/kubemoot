@@ -57,6 +57,12 @@ func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
 
 func newPeerSetupWith(t *testing.T, policy peerpolicy.Policy, crews CrewDirectory) peerSetup {
 	t.Helper()
+	return newPeerSetupRecruiting(t, policy, crews, nil)
+}
+
+// newPeerSetupRecruiting is a peer setup whose door also knows the namespace's Recruitments (nil: it knows none).
+func newPeerSetupRecruiting(t *testing.T, policy peerpolicy.Policy, crews CrewDirectory, recruits RecruitmentStore) peerSetup {
+	t.Helper()
 	nc, js := jetStreamServer(t)
 	createConversationsBucket(t, js)
 	kv, err := js.KeyValue(context.Background(), ownersBucket)
@@ -70,6 +76,9 @@ func newPeerSetupWith(t *testing.T, policy peerpolicy.Policy, crews CrewDirector
 	mux := http.NewServeMux()
 	h := NewHandler(nc, "ns").WithAccess(auth, authz).WithCrews(crews, identity.Restrictor{}).
 		WithPeers(PeerSettings{PolicyFile: file, Verifier: crewVerifier{}})
+	if recruits != nil {
+		h.WithRecruitments(recruits)
+	}
 	h.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

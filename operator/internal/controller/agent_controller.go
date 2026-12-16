@@ -1092,6 +1092,7 @@ func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alp
 	// Crew working-memory config (Crew.spec.memory) → agent env. Defaults
 	// applied when the Crew or its memory block is absent. See [[Crew Working Memory]].
 	env = append(env, r.memoryEnvVars(ctx, agent.Namespace)...)
+	env = append(env, r.crewOnlyMemoryEnv(ctx, agent)...)
 	env = append(env, r.defaultTimeZoneEnvVars(ctx, agent.Namespace)...)
 	env = append(env, agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace))...)
 	env = append(env, r.claimsSourcedEnvVars(ctx, agent.Namespace)...)

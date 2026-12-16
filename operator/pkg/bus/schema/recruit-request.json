@@ -17,7 +17,7 @@
     },
     "definition": { "type": "string", "description": "For scope crew, the crew definition to form the sub-crew from, by name." },
     "purpose": { "type": "string", "maxLength": 512, "description": "One sentence on what the help is for. Not the question and not the brief." },
-    "requesterHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 digest, in hexadecimal, of the person whose question caused the request." },
+    "requesterHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The lowercase hexadecimal SHA-256 of the UTF-8 bytes of the pseudonymous id (Principal.id) of the person whose question caused the request. The door computes the same digest to decide who may approve; vectors/requester-digest.json holds the vectors both sides test." },
     "memory": { "type": "string", "enum": ["moot", "crew-only"], "description": "For scope crew, whether the sub-crew reads Moot-scope memory (moot, the default) or its own crew-scope memory only." }
   }
 }
