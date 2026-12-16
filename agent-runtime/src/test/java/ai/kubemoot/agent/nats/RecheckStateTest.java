@@ -132,10 +132,10 @@ class RecheckStateTest {
 
     @Test
     void aReengagementOpensForTheOwnerAndSettlesWhenItAnswers() {
-        var q = round.reengage("t1/0", ADVISOR, NODES, "needs host access", 3);
+        var q = round.reengage("t1/0", ADVISOR, NODES, "needs host access");
         assertTrue(q.reengaged());
         assertTrue(round.inProgress(), "the thread waits on the owner");
-        assertEquals(1, round.reengagements());
+        assertTrue(round.reengaged(NODES));
         assertTrue(round.awaitsAnswerFrom(NODES));
 
         var answered = round.answer(q.id(), NODES, "stand_aside", "no host access tool");
@@ -147,37 +147,37 @@ class RecheckStateTest {
 
     @Test
     void aReengagementUsesNoRecheckRound() {
-        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        round.reengage("t1/0", ADVISOR, NODES, "c");
         round.answer("t1/0/q1", NODES, "agree", "x");
         assertTrue(ask(ADVISOR, STORAGE, 1).relayed(), "the one recheck round is still free");
     }
 
     @Test
-    void anOwnerIsReengagedOnceAndTheThreadHasACap() {
-        assertTrue(round.reengage("t1/0", ADVISOR, NODES, "c", 2) != null);
+    void anOwnerIsReengagedOnceAndNoOtherBoundHolds() {
+        assertTrue(round.reengage("t1/0", ADVISOR, NODES, "c") != null);
         round.answer("t1/0/q1", NODES, "agree", "x");
-        assertNull(round.reengage("t1/0", ADVISOR, NODES, "again", 2), "an owner at most once");
-        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "c", 2) != null);
-        assertNull(round.reengage("t1/0", ADVISOR, "k8s-other", "c", 2), "the cap is two");
-        assertEquals(2, round.reengagements());
+        assertNull(round.reengage("t1/0", ADVISOR, NODES, "again"), "an owner at most once");
+        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "c") != null);
+        assertTrue(round.reengage("t1/0", ADVISOR, "k8s-other", "c") != null, "a third owner is re-engaged");
+        assertTrue(round.reengage("t1/0", ADVISOR, "k8s-fourth", "c") != null, "and a fourth");
     }
 
     @Test
     void anOwnerInAQuestionIsNotReengaged() {
         ask(ADVISOR, NODES, 2);
-        assertNull(round.reengage("t1/0", STORAGE, NODES, "c", 3), "the owner is busy answering a question");
+        assertNull(round.reengage("t1/0", STORAGE, NODES, "c"), "the owner is busy answering a question");
     }
 
     @Test
     void theAuthorOfAConcernIsNotBusyWhileItsOwnerAnswers() {
-        round.reengage("t1/0", STORAGE, "k8s-other", "c", 3);
+        round.reengage("t1/0", STORAGE, "k8s-other", "c");
         var recheck = round.ask("t1/0", ADVISOR, STORAGE, QUESTION, 3, Set.of(ADVISOR, NODES, STORAGE));
         assertTrue(recheck.relayed(), "nothing waits on the author, so it may be asked to recheck");
     }
 
     @Test
     void anOwnerThatMissesItsDeadlineLeavesTheReengagementUnanswered() {
-        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        round.reengage("t1/0", ADVISOR, NODES, "c");
         var abandoned = round.abandonedBy(NODES);
         assertEquals(1, abandoned.size());
         assertFalse(round.inProgress());
@@ -186,41 +186,39 @@ class RecheckStateTest {
 
     @Test
     void aFailedAuthorDoesNotCancelTheOwnersAnswer() {
-        round.reengage("t1/0", ADVISOR, NODES, "c", 3);
+        round.reengage("t1/0", ADVISOR, NODES, "c");
         round.abandonedBy(ADVISOR);
         assertTrue(round.awaitsAnswerFrom(NODES));
     }
 
     @Test
     void aReengagementWithoutAnAskerOrOwnerOpensNothing() {
-        assertNull(round.reengage("t1/0", ADVISOR, null, "c", 3));
-        assertNull(round.reengage("t1/0", ADVISOR, " ", "c", 3));
-        assertNull(round.reengage("t1/0", null, NODES, "c", 3));
-        assertNull(round.reengage("t1/0", "", NODES, "c", 3));
+        assertNull(round.reengage("t1/0", ADVISOR, null, "c"));
+        assertNull(round.reengage("t1/0", ADVISOR, " ", "c"));
+        assertNull(round.reengage("t1/0", null, NODES, "c"));
+        assertNull(round.reengage("t1/0", "", NODES, "c"));
         assertFalse(round.inProgress());
-        assertEquals(0, round.reengagements());
     }
 
     @Test
     void aReengagementMayHaveNoConcernText() {
-        var q = round.reengage("t1/0", ADVISOR, NODES, null, 3);
+        var q = round.reengage("t1/0", ADVISOR, NODES, null);
         assertEquals("", q.text());
         assertTrue(q.reengaged());
     }
 
     @Test
     void theOwnersAndTheCountCarryOverWhenTheTurnIsReset() {
-        round.reengage("t1/0", ADVISOR, NODES, "c", 2);
+        round.reengage("t1/0", ADVISOR, NODES, "c");
         round.answer("t1/0/q1", NODES, "agree", "x");
 
         round.reset();
 
         assertFalse(round.inProgress());
         assertTrue(round.history().isEmpty());
-        assertEquals(1, round.reengagements(), "the cap is per thread");
-        assertNull(round.reengage("t1/1", ADVISOR, NODES, "again", 2), "an owner at most once per thread");
-        assertTrue(round.reengage("t1/1", ADVISOR, STORAGE, "c", 2) != null);
-        assertNull(round.reengage("t1/1", ADVISOR, "k8s-other", "c", 2));
+        assertTrue(round.reengaged(NODES), "the owners are per thread");
+        assertNull(round.reengage("t1/1", ADVISOR, NODES, "again"), "an owner at most once per thread");
+        assertTrue(round.reengage("t1/1", ADVISOR, STORAGE, "c") != null);
     }
 
     @Test
@@ -256,7 +254,7 @@ class RecheckStateTest {
 
     @Test
     void aReengagementIsAnExtraRoundAndTheCountsSurviveACopy() {
-        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "needs storage", 3) != null);
+        assertTrue(round.reengage("t1/0", ADVISOR, STORAGE, "needs storage") != null);
         round.markChanged("t1/0/q1");
         var copy = new RecheckState();
 
