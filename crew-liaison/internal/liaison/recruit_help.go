@@ -18,7 +18,7 @@ import (
 const (
 	// recruitAskRoute is the door's route for a crew's request for help.
 	recruitAskRoute = "/api/v1/recruitments/request"
-	// recruitWaitSafetyNet bounds the wait for a final state. It is the door's own safety net, so both ends give up together.
+	// recruitWaitSafetyNet bounds the wait for a final state. It equals the door's safety net, so both give up together.
 	recruitWaitSafetyNet = 15 * time.Minute
 
 	kindSeat   = "seat"
