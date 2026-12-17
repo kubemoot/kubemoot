@@ -36,11 +36,11 @@ const (
 // requiredBaseFiles are the prompt files the agent runtime reads by name. The operator chart
 // ships each as a base-layer module (operator/chart/kubemoot-operator/prompts/kubemoot).
 var requiredBaseFiles = []string{
-	"advisory.md", "claims.md", "conversation-context.md", "discussion.md", "memory.md",
-	"peer-answer.md", "ratify.md", "ratify-revision.md", "recheck.md", "recheck-answered.md",
-	"recheck-relay.md", "reengage.md", "signal-tool.md", "subcommittee-selection.md",
-	"synthesis-files.md", "tool-less.md", "tool-result-limits.md", "tool-result-standin.md",
-	"triage.md",
+	"advisory.md", "claims.md", "conversation-context.md", "discussion.md", "evaluation-triage.md",
+	"memory.md", "peer-answer.md", "ratify.md", "ratify-revision.md", "recheck.md",
+	"recheck-answered.md", "recheck-relay.md", "reengage.md", "signal-tool.md",
+	"subcommittee-selection.md", "synthesis-files.md", "tool-less.md", "tool-result-limits.md",
+	"tool-result-standin.md", "triage.md",
 	"advisory.schema.json", "claims.schema.json", "subcommittee-selection.schema.json", "triage.schema.json",
 }
 

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "claims",
+  "description": "The array between the claims markers: one factual statement and what backs it.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": [
+      "claim",
+      "refs"
+    ],
+    "properties": {
+      "claim": {
+        "type": "string"
+      },
+      "refs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

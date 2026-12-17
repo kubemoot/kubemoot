@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advisory",
+  "description": "The coordinator's advisory answer: the technologies and layers a question touches, and how they relate.",
+  "type": "object",
+  "required": [
+    "technologies",
+    "layers",
+    "wisdom"
+  ],
+  "properties": {
+    "technologies": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "wisdom": {
+      "type": "string"
+    }
+  }
+}

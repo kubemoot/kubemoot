@@ -147,14 +147,15 @@ func file(t *testing.T, content, use string) File {
 
 func TestCheckOverride(t *testing.T) {
 	base := file(t, turnFile, "")
-	same := file(t, "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nOther words", "turn")
+	same := file(t, "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nOther words [RATIFY]", "turn")
 	if err := CheckOverride(base, same); err != nil {
 		t.Fatalf("a compatible override refused: %v", err)
 	}
 	for name, content := range map[string]string{
-		"wrong placeholders":   "---\nplaceholders: [asker, extra]\nmarker: [\"[RATIFY]\"]\n---\nx",
-		"missing placeholders": "---\nmarker: [\"[RATIFY]\"]\n---\nx",
-		"wrong marker":         "---\nplaceholders: [asker]\nmarker: [\"[OTHER]\"]\n---\nx",
+		"marker missing from the text": "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nno marker here",
+		"wrong placeholders":           "---\nplaceholders: [asker, extra]\nmarker: [\"[RATIFY]\"]\n---\nx",
+		"missing placeholders":         "---\nmarker: [\"[RATIFY]\"]\n---\nx",
+		"wrong marker":                 "---\nplaceholders: [asker]\nmarker: [\"[OTHER]\"]\n---\nx",
 	} {
 		if CheckOverride(base, file(t, content, "turn")) == nil {
 			t.Errorf("%s accepted", name)
