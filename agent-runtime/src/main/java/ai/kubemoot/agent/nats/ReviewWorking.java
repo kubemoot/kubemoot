@@ -3,8 +3,10 @@ package ai.kubemoot.agent.nats;
 import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.TextCut;
 import ai.kubemoot.agent.logging.LogContent;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import io.nats.client.Connection;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
@@ -167,10 +169,15 @@ final class ReviewWorking {
         return block == null || block.length() > room ? null : block;
     }
 
+    private static String omittedWords(int omitted) {
+        return omitted == 1
+                ? PromptFiles.section(CallManifest.FILE, "review-omitted-one")
+                : PromptFiles.render(CallManifest.FILE, "review-omitted", Map.of("count", String.valueOf(omitted)));
+    }
+
     private static String render(StringBuilder out, int omitted) {
         if (omitted > 0) {
-            out.append("[").append(omitted).append(omitted == 1 ? " more call" : " more calls")
-                    .append(" not shown here: read them under their keys]\n");
+            out.append('[').append(omittedWords(omitted)).append("]\n");
         }
         return out.length() == 0 ? "" : "\n" + out.toString().stripTrailing();
     }
@@ -212,7 +219,8 @@ final class ReviewWorking {
             return head;
         }
         long whole = Math.max(stored.size(), text.length());
-        return head + "\n[cut at " + head.length() + " of " + whole + " chars; full text under " + key + "]";
+        return head + "\n[" + PromptFiles.render(CallManifest.FILE, "review-cut",
+                Map.of("at", String.valueOf(head.length()), "whole", String.valueOf(whole), "key", key)) + "]";
     }
 
     private static String firstLines(String text, int maxLines) {

@@ -1,0 +1,10 @@
+# One reader of prompt files in Java (PromptFiles) and one in Go (promptfiles) both read sample.md and must give these answers.
+# section|name|expected text ; render|name|k=v,k=v|expected text ; \n in a text is a line break.
+section|plain|Hello there.
+section|lines|one\n\ntwo
+section|empty|
+section|last|the end
+render|filled|a=x,b=y|x and y, ${missing}.
+render|filled|a=${b},b=Z|${b} and Z, ${missing}.
+render|onepass|a=${a}|${a}
+render|onepass||${a}
