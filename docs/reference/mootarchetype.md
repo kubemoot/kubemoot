@@ -51,7 +51,7 @@ The operator refuses a request for a sub-crew under scope `agent`, a request for
 | `valid` | `true` when the archetype is readable. |
 | `message` | The result: a summary when valid, the first problem when not. |
 | `files` | The behavior files the archetype resolved from its `PromptModule` resources, sorted. |
-| `conditions` | Standard Kubernetes conditions. |
+| `conditions` | `SignalsDeclared` is `False` with reason `UndeclaredSignal` when a file names a signal in its `signals` frontmatter: a MootArchetype declares none. The message names the file and the signal. |
 
 `kubectl get mootarchetypes` (or `kubectl get mootarch`) lists each archetype with its recruit scope and validity. `kubectl kmoot archetype list` lists both archetype kinds.
 
