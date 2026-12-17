@@ -6,8 +6,8 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
-// The words the door says to the model of the client that calls it live in a prompt file the
-// chart ships (prompts/liaison/liaison-tools.md) and the binary reads from the directory named by
+// The instructions the door returns in its results live in a prompt file the
+// chart ships (prompts/liaison/liaison-hints.md) and the binary reads from the directory named by
 // PromptsDirEnv. The binary holds no such text: a file or a section that is missing stops it at
 // start (see Service.PromptsError), and it never answers with a default.
 const (
@@ -15,26 +15,22 @@ const (
 	PromptsDirEnv = "LIAISON_PROMPTS_DIR"
 	// DefaultPromptsDir is where the chart mounts them.
 	DefaultPromptsDir = "/etc/kubemoot/prompts"
-	toolsFile         = "liaison-tools.md"
+	hintsFile         = "liaison-hints.md"
 )
 
-// Words are the descriptions of the tools and the hints their results carry.
+// Words are the instructions the results of the tools carry. The descriptions of the tools stay in
+// the code: they are the tool's MCP contract, read by any client.
 type Words struct {
-	ListCrews, Ask, AskCrew, RequestHelp, GetAnswer   string
-	ListConversations, ExportConversation, MyAccounts string
-	HintPending, HintPeerAccepted, HintPeerRefused    string
+	HintPending, HintPeerAccepted, HintPeerRefused string
 }
 
-// LoadWords reads every section of the tools file from dir; the first one missing is the error.
+// LoadWords reads every section of the hints file from dir; the first one missing is the error.
 func LoadWords(dir promptfiles.Dir) (Words, error) {
 	var w Words
 	for section, into := range map[string]*string{
-		"list-crews": &w.ListCrews, "ask": &w.Ask, "ask-crew": &w.AskCrew, "request-help": &w.RequestHelp,
-		"get-answer": &w.GetAnswer, "list-conversations": &w.ListConversations,
-		"export-conversation": &w.ExportConversation, "my-accounts": &w.MyAccounts,
 		"hint-pending": &w.HintPending, "hint-peer-accepted": &w.HintPeerAccepted, "hint-peer-refused": &w.HintPeerRefused,
 	} {
-		text, err := dir.Section(toolsFile, section)
+		text, err := dir.Section(hintsFile, section)
 		if err != nil {
 			return Words{}, err
 		}
