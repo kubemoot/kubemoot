@@ -29,6 +29,24 @@ type PromptModuleSpec struct {
 	// +kubebuilder:default=100
 	// +optional
 	Order int32 `json:"order,omitempty"`
+
+	// File names the prompt file this module provides, such as ratify.md or
+	// subcommittee-selection.schema.json: a plain file name with no / and no ... The same file
+	// name in a higher layer replaces the one below it. Unset means metadata.name + ".md". A
+	// module with a file may open its content with frontmatter (name, description, use,
+	// placeholders, marker, schema); the operator reads it and does not pass it to the agent.
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*$`
+	// +kubebuilder:validation:XValidation:rule="!self.contains('..')",message="file must not contain .."
+	// +optional
+	File string `json:"file,omitempty"`
+
+	// Use says what the file is for. system joins the agent's system prompt; turn, tool and
+	// schema are written to the agent's policy files under their own name for the runtime to
+	// read. Unset means the use in the file's frontmatter, else system.
+	// +kubebuilder:validation:Enum=system;turn;tool;schema
+	// +optional
+	Use string `json:"use,omitempty"`
 }
 
 // PromptModuleStatus defines the observed state of PromptModule
@@ -48,6 +66,7 @@ type PromptModuleStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=pm
+// +kubebuilder:printcolumn:name="File",type=string,JSONPath=`.spec.file`
 // +kubebuilder:printcolumn:name="Order",type=integer,JSONPath=`.spec.order`
 // +kubebuilder:printcolumn:name="Ready",type=boolean,JSONPath=`.status.ready`
 // +kubebuilder:printcolumn:name="Refs",type=integer,JSONPath=`.status.referencedBy`,description="Number of agents referencing this module"
