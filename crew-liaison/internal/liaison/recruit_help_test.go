@@ -65,7 +65,7 @@ func TestRequestHelpForwardsTheTurnAndTheTokenAndAnswersWithTheFinalState(t *tes
 
 func wantCrewAnswer(t *testing.T, out RequestHelpOutput) {
 	t.Helper()
-	if out.Crew != "second-look-req-1" || out.Hint != hintHelpCrew {
+	if out.Crew != "second-look-req-1" {
 		t.Fatalf("answer %+v", out)
 	}
 }
@@ -90,7 +90,7 @@ func TestRequestHelpSeatsAndSaysPlainlyWhenHelpWasRefused(t *testing.T) {
 	ctx := withCredential(context.Background(), peerToken)
 	_, out := callRequestHelp(helpService(door), ctx, peerThread, RequestHelpInput{
 		Kind: "seat", Namespace: "ns", Templates: []string{"reviewer"}, Purpose: "read the contract"})
-	if out.Outcome != "Refused" || out.Reason != "OverMaxAgents" || out.Hint != hintHelpNone || door.body.Scope != "agent" {
+	if out.Outcome != "Refused" || out.Reason != "OverMaxAgents" || door.body.Scope != "agent" {
 		t.Fatalf("result %+v, door saw %+v", out, door.body)
 	}
 }

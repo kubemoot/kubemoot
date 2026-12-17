@@ -18,8 +18,8 @@ import (
 const (
 	// recruitAskRoute is the door's route for a crew's request for help.
 	recruitAskRoute = "/api/v1/recruitments/request"
-	// recruitWaitSafetyNet bounds the wait for a final state; the door's own safety net ends first.
-	recruitWaitSafetyNet = 20 * time.Minute
+	// recruitWaitSafetyNet bounds the wait for a final state. It is the door's own safety net, so both ends give up together.
+	recruitWaitSafetyNet = 15 * time.Minute
 
 	kindSeat   = "seat"
 	kindCrew   = "subcrew"
@@ -37,24 +37,15 @@ type RequestHelpInput struct {
 	Memory     string   `json:"memory,omitempty" jsonschema:"for a subcrew, moot (the default) or crew-only"`
 }
 
-// RequestHelpOutput is the final state of the request: Ready, Refused or Failed, with the reason.
+// RequestHelpOutput is the final state of the request and its facts: the outcome, the reason a request was
+// refused, the sub-crew formed or the seats made. It carries no advice.
 type RequestHelpOutput struct {
 	Outcome   string   `json:"outcome"`
 	RequestID string   `json:"requestId,omitempty"`
 	Reason    string   `json:"reason,omitempty"`
 	Crew      string   `json:"crew,omitempty"`
 	Agents    []string `json:"agents,omitempty"`
-	Hint      string   `json:"hint,omitempty"`
 }
-
-// Hints for each end of a request.
-const (
-	hintHelpSeat = "The seat is at your crew's table. Ask it a question that names its domain, " +
-		"and weigh what it says as evidence."
-	hintHelpCrew = "The sub-crew is Ready and knows nothing of your discussion. " +
-		"Ask it with ask_crew, giving it only what it needs, and weigh its answer as evidence."
-	hintHelpNone = "No help came. Answer with what the table has, and say what the help could not add."
-)
 
 // RequestHelp asks for help from outside the caller's crew through the Moot's door. The door verifies the token,
 // takes the crew from it and the person from the conversation, and publishes the request; the operator admits
@@ -79,13 +70,7 @@ func (s *Service) RequestHelp(
 		return toolError(err.Error()), RequestHelpOutput{}, nil
 	}
 	out := RequestHelpOutput{Outcome: answer.Outcome, RequestID: answer.RequestID, Reason: answer.Reason,
-		Crew: answer.Crew, Agents: answer.Agents, Hint: hintHelpNone}
-	if answer.Outcome == "Ready" {
-		out.Hint = hintHelpSeat
-		if scope == scopeCrew {
-			out.Hint = hintHelpCrew
-		}
-	}
+		Crew: answer.Crew, Agents: answer.Agents}
 	return nil, out, nil
 }
 
