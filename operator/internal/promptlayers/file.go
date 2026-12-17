@@ -63,7 +63,7 @@ func ParseUse(s string) (Use, error) {
 // character a ConfigMap key cannot hold, or a key the operator writes itself.
 func ValidateFileName(name string) error {
 	if strings.Contains(name, "/") || strings.Contains(name, "..") {
-		return fmt.Errorf("file %q must be a plain file name, with no / and no ..", name)
+		return fmt.Errorf("file %q must be a plain file name, with no slash and no parent reference", name)
 	}
 	if !fileNamePattern.MatchString(name) {
 		return fmt.Errorf("file %q may hold only letters, digits, '.', '-' and '_', and starts with a letter or digit", name)
