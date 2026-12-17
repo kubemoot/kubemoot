@@ -960,6 +960,8 @@ curl -X POST http://k8s-workloads.crew-homelab-pilot:8080/chat \
 - [models.md](models.md) - Model catalog and Model CRD reference
 - [agentic-consensus.md](../architecture/agentic-consensus.md) - Discussion protocol semantics
 - [The Moot Mesh](../architecture/moot-mesh.md) - The sidecar behind `spec.harness`
+- [promptmodule.md](promptmodule.md) - PromptModule CRD reference: prompt files, layers and labels
+- [Prompt Layers](../concepts/prompt-layers.md) - The four prompt layers, the merge and how to replace a base file
 - [skill.md](skill.md) - Skill CRD reference: crew-level procedures the coordinator selects on demand
 - `chart/kubemoot-operator/templates/mootarchetypes.yaml` - built-in `consent-3` MootArchetype
 - `homelab-pilot/charts/homelab-pilot-crew/templates/` - example Agent CRs for the Homelab Pilot crew
