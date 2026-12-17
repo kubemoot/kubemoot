@@ -2,6 +2,7 @@ package promptlayers
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -227,6 +228,39 @@ func TestTwoDefaultsOfOneLayerAndFileTieByModuleName(t *testing.T) {
 		out, err := merge(mods)
 		if err != nil || out[SystemKey] != "from a" {
 			t.Fatalf("system = %q, err = %v", out[SystemKey], err)
+		}
+	}
+}
+
+// A legacy module is always a system file, whatever spec.use says: its key has a "/" and a ConfigMap key cannot.
+func TestALegacyModuleIsAlwaysSystem(t *testing.T) {
+	f, err := Module{Name: "x", Use: "turn", Content: "text"}.Resolve()
+	if err != nil || f.Use != UseSystem || f.Body != "text" {
+		t.Fatalf("file = %+v, err = %v", f, err)
+	}
+	out, err := merge([]Module{{Name: "x", Use: "schema", Content: "text"}})
+	if err != nil || out[SystemKey] != "text" {
+		t.Fatalf("data = %v, err = %v", out, err)
+	}
+}
+
+// Every key Merge emits can be a ConfigMap key: letters, digits, dash, underscore and dot.
+func TestEveryKeyMergeEmitsIsAValidConfigMapKey(t *testing.T) {
+	valid := regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
+	out, err := merge([]Module{
+		{Name: "base-r", File: "ratify.md", Use: "turn", Layer: LayerBase, Content: "base"},
+		{Name: "schema", File: "advisory.schema.json", Use: "schema", Layer: LayerBase, Content: "{}"},
+		{Name: "tool", File: "signal-tool.md", Use: "tool", Layer: LayerBase, Content: "t"},
+		{Name: "legacy-a", Use: "turn", Content: "a"},
+		{Name: "ratify", Content: "b"},
+		{Name: "weird name/with.slash", Content: "c"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range out {
+		if !valid.MatchString(k) {
+			t.Errorf("key %q is not a valid ConfigMap key", k)
 		}
 	}
 }

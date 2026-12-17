@@ -94,3 +94,19 @@ func TestPromptModuleWebhookNeedsTheBaseReader(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A module with no spec.file is a system file; asking for another use without a file is refused.
+func TestPromptModuleWebhookRefusesAUseWithoutAFile(t *testing.T) {
+	v := promptValidator(t)
+	for _, use := range []string{"turn", "tool", "schema"} {
+		_, err := v.ValidateCreate(context.Background(), pm("crew", "a", "", use, "", "x"))
+		if err == nil || !strings.Contains(err.Error(), "needs spec.file") {
+			t.Errorf("use %s without a file: err = %v", use, err)
+		}
+	}
+	for _, use := range []string{"", "system"} {
+		if _, err := v.ValidateCreate(context.Background(), pm("crew", "a", "", use, "", "x")); err != nil {
+			t.Errorf("use %q without a file is a system file: %v", use, err)
+		}
+	}
+}

@@ -55,9 +55,17 @@ func (v *PromptModuleValidator) ValidateDelete(context.Context, *aiv1alpha1.Prom
 	return nil, nil
 }
 
+// validateLegacy: a module with no spec.file is a system file, so another use needs a file.
+func validateLegacy(pm *aiv1alpha1.PromptModule) error {
+	if pm.Spec.Use != "" && pm.Spec.Use != string(promptlayers.UseSystem) {
+		return fmt.Errorf("spec.use %q needs spec.file: a module with no file is a system file joined into the system prompt", pm.Spec.Use)
+	}
+	return nil
+}
+
 func (v *PromptModuleValidator) validate(ctx context.Context, pm *aiv1alpha1.PromptModule) error {
 	if pm.Spec.File == "" {
-		return nil
+		return validateLegacy(pm)
 	}
 	file, err := moduleFile(pm)
 	if err != nil {

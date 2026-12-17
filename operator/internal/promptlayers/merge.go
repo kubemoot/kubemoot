@@ -78,7 +78,9 @@ type Source struct {
 // module that happens to be named ratify cannot replace ratify.md.
 const LegacyPrefix = "legacy/"
 
-// FileName is the file a module provides: spec.file, else legacy/<module name>.md.
+// FileName is the file a module provides: spec.file, else the internal key legacy/<module name>.md.
+// The legacy key names a module in the merge and in layers.json only: a legacy module is always a system
+// file, so it is joined into system.txt and never written as a ConfigMap key of its own.
 func (m Module) FileName() string {
 	if m.File != "" {
 		return m.File
@@ -90,17 +92,19 @@ func (m Module) FileName() string {
 // module: its content is the body as written, and it is a system file.
 func (m Module) Resolve() (File, error) {
 	f := File{Name: m.FileName(), Use: UseSystem, Layer: m.layer(), Module: m.Name, Order: m.Order, Body: m.Content}
-	if m.File != "" {
-		if err := ValidateFileName(m.File); err != nil {
-			return f, fmt.Errorf("module %s: %w", m.Name, err)
-		}
-		meta, body, err := ParseFile(m.Content)
-		if err != nil {
-			return f, fmt.Errorf("module %s, file %s: %w", m.Name, m.File, err)
-		}
-		f.Meta, f.Body = meta, body
-		m.Use = firstNonEmpty(m.Use, meta.Use)
+	if m.File == "" {
+		// A legacy module is always a system file, whatever spec.use says: its key has a "/" and is never a ConfigMap key.
+		return f, nil
 	}
+	if err := ValidateFileName(m.File); err != nil {
+		return f, fmt.Errorf("module %s: %w", m.Name, err)
+	}
+	meta, body, err := ParseFile(m.Content)
+	if err != nil {
+		return f, fmt.Errorf("module %s, file %s: %w", m.Name, m.File, err)
+	}
+	f.Meta, f.Body = meta, body
+	m.Use = firstNonEmpty(m.Use, meta.Use)
 	use, err := ParseUse(m.Use)
 	if err != nil {
 		return f, fmt.Errorf("module %s: %w", m.Name, err)

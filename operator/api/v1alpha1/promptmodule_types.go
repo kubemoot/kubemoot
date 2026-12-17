@@ -32,7 +32,9 @@ type PromptModuleSpec struct {
 
 	// File names the prompt file this module provides, such as ratify.md or
 	// subcommittee-selection.schema.json: a plain file name with no / and no ... The same file
-	// name in a higher layer replaces the one below it. Unset means metadata.name + ".md". A
+	// name in a higher layer replaces the one below it. Unset makes the module a legacy
+	// module: its content is a system file, joined into the system prompt, and spec.use must then be
+	// unset or system. A
 	// module with a file may open its content with frontmatter (name, description, use,
 	// placeholders, marker, schema); the operator reads it and does not pass it to the agent.
 	// +kubebuilder:validation:MaxLength=128

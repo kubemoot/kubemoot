@@ -14,10 +14,10 @@ A `PromptModule` holds one prompt file: some text an agent is told, or a JSON Sc
 |-------|------|---------|---------|
 | `content` | string | required | The text of the file. A module with `file` set may open with frontmatter (`name`, `description`, `use`, `placeholders`, `marker`, `schema`); the operator reads it and does not pass it on. |
 | `order` | integer | 100 | Where a `system` file sits among the files of its layer (lower is earlier). |
-| `file` | string | `<metadata.name>.md` | The file this module provides, such as `ratify.md` or `subcommittee-selection.schema.json`. Letters, digits, `.`, `-` and `_`, at most 128 characters, no `/`, no `..`. `system.txt`, `layers.json` and `model-binding.json` are reserved. The same name in a higher layer replaces the file below it. |
+| `file` | string | none (a legacy module) | The file this module provides, such as `ratify.md` or `subcommittee-selection.schema.json`. Letters, digits, `.`, `-` and `_`, at most 128 characters, no `/`, no `..`. `system.txt`, `layers.json` and `model-binding.json` are reserved. The same name in a higher layer replaces the file below it. |
 | `use` | `system`, `turn`, `tool` or `schema` | the file's frontmatter, else `system` | `system` joins `system.txt`. The others are written to the agent's policy files under their own name. |
 
-A module with no `file` is a legacy module: its `content` is a `system` file in the crew layer, joined by `order` then name, as before.
+A module with no `file` is a legacy module: its `content` is always a `system` file, joined into `system.txt` by layer, `order` then name, as before. `use` other than `system` without a `file` is refused by the webhook (and ignored by the operator where the webhook is off). A legacy module never replaces a base file, whatever it is named.
 
 ## Labels
 
