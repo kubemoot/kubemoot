@@ -12,8 +12,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -42,13 +44,15 @@ var ErrRecruitmentDecided = errors.New("recruitment is not waiting for a decisio
 
 // Recruitment is what the door knows of one request for help.
 type Recruitment struct {
-	Name          string `json:"name"`
-	Crew          string `json:"crew"`
-	ThreadID      string `json:"threadId"`
-	Scope         string `json:"scope"`
-	Purpose       string `json:"purpose"`
-	Phase         string `json:"phase"`
-	Reason        string `json:"reason,omitempty"`
+	Name     string `json:"name"`
+	Crew     string `json:"crew"`
+	ThreadID string `json:"threadId"`
+	Scope    string `json:"scope"`
+	Purpose  string `json:"purpose"`
+	Phase    string `json:"phase"`
+	Reason   string `json:"reason,omitempty"`
+	// Message is the operator's sentence beside the reason, which a refusal uses to say what is on offer.
+	Message       string `json:"-"`
 	RequesterHash string `json:"-"`
 	ApprovalMode  string `json:"approval,omitempty"`
 	Moot          string `json:"-"`
@@ -66,6 +70,13 @@ type RecruitmentStore interface {
 	// Decide writes the decision to the status of the request that waits for one. A request that already
 	// carries a decision or is not waiting returns ErrRecruitmentDecided.
 	Decide(ctx context.Context, name, outcome, approverHash string, at time.Time) error
+}
+
+// RecruitmentWatcher is a RecruitmentStore that says when one Recruitment changed, so a call waiting on it reads
+// its state again at that moment and not after a time. Changes sends once when it begins, so a change between a
+// read and the watch is not missed, and again on each change, until ctx ends.
+type RecruitmentWatcher interface {
+	Changes(ctx context.Context, name string) (<-chan struct{}, error)
 }
 
 // WithRecruitments gives the door the namespace's Recruitments. Without it the routes answer 503.
@@ -228,6 +239,15 @@ func (k *KubeRecruitments) Get(ctx context.Context, name string) (Recruitment, e
 	return recruitmentOf(obj), nil
 }
 
+// Changes implements RecruitmentWatcher over a watch of the one Recruitment. A watch the API server ends is made
+// again, and each new watch sends once.
+func (k *KubeRecruitments) Changes(ctx context.Context, name string) (<-chan struct{}, error) {
+	return watchWakeups(ctx, func(ctx context.Context) (watch.Interface, error) {
+		return k.client.Resource(recruitmentsGVR).Namespace(k.namespace).Watch(ctx,
+			metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("metadata.name", name).String()})
+	})
+}
+
 // Decide implements RecruitmentStore with a merge patch of the status, held to the version read so two
 // deciders cannot both win.
 func (k *KubeRecruitments) Decide(ctx context.Context, name, outcome, approverHash string, at time.Time) error {
@@ -264,7 +284,8 @@ func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 	return Recruitment{
 		Agents: agents, Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"),
 		Scope:   str("spec", "scope"),
-		Purpose: str("spec", "purpose"), Phase: str("status", "phase"), Reason: str("status", "reason"),
+		Purpose: str("spec", "purpose"), Phase: str("status", "phase"),
+		Reason: str("status", "reason"), Message: str("status", "message"),
 		RequesterHash: str("spec", "requesterHash"), ApprovalMode: str("status", "approval", "mode"),
 		Moot: str("status", "approval", "moot"), SubCrew: str("status", "crew"), Decided: decided,
 	}

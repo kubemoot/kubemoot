@@ -125,7 +125,7 @@ func (r doorReconciler) reconcileServiceAccount(ctx context.Context, d door) err
 // verbList is the Kubernetes verb for listing.
 const verbList = "list"
 
-// verbWatch is the Kubernetes verb for watching: the door watches Crews to end a peer call whose callee stops being ready.
+// verbWatch is the Kubernetes verb for watching: the door watches Crews to end a peer call whose callee stops being ready, and the Recruitment a request for help waits on.
 const verbWatch = "watch"
 
 // doorClusterRules are the rights every door has: read the Agents (to find a coordinator) and the

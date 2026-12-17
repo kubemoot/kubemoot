@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,5 +47,47 @@ func TestRecruitCatalogOfAMootWithNoPoolIsEmpty(t *testing.T) {
 	got, err := buildRecruitCatalog(context.Background(), mootFakeClient(t, poolTemplateAgent(true)), mootIn(poolNS), poolNS, recruitTable)
 	if err != nil || len(got.Templates) != 0 || got.Templates == nil {
 		t.Errorf("%+v %v, want an empty, non-nil list", got, err)
+	}
+}
+
+func TestARefusedNameSaysWhatIsOnOffer(t *testing.T) {
+	seat := seatReq()
+	seat.Templates = []string{"ghost"}
+	sub := subcrewReq()
+	sub.Definition = "ghost"
+	cases := map[string]struct {
+		req  FormationRequest
+		objs []client.Object
+		want []string
+	}{
+		"a template that does not exist": {
+			req: seat, objs: seatObjects(),
+			want: []string{"template ghost does not exist", "Templates on offer: " + poolTemplate},
+		},
+		"a definition that does not exist": {
+			req: sub, objs: subcrewObjects(poolCrew(poolDefinition, "", false)),
+			want: []string{"crew definition ghost does not exist", "Crew definitions on offer: " + poolDefinition},
+		},
+	}
+	for name, c := range cases {
+		d := AdmitRecruitment(context.Background(), mootFakeClient(t, c.objs...), poolMoot(nil), c.req)
+		if d.Allowed {
+			t.Fatalf("%s: admitted", name)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(d.Message, w) {
+				t.Errorf("%s: the refusal %q does not hold %q", name, d.Message, w)
+			}
+		}
+	}
+}
+
+func TestDescribeOptionsNamesEachWithItsDescription(t *testing.T) {
+	if got := describeOptions(nil); got != "none" {
+		t.Errorf("no options: %q", got)
+	}
+	got := describeOptions([]RecruitOption{{Name: "a", Description: "reads contracts"}, {Name: "b"}})
+	if got != "a (reads contracts); b" {
+		t.Errorf("options: %q", got)
 	}
 }

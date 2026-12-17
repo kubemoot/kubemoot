@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/watch"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 )
@@ -21,17 +24,31 @@ type phasedRecruitments struct {
 	phases []string
 	asked  []string
 	mu2    sync.Mutex
+	wakes  chan struct{}
+	// message is the operator's sentence beside the reason.
+	message string
+}
+
+// Changes says the Recruitment changed once when it begins and once more after each read, as a watch of the
+// record does while its state moves.
+func (p *phasedRecruitments) Changes(_ context.Context, _ string) (<-chan struct{}, error) {
+	p.wakes = make(chan struct{}, 64)
+	p.wakes <- struct{}{}
+	return p.wakes, nil
 }
 
 func (p *phasedRecruitments) Get(_ context.Context, name string) (Recruitment, error) {
 	p.mu2.Lock()
 	defer p.mu2.Unlock()
 	p.asked = append(p.asked, name)
+	if p.wakes != nil {
+		p.wakes <- struct{}{}
+	}
 	if len(p.asked) == 1 {
 		return Recruitment{}, ErrRecruitmentNotFound
 	}
 	i := min(len(p.asked)-2, len(p.phases)-1)
-	return Recruitment{Name: name, Phase: p.phases[i], Reason: "because", SubCrew: "scribe-1", Agents: []string{"seat-1"}}, nil
+	return Recruitment{Name: name, Phase: p.phases[i], Reason: "because", Message: p.message, SubCrew: "scribe-1", Agents: []string{"seat-1"}}, nil
 }
 
 func recruitSetup(t *testing.T, phases ...string) (peerSetup, *phasedRecruitments) {
@@ -147,5 +164,52 @@ func TestRequestHelpRefusesABodyThatCannotBeARequest(t *testing.T) {
 		if code, _ := m.askForHelp(t, tokenCrewA, body); code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", name, code)
 		}
+	}
+}
+
+// A watch the API server ends is opened again, and the new one wakes the reader once.
+func TestWatchWakeupsOpensAnEndedWatchAgain(t *testing.T) {
+	first, second := watch.NewFake(), watch.NewFake()
+	watches := []watch.Interface{first, second}
+	var opened int
+	open := func(context.Context) (watch.Interface, error) {
+		w := watches[opened]
+		opened++
+		return w, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	changes, err := watchWakeups(ctx, open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-changes // the first watch begins
+	first.Stop()
+	<-changes // the second watch begins, so a change in the gap is read
+	if opened != 2 {
+		t.Fatalf("opened %d watches, want 2", opened)
+	}
+	second.Modify(&unstructured.Unstructured{})
+	<-changes // an event of the second watch
+}
+
+// A store that cannot say when a Recruitment changes is read once.
+func TestRequestHelpReadsOnceWhenTheStoreCannotWatch(t *testing.T) {
+	store := &fakeRecruitments{}
+	h := &Handler{recruitments: store}
+	got := h.awaitRecruitment(context.Background(), "r", "req-1")
+	if got.Outcome != "Pending" {
+		t.Errorf("answer %+v", got)
+	}
+}
+
+// A refusal reaches the caller with the operator's sentence, which names what the catalog offers.
+func TestRequestHelpReturnsTheSentenceThatNamesWhatIsOnOffer(t *testing.T) {
+	m, store := recruitSetup(t, "Refused")
+	store.message = "template ghost does not exist in namespace ns. Templates on offer: reviewer (reads contracts)."
+	m.openCallerThread(t)
+	_, got := m.askForHelp(t, tokenCrewA, recruitBody(callerTid))
+	if got.Outcome != "Refused" || !strings.Contains(got.Reason, "Templates on offer: reviewer (reads contracts)") {
+		t.Errorf("answer %+v", got)
 	}
 }
