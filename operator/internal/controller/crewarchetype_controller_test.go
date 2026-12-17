@@ -13,9 +13,11 @@ package controller
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -154,5 +156,91 @@ func TestMootArchetypeReconcile_ListsItsFiles(t *testing.T) {
 	}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testAbsent}}); err != nil {
 		t.Errorf("an absent archetype is a no-op, got %v", err)
+	}
+}
+
+func TestMootArchetypeReconcile_NotFoundIsNoOp(t *testing.T) {
+	scheme := agentReconcileScheme(t)
+	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
+	r := &MootArchetypeReconciler{Client: cli, Scheme: scheme}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{
+		NamespacedName: types.NamespacedName{Name: testAbsent},
+	}); err != nil {
+		t.Errorf("absent archetype reconcile must be a no-op, got %v", err)
+	}
+}
+
+const signalFileFrontmatter = "---\nsignals: [CONSENT, STOP]\n---\nbody"
+
+func signalFile(layer, archetype, role, name string) *kubemootv1alpha1.PromptModule {
+	return archetypeModule(name, layer, archetype, role, name+".md", signalFileFrontmatter)
+}
+
+// A file that names a signal its archetype does not declare puts UndeclaredSignal on the archetype's status, naming
+// the file and the signal; the shipped path skips the webhook, so this is the check on every cluster.
+func TestCrewArchetypeReconcile_NamesTheUndeclaredSignal(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := agentReconcileScheme(t)
+	arch := &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archBallot, Generation: 1},
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{Signals: []kubemootv1alpha1.ArchetypeSignal{{Name: "CONSENT"}}}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(arch).WithObjects(arch,
+		signalFile(layerCrewArchetype, archBallot, roleConductor, "decision")).Build()
+	r := &CrewArchetypeReconciler{Client: cli, Scheme: scheme}
+	key := types.NamespacedName{Name: archBallot}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.CrewArchetype{}
+	if err := cli.Get(context.Background(), key, got); err != nil {
+		t.Fatal(err)
+	}
+	c := apimeta.FindStatusCondition(got.Status.Conditions, ConditionSignalsDeclared)
+	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != reasonUndeclaredSignal {
+		t.Fatalf("condition = %+v", c)
+	}
+	for _, want := range []string{"conductor/decision.md", `"STOP"`, "CrewArchetype"} {
+		if !strings.Contains(c.Message, want) {
+			t.Errorf("message %q lacks %q", c.Message, want)
+		}
+	}
+	if strings.Contains(c.Message, `"CONSENT"`) {
+		t.Errorf("a declared signal is named as undeclared: %q", c.Message)
+	}
+}
+
+func TestMootArchetypeDeclaresNoSignalsSoAFileNamingOneIsFlagged(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := agentReconcileScheme(t)
+	arch := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(arch).WithObjects(arch,
+		signalFile(layerMootArchetype, fallbackMootArchetype, "", "asking")).Build()
+	if _, err := (&MootArchetypeReconciler{Client: cli, Scheme: scheme}).Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: fallbackMootArchetype}}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.MootArchetype{}
+	if err := cli.Get(context.Background(), types.NamespacedName{Name: fallbackMootArchetype}, got); err != nil {
+		t.Fatal(err)
+	}
+	if c := apimeta.FindStatusCondition(got.Status.Conditions, ConditionSignalsDeclared); c == nil || c.Reason != reasonUndeclaredSignal {
+		t.Fatalf("condition = %+v", c)
+	}
+}
+
+func TestArchetypeWithDeclaredSignalsIsMarkedDeclared(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := agentReconcileScheme(t)
+	arch := &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archBallot},
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{Signals: []kubemootv1alpha1.ArchetypeSignal{{Name: "CONSENT"}, {Name: "STOP"}}}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(arch).WithObjects(arch,
+		signalFile(layerCrewArchetype, archBallot, "", "part")).Build()
+	if _, err := (&CrewArchetypeReconciler{Client: cli, Scheme: scheme}).Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: archBallot}}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.CrewArchetype{}
+	if err := cli.Get(context.Background(), types.NamespacedName{Name: archBallot}, got); err != nil {
+		t.Fatal(err)
+	}
+	if c := apimeta.FindStatusCondition(got.Status.Conditions, ConditionSignalsDeclared); c == nil || c.Status != metav1.ConditionTrue {
+		t.Fatalf("condition = %+v", c)
 	}
 }

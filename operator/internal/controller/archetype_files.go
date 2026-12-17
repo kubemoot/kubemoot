@@ -14,7 +14,9 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -91,4 +93,53 @@ func archetypeOfModule(layer promptlayers.Layer) handler.EventHandler {
 		}
 		return []ctrl.Request{{NamespacedName: types.NamespacedName{Name: name}}}
 	})
+}
+
+// Condition type and reasons that say whether the files of an archetype speak only of signals it declares.
+const (
+	ConditionSignalsDeclared = "SignalsDeclared"
+	reasonUndeclaredSignal   = "UndeclaredSignal"
+	reasonSignalsDeclared    = "AllDeclared"
+)
+
+// signalsCondition says whether every behavior file of an archetype names only signals the archetype declares.
+// The PromptModule webhook skips the files a chart renders, so this is where an archetype chart installed on any
+// cluster is checked. The comparison is promptlayers.UndeclaredSignals, the one the webhook uses.
+func signalsCondition(kind, archetype string, declared []string, modules []kubemootv1alpha1.PromptModule, generation int64) metav1.Condition {
+	var problems []string
+	for i := range modules {
+		file, err := layerModule(&modules[i], false).Resolve()
+		name := archetypeFileLabel(&modules[i])
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("file %s is not readable: %v", name, err))
+			continue
+		}
+		for _, sig := range promptlayers.UndeclaredSignals(file.Meta.Signals, declared) {
+			problems = append(problems, fmt.Sprintf("file %s names the signal %q, which %s %q does not declare", name, sig, kind, archetype))
+		}
+	}
+	sort.Strings(problems)
+	if len(problems) == 0 {
+		return metav1.Condition{Type: ConditionSignalsDeclared, Status: metav1.ConditionTrue, Reason: reasonSignalsDeclared,
+			Message: "every signal a file names is declared", ObservedGeneration: generation}
+	}
+	return metav1.Condition{Type: ConditionSignalsDeclared, Status: metav1.ConditionFalse, Reason: reasonUndeclaredSignal,
+		Message: strings.Join(problems, "; "), ObservedGeneration: generation}
+}
+
+// archetypeFileLabel is the name of an archetype file as people read it: role/file for a role file.
+func archetypeFileLabel(pm *kubemootv1alpha1.PromptModule) string {
+	if role := pm.Labels[annoRole]; role != "" {
+		return role + "/" + pm.Spec.File
+	}
+	return pm.Spec.File
+}
+
+// declaredSignalNames is the names of the signals a CrewArchetype declares.
+func declaredSignalNames(signals []kubemootv1alpha1.ArchetypeSignal) []string {
+	names := make([]string, 0, len(signals))
+	for _, s := range signals {
+		names = append(names, s.Name)
+	}
+	return names
 }
