@@ -89,9 +89,19 @@ func TestRequestHelpPublishesForTheVerifiedCrewAndReturnsOnReady(t *testing.T) {
 	if req.RequestID != got.RequestID || req.ThreadID != callerTid || req.ConversationID != peerConv {
 		t.Errorf("request %+v", req)
 	}
+	wantRequesterDigest(t, req)
+	wantReadsUntilFinal(t, store, req)
+}
+
+func wantRequesterDigest(t *testing.T, req bus.RecruitRequest) {
+	t.Helper()
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(req.RequesterHash) || req.RequesterHash == digestOf("") {
 		t.Errorf("the request carries no digest of the conversation's person: %q", req.RequesterHash)
 	}
+}
+
+func wantReadsUntilFinal(t *testing.T, store *phasedRecruitments, req bus.RecruitRequest) {
+	t.Helper()
 	if want := bus.RecruitmentName(crewA, req.RequestID); store.asked[len(store.asked)-1] != want {
 		t.Errorf("read %v, want the Recruitment %s", store.asked, want)
 	}
@@ -139,4 +149,3 @@ func TestRequestHelpRefusesABodyThatCannotBeARequest(t *testing.T) {
 		}
 	}
 }
-

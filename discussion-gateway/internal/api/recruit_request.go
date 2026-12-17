@@ -36,10 +36,20 @@ const (
 )
 
 // finalRecruitPhases are the phases a request_help call returns on.
-var finalRecruitPhases = map[string]bool{"Ready": true, "Refused": true, "Failed": true, "Retired": true, "Promoted": true}
+var finalRecruitPhases = map[string]bool{
+	"Ready": true, "Refused": true, "Failed": true, "Retired": true, "Promoted": true,
+}
 
 // invalidRecruitAsk is why a body cannot be a request for help, or "".
 func invalidRecruitAsk(req bus.RecruitAskRequest) string {
+	if why := invalidRecruitFields(req); why != "" {
+		return why
+	}
+	return invalidRecruitScope(req)
+}
+
+// invalidRecruitFields is why the ids, the purpose or the memory of a body are wrong, or "".
+func invalidRecruitFields(req bus.RecruitAskRequest) string {
 	switch {
 	case !threadToken(req.ThreadID):
 		return "threadId is not a thread id"
@@ -50,6 +60,11 @@ func invalidRecruitAsk(req bus.RecruitAskRequest) string {
 	case req.Memory != "" && req.Memory != memoryMoot && req.Memory != memoryCrew:
 		return "memory is moot or crew-only"
 	}
+	return ""
+}
+
+// invalidRecruitScope is why the scope of a body and what it names are wrong, or "".
+func invalidRecruitScope(req bus.RecruitAskRequest) string {
 	switch req.Scope {
 	case recruitScopeAgent:
 		if len(req.Templates) == 0 || len(req.Templates) > maxRecruitTools || req.Definition != "" {
@@ -98,7 +113,8 @@ func (h *Handler) requestHelp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	thread, refusal := h.callerThread(r.Context(), js, caller, bus.PeerAskRequest{ThreadID: req.ThreadID, ConversationID: req.ConversationID})
+	thread, refusal := h.callerThread(r.Context(), js, caller,
+		bus.PeerAskRequest{ThreadID: req.ThreadID, ConversationID: req.ConversationID})
 	var person identity.Caller
 	if refusal == nil {
 		person, refusal = h.personOf(r.Context(), js, thread.conversation)
@@ -111,7 +127,10 @@ func (h *Handler) requestHelp(w http.ResponseWriter, r *http.Request) {
 }
 
 // publishAndAwait makes the request on the crew's recruit subject and waits for its final state.
-func (h *Handler) publishAndAwait(w http.ResponseWriter, ctx context.Context, caller peerCaller, req bus.RecruitAskRequest, conversation, requesterHash string) {
+func (h *Handler) publishAndAwait(
+	w http.ResponseWriter, ctx context.Context, caller peerCaller, req bus.RecruitAskRequest,
+	conversation, requesterHash string,
+) {
 	id, err := newRequestID()
 	if err != nil {
 		httpError(w, http.StatusServiceUnavailable, "could not make a request id")

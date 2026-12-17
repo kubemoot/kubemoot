@@ -29,11 +29,11 @@ const (
 
 // RequestHelpInput is what a crew's agent gives the request_help tool.
 type RequestHelpInput struct {
-	Kind       string   `json:"kind" jsonschema:"seat to bring agents to your crew's table, or subcrew for an independent crew that knows nothing of your discussion"`
+	Kind       string   `json:"kind" jsonschema:"seat (copies join your crew) or subcrew (an independent crew)"`
 	Namespace  string   `json:"namespace" jsonschema:"the namespace your crew is in"`
-	Templates  []string `json:"templates,omitempty" jsonschema:"for a seat, one to four template agents to copy, by name"`
-	Definition string   `json:"definition,omitempty" jsonschema:"for a subcrew, the crew definition to form it from, by name"`
-	Purpose    string   `json:"purpose" jsonschema:"one sentence on what the help is for; not the question and not the brief"`
+	Templates  []string `json:"templates,omitempty" jsonschema:"for a seat, templates to copy"`
+	Definition string   `json:"definition,omitempty" jsonschema:"for a subcrew, the definition"`
+	Purpose    string   `json:"purpose" jsonschema:"one sentence on what the help is for"`
 	Memory     string   `json:"memory,omitempty" jsonschema:"for a subcrew, moot (the default) or crew-only"`
 }
 
@@ -49,9 +49,10 @@ type RequestHelpOutput struct {
 
 // Hints for each end of a request.
 const (
-	hintHelpSeat = "The seat is at your crew's table. Ask it a question that names its domain, and weigh what it says as evidence."
-	hintHelpCrew = "The sub-crew is Ready and knows nothing of your discussion. Ask it with ask_crew, giving it only what it needs, " +
-		"and weigh its answer as evidence."
+	hintHelpSeat = "The seat is at your crew's table. Ask it a question that names its domain, " +
+		"and weigh what it says as evidence."
+	hintHelpCrew = "The sub-crew is Ready and knows nothing of your discussion. " +
+		"Ask it with ask_crew, giving it only what it needs, and weigh its answer as evidence."
 	hintHelpNone = "No help came. Answer with what the table has, and say what the help could not add."
 )
 
@@ -113,8 +114,11 @@ func helpScope(in RequestHelpInput, thread, conversation string) (string, string
 const onlyInsideHelp = "request_help works only from inside a crew's discussion"
 
 // RequestHelp posts the request to the door of the namespace's Moot with the caller's own token and waits for its
-// final state. The door answers 200 with the state, and 403 with a refusal of the same shape; any other answer is an error.
-func (g *Gateway) RequestHelp(ctx context.Context, namespace string, body bus.RecruitAskRequest) (bus.RecruitAskResponse, error) {
+// final state. The door answers 200 with the state, and 403 with a refusal of the same shape; any other answer
+// is an error.
+func (g *Gateway) RequestHelp(
+	ctx context.Context, namespace string, body bus.RecruitAskRequest,
+) (bus.RecruitAskResponse, error) {
 	var out bus.RecruitAskResponse
 	door, err := g.doorOf(ctx, namespace)
 	if err != nil {
@@ -143,7 +147,8 @@ func (g *Gateway) RequestHelp(ctx context.Context, namespace string, body bus.Re
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxDoorReply))
 	if err := json.Unmarshal(raw, &out); err != nil || out.Outcome == "" {
-		return bus.RecruitAskResponse{}, fmt.Errorf("the door of namespace %s answered %s: %s", namespace, resp.Status, strings.TrimSpace(string(raw)))
+		return bus.RecruitAskResponse{}, fmt.Errorf("the door of namespace %s answered %s: %s",
+			namespace, resp.Status, strings.TrimSpace(string(raw)))
 	}
 	return out, nil
 }
