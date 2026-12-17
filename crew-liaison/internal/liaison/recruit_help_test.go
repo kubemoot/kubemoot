@@ -146,3 +146,21 @@ func TestACrewsTokenReachesRequestHelp(t *testing.T) {
 		t.Fatalf("request_help: %v %+v, door saw %q", err, res, door.auth)
 	}
 }
+
+// A pending answer carries its phase and id; a call with only the id reads the request again, makes none and needs
+// no kind, purpose, thread or conversation.
+func TestRequestHelpReadsARequestByItsIdAndReturnsItsPendingPhase(t *testing.T) {
+	door := newHelpDoor(http.StatusOK, `{"outcome":"pending","phase":"NeedsApproval","requestId":"req-0000000a"}`)
+	defer door.srv.Close()
+	ctx := withCredential(context.Background(), peerToken)
+	res, out := callRequestHelp(helpService(door), ctx, "", RequestHelpInput{Namespace: "ns", RequestID: " req-0000000a "})
+	if res != nil || out.Outcome != "pending" || out.Phase != "NeedsApproval" || out.RequestID != "req-0000000a" {
+		t.Fatalf("result %+v %+v", res, out)
+	}
+	if door.body.RequestID != "req-0000000a" || door.body.Scope != "" || door.auth != "Bearer "+peerToken {
+		t.Errorf("the door saw %+v with %q", door.body, door.auth)
+	}
+	if res, _ := callRequestHelp(helpService(door), ctx, "", RequestHelpInput{RequestID: "req-0000000a"}); res == nil {
+		t.Error("a read with no namespace was made")
+	}
+}
