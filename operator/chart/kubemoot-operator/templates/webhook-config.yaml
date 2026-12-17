@@ -106,13 +106,17 @@ webhooks:
         operations: ["CREATE", "UPDATE"]
         resources: ["promptmodules"]
     # The chart's own modules (the base prompt layer and the internal agents' defaults) carry
-    # kubemoot.ai/internal=true. They are applied while the webhook service may not be up yet, so
-    # an install or an upgrade of this chart must never wait on its own webhook.
-    objectSelector:
-      matchExpressions:
-        - key: kubemoot.ai/internal
-          operator: NotIn
-          values: ["true"]
+    # kubemoot.ai/internal=true. They are applied while the webhook service may not be up yet, or
+    # while the previous operator, which does not serve this path, is still running, so an install
+    # or an upgrade of this chart must never wait on its own webhook. A match condition reads only
+    # the new object; an objectSelector also matches the old object on UPDATE, and a module that
+    # gains the label in this upgrade would still be sent to the webhook.
+    matchConditions:
+      - name: not-a-chart-module
+        expression: >-
+          !has(object.metadata.labels) ||
+          !('kubemoot.ai/internal' in object.metadata.labels) ||
+          object.metadata.labels['kubemoot.ai/internal'] != 'true'
     failurePolicy: {{ .Values.webhook.failurePolicy }}
     sideEffects: None
     admissionReviewVersions: ["v1"]
