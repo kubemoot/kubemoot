@@ -53,7 +53,7 @@ done <<<"${copies}"
 # 3. Off changes nothing: the reading is the identity, the prompt gains no text, the operator sets the variable only when the Crew asks,
 #    and the sidecar publishes no claim or ref.
 has "${reading}" -E 'if \(!on\) \{' || arch_fail "${reading} no longer returns the identity reader when the switch is off"
-has "${reading}" -E 'return on \? PROMPT_NOTE : ""' || arch_fail "${reading} adds prompt text when the switch is off"
+has "${reading}" -E 'return on \? [A-Za-z]+\(\) : ""' || arch_fail "${reading} adds prompt text when the switch is off"
 has "${env}" -E 'crew == nil \|\| crew\.Spec\.Claims == nil \|\| !crew\.Spec\.Claims\.Sourced' || arch_fail "${env} sets the claims variable without the Crew asking"
 has "${sidecar}" -E 'if !claimsSourced \{' || arch_fail "${sidecar} does not guard the claims with the Crew's switch"
 has "${sidecar}" 'WithoutClaims(' || arch_fail "${sidecar} publishes a harness's claims and refs whatever the Crew asked"
