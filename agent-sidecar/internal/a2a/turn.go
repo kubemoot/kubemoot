@@ -3,6 +3,9 @@ package a2a
 import (
 	"strings"
 
+	"github.com/kubemoot/kubemoot/operator/pkg/callerline"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
+
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
 )
 
@@ -45,37 +48,56 @@ type TurnInput struct {
 // Your namespace is crew-homelab-pilot. You are part of the crew homelab-pilot." A part that is not known is left
 // out. It carries the date and never a clock time, so it is the same for every turn of a
 // discussion. caller is the sentence that says who is asking (callerline.Sentence), added at the
-// end; empty adds nothing, which is every crew's default. The native agents build the same line
-// (agent-runtime, TurnContext); change them together.
-func ContextLine(requestDate, timeZone, namespace, crew, caller string) string {
+// end; empty adds nothing, which is every crew's default. The words are the prompt file
+// turn-context.md in prompts, the file the native agents read too (agent-runtime, TurnContext); a
+// missing file or section is an error.
+func ContextLine(prompts promptfiles.Dir, requestDate, timeZone, namespace, crew, caller string) (string, error) {
 	var parts []string
 	if requestDate != "" {
-		today := "Today is " + requestDate
-		if timeZone != "" {
-			today += " (" + timeZone + ")"
+		today, err := todayOf(prompts, requestDate, timeZone)
+		if err != nil {
+			return "", err
 		}
-		parts = append(parts, today+".")
+		parts = append(parts, today)
 	}
-	if place := placeOf(namespace, crew); place != "" {
+	place, err := placeOf(prompts, namespace, crew)
+	if err != nil {
+		return "", err
+	}
+	if place != "" {
 		parts = append(parts, place)
 	}
 	if caller != "" {
 		parts = append(parts, caller)
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " "), nil
+}
+
+func todayOf(prompts promptfiles.Dir, requestDate, timeZone string) (string, error) {
+	if timeZone == "" {
+		return prompts.Render(callerline.TurnContextFile, "today", map[string]string{"date": requestDate})
+	}
+	return prompts.Render(callerline.TurnContextFile, "today-zone",
+		map[string]string{"date": requestDate, "zone": timeZone})
 }
 
 // placeOf states where the agent runs, one sentence per fact, so a small model cannot take the
 // crew's name for the namespace.
-func placeOf(namespace, crew string) string {
+func placeOf(prompts promptfiles.Dir, namespace, crew string) (string, error) {
 	var sentences []string
-	if namespace != "" {
-		sentences = append(sentences, "Your namespace is "+namespace+".")
+	for _, fact := range []struct{ section, key, value string }{
+		{"namespace", "namespace", namespace}, {"crew", "crew", crew},
+	} {
+		if fact.value == "" {
+			continue
+		}
+		sentence, err := prompts.Render(callerline.TurnContextFile, fact.section, map[string]string{fact.key: fact.value})
+		if err != nil {
+			return "", err
+		}
+		sentences = append(sentences, sentence)
 	}
-	if crew != "" {
-		sentences = append(sentences, "You are part of the crew "+crew+".")
-	}
-	return strings.Join(sentences, " ")
+	return strings.Join(sentences, " "), nil
 }
 
 // ThreadEntry is one earlier message on the thread.

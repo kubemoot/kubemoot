@@ -61,7 +61,7 @@ func newerPod(p *pod, script func(context.Context, *sdk.Message, *turn.Meter) (a
 			return script(ctx, m, mt)
 		}}
 	n.r = &bus.Runner{ID: p.runner.ID, Bus: p.runner.Bus, Turn: p.runner.Turn, Conn: p.nc, JS: p.js,
-		Harness: h, Registry: h.reg, Pub: p.pub, Planner: p.planner, Tools: p.tools, Metrics: p.metrics,
+		Prompts: p.runner.Prompts, Harness: h, Registry: h.reg, Pub: p.pub, Planner: p.planner, Tools: p.tools, Metrics: p.metrics,
 		Aliases: p.runner.Aliases, ModelAliases: p.runner.ModelAliases, NakDelay: 100 * time.Millisecond,
 		Log: slog.New(slog.NewTextHandler(&n.log, nil)), WarnEvery: 300 * time.Millisecond}
 	return n

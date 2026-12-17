@@ -23,9 +23,9 @@ env="$(liaison_env "$out")"
 for name in ACCESS_ENFORCE ACCESS_SERVICE_TOKENS ACCESS_HASH_KEY LIAISON_SIGNIN_UPSTREAM LIAISON_SIGNIN_SEAL_KEYS_FILE; do
   grep -q "^$name=" <<<"$env" && fail "default render sets $name"
 done
-# The one volume and mount a default render has is the install CA (test-install-ca.sh); sign-in adds none.
-[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes | map(.name) | join(",")')" = "install-ca" ] || fail "default render adds a volume"
-[ "$(liaison_deploy "$out" | yq '.spec.template.spec.containers[0].volumeMounts | map(.name) | join(",")')" = "install-ca" ] || fail "default render adds a mount"
+# A default render has the prompt files (test-liaison-prompts.sh) and the install CA (test-install-ca.sh); sign-in adds none.
+[ "$(liaison_deploy "$out" | yq '.spec.template.spec.volumes | map(.name) | join(",")')" = "prompts,install-ca" ] || fail "default render adds a volume"
+[ "$(liaison_deploy "$out" | yq '.spec.template.spec.containers[0].volumeMounts | map(.name) | join(",")')" = "prompts,install-ca" ] || fail "default render adds a mount"
 
 # Service tokens: the list is rendered as JSON the gateway parses, the hash key comes from a Secret.
 out="$(render --set-json 'liaison.auth.serviceTokens=[{"name":"oreilly","verifyURL":"https://api.example.com/mcp","subjectClaim":"upstream_claims.sub","passToTools":true}]' \

@@ -74,7 +74,7 @@ func TestAskThenGetAnswer(t *testing.T) {
 	svc := newTestService(t, f, 2)
 
 	_, out, _ := svc.Ask(context.Background(), nil, AskInput{Crew: testCrew, Question: testQuestion, WaitSeconds: sec(0)})
-	if out.ID == "" || out.Hint != hintPending {
+	if out.ID == "" || out.Hint != wantHintPending {
 		t.Fatalf("pending output should carry a ticket and the YDY hint: %+v", out)
 	}
 	settle(t, svc, out.ID)

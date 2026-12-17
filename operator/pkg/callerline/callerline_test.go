@@ -15,6 +15,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
 type fixture struct {
@@ -57,6 +59,9 @@ func TestLabelAndHandleFollowTheSharedCases(t *testing.T) {
 	}
 }
 
+// base are the base prompt files the operator chart ships.
+var base = promptfiles.New("../../chart/kubemoot-operator/prompts/kubemoot")
+
 const (
 	someHandle = "ab12"
 	someName   = "alice"
@@ -70,8 +75,8 @@ func TestSentencesFollowTheSharedWording(t *testing.T) {
 		t.Fatal("the fixture has no sentences")
 	}
 	for _, c := range f.Sentences {
-		if got := Sentence(c.Kind, c.Handle, c.Label); got != c.Sentence {
-			t.Errorf("Sentence(%q, %q, %q) = %q, want %q", c.Kind, c.Handle, c.Label, got, c.Sentence)
+		if got, err := Sentence(base, c.Kind, c.Handle, c.Label); err != nil || got != c.Sentence {
+			t.Errorf("Sentence(%q, %q, %q) = %q, %v, want %q", c.Kind, c.Handle, c.Label, got, err, c.Sentence)
 		}
 	}
 }
@@ -91,8 +96,17 @@ func TestASentenceCarriesTheHandleAndAValidLabelAsData(t *testing.T) {
 		"handle too long":   {kindK8s, strings.Repeat("a", maxHandleChars+1), someName, ""},
 	}
 	for name, c := range cases {
-		if got := Sentence(c.kind, c.handle, c.label); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+		if got, err := Sentence(base, c.kind, c.handle, c.label); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, c.want)
 		}
+	}
+}
+
+func TestASentenceWithoutItsPromptFileIsAnErrorNeverADefault(t *testing.T) {
+	if got, err := Sentence(promptfiles.New(t.TempDir()), kindK8s, someHandle, ""); err == nil || got != "" {
+		t.Fatalf("a missing file must fail the sentence: %q, %v", got, err)
+	}
+	if got, err := Sentence(promptfiles.New(t.TempDir()), "anonymous", someHandle, ""); err != nil || got != "" {
+		t.Fatalf("an anonymous caller reads no file: %q, %v", got, err)
 	}
 }

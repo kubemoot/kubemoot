@@ -13,6 +13,7 @@ import (
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bustest"
@@ -32,7 +33,7 @@ func startSidecar(t *testing.T, pb *bustest.ProdBus, h *harness) *bus.Publisher 
 	h.reg = reg
 	pub := &bus.Publisher{Conn: nc, JS: js, ID: scout, Role: scout.Role, Harness: "test", Model: modelQwen}
 	run := &bus.Runner{ID: scout, Bus: mesh.Bus{NATSURL: pb.URL, Stream: scout.DiscussStream(), Consumer: scout.ConsumerName()},
-		Turn: mesh.Turn{Concurrency: 1, DeadlineSeconds: 20}, Conn: nc, JS: js, Harness: h, Registry: reg, Pub: pub,
+		Turn: mesh.Turn{Concurrency: 1, DeadlineSeconds: 20}, Conn: nc, JS: js, Harness: h, Registry: reg, Pub: pub, Prompts: promptfiles.New("../../../operator/chart/kubemoot-operator/prompts/kubemoot"),
 		Planner: &fakePlanner{}, Tools: &fakeTools{}, Aliases: map[string][]string{aliasDefault: {modelQwen}},
 		ModelAliases: map[string]any{aliasDefault: aliasDefault}, HeartbeatFirst: time.Hour, HeartbeatEvery: time.Hour}
 	ctx, cancel := context.WithCancel(context.Background())

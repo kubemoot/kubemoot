@@ -63,6 +63,7 @@ func main() {
 	doors := liaison.NewDoors(k8s)
 	gateway.WithDoors(doors)
 	svc := liaison.NewService(liaison.NewLister(k8s, doors, gateway), gateway, tickets, maxInflight)
+	exitOnPromptFiles(svc, log)
 	svc.WithDisplayName(os.Getenv("LIAISON_DISPLAY_NAME"))
 	attachExporter(svc, log)
 
@@ -176,6 +177,15 @@ func sweep(ctx context.Context, tickets *liaison.Store) {
 		case <-t.C:
 			tickets.Sweep()
 		}
+	}
+}
+
+// exitOnPromptFiles stops the door when the prompt files its words come from cannot be read: a
+// missing file is never answered with a default.
+func exitOnPromptFiles(svc *liaison.Service, log logr.Logger) {
+	if err := svc.PromptsError(); err != nil {
+		log.Error(err, "prompt files")
+		os.Exit(1)
 	}
 }
 

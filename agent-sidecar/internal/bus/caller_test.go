@@ -9,6 +9,7 @@ import (
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/callerline"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
 )
@@ -72,8 +73,9 @@ func TestAPrincipalWithNoKindIsStillRecordedButNamedToNoOne(t *testing.T) {
 	a := &bus.Admission{Agent: "me", Role: roleToolerName}
 	m := start("nk", map[string]any{metaPrincipal: map[string]any{"id": handle}})
 	a.Judge(m)
-	if c := a.CallerOf("nk"); c.Kind != "" || callerline.Sentence(c.Kind, c.Handle, c.Label) != "" {
-		t.Errorf("%+v", c)
+	c := a.CallerOf("nk")
+	if sentence, err := callerline.Sentence(promptfiles.New(t.TempDir()), c.Kind, c.Handle, c.Label); c.Kind != "" || err != nil || sentence != "" {
+		t.Errorf("%+v %q %v", c, sentence, err)
 	}
 }
 func TestTheCallersAreBoundedAndTheOldestLeavesFirst(t *testing.T) {
