@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.requester.Caller;
@@ -1354,8 +1355,8 @@ public class ChatService {
      */
     private void refuseCutOffTool(dev.langchain4j.agent.tool.ToolExecutionRequest toolRequest,
                                   ToolLoopState state) {
-        String refusal = ToolResultBudget.errorJson("The tool '" + toolRequest.name() + "' failed twice with the "
-                + "same error and is cut off for the rest of this turn. Work from the results you already have.");
+        String refusal = ToolResultBudget.errorJson(PromptFiles.render(ToolResultBudget.FILE, "cut-off",
+                java.util.Map.of("tool", toolRequest.name())));
         state.allMessages.add(new ToolExecutionResultMessage(toolRequest.id(), toolRequest.name(), refusal));
         log.info("agent {}: tool '{}' is cut off for this turn; call refused", properties.agentName(),
                 toolRequest.name());

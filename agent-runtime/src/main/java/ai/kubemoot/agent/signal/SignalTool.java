@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.signal;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -10,6 +11,7 @@ import dev.langchain4j.model.chat.request.json.JsonStringSchema;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The built-in {@code signal} tool: how an agent records its verdict in a discussion. Its schema
@@ -68,11 +70,11 @@ public final class SignalTool {
         String kind = arg(args, KIND);
         DeclaredSignal declared = signals.find(kind);
         if (declared == null) {
-            return new Outcome(error("kind must be one of " + names() + ", not '" + kind + "'"), null);
+            return new Outcome(error(text("error-kind", Map.of("kinds", names(), "kind", kind))), null);
         }
         String to = arg(args, TO);
         if (declared.addressed() && to.isEmpty() && declared.effect() != SignalEffect.CONCERN) {
-            return new Outcome(error("a " + kind + " is said to one agent: name it in " + TO), null);
+            return new Outcome(error(text("error-to", Map.of("kind", kind, "to", TO))), null);
         }
         var call = new SignalCall(kind, declared.addressed() ? to : "", arg(args, STATEMENT), arg(args, REASON),
                 arg(args, EVIDENCE), declared.effect().namesDomains() ? domains(args) : List.of(),
@@ -83,9 +85,9 @@ public final class SignalTool {
     private static String confirmation(SignalCall call) {
         var answer = MAPPER.createObjectNode().put("recorded", call.kind());
         if (call.effect() == SignalEffect.QUESTION) {
-            answer.put(TO, call.to()).put("next", "the agent rechecks and answers; you are then asked to signal again");
+            answer.put(TO, call.to()).put("next", text("next-question", Map.of()));
         } else {
-            answer.put("next", "your verdict is recorded; do not signal again, write your answer now");
+            answer.put("next", text("next-recorded", Map.of()));
         }
         return answer.toString();
     }
@@ -128,19 +130,22 @@ public final class SignalTool {
 
     /** What {@code to} says: required for the kinds that must name an agent, optional for the kinds that may. */
     private static String toDescription(List<String> required, List<String> optional, List<String> rechecking) {
-        var text = new StringBuilder("The agent the signal is said to, by name.");
-        if (!required.isEmpty()) {
-            text.append(" Required for: ").append(String.join(", ", required)).append('.');
-        }
-        if (!rechecking.isEmpty()) {
-            text.append(" For ").append(String.join(", ", rechecking))
-                    .append(", name the agent whose claim you doubt, and it is asked to recheck it.");
-        }
-        if (!optional.isEmpty()) {
-            text.append(" For ").append(String.join(", ", optional))
-                    .append(", you may name the agent whose claim you doubt.");
-        }
+        var text = new StringBuilder(text("to", Map.of()));
+        appendKinds(text, "to-required", required);
+        appendKinds(text, "to-rechecking", rechecking);
+        appendKinds(text, "to-optional", optional);
         return text.toString();
+    }
+
+    private static void appendKinds(StringBuilder text, String section, List<String> kinds) {
+        if (!kinds.isEmpty()) {
+            text.append(' ').append(text(section, Map.of("kinds", String.join(", ", kinds))));
+        }
+    }
+
+    /** A section of the prompt file signal-tool.md, with its placeholders filled in. */
+    private static String text(String section, Map<String, String> values) {
+        return PromptFiles.render("signal-tool.md", section, values);
     }
 
     /** A concern may name an agent; any other addressed kind must. A kind that starts a recheck says the agent is asked. */
@@ -158,8 +163,7 @@ public final class SignalTool {
         List<String> addressed = new ArrayList<>();
         List<String> named = new ArrayList<>();
         List<String> rechecking = new ArrayList<>();
-        var description = new StringBuilder("Record your verdict on the discussion. Call it when your work is done, "
-                + "with the kind that fits; your reply text stays your finding. Kinds:");
+        var description = new StringBuilder(text("description", Map.of()));
         for (DeclaredSignal s : signals.all()) {
             kinds.add(s.name());
             if (s.addressed()) {
@@ -168,16 +172,12 @@ public final class SignalTool {
             description.append("\n- ").append(s.name()).append(": ").append(s.meaning());
         }
         var parameters = JsonObjectSchema.builder()
-                .addEnumProperty(KIND, kinds, "The kind of verdict, one of the kinds above.")
-                .addStringProperty(STATEMENT, "The claim, doubt or question, in a sentence or two.")
-                .addStringProperty(REASON, "Why, from your results.")
-                .addStringProperty(EVIDENCE, "Optional: a stored-result key, or a short quote from a result.")
-                .addStringProperty(DOUBTED, "Only for a concern, which is a doubt about a claim in another agent's "
-                        + "finding: the claim you doubt, quoted from the finding or in a sentence.")
-                .addStringProperty(CONTRADICTION, "Only for a concern: what contradicts the claim you doubt, a "
-                        + "stored-result key or a short quote. A concern that names the claim you doubt and what "
-                        + "contradicts it asks the agent concerned to answer; any other concern is recorded as "
-                        + "your note and wakes nobody.");
+                .addEnumProperty(KIND, kinds, text("kind", Map.of()))
+                .addStringProperty(STATEMENT, text(STATEMENT, Map.of()))
+                .addStringProperty(REASON, text(REASON, Map.of()))
+                .addStringProperty(EVIDENCE, text(EVIDENCE, Map.of()))
+                .addStringProperty(DOUBTED, text(DOUBTED, Map.of()))
+                .addStringProperty(CONTRADICTION, text(CONTRADICTION, Map.of()));
         List<String> touching = new ArrayList<>();
         for (DeclaredSignal s : signals.all()) {
             if (s.effect().namesDomains()) {
@@ -187,9 +187,7 @@ public final class SignalTool {
         if (!touching.isEmpty()) {
             parameters.addProperty(DOMAINS, JsonArraySchema.builder()
                     .items(new JsonStringSchema())
-                    .description("Optional, for " + String.join(", ", touching) + ": the domains your statement touches, "
-                            + "in your own words, taken from the domain names the crew's resumes declare. An agent "
-                            + "that owns a domain you name and has not weighed in is asked to answer it.")
+                    .description(text(DOMAINS, Map.of("kinds", String.join(", ", touching))))
                     .build());
         }
         if (!addressed.isEmpty() || !named.isEmpty() || !rechecking.isEmpty()) {

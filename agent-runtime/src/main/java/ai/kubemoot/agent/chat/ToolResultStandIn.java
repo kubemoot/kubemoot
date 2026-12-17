@@ -1,6 +1,8 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 /**
  * What a tooler's model sees in place of a tool result too large for its context
@@ -20,6 +22,8 @@ final class ToolResultStandIn {
     static final int HEAD_CHARS = 1_500;
 
     /** Text every stand-in contains, which tells one apart from a real tool result. */
+    static final String FILE = "tool-result-standin.md";
+
     private static final String MARKER = "The full result is kept for the crew and posted with your output";
 
     /** Extra characters counted for each digit in a stand-in; see {@link TokenDensity}. */
@@ -65,8 +69,7 @@ final class ToolResultStandIn {
     static String of(String toolName, String result, boolean withHead, String artifactKey) {
         String text = result == null ? "" : result;
         StringBuilder out = new StringBuilder();
-        out.append('[').append(toolName).append("] ").append(MARKER).append("; ")
-                .append("it is not shown here because it does not fit the context window.\n");
+        out.append(PromptFiles.render(FILE, "header", Map.of("tool", toolName))).append('\n');
         out.append("Size: ").append(text.getBytes(StandardCharsets.UTF_8).length).append(" bytes, ")
                 .append(lineCount(text)).append(" lines");
         int items = itemCount(text);
@@ -80,8 +83,7 @@ final class ToolResultStandIn {
         if (withHead) {
             appendView(out, text);
         }
-        out.append("If this is the data you asked for, stop: the crew receives all of it. ")
-                .append("Call another tool only for different data.");
+        out.append(PromptFiles.section(FILE, "advice"));
         return out.toString();
     }
 

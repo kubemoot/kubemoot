@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.modelserver;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
@@ -25,10 +26,13 @@ public final class ToolLessChatModel implements ChatModel {
     /** The capability name a model must carry to be offered tools. */
     public static final String TOOL_CALLING = "tool-calling";
 
-    /** The fact the turn's input carries. */
-    public static final String FACT = "No model with tool calling was available for this turn, so you have no tools. "
-            + "Answer from general knowledge and say so, for example: \"I had no tool-capable model, so this is "
-            + "from general knowledge, not the live system.\" Do not claim to have checked anything.";
+    /** The prompt file of the fact the turn's input carries. */
+    public static final String FACT_FILE = "tool-less.md";
+
+    /** The fact the turn's input carries: the text of the prompt file tool-less.md. */
+    public static String fact() {
+        return PromptFiles.text(FACT_FILE);
+    }
 
     private final ChatModel delegate;
 
@@ -53,7 +57,7 @@ public final class ToolLessChatModel implements ChatModel {
         while (at < messages.size() && messages.get(at) instanceof SystemMessage) {
             at++;
         }
-        messages.add(at, SystemMessage.from(FACT));
+        messages.add(at, SystemMessage.from(fact()));
         return ChatRequest.builder().messages(messages).parameters(withoutToolFields(request.parameters())).build();
     }
 

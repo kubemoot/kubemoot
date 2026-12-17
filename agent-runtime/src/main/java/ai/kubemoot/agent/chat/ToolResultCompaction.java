@@ -1,10 +1,12 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Brings a tool loop's prompt back inside the window by replacing the largest earlier tool
@@ -73,8 +75,7 @@ final class ToolResultCompaction {
     }
 
     private static String note(String toolName, long tokens) {
-        return ToolResultBudget.errorJson("The earlier " + toolName + " result (about " + tokens + " tokens) "
-                + MARKER + " because the prompt would not fit. Call " + toolName + " again with a narrower"
-                + " request if you still need it, or aggregate the data and read only the answer.");
+        return ToolResultBudget.errorJson(PromptFiles.render(ToolResultBudget.FILE, "compacted",
+                Map.of("tool", toolName, "tokens", String.valueOf(tokens))));
     }
 }

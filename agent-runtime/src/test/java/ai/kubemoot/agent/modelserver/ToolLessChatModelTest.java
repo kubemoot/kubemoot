@@ -54,9 +54,9 @@ class ToolLessChatModelTest {
         assertEquals(4, messages.size());
         assertEquals("role", ((SystemMessage) messages.get(0)).text());
         assertEquals("rules", ((SystemMessage) messages.get(1)).text());
-        assertEquals(ToolLessChatModel.FACT, ((SystemMessage) messages.get(2)).text());
+        assertEquals(ToolLessChatModel.fact(), ((SystemMessage) messages.get(2)).text());
         assertEquals("question", ((UserMessage) messages.get(3)).singleText());
-        assertTrue(ToolLessChatModel.FACT.contains("no tool-capable model"), "the agent is told what to say");
+        assertTrue(ToolLessChatModel.fact().contains("no tool-capable model"), "the agent is told what to say");
     }
 
     @Test
@@ -64,7 +64,7 @@ class ToolLessChatModelTest {
         var inner = new Recording();
         var reply = new ToolLessChatModel(inner).chat(ChatRequest.builder().messages(UserMessage.from("q")).build());
         assertEquals("ok", reply.aiMessage().text());
-        assertEquals(ToolLessChatModel.FACT, ((SystemMessage) inner.sent.get(0).messages().get(0)).text());
+        assertEquals(ToolLessChatModel.fact(), ((SystemMessage) inner.sent.get(0).messages().get(0)).text());
         assertEquals(2, inner.sent.get(0).messages().size());
     }
 
