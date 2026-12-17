@@ -911,7 +911,7 @@ See [agent.md](../reference/agent.md) for the full Agent spec.
 
 ### CrewSchedulingPolicy - the affinity-class CRD
 
-Expresses require/prefer per discussion phase. Pure Kubernetes affinity idiom. Phases are an open string set whose vocabulary is defined by the active `MootArchetype`.
+Expresses require/prefer per discussion phase. Pure Kubernetes affinity idiom. Phases are an open string set whose vocabulary is defined by the `CrewArchetype` of the policy's `crewRef` crew (`Crew.spec.archetype`).
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
@@ -921,7 +921,6 @@ metadata:
   namespace: crew-homelab-pilot
 spec:
   crewRef: homelab-pilot
-  archetypeRef: consent-3
   rules:
     - phase: mulling
       require:
@@ -1003,9 +1002,9 @@ The policy reports on its status where its crew gets its models:
 | `CatalogMode` | `Cluster` (status `True`) when the crew selects from the catalog; `CrewLocal` (status `False`) while the crew ships Models of its own |
 | `LegacyLatencyClass` | `True` when a rule selects on the `latencyClass` label and the crew uses the catalog. The catalog carries no such label, so the rule matches nothing; select on `kubemoot.ai/size` |
 
-### MootArchetype - coordination model + phase vocabulary
+### CrewArchetype - coordination model + phase vocabulary
 
-Cluster-scoped. Declares the scheduling phases (see the [reference](../../reference/mootarchetype/)) that `CrewSchedulingPolicy.spec.rules[*].phase` references. The operator chart installs `consent-3` (sociocracy 3.0), the one archetype that ships. The operator validates `CrewSchedulingPolicy` phase names against the archetype; the scheduler and the agent runtime use phases fixed in code, and the orchestration is fixed in code today (see the [Roadmap](../../introduction/roadmap/)).
+Cluster-scoped. Declares the scheduling phases (see the [reference](../../reference/crewarchetype/)) that `CrewSchedulingPolicy.spec.rules[*].phase` references. The operator chart installs `panel` (sociocracy 3.0), the one CrewArchetype that ships. A crew names its archetype with `Crew.spec.archetype`, and the install default applies without one. The operator validates `CrewSchedulingPolicy` phase names against the archetype of the policy's crew; the scheduler and the agent runtime use phases fixed in code, and the orchestration is fixed in code today (see the [Roadmap](../../introduction/roadmap/)).
 
 ## Scheduling Algorithm
 
@@ -1096,4 +1095,4 @@ This becomes valuable when capacity changes within a discussion (a new ModelServ
 - [agent.md](../reference/agent.md) - Agent CRD spec and operational guide
 - [models.md](../reference/models.md) - Model catalog
 - [agentic-consensus.md](agentic-consensus.md) - discussion phase semantics
-- `chart/kubemoot-operator/templates/mootarchetypes.yaml` - built-in `consent-3` MootArchetype
+- `chart/kubemoot-operator/templates/archetypes.yaml` - renders the built-in `commons` MootArchetype and `panel` CrewArchetype

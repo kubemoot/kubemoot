@@ -11,10 +11,10 @@ level above both:
   within. Models, tools, knowledge, and where notifications go.
 - **The crew** is the crew itself: who sits at the table and how it behaves.
 
-<svg role="img" aria-label="Three layers. At the top, the cluster level: KubemootConfig and MootArchetype. Below it, two boxes side by side: the crew on the left (Crew, Agent, PromptModule, Skill, CrewFitness, CrewFitnessSuite) and the realm on the right (models, tools, knowledge, delivery). An arrow labeled capabilities points from the crew to the realm, and CrewSchedulingPolicy sits on the line between them." viewBox="0 0 640 300" width="640" font-family="sans-serif" font-size="13" fill="none" stroke="currentColor" stroke-width="1.5">
+<svg role="img" aria-label="Three layers. At the top, the cluster level: KubemootConfig and the archetypes. Below it, two boxes side by side: the crew on the left (Crew, Agent, PromptModule, Skill, CrewFitness, CrewFitnessSuite) and the realm on the right (models, tools, knowledge, delivery). An arrow labeled capabilities points from the crew to the realm, and CrewSchedulingPolicy sits on the line between them." viewBox="0 0 640 300" width="640" font-family="sans-serif" font-size="13" fill="none" stroke="currentColor" stroke-width="1.5">
 <rect x="10" y="10" width="620" height="50" rx="6"/>
 <text x="320" y="31" text-anchor="middle" fill="currentColor" stroke="none" font-weight="bold">Cluster level</text>
-<text x="320" y="49" text-anchor="middle" fill="currentColor" stroke="none">KubemootConfig, MootArchetype</text>
+<text x="320" y="49" text-anchor="middle" fill="currentColor" stroke="none">KubemootConfig, archetypes</text>
 <rect x="10" y="90" width="270" height="200" rx="6"/>
 <text x="145" y="112" text-anchor="middle" fill="currentColor" stroke="none" font-weight="bold">The crew</text>
 <text x="145" y="145" text-anchor="middle" fill="currentColor" stroke="none">Crew, Agent</text>
@@ -41,8 +41,9 @@ level above both:
 ## The cluster level
 
 [KubemootConfig](../../reference/kubemootconfig-guide/) and
-[MootArchetype](../../reference/mootarchetype/) are cluster-scoped. They set how Kubemoot
-runs and which consensus archetypes exist, for every crew in the cluster.
+the archetypes ([MootArchetype](../../reference/mootarchetype/) and
+[CrewArchetype](../../reference/crewarchetype/)) are cluster-scoped. They set how Kubemoot
+runs and which archetypes exist, for every Moot and crew in the cluster. See [Archetypes](../archetypes/).
 
 ## The realm
 

@@ -79,8 +79,8 @@ Not every Analyst reviews every discussion. Each Analyst runs a full reasoning p
 convening one whose domain the question never touches adds time and no evidence (an
 NVIDIA GPU Analyst reviewing a Proxmox answer, for example). The coordinator convenes reviewers by declared domain, the way it selects Toolers.
 
-The consensus archetype says how ([`review`](../../reference/mootarchetype/#review) on the
-`MootArchetype`). With `convene: domain`, an Analyst is convened when any of these is true:
+The consensus archetype says how ([`review`](../../reference/crewarchetype/#review) on the
+`CrewArchetype`). With `convene: domain`, an Analyst is convened when any of these is true:
 
 1. A domain it declares ([`spec.domains`](../../reference/agent/#specdomains)) is a domain of
    the question. The coordinator already names the question's domains in the same model call that

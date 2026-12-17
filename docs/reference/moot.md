@@ -79,7 +79,8 @@ Every field is optional. Absent means the secure defaults.
 | `store.backend` | `nats` | Where durable state lives. Default `nats`, the try-out store: short history and recall by shared words. It is the only backend the operator deploys |
 | `bus.storageCap` | quantity | The JetStream storage the namespace's NATS account may use, counting what each stream and bucket may grow to, used or not. Default: the install's `nats.bus.defaultStorageCap` (4GiB) |
 | `bus.accountPolicy` | object | Reserved. No fields yet |
-| `archetype.name` | string | The `MootArchetype` crews use unless they name their own |
+| `archetype.name` | string | The [`MootArchetype`](../mootarchetype/) that coordinates the Moot's crews. Unset, the install default applies (chart value `archetypes.defaultMoot`, `commons`) |
+| `allowedCrewArchetypes` | list of strings | The [`CrewArchetype`](../crewarchetype/) names the Moot's crews may name in `spec.archetype`, at most 32. Absent or empty, a crew may name any. A crew that names another runs on the Moot's default: the install default CrewArchetype (chart value `archetypes.defaultCrew`, `panel`) when the list allows it, else the first one listed |
 | `crews.pool.templates` | label selector | The Agents of the namespace a Moot may copy into a crew it forms: those flagged `spec.template` that the selector matches. Unset selects none; `{}` selects all |
 | `crews.limits.maxCrews` | int | Most crews the namespace holds at once, standing crews counted. Default `8`, 0 to 256 |
 | `crews.limits.maxAgentsPerCrew` | int | Most agents in one crew, templates not counted. Default `8`, 1 to 64 |
@@ -91,6 +92,18 @@ Every field is optional. Absent means the secure defaults.
 | `peers.maxCallsPerThread` | int | Most peer calls one thread makes. Default `4`, 1 to 16 |
 | `crews.formation.enabled` | bool | Lets the Moot form crews on its own. Default `false`; needs `crews.pool.templates` |
 | `crews.formation.approval` | `none`, `asker`, `admin` | Who approves each formation: nobody, the person whose question caused it, or an administrator. Default `asker` |
+
+### The ArchetypeResolved condition
+
+The Moot reports which MootArchetype it runs on in the condition `ArchetypeResolved`:
+
+| Status | Reason | Meaning |
+|--------|--------|---------|
+| `True` | `ArchetypeNamed` | `spec.archetype` names an installed MootArchetype. |
+| `True` | `ArchetypeDefaulted` | `spec.archetype` is unset and the install default applies. The message recommends naming one. |
+| `False` | `ArchetypeNotFound` | The archetype the Moot resolves to is not installed. |
+
+See [Archetypes](../../concepts/archetypes/#choosing-an-archetype).
 
 The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. The Moot has no `store.retainOnDelete`: deleting a Moot deletes its data.
 

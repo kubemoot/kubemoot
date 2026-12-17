@@ -66,8 +66,8 @@ A **moot** is an assembly that reaches a decision by deliberation. In Kubemoot:
   **synthesizes** the answer. No single model dictates it; consensus emerges from the
   crew.
 
-A `MootArchetype` names a discussion's phase vocabulary and signals. The consensus
-flow above is the one archetype that ships; its orchestration is fixed in the
+Archetypes carry the behavior crews share: a `MootArchetype` coordinates a Moot's crews, and a `CrewArchetype` names a discussion's roles, phase vocabulary and signals. The consensus
+flow above is the `panel` CrewArchetype, the one that ships; its orchestration is fixed in the
 runtime today (see the [Roadmap](https://kubemoot.org/docs/introduction/roadmap/)).
 
 ## Building blocks (all Kubernetes resources)
@@ -77,7 +77,7 @@ runtime today (see the [Roadmap](https://kubemoot.org/docs/introduction/roadmap/
 | `Crew` | A group of agents that deliberate together, plus the discussion gateway clients talk to. |
 | `Agent` | One participant: a coordinator, a Tooler, or an Analyst, with declared capabilities and tools - never a hardcoded model name. |
 | `PromptModule` | An agent's behavior, written in ADL (the Architecture Definition Language) and composed by reference. |
-| `MootArchetype` / `CrewSchedulingPolicy` | How a discussion is run: its phases, and the rules that decide who speaks in each. |
+| `MootArchetype` / `CrewArchetype` / `CrewSchedulingPolicy` | How crews and agents work together: the shared behavior files, the discussion's phases, and the rules that decide who speaks in each. |
 | `Model` / `ModelServer` | A model, addressed by capability, and the accelerator-backed endpoint that serves it. |
 | `RAGSource` | A knowledge source that's indexed and made queryable for agents. |
 | `MCPServer` / `MCPGateway` | Tools an agent can call, discovered through a gateway (Model Context Protocol). |

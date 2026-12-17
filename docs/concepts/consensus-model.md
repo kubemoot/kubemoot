@@ -21,7 +21,7 @@ answer.
 ## Consensus signals
 
 Agents communicate over the message bus with a vocabulary of consensus signals. The
-kinds an agent can record come from its crew's archetype: the `consent-3` archetype
+kinds an agent can record come from its crew's archetype: the `panel` archetype
 declares these, each with a plain meaning the model reads:
 
 - `agree` - this finding stands.
@@ -77,7 +77,7 @@ checker. They fire when the current signal state satisfies the advance condition
 |------|----|-------------------|
 | `ADVISORY` | `EVALUATING` | The coordinator's inline advisory LLM call completes and the subcommittee is selected. |
 | `EVALUATING` | `REVIEW` | Every selected Tooler has published a terminal signal (`agree`, `concern`, `stand_aside`, `block`, `failure`) in this phase, or its per-agent deadline has expired and counts as `failure`. The phase then advances at once, without waiting out the minimum evaluation time or a quiet period. When no subcommittee was selected (the roster is unknown), or a Tooler is still pending, the quiet-window rule applies as the safety net: every agent that started has reached a terminal signal, the bus has been quiet for the settle window, and the minimum evaluation time has elapsed. A sufficient-consensus fast path can also fire: once enough Toolers have agreed and the bus is quiet, the coordinator does not wait for stragglers. |
-| `REVIEW` | `SYNTHESIZING` | Every Analyst that `review_ready` woke (by the archetype's [`review`](../../reference/mootarchetype/#review) setting: the Analysts whose declared domains touch the question or the gathered data, or every Analyst) has published a terminal signal in this phase, or its deadline has expired and counts as `failure`. With the archetype's `review.order: generalistsFirst` (the default archetype's setting), REVIEW has two passes: the Analysts that declare no domain are woken first, and the Analysts that declare a domain are woken, with the generalists' findings in front of them, once every generalist has signalled or expired; the phase advances after the second pass. Each woken Analyst is pending from the moment REVIEW begins, so the phase cannot settle before its reviewers have started. When the crew has no Analysts, the minimum review time and the quiet period are the safety net. With the archetype's `review.when` set to `disagreement` or `never`, an evaluation that raised no concern, block, failure or differing verdicts (`disagreement`), or any evaluation (`never`), goes straight to SYNTHESIZING and the Analysts do not act; see [Review when](../../reference/mootarchetype/#review-when). REVIEW has no fast path: a slow Analyst is not dropped before its deadline. |
+| `REVIEW` | `SYNTHESIZING` | Every Analyst that `review_ready` woke (by the archetype's [`review`](../../reference/crewarchetype/#review) setting: the Analysts whose declared domains touch the question or the gathered data, or every Analyst) has published a terminal signal in this phase, or its deadline has expired and counts as `failure`. With the archetype's `review.order: generalistsFirst` (the default archetype's setting), REVIEW has two passes: the Analysts that declare no domain are woken first, and the Analysts that declare a domain are woken, with the generalists' findings in front of them, once every generalist has signalled or expired; the phase advances after the second pass. Each woken Analyst is pending from the moment REVIEW begins, so the phase cannot settle before its reviewers have started. When the crew has no Analysts, the minimum review time and the quiet period are the safety net. With the archetype's `review.when` set to `disagreement` or `never`, an evaluation that raised no concern, block, failure or differing verdicts (`disagreement`), or any evaluation (`never`), goes straight to SYNTHESIZING and the Analysts do not act; see [Review when](../../reference/crewarchetype/#review-when). REVIEW has no fast path: a slow Analyst is not dropped before its deadline. |
 | `EVALUATING` | `SYNTHESIZING` | When no Analyst is relevant to the answer (relevance can be judged because some Analyst declares a domain, and none is touched, and no generalist is kept) and every finding agrees (no concern, block or failure), the phase skips REVIEW: there is nobody to fact-check, and the synthesis is told so. A question in an Analyst's domain never takes this path. |
 | `RATIFY` | `CLOSED` | Every agent on the ratification roster has published a terminal signal (`agree`, `concern`, `block`, `stand_aside`, `failure`) for the current round, or its per-agent deadline has expired and counts as `failure`; and either nobody objected, or the archetype's maximum rounds are used up. When somebody objected and rounds remain, the coordinator revises and the phase starts its next round instead of closing. |
 
@@ -186,7 +186,7 @@ the agent that made it, the way experts check each other's work.
 5. The asker checks again and signals. That ends its turn, and the phase settles as it does
    without a question.
 
-The archetype's [`recheck.maxRounds`](../../reference/mootarchetype/#recheck) (default 1) is
+The archetype's [`recheck.maxRounds`](../../reference/crewarchetype/#recheck) (default 1) is
 the most questions relayed per thread; `0` turns the round off.
 
 **When a question is not relayed.** A question past the round limit, with the round off, to an
@@ -260,8 +260,8 @@ concern stands as it was said.
 
 **Interplay with the review.** The owner's answer is a finding like any other: the owner now
 counts among the agents that gathered data, so its declared domains help decide which
-analysts review ([reviewers are convened by domain](../../reference/mootarchetype/#review)).
-It does not use a clarifying-question round, so [`recheck.maxRounds`](../../reference/mootarchetype/#recheck)
+analysts review ([reviewers are convened by domain](../../reference/crewarchetype/#review)).
+It does not use a clarifying-question round, so [`recheck.maxRounds`](../../reference/crewarchetype/#recheck)
 is untouched.
 
 **Recorded.** The coordinator log records a re-engagement as `question_asked` and
@@ -319,7 +319,7 @@ this phase exists to catch.
 
 **The roster.** Every agent that published `agree`, `concern` or `block` in this turn is asked
 to ratify: the Toolers that gathered evidence and the Analysts that reviewed it. An agent that
-only stood aside or failed gathered nothing the draft could contradict and is not asked. The archetype may widen the roster ([`ratify.roster`](../../reference/mootarchetype/#ratify)).
+only stood aside or failed gathered nothing the draft could contradict and is not asked. The archetype may widen the roster ([`ratify.roster`](../../reference/crewarchetype/#ratify)).
 A turn the coordinator answered directly, with no agent contributing, has no roster and skips the
 phase.
 
@@ -397,16 +397,16 @@ The metaphor fixes the **goal** (deliberate to a decision), not one rigid struct
 strongly an objection counts, and how the discussion concludes - is a **consensus
 archetype**.
 
-- **Today** Kubemoot ships a single archetype, installed as the `consent-3`
-  `MootArchetype`: a facilitating **coordinator**
+- **Today** Kubemoot ships a single archetype, installed as the `panel`
+  `CrewArchetype`: a facilitating **coordinator**
   convenes the Toolers whose expertise fits the question; Analysts reason over the
   Toolers' findings in the REVIEW phase; the coordinator drafts an answer once the
   discussion settles; and, when ratification is on, the contributors ratify the draft before it is released (a
   consent-style model). The coordinator is itself a light form
   of hierarchy.
-- The `MootArchetype` resource ([reference](../../reference/mootarchetype/)) declares
+- The `CrewArchetype` resource ([reference](../../reference/crewarchetype/)) declares
   the scheduling phases and signals of an archetype, and the operator validates
-  `CrewSchedulingPolicy` phase names against it so the scheduler can choose a model per
+  `CrewSchedulingPolicy` phase names against the archetype of the policy's crew so the scheduler can choose a model per
   phase. The agent runtime reads four blocks of it: `review` (who reviews), `ratify`
   (whether and how the draft is ratified), `signals` (the kinds of verdict an agent can
   record) and `recheck` (how many clarifying questions a thread may have). The phases and
