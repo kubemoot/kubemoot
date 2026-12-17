@@ -13,6 +13,7 @@ import (
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/obs"
@@ -57,8 +58,10 @@ type Runner struct {
 	Planner      placement.Planner
 	Tools        ToolGuard
 	Instructions Instructions
-	Metrics      *obs.Metrics
-	Log          *slog.Logger
+	// Prompts holds the prompt files the turn context line is read from (the agent's policy directory).
+	Prompts promptfiles.Dir
+	Metrics *obs.Metrics
+	Log     *slog.Logger
 	// Aliases are the models each alias stands for, named to the placement service when a plan is made;
 	// ModelAliases is what the turn tells the harness it may name.
 	Aliases      map[string][]string

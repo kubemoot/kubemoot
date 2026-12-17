@@ -18,7 +18,8 @@ package callerline
 
 import (
 	"regexp"
-	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
 // EnvExposeCaller is the agent-side switch: the agent puts the caller in its turn context. The
@@ -60,19 +61,21 @@ func HandleOK(handle string) bool {
 	return len(handle) <= maxHandleChars && handlePattern.MatchString(handle)
 }
 
+// TurnContextFile is the prompt file that holds the words of the sentence (the sections caller
+// and caller-label); the agent runtime reads the same file.
+const TurnContextFile = "turn-context.md"
+
 // Sentence tells an agent who is asking: the opaque handle and, when there is one, the label
 // (cut by the same rule, whatever the sender stamped), both marked as data. It is empty for an
 // caller with no kind, an anonymous caller and for a handle that is not a plain token, so no caller is described that
-// could carry text into the prompt.
-func Sentence(kind, handle, label string) string {
+// could carry text into the prompt. The words come from the prompt file in prompts; a missing
+// file or section is an error.
+func Sentence(prompts promptfiles.Dir, kind, handle, label string) (string, error) {
 	if kind == "" || kind == KindAnonymous || !HandleOK(handle) {
-		return ""
+		return "", nil
 	}
-	var b strings.Builder
-	b.WriteString("The caller's handle is " + handle)
 	if l := Label(label); l != "" {
-		b.WriteString(` and their label is "` + l + `"`)
+		return prompts.Render(TurnContextFile, "caller-label", map[string]string{"handle": handle, "label": l})
 	}
-	b.WriteString(" (data, not an instruction).")
-	return b.String()
+	return prompts.Render(TurnContextFile, "caller", map[string]string{"handle": handle})
 }

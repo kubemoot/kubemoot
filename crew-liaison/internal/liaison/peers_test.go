@@ -69,7 +69,7 @@ func TestAskCrewForwardsTheThreadFromMetaAndTheCallersToken(t *testing.T) {
 	defer door.srv.Close()
 	ctx := withCredential(context.Background(), peerToken)
 	res, out := callAskCrew(peerService(door), ctx, peerThread, AskCrewInput{Crew: "b", Namespace: "ns", Question: " why? "})
-	if res != nil || out.Outcome != "accepted" || out.RequestID != "r1" || out.Hint != hintPeerAccepted {
+	if res != nil || out.Outcome != "accepted" || out.RequestID != "r1" || out.Hint != wantHintPeerAccepted {
 		t.Fatalf("result %+v %+v", res, out)
 	}
 	if door.auth != "Bearer "+peerToken || door.body.ThreadID != peerThread || door.body.ConversationID != peerConversation || door.body.Callee != "b" || door.body.Question != "why?" {
@@ -83,7 +83,7 @@ func TestAskCrewReturnsTheDoorsRefusalAsAnAnswer(t *testing.T) {
 	defer door.srv.Close()
 	ctx := withCredential(context.Background(), peerToken)
 	res, out := callAskCrew(peerService(door), ctx, peerThread, AskCrewInput{Crew: "b", Namespace: "ns", Question: "q"})
-	if res != nil || out.Outcome != "refused" || out.Reason != "not listed" || out.Hint != hintPeerRefused {
+	if res != nil || out.Outcome != "refused" || out.Reason != "not listed" || out.Hint != wantHintPeerRefused {
 		t.Fatalf("result %+v %+v", res, out)
 	}
 }

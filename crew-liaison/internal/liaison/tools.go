@@ -23,13 +23,6 @@ const (
 	followDeadline = 30 * time.Minute
 )
 
-// The hint every pending result carries: the YDY ("Ya Done Yet?") pattern in one line.
-const hintPending = "The crew is still deliberating; discussions take one to several minutes. " +
-	"Call get_answer with this ticket; each call waits up to 45 seconds " +
-	"and returns the answer as soon as it exists. " +
-	"Keep calling until status is \"answered\" or \"failed\". " +
-	"Do not ask again; if you must, pass this ticket in ask's ticket argument to rejoin it."
-
 // Service implements the liaison's tools over a crew lister, a gateway client, and a
 // ticket store. It fronts every crew the lister returns.
 type Service struct {
@@ -43,6 +36,9 @@ type Service struct {
 	sealer   StateSealer
 	inflight chan struct{}
 	now      func() time.Time
+	// words are the descriptions and hints the door says to a model, read from the prompt files.
+	words    Words
+	wordsErr error
 }
 
 // NewService wires the tools. maxInflight bounds concurrent discussions, because every
@@ -51,7 +47,10 @@ func NewService(crews Lister, gateway *Gateway, tickets *Store, maxInflight int)
 	if maxInflight < 1 {
 		maxInflight = 1
 	}
+	words, wordsErr := LoadWords(promptsDir())
 	return &Service{
+		words:    words,
+		wordsErr: wordsErr,
 		crews:    crews,
 		gateway:  gateway,
 		tickets:  tickets,
@@ -224,7 +223,7 @@ func (s *Service) Ask(
 		return toolError(err.Error()), AskOutput{}, nil
 	}
 	s.wait(ctx, ticket, waitFor(in.WaitSeconds))
-	out := AskOutput{TicketView: ticket.Snapshot(), Hint: hintFor(ticket)}
+	out := AskOutput{TicketView: ticket.Snapshot(), Hint: s.hintFor(ticket)}
 	if views := s.midway(ctx, ticket); len(views) > 0 {
 		out.Connections = views
 		return withLinks(out, views), out, nil
@@ -243,7 +242,7 @@ func (s *Service) GetAnswer(
 	}
 	s.renew(ctx, ticket)
 	s.wait(ctx, ticket, waitFor(in.WaitSeconds))
-	out := GetAnswerOutput{TicketView: ticket.Snapshot(), Hint: hintFor(ticket)}
+	out := GetAnswerOutput{TicketView: ticket.Snapshot(), Hint: s.hintFor(ticket)}
 	if views := s.midway(ctx, ticket); len(views) > 0 {
 		out.Connections = views
 		return withLinks(out, views), out, nil
@@ -347,9 +346,9 @@ func (s *Service) wait(ctx context.Context, ticket *Ticket, d time.Duration) {
 	}
 }
 
-func hintFor(ticket *Ticket) string {
+func (s *Service) hintFor(ticket *Ticket) string {
 	if ticket.Snapshot().State == StatePending {
-		return hintPending
+		return s.words.HintPending
 	}
 	return ""
 }

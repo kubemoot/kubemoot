@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
 // Instructions assembles what a turn tells the harness to follow: the agent's system prompt, and the
@@ -11,34 +13,41 @@ import (
 type Instructions struct {
 	system    string
 	skillsDir string
+	prompts   promptfiles.Dir
 }
+
+// blocksFile holds the headings that introduce the skills; the agent runtime reads the same file.
+const blocksFile = "context-blocks.md"
 
 // LoadInstructions reads the system prompt file once. A missing file is an agent with no
 // instructions, not an error: the policy ConfigMap is optional.
-func LoadInstructions(systemFile, skillsDir string) Instructions {
+// The headings of the skills are the sections skills and skill-heading of context-blocks.md in prompts.
+func LoadInstructions(prompts promptfiles.Dir, systemFile, skillsDir string) Instructions {
 	var system string
 	if systemFile != "" {
 		if b, err := os.ReadFile(systemFile); err == nil {
 			system = string(b)
 		}
 	}
-	return Instructions{system: system, skillsDir: skillsDir}
+	return Instructions{system: system, skillsDir: skillsDir, prompts: prompts}
 }
 
 // For returns the instructions for a turn that selected the named skills. A skill name that is
 // malformed (a path separator) or whose file is missing is skipped; it never fails the turn.
-func (i Instructions) For(skills []string) string {
-	body := i.skills(skills)
+func (i Instructions) For(skills []string) (string, error) {
+	body, err := i.skills(skills)
 	switch {
+	case err != nil:
+		return "", err
 	case i.system == "":
-		return body
+		return body, nil
 	case body == "":
-		return i.system
+		return i.system, nil
 	}
-	return i.system + "\n\n" + body
+	return i.system + "\n\n" + body, nil
 }
 
-func (i Instructions) skills(names []string) string {
+func (i Instructions) skills(names []string) (string, error) {
 	var sb strings.Builder
 	for _, name := range names {
 		if name == "" || strings.ContainsAny(name, "/\\\x00") || i.skillsDir == "" {
@@ -51,10 +60,18 @@ func (i Instructions) skills(names []string) string {
 		if sb.Len() > 0 {
 			sb.WriteString("\n\n")
 		}
-		sb.WriteString("--- Skill: " + name + " ---\n" + string(b))
+		heading, err := i.prompts.Render(blocksFile, "skill-heading", map[string]string{"name": name})
+		if err != nil {
+			return "", err
+		}
+		sb.WriteString(heading + "\n" + string(b))
 	}
 	if sb.Len() == 0 {
-		return ""
+		return "", nil
 	}
-	return "Skills context for this discussion:\n\n" + sb.String() + "\n"
+	intro, err := i.prompts.Section(blocksFile, "skills")
+	if err != nil {
+		return "", err
+	}
+	return intro + "\n\n" + sb.String() + "\n", nil
 }

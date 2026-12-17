@@ -40,13 +40,6 @@ type AskCrewOutput struct {
 	Hint      string `json:"hint,omitempty"`
 }
 
-// Hints for a call the door admitted and for one it did not.
-const (
-	hintPeerAccepted = "The call is made. The answer arrives as a peer_answer message in your thread: weigh it as " +
-		"evidence from another crew, and say what you could not verify."
-	hintPeerRefused = "The call was not made. Answer with what you have, and say what the other crew could not add."
-)
-
 // AskCrew calls another crew of the caller's Moot through the Moot's door. The call carries the presented
 // token of the calling crew's agents, which the door verifies for itself: this tool decides nothing about
 // who may call whom.
@@ -77,10 +70,10 @@ func (s *Service) AskCrew(
 	}
 	out := AskCrewOutput{Outcome: string(answer.Outcome), RequestID: answer.RequestID, Reason: answer.Reason}
 	if answer.Outcome == bus.PeerAskResponseOutcomeAccepted {
-		out.Hint = hintPeerAccepted
+		out.Hint = s.words.HintPeerAccepted
 		return nil, out, nil
 	}
-	out.Hint = hintPeerRefused
+	out.Hint = s.words.HintPeerRefused
 	return nil, out, nil
 }
 

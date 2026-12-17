@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/kubemoot/kubemoot/operator/pkg/callerline"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 	"github.com/kubemoot/kubemoot/operator/pkg/natsconn"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
@@ -407,9 +409,11 @@ func (a *App) runner(conn *nats.Conn, harness *a2a.Client, tools *toolsdoor.Door
 		turnAliases[name] = name
 	}
 	planner, _ := a.placer.(placement.Planner)
+	prompts := promptfiles.New(filepath.Dir(pol.SystemPromptFile))
 	run := &bus.Runner{ID: a.c.Identity, Bus: a.c.Bus, Turn: a.c.Turn, Conn: conn, JS: js, Harness: harness,
 		Registry: a.reg, Pub: pub, Planner: planner, Tools: tools, Metrics: a.met, Log: a.log, Aliases: a.aliases,
-		ModelAliases: turnAliases, Instructions: bus.LoadInstructions(pol.SystemPromptFile, pol.SkillsDir),
+		ModelAliases: turnAliases, Prompts: prompts,
+		Instructions: bus.LoadInstructions(prompts, pol.SystemPromptFile, pol.SkillsDir),
 		ExposeCaller: a.o.ExposeCaller, ClaimsSourced: a.o.ClaimsSourced}
 	return pub, run, nil
 }

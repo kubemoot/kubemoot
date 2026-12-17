@@ -1,6 +1,15 @@
 package a2a
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
+)
+
+// basePrompts are the base prompt files the operator chart ships, which the native agents and the sidecar read.
+var basePrompts = promptfiles.New("../../../operator/chart/kubemoot-operator/prompts/kubemoot")
 
 const day = "2026-11-20"
 
@@ -16,8 +25,8 @@ func TestContextLine(t *testing.T) {
 		"nothing":      {"", "", "", "", ""},
 	}
 	for name, c := range cases {
-		if got := ContextLine(c.date, c.zone, c.ns, c.crew, ""); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+		if got, err := ContextLine(basePrompts, c.date, c.zone, c.ns, c.crew, ""); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, c.want)
 		}
 	}
 }
@@ -31,8 +40,26 @@ func TestContextLineEndsWithTheCallerSentence(t *testing.T) {
 		"alone":                {"", "", who},
 	}
 	for name, c := range cases {
-		if got := ContextLine(c.date, "", c.ns, "", who); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
+		if got, err := ContextLine(basePrompts, c.date, "", c.ns, "", who); err != nil || got != c.want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, c.want)
 		}
+	}
+}
+
+func TestContextLineWithoutItsPromptFileIsAnErrorNeverADefault(t *testing.T) {
+	empty := promptfiles.New(t.TempDir())
+	if got, err := ContextLine(empty, day, "UTC", "ns", "c", ""); err == nil || got != "" {
+		t.Fatalf("a missing file must fail the line: %q, %v", got, err)
+	}
+	if _, err := ContextLine(empty, "", "", "", "", ""); err != nil {
+		t.Fatalf("a line with nothing to say reads no file: %v", err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/turn-context.md", []byte("<!-- section: today -->\nToday is ${date}.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ContextLine(promptfiles.New(dir), "", "", "ns", "", "")
+	if err == nil || !strings.Contains(err.Error(), `"namespace"`) {
+		t.Fatalf("a missing section names itself: %v", err)
 	}
 }

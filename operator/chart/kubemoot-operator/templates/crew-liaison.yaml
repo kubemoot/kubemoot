@@ -137,6 +137,24 @@ stringData:
   {{ .Values.liaison.auth.key }}: {{ .Values.liaison.auth.token | quote }}
 {{- end }}
 ---
+{{- /*
+The words the door says to the model of the client that calls it: each tool's description and the hints
+its results carry, one markdown file under prompts/liaison/ in this chart. The binary reads them from
+/etc/kubemoot/prompts by file name and holds no such text itself; a missing file stops it at start.
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-prompts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: crew-liaison
+data:
+  {{- range $path, $_ := .Files.Glob "prompts/liaison/*" }}
+  {{ base $path }}: {{ $.Files.Get $path | toJson }}
+  {{- end }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -153,6 +171,9 @@ spec:
       app.kubernetes.io/component: crew-liaison
   template:
     metadata:
+      annotations:
+        # A prompt file is read once, so a changed file rolls the pod.
+        kubemoot.ai/prompts-hash: {{ .Files.Glob "prompts/liaison/*" | toJson | sha256sum | quote }}
       labels:
         {{- include "kubemoot-operator.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: crew-liaison
@@ -372,6 +393,9 @@ spec:
           resources:
             {{- toYaml .Values.liaison.resources | nindent 12 }}
           volumeMounts:
+            - name: prompts
+              mountPath: /etc/kubemoot/prompts
+              readOnly: true
             - name: install-ca
               mountPath: /etc/kubemoot/ca
               readOnly: true
@@ -404,6 +428,9 @@ spec:
             {{- include "kubemoot-operator.natsConnBlock" (dict "name" "kubemoot-operator.natsConnMounts" "ctx" (dict "root" . "credSecret" (ternary "nats.k.liaison" "" (eq $backend "nats"))) "indent" 12) }}
             {{- end }}
       volumes:
+        - name: prompts
+          configMap:
+            name: {{ $name }}-prompts
         # The install CA's public certificates, which the operator publishes. The pod waits for
         # the ConfigMap to exist.
         - name: install-ca
