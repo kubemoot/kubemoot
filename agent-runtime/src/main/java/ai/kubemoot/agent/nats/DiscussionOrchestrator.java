@@ -1872,6 +1872,15 @@ public class DiscussionOrchestrator {
             events.get().questionAnswered(state, question, 0L, why);
             return;
         }
+        wakeAsker(state, agent, signal, content, question);
+    }
+
+    /**
+     * The revised finding wakes the asker. Its words are a prompt file: when it cannot be read nothing is
+     * sent, and the asker's doubt stands as its concern, logged as the question's failed answer.
+     */
+    private void wakeAsker(ThreadState state, String agent, String signal, String content,
+                           RecheckState.Question question) {
         String revised;
         try {
             revised = RecheckText.answered(question.asker(), agent, content);
@@ -1880,7 +1889,7 @@ public class DiscussionOrchestrator {
             log.warn("Thread {} - {} rechecked, and the asker {} cannot be woken: {}", state.threadId, agent,
                     question.asker(), LogContent.reason(e));
             recordQuestionAsConcern(state, question, why);
-            events.get().questionAnswered(state, question, 0L, why);
+            events.get().questionAnswered(state, question.answered(MSG_FAILURE, why), 0L, why);
             return;
         }
         long deadline = openRecheckDeadline(state, question.asker());
