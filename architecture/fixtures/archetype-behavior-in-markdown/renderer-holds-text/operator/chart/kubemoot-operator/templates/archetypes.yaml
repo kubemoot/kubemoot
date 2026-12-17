@@ -1,0 +1,10 @@
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: panel-participation
+spec:
+  file: participation.md
+  content: |
+    DEFINE DOMAIN panel-participation
+    ASSERT an agent whose lane the request is not in says NOTHING_TO_ADD

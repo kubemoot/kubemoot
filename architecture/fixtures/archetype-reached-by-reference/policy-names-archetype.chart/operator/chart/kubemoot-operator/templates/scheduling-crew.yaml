@@ -1,0 +1,7 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: CrewSchedulingPolicy
+metadata:
+  name: scheduling
+spec:
+  crewRef: scheduling
+  archetypeRef: panel

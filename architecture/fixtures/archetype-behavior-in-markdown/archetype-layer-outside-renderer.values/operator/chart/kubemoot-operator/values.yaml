@@ -1,0 +1,4 @@
+archetypes:
+  defaultCrew: panel
+extraFiles:
+  layer: moot-archetype
