@@ -93,10 +93,10 @@ func (m peerSetup) publishedRequest(t *testing.T) bus.RecruitRequest {
 	return req
 }
 
-// The door publishes the request for the verified crew and the conversation's person, and returns when the
-// Recruitment is Ready, not before.
-func TestRequestHelpPublishesForTheVerifiedCrewAndReturnsOnReady(t *testing.T) {
-	m, store := recruitSetup(t, "Seating", "Ready")
+// The door publishes the request for the verified crew and the conversation's person, and returns once the
+// Recruitment's record exists, with a final phase in full.
+func TestRequestHelpPublishesForTheVerifiedCrewAndReturnsAFinalPhaseInFull(t *testing.T) {
+	m, store := recruitSetup(t, "Ready")
 	m.openCallerThread(t)
 	code, got := m.askForHelp(t, tokenCrewA, recruitBody(callerTid))
 	if code != http.StatusOK || got.Outcome != "Ready" || got.Crew != "scribe-1" || len(got.Agents) != 1 {
@@ -107,7 +107,7 @@ func TestRequestHelpPublishesForTheVerifiedCrewAndReturnsOnReady(t *testing.T) {
 		t.Errorf("request %+v", req)
 	}
 	wantRequesterDigest(t, req)
-	wantReadsUntilFinal(t, store, req)
+	wantReadsUntilRecorded(t, store, req)
 }
 
 func wantRequesterDigest(t *testing.T, req bus.RecruitRequest) {
@@ -117,13 +117,13 @@ func wantRequesterDigest(t *testing.T, req bus.RecruitRequest) {
 	}
 }
 
-func wantReadsUntilFinal(t *testing.T, store *phasedRecruitments, req bus.RecruitRequest) {
+func wantReadsUntilRecorded(t *testing.T, store *phasedRecruitments, req bus.RecruitRequest) {
 	t.Helper()
 	if want := bus.RecruitmentName(crewA, req.RequestID); store.asked[len(store.asked)-1] != want {
 		t.Errorf("read %v, want the Recruitment %s", store.asked, want)
 	}
-	if len(store.asked) < 3 {
-		t.Errorf("the call returned before the final state: read %d times", len(store.asked))
+	if len(store.asked) < 2 {
+		t.Errorf("the call returned before the record existed: read %d times", len(store.asked))
 	}
 }
 
@@ -197,8 +197,8 @@ func TestWatchWakeupsOpensAnEndedWatchAgain(t *testing.T) {
 func TestRequestHelpReadsOnceWhenTheStoreCannotWatch(t *testing.T) {
 	store := &fakeRecruitments{}
 	h := &Handler{recruitments: store}
-	got := h.awaitRecruitment(context.Background(), "r", "req-1")
-	if got.Outcome != "Pending" {
+	got := h.awaitRecord(context.Background(), "r", "req-1")
+	if got.Outcome != outcomePending {
 		t.Errorf("answer %+v", got)
 	}
 }
@@ -214,28 +214,71 @@ func TestRequestHelpReturnsTheSentenceThatNamesWhatIsOnOffer(t *testing.T) {
 	}
 }
 
-// vanishingRecruitments answers not found, then NeedsApproval, then not found again: the record was removed with
-// its ended conversation.
-type vanishingRecruitments struct{ phasedRecruitments }
-
-func (v *vanishingRecruitments) Get(_ context.Context, name string) (Recruitment, error) {
-	v.mu2.Lock()
-	defer v.mu2.Unlock()
-	v.asked = append(v.asked, name)
-	v.wakes <- struct{}{}
-	if len(v.asked) == 2 {
-		return Recruitment{Name: name, Phase: "NeedsApproval"}, nil
+// A request that waits on a person or on pods is not held open: the answer is pending with its phase and its id.
+func TestRequestHelpReturnsPendingWithThePhaseAndTheIdAtOnce(t *testing.T) {
+	for _, phase := range []string{"NeedsApproval", "Forming", "Seating", "Pending"} {
+		m, _ := recruitSetup(t, phase)
+		m.openCallerThread(t)
+		code, got := m.askForHelp(t, tokenCrewA, recruitBody(callerTid))
+		if code != http.StatusOK || got.Outcome != outcomePending || got.Phase != phase || got.RequestID == "" {
+			t.Errorf("%s: answer %d %+v", phase, code, got)
+		}
 	}
-	return Recruitment{}, ErrRecruitmentNotFound
 }
 
-// A record that is not found before it was ever read is awaited; one that is gone after it was read is a final
-// state, Ended.
-func TestRequestHelpEndsWhenTheRecordIsGoneAfterItExisted(t *testing.T) {
-	store := &vanishingRecruitments{}
-	h := &Handler{recruitments: store}
-	got := h.awaitRecruitment(context.Background(), "r", "req-1")
-	if got.Outcome != outcomeEnded || len(store.asked) != 3 {
-		t.Errorf("answer %+v after %d reads, want Ended after 3", got, len(store.asked))
+const readID = "req-0000000a"
+
+func readBody(id string) string { return `{"requestId":"` + id + `"}` }
+
+func readSetup(t *testing.T, recs ...*Recruitment) peerSetup {
+	t.Helper()
+	store := &fakeRecruitments{records: map[string]*Recruitment{}}
+	for _, r := range recs {
+		store.records[r.Name] = r
+	}
+	return newPeerSetupRecruiting(t, policyAB(), fakeCrews{standardCrews()}, store)
+}
+
+func recruitmentOfCrew(crew, id, phase string) *Recruitment {
+	return &Recruitment{Name: bus.RecruitmentName(crew, id), Crew: crew, Phase: phase, Reason: "because",
+		SubCrew: "scribe-1", Agents: []string{"seat-1"}}
+}
+
+// A read by requestId returns the state of the crew's own request, for each final phase, with no waiting.
+func TestRequestHelpReadsARequestByItsIdForEachFinalPhase(t *testing.T) {
+	for phase := range finalRecruitPhases {
+		m := readSetup(t, recruitmentOfCrew(crewA, readID, phase))
+		code, got := m.askForHelp(t, tokenCrewA, readBody(readID))
+		if code != http.StatusOK || got.Outcome != phase || got.RequestID != readID || got.Phase != "" {
+			t.Errorf("%s: answer %d %+v", phase, code, got)
+		}
+	}
+}
+
+func TestRequestHelpReadsAPendingRequestWithItsPhase(t *testing.T) {
+	m := readSetup(t, recruitmentOfCrew(crewA, readID, "NeedsApproval"))
+	code, got := m.askForHelp(t, tokenCrewA, readBody(readID))
+	if code != http.StatusOK || got.Outcome != outcomePending || got.Phase != "NeedsApproval" {
+		t.Errorf("answer %d %+v", code, got)
+	}
+}
+
+// A crew reads only its own requests: the id of another crew's request, and one that names nothing, are not found.
+func TestRequestHelpRefusesAnotherCrewsRequestIdAndAnUnknownOne(t *testing.T) {
+	other := recruitmentOfCrew(crewB, readID, "Ready")
+	mismatched := recruitmentOfCrew(crewA, "req-0000000b", "Ready")
+	mismatched.Crew = crewB
+	m := readSetup(t, other, mismatched)
+	for name, id := range map[string]string{"another crew's": readID, "a record of another crew": "req-0000000b", "unknown": "req-0000000c"} {
+		code, got := m.askForHelp(t, tokenCrewA, readBody(id))
+		if code != http.StatusNotFound || got.Outcome != outcomeNotFound || got.Crew != "" {
+			t.Errorf("%s: answer %d %+v", name, code, got)
+		}
+	}
+	if code, _ := m.askForHelp(t, tokenCrewA, readBody("not-an-id")); code != http.StatusBadRequest {
+		t.Errorf("a malformed id: %d, want 400", code)
+	}
+	if code, _ := m.askForHelp(t, tokenStranger, readBody(readID)); code != http.StatusForbidden {
+		t.Errorf("a caller that is no crew's agent: %d, want 403", code)
 	}
 }

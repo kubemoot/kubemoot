@@ -18,18 +18,22 @@ import (
 // A crew's agent asks for help through the request_help tool, and the door makes the request on its behalf: it
 // verifies the token as a peer call does, takes the person from the conversation's owner record, and publishes the
 // request to the crew's recruit stream, which only the door may do. The operator's intake makes the Recruitment;
-// the door never creates one. The call returns when the Recruitment reaches a final state, which the door reads from
-// the record, and a deadline ends the wait only as a safety net.
+// the door never creates one. The call returns as soon as the Recruitment's record exists, with its state: a final
+// phase in full, any other as pending with its phase and the request id, which the caller presents to read the
+// request again. Nothing holds a call open while a request waits on a person or on pods.
+
+// reasonNoSuchRequest is the reason of a read that names no request of the caller's crew.
+const reasonNoSuchRequest = "this crew has no such request: it made none, or its conversation ended and the record went"
 
 const (
 	maxRecruitBody  = 16 << 10
 	maxPurposeChars = 512
-	// recruitSafetyNet ends a wait whose Recruitment never reaches a final state. The normal end is the state.
+	// recruitSafetyNet ends a wait for a record that never appears. The normal end is the record.
 	recruitSafetyNet = 15 * time.Minute
 	requestIDBytes   = 4
 
-	outcomePending    = "Pending"
-	outcomeEnded      = "Ended"
+	outcomePending    = "pending"
+	outcomeNotFound   = "NotFound"
 	recruitScopeAgent = "agent"
 	recruitScopeCrew  = "crew"
 	memoryMoot        = "moot"
@@ -106,6 +110,10 @@ func (h *Handler) requestHelp(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	if req.RequestID != "" {
+		h.readRequest(w, r, caller, req.RequestID)
+		return
+	}
 	if msg := invalidRecruitAsk(req); msg != "" {
 		httpError(w, http.StatusBadRequest, msg)
 		return
@@ -127,7 +135,8 @@ func (h *Handler) requestHelp(w http.ResponseWriter, r *http.Request) {
 	h.publishAndAwait(w, r.Context(), caller, req, thread.conversation, digestOf(person.Principal.ID))
 }
 
-// publishAndAwait makes the request on the crew's recruit subject and waits for its final state.
+// publishAndAwait makes the request on the crew's recruit subject and answers with the state its record has once
+// it exists.
 func (h *Handler) publishAndAwait(
 	w http.ResponseWriter, ctx context.Context, caller peerCaller, req bus.RecruitAskRequest,
 	conversation, requesterHash string,
@@ -154,62 +163,100 @@ func (h *Handler) publishAndAwait(
 		httpError(w, http.StatusServiceUnavailable, "could not publish the request")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.awaitRecruitment(ctx, bus.RecruitmentName(caller.scope.Crew, id), id))
+	writeJSON(w, http.StatusOK, h.awaitRecord(ctx, bus.RecruitmentName(caller.scope.Crew, id), id))
 }
 
-// awaitRecruitment waits for the Recruitment to reach a final state, which ends the call: it reads the state at
-// the start and again at each change the store reports. The request is recorded by the operator, so a record not
-// found yet is a state to wait on. The safety net, or the caller going away, ends the wait with the phase it had
-// reached. A store that cannot say when a Recruitment changes is read once.
-func (h *Handler) awaitRecruitment(ctx context.Context, name, requestID string) bus.RecruitAskResponse {
+// readRequest answers a read of a request the calling crew made before: the Recruitment's state now, with no
+// waiting. The name is made from the caller's own crew, so another crew's request id names nothing here.
+func (h *Handler) readRequest(w http.ResponseWriter, r *http.Request, caller peerCaller, requestID string) {
+	if !validRequestID(requestID) {
+		httpError(w, http.StatusBadRequest, "requestId is not a request id")
+		return
+	}
+	out := bus.RecruitAskResponse{RequestID: requestID}
+	rec, err := h.recruitments.Get(r.Context(), bus.RecruitmentName(caller.scope.Crew, requestID))
+	switch {
+	case errors.Is(err, ErrRecruitmentNotFound) || (err == nil && rec.Crew != caller.scope.Crew):
+		out.Outcome, out.Reason = outcomeNotFound, reasonNoSuchRequest
+		writeJSON(w, http.StatusNotFound, out)
+	case err != nil:
+		handlerLog.Error(err, "Could not read a Recruitment", "crew", caller.scope.Crew)
+		httpError(w, http.StatusServiceUnavailable, "could not read the request")
+	default:
+		fillRecruitAnswer(&out, rec)
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// validRequestID is whether s has the shape newRequestID makes.
+func validRequestID(s string) bool {
+	hexPart, ok := strings.CutPrefix(s, "req-")
+	if !ok || len(hexPart) != 2*requestIDBytes {
+		return false
+	}
+	_, err := hex.DecodeString(hexPart)
+	return err == nil
+}
+
+// awaitRecord waits only until the Recruitment's record exists, which the operator makes from the published request,
+// and answers with its state then: a final one in full, any other as pending with its phase. The request id lets the
+// caller read it again. A record not there yet is a state to wait on; the safety net, or the caller going away, ends
+// that wait. A store that cannot say when a Recruitment changes is read once.
+func (h *Handler) awaitRecord(ctx context.Context, name, requestID string) bus.RecruitAskResponse {
 	ctx, cancel := context.WithTimeout(ctx, recruitSafetyNet)
 	defer cancel()
 	out := bus.RecruitAskResponse{Outcome: outcomePending, RequestID: requestID}
-	seen := false
 	watcher, ok := h.recruitments.(RecruitmentWatcher)
 	if !ok {
-		h.readRecruitment(ctx, name, &out, &seen)
+		h.recordedState(ctx, name, &out)
 		return out
 	}
 	changes, err := watcher.Changes(ctx, name)
 	if err != nil {
 		handlerLog.Error(err, "Could not watch a Recruitment", "recruitment", name)
-		out.Reason = "the door could not watch the request: it may still complete"
+		out.Reason = "the door could not watch the request"
 		return out
 	}
 	for {
-		if h.readRecruitment(ctx, name, &out, &seen) {
+		if h.recordedState(ctx, name, &out) {
 			return out
 		}
 		select {
 		case <-ctx.Done():
-			out.Reason = "the request had no final state when the wait ended: it may still complete"
+			out.Reason = "the request was not recorded when the wait ended"
 			return out
 		case _, open := <-changes:
 			if !open {
-				out.Reason = "the request had no final state when the watch ended: it may still complete"
+				out.Reason = "the request was not recorded when the watch ended"
 				return out
 			}
 		}
 	}
 }
 
-// readRecruitment records the Recruitment's state in out, and reports whether it is a final one. seen says the
-// record has been read before: a record that is gone after that was removed with its ended conversation, which is
-// a final state.
-func (h *Handler) readRecruitment(ctx context.Context, name string, out *bus.RecruitAskResponse, seen *bool) bool {
+// recordedState puts the Recruitment's state in out and reports whether the record exists.
+func (h *Handler) recordedState(ctx context.Context, name string, out *bus.RecruitAskResponse) bool {
 	rec, err := h.recruitments.Get(ctx, name)
-	if errors.Is(err, ErrRecruitmentNotFound) && *seen {
-		out.Outcome, out.Reason = outcomeEnded, "the request's record is gone, so its conversation ended"
-		return true
-	}
 	if err != nil {
 		return false
 	}
-	*seen = true
-	out.Outcome, out.Reason, out.Crew, out.Agents = rec.Phase, rec.Reason, rec.SubCrew, rec.Agents
+	fillRecruitAnswer(out, rec)
+	return true
+}
+
+// fillRecruitAnswer is the answer a Recruitment's state makes: a final phase is the outcome with its facts, any
+// other is pending with its phase.
+func fillRecruitAnswer(out *bus.RecruitAskResponse, rec Recruitment) {
+	if !finalRecruitPhases[rec.Phase] {
+		phase := rec.Phase
+		if phase == "" {
+			phase = "Pending"
+		}
+		out.Outcome, out.Phase, out.Reason = outcomePending, phase, rec.Reason
+		return
+	}
+	out.Outcome, out.Phase, out.Reason, out.Crew, out.Agents = rec.Phase, "", rec.Reason, rec.SubCrew, rec.Agents
 	if rec.Message != "" && (rec.Phase == "Refused" || rec.Phase == "Failed") {
 		out.Reason = rec.Reason + ": " + rec.Message
 	}
-	return finalRecruitPhases[rec.Phase]
 }
