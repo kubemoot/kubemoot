@@ -26,8 +26,9 @@ type RecruitAskRequest struct {
 // RecruitAskResponse is the door's answer: the final state of the request, its phase while it is not final, or
 // why it never began.
 type RecruitAskResponse struct {
-	// Outcome is the final phase of the Recruitment (Ready, Refused, Failed, Retired or Promoted), pending while it is not final, NotFound for a request id the crew never made, or refused
-	// when the door did not publish the request.
+	// Outcome is the final phase of the Recruitment (Ready, Refused, Failed, Retired or Promoted), pending while
+	// it is not final, NotFound for a request id the crew never made, or refused when the door did not publish
+	// the request.
 	Outcome string `json:"outcome"`
 	// Phase is the phase the Recruitment is in while the outcome is pending, such as NeedsApproval or Forming.
 	Phase string `json:"phase,omitempty"`
