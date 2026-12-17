@@ -31,6 +31,14 @@ const (
 	// the missing file as an error when it needs it; it never falls back to built-in text.
 	ConditionBasePromptFiles = "BasePromptFiles"
 	reasonBaseFileMissing    = "BaseFileMissing"
+
+	// ConditionPromptOverrideRejected is the Agent condition that is False, with reason
+	// ModuleRejected, while a PromptModule of one of its layers was left out of the merge: its
+	// file or frontmatter cannot be read, or it replaces a base file and changes what the runtime
+	// depends on in it. The other modules still merge. The webhook refuses the same modules; this is
+	// the check that holds where the webhook is off or an object was written before it.
+	ConditionPromptOverrideRejected = "PromptOverrideRejected"
+	reasonModuleRejected            = "ModuleRejected"
 )
 
 // requiredBaseFiles are the prompt files the agent runtime reads by name. The operator chart
@@ -47,9 +55,15 @@ var requiredBaseFiles = []string{
 // assemblePolicyPrompts is every prompt key of the agent's policy ConfigMap: system.txt, each
 // turn, tool and schema file, and layers.json. The ConfigMap and the pod hash both come from it.
 func (r *AgentReconciler) assemblePolicyPrompts(ctx context.Context, agent *kubemootv1alpha1.Agent) (map[string]string, error) {
+	res, err := r.mergePrompts(ctx, agent)
+	return res.Data, err
+}
+
+// mergePrompts is the merge with the modules it left out.
+func (r *AgentReconciler) mergePrompts(ctx context.Context, agent *kubemootv1alpha1.Agent) (promptlayers.Result, error) {
 	modules, err := r.gatherLayerModules(ctx, agent)
 	if err != nil {
-		return nil, err
+		return promptlayers.Result{}, err
 	}
 	return promptlayers.Merge(modules)
 }
@@ -140,26 +154,48 @@ func missingBaseFiles(prompts map[string]string) []string {
 }
 
 // syncBasePromptCondition records BaseFileMissing when a file the runtime reads is in no layer,
-// and clears it otherwise, writing the status when it changed.
+// PromptOverrideRejected when the merge left a module out, and clears each when it no longer holds,
+// writing the status when it changed.
 func (r *AgentReconciler) syncBasePromptCondition(ctx context.Context, agent *kubemootv1alpha1.Agent) error {
-	prompts, err := r.assemblePolicyPrompts(ctx, agent)
+	res, err := r.mergePrompts(ctx, agent)
 	if err != nil {
 		return r.setPromptLayersFailed(ctx, agent, err)
 	}
-	missing := missingBaseFiles(prompts)
-	var changed bool
-	if len(missing) == 0 {
-		changed = meta.RemoveStatusCondition(&agent.Status.Conditions, ConditionBasePromptFiles)
-	} else {
-		logf.FromContext(ctx).Info("Base prompt files missing", "agent", agent.Name, "files", missing)
-		changed = meta.SetStatusCondition(&agent.Status.Conditions, metav1.Condition{
-			Type: ConditionBasePromptFiles, Status: metav1.ConditionFalse, Reason: reasonBaseFileMissing,
-			ObservedGeneration: agent.Generation,
-			Message: fmt.Sprintf("the agent runtime reads these prompt files and no layer provides them: %s; the operator chart ships them as PromptModules labelled %s=base in namespace %s",
-				strings.Join(missing, ", "), labelLayer, operatorNamespace()),
-		})
+	changed := setBaseFilesCondition(agent, missingBaseFiles(res.Data))
+	if setRejectedCondition(agent, res.Rejected) {
+		changed = true
+	}
+	if len(res.Rejected) > 0 {
+		logf.FromContext(ctx).Info("Prompt modules rejected", "agent", agent.Name, "modules", len(res.Rejected))
 	}
 	return r.writeConditionChange(ctx, agent, changed)
+}
+
+func setBaseFilesCondition(agent *kubemootv1alpha1.Agent, missing []string) bool {
+	if len(missing) == 0 {
+		return meta.RemoveStatusCondition(&agent.Status.Conditions, ConditionBasePromptFiles)
+	}
+	return meta.SetStatusCondition(&agent.Status.Conditions, metav1.Condition{
+		Type: ConditionBasePromptFiles, Status: metav1.ConditionFalse, Reason: reasonBaseFileMissing,
+		ObservedGeneration: agent.Generation,
+		Message: fmt.Sprintf("the agent runtime reads these prompt files and no layer provides them: %s; the operator chart ships them as PromptModules labelled %s=base in namespace %s",
+			strings.Join(missing, ", "), labelLayer, operatorNamespace()),
+	})
+}
+
+func setRejectedCondition(agent *kubemootv1alpha1.Agent, rejected []promptlayers.Rejection) bool {
+	if len(rejected) == 0 {
+		return meta.RemoveStatusCondition(&agent.Status.Conditions, ConditionPromptOverrideRejected)
+	}
+	parts := make([]string, len(rejected))
+	for i, r := range rejected {
+		parts[i] = r.Module + ": " + r.Reason
+	}
+	return meta.SetStatusCondition(&agent.Status.Conditions, metav1.Condition{
+		Type: ConditionPromptOverrideRejected, Status: metav1.ConditionFalse, Reason: reasonModuleRejected,
+		ObservedGeneration: agent.Generation,
+		Message:            "left out of the prompt layers, the rest merged: " + strings.Join(parts, "; "),
+	})
 }
 
 // setPromptLayersFailed records that the layers could not be merged, and returns nil: the

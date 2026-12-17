@@ -8,6 +8,12 @@ import (
 
 const turnFile = "---\nname: ratify\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nBody ${asker}\n"
 
+// merge is Merge for tests that read the files and not the rejections.
+func merge(mods []Module) (map[string]string, error) {
+	res, err := Merge(mods)
+	return res.Data, err
+}
+
 func TestValidateFileName(t *testing.T) {
 	for _, ok := range []string{"ratify.md", "subcommittee-selection.schema.json", "A_b-1.md"} {
 		if err := ValidateFileName(ok); err != nil {
@@ -44,7 +50,7 @@ func TestParseFile(t *testing.T) {
 }
 
 func TestMergeLegacyModulesJoinByOrderThenName(t *testing.T) {
-	out, err := Merge([]Module{
+	out, err := merge([]Module{
 		{Name: "b", Order: 20, Content: "B"}, {Name: "z", Order: 10, Content: "Z"}, {Name: "a", Order: 20, Content: "A"},
 	})
 	if err != nil {
@@ -59,7 +65,7 @@ func TestMergeLegacyModulesJoinByOrderThenName(t *testing.T) {
 }
 
 func TestMergeLayersReplaceByFileAndJoinByLayer(t *testing.T) {
-	out, err := Merge([]Module{
+	out, err := merge([]Module{
 		{Name: "crew-a", File: "x.md", Layer: LayerCrew, Content: "crew x"},
 		{Name: "base-x", File: "x.md", Layer: LayerBase, Content: "base x"},
 		{Name: "base-y", File: "y.md", Layer: LayerBase, Order: 99, Content: "base y"},
@@ -83,7 +89,7 @@ func TestMergeLayersReplaceByFileAndJoinByLayer(t *testing.T) {
 }
 
 func TestMergeKeepsNonSystemFilesAsOwnKeys(t *testing.T) {
-	out, err := Merge([]Module{
+	out, err := merge([]Module{
 		{Name: "r", File: "ratify.md", Layer: LayerBase, Content: turnFile},
 		{Name: "s", File: "a.schema.json", Use: "schema", Layer: LayerBase, Content: `{"required":["a"]}`},
 		{Name: "t", File: "t.md", Use: "tool", Layer: LayerBase, Content: "tool text"},
@@ -97,39 +103,40 @@ func TestMergeKeepsNonSystemFilesAsOwnKeys(t *testing.T) {
 }
 
 func TestMergeDuplicateInOneLayer(t *testing.T) {
-	_, err := Merge([]Module{{Name: "a", File: "x.md", Content: "1"}, {Name: "b", File: "x.md", Content: "2"}})
+	_, err := merge([]Module{{Name: "a", File: "x.md", Content: "1"}, {Name: "b", File: "x.md", Content: "2"}})
 	if err == nil || !strings.Contains(err.Error(), "both give file x.md") {
 		t.Fatalf("err = %v", err)
 	}
-	out, err := Merge([]Module{
+	out, err := merge([]Module{
 		{Name: "default", File: "x.md", Default: true, Content: "default"}, {Name: "own", File: "x.md", Content: "own"},
 	})
 	if err != nil || out[SystemKey] != "own" {
 		t.Fatalf("a default yields: %v %v", out, err)
 	}
-	out, err = Merge([]Module{{Name: "own", File: "x.md", Content: "own"}, {Name: "default", File: "x.md", Default: true, Content: "default"}})
+	out, err = merge([]Module{{Name: "own", File: "x.md", Content: "own"}, {Name: "default", File: "x.md", Default: true, Content: "default"}})
 	if err != nil || out[SystemKey] != "own" {
 		t.Fatalf("a default yields in either order: %v %v", out, err)
 	}
 }
 
-func TestMergeRefusesBadModules(t *testing.T) {
+func TestMergeLeavesOutModulesItCannotRead(t *testing.T) {
 	for name, m := range map[string]Module{
 		"bad file name":   {Name: "a", File: "../x.md"},
 		"bad frontmatter": {Name: "a", File: "x.md", Content: "---\nuse: [\n---\n"},
 		"bad use":         {Name: "a", File: "x.md", Use: "nope"},
 	} {
-		if _, err := Merge([]Module{m}); err == nil {
-			t.Errorf("%s accepted", name)
+		res, err := Merge([]Module{m, {Name: "ok", Content: "fine"}})
+		if err != nil || len(res.Rejected) != 1 || res.Rejected[0].Module != "a" || res.Data[SystemKey] != "fine" {
+			t.Errorf("%s: rejected = %+v, data = %v, err = %v", name, res.Rejected, res.Data, err)
 		}
 	}
 }
 
 func TestMergeIsDeterministic(t *testing.T) {
 	mods := []Module{{Name: "a", File: "a.md", Use: "turn", Content: "A"}, {Name: "b", File: "b.md", Use: "tool", Content: "B"}, {Name: "c", Content: "C"}}
-	first, _ := Merge(mods)
+	first, _ := merge(mods)
 	for i := 0; i < 20; i++ {
-		again, _ := Merge(mods)
+		again, _ := merge(mods)
 		if again[LayersKey] != first[LayersKey] || again[SystemKey] != first[SystemKey] {
 			t.Fatal("merge differs between runs")
 		}
@@ -147,11 +154,13 @@ func file(t *testing.T, content, use string) File {
 
 func TestCheckOverride(t *testing.T) {
 	base := file(t, turnFile, "")
-	same := file(t, "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nOther words [RATIFY]", "turn")
+	same := file(t, "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nOther words [RATIFY] ${asker}", "turn")
 	if err := CheckOverride(base, same); err != nil {
 		t.Fatalf("a compatible override refused: %v", err)
 	}
 	for name, content := range map[string]string{
+		"declared and never used":      "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\n[RATIFY] no placeholder here",
+		"used and never declared":      "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\n[RATIFY] ${asker} ${extra}",
 		"marker missing from the text": "---\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nno marker here",
 		"wrong placeholders":           "---\nplaceholders: [asker, extra]\nmarker: [\"[RATIFY]\"]\n---\nx",
 		"missing placeholders":         "---\nmarker: [\"[RATIFY]\"]\n---\nx",
@@ -176,5 +185,48 @@ func TestCheckOverrideSchemaRequired(t *testing.T) {
 	}
 	if CheckOverride(base, file(t, `not json`, "schema")) == nil {
 		t.Error("a document that is not JSON accepted")
+	}
+}
+
+func TestAModuleThatCannotOverrideIsLeftOutAndTheRestMerge(t *testing.T) {
+	res, err := Merge([]Module{
+		{Name: "base-r", File: "ratify.md", Layer: LayerBase, Content: "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\n[RATIFY] ${asker} base"},
+		{Name: "bad-moot", File: "ratify.md", Layer: LayerMoot, Content: "---\nuse: turn\nplaceholders: [asker]\n---\n${asker} no marker"},
+		{Name: "broken", File: "x.md", Layer: LayerCrew, Content: "---\nname: [\n---\n"},
+		{Name: "fine", File: "persona.md", Layer: LayerCrew, Content: "persona"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rejected) != 2 || res.Rejected[0].Module != "broken" || res.Rejected[1].Module != "bad-moot" {
+		t.Fatalf("rejected = %+v", res.Rejected)
+	}
+	if res.Data["ratify.md"] != "[RATIFY] ${asker} base" || res.Data[SystemKey] != "persona" {
+		t.Fatalf("data = %v", res.Data)
+	}
+}
+
+func TestALegacyModuleNeverReplacesABaseFile(t *testing.T) {
+	out, err := merge([]Module{
+		{Name: "base-r", File: "ratify.md", Use: "turn", Layer: LayerBase, Content: "base ratify"},
+		{Name: "ratify", Layer: LayerCrew, Content: "a persona that happens to be named ratify"},
+	})
+	if err != nil || out["ratify.md"] != "base ratify" || out[SystemKey] != "a persona that happens to be named ratify" {
+		t.Fatalf("data = %v, err = %v", out, err)
+	}
+	if !strings.Contains(out[LayersKey], `"legacy/ratify.md"`) {
+		t.Fatalf("layers.json = %s", out[LayersKey])
+	}
+}
+
+// Two Kubemoot defaults of one layer and file are a tie: the lower module name stays, whatever the input order.
+func TestTwoDefaultsOfOneLayerAndFileTieByModuleName(t *testing.T) {
+	a := Module{Name: "a-default", File: "x.md", Default: true, Content: "from a"}
+	b := Module{Name: "b-default", File: "x.md", Default: true, Content: "from b"}
+	for _, mods := range [][]Module{{a, b}, {b, a}} {
+		out, err := merge(mods)
+		if err != nil || out[SystemKey] != "from a" {
+			t.Fatalf("system = %q, err = %v", out[SystemKey], err)
+		}
 	}
 }

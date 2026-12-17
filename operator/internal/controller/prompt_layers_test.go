@@ -254,3 +254,41 @@ func declarationProblems(f promptlayers.File) []string {
 	}
 	return problems
 }
+
+// One module of a Moot that cannot replace a base file is left out and named in a condition; the
+// agent's other modules merge and the reconcile does not fail.
+func TestARejectedOverrideIsAConditionAndTheRestMerge(t *testing.T) {
+	agent := layerAgentObj("persona")
+	baseRatify := "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\n[RATIFY] ${asker} base"
+	r := layerReconciler(t, agent,
+		layered(testOpNS, "base-ratify", "base", promptFileMD, baseRatify),
+		layered(layerNS, "bad-moot", "moot", promptFileMD, "---\nuse: turn\n---\nno marker, no placeholder"),
+		layered(layerNS, "persona", "", "persona.md", "the persona"))
+	ctx := context.Background()
+	got, err := r.assemblePolicyPrompts(ctx, agent)
+	if err != nil || got[keySystemTxt] != "the persona" || !strings.HasSuffix(got[promptFileMD], "base") {
+		t.Fatalf("got %v, err %v", got, err)
+	}
+	if err := r.syncBasePromptCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	c := meta.FindStatusCondition(agent.Status.Conditions, ConditionPromptOverrideRejected)
+	if c == nil || c.Reason != reasonModuleRejected || !strings.Contains(c.Message, "bad-moot") {
+		t.Fatalf("condition = %+v", c)
+	}
+	clearRejected(t, r, agent)
+}
+
+func clearRejected(t *testing.T, r *AgentReconciler, agent *kubemootv1alpha1.Agent) {
+	t.Helper()
+	ctx := context.Background()
+	if err := r.Delete(ctx, layered(layerNS, "bad-moot", "moot", promptFileMD, "")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.syncBasePromptCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	if meta.FindStatusCondition(agent.Status.Conditions, ConditionPromptOverrideRejected) != nil {
+		t.Error("the condition must clear once the module is gone")
+	}
+}
