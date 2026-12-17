@@ -15,6 +15,7 @@ import (
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/a2a"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/bus"
@@ -228,7 +229,7 @@ func newPodWith(t *testing.T, ctx context.Context, o options,
 	p.pub = &bus.Publisher{Conn: nc, JS: js, ID: identity, Role: identity.Role, Harness: "test-harness",
 		HarnessImage: "registry/harness@sha256:abc", Model: modelQwen, EnabledTools: []string{toolFetch}, Metrics: metrics}
 	p.runner = &bus.Runner{ID: identity, Bus: b, Turn: mesh.Turn{Concurrency: o.concurrency,
-		DeadlineSeconds: int(o.deadline / time.Second)}, Conn: nc, JS: js, Harness: h, Registry: reg, Pub: p.pub,
+		DeadlineSeconds: int(o.deadline / time.Second)}, Conn: nc, JS: js, Harness: h, Registry: reg, Pub: p.pub, Prompts: promptfiles.New("../../../operator/chart/kubemoot-operator/prompts/kubemoot"),
 		Planner: p.planner, Tools: p.tools, Metrics: metrics, Aliases: map[string][]string{aliasDefault: {modelQwen}},
 		ModelAliases: map[string]any{aliasDefault: aliasDefault}, HeartbeatFirst: 200 * time.Millisecond,
 		HeartbeatEvery: 200 * time.Millisecond, NakDelay: 100 * time.Millisecond, Log: o.log, ExposeCaller: o.expose}

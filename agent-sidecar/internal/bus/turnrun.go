@@ -22,6 +22,7 @@ import (
 const (
 	failureTools       = "tools_unavailable"
 	failureDeadline    = "loop_time_exceeded"
+	failurePrompts     = "prompt_files_missing"
 	failureInterrupted = "interrupted"
 	heartbeatText      = "Queued or running inference"
 )
@@ -207,7 +208,11 @@ func (t *turnRun) work() a2a.Outcome {
 	}
 	ctx, cancel := context.WithTimeout(t.ctx, t.r.Turn.Deadline())
 	defer cancel()
-	res, err := t.r.Harness.Do(ctx, t.message(), t.onTask)
+	msg, err := t.message()
+	if err != nil {
+		return a2a.Outcome{Signal: a2a.SignalFailure, FailureType: failurePrompts, Reason: err.Error()}
+	}
+	res, err := t.r.Harness.Do(ctx, msg, t.onTask)
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.cancelHarness(t.r.Harness, t.r.Log)
 		return a2a.Outcome{Signal: a2a.SignalFailure, FailureType: failureDeadline,
@@ -223,24 +228,35 @@ func (t *turnRun) onTask(id sdk.TaskID) {
 }
 
 // message builds the A2A message of the turn.
-func (t *turnRun) message() *sdk.Message {
+func (t *turnRun) message() (*sdk.Message, error) {
 	entries := t.r.admit.Thread(t.msg.ThreadID)
+	instructions, err := t.r.Instructions.For(skillsOf(t.msg))
+	if err != nil {
+		return nil, err
+	}
 	in := a2a.TurnInput{Kind: "discussion", Agent: t.r.ID.Agent, Crew: t.r.ID.Crew, Role: t.r.Pub.Role,
-		Phase: phaseOf(t.msg.MessageType), Instructions: t.r.Instructions.For(skillsOf(t.msg)), Thread: entries,
+		Phase: phaseOf(t.msg.MessageType), Instructions: instructions, Thread: entries,
 		Models: t.r.ModelAliases, TurnKey: t.key, DeadlineSeconds: t.r.Turn.DeadlineSeconds,
 		Now: time.Now().UTC().Format(time.RFC3339)}
 	in.RequestDate, in.TimeZone = t.meter.Info().RequestDate, t.meter.Info().TimeZone
-	in.Context = a2a.ContextLine(in.RequestDate, in.TimeZone, t.r.ID.Namespace, t.r.ID.Crew, t.callerSentence())
-	return a2a.NewTurn(t.msg.ThreadID, questionOf(t.msg), in)
+	caller, err := t.callerSentence()
+	if err != nil {
+		return nil, err
+	}
+	in.Context, err = a2a.ContextLine(t.r.Prompts, in.RequestDate, in.TimeZone, t.r.ID.Namespace, t.r.ID.Crew, caller)
+	if err != nil {
+		return nil, err
+	}
+	return a2a.NewTurn(t.msg.ThreadID, questionOf(t.msg), in), nil
 }
 
 // callerSentence says who is asking, only when the crew exposes the caller to its agents.
-func (t *turnRun) callerSentence() string {
+func (t *turnRun) callerSentence() (string, error) {
 	if !t.r.ExposeCaller {
-		return ""
+		return "", nil
 	}
 	c := t.r.admit.CallerOf(t.msg.ThreadID)
-	return callerline.Sentence(c.Kind, c.Handle, c.Label)
+	return callerline.Sentence(t.r.Prompts, c.Kind, c.Handle, c.Label)
 }
 
 func phaseOf(t kbus.DiscussionMessageMessageType) string {

@@ -173,7 +173,9 @@ func startRig(t *testing.T, url string, nc *nats.Conn, mutate func(*mesh.Contrac
 		Turn: mesh.Turn{URL: h.URL, Concurrency: 1, DeadlineSeconds: 30},
 		Models: mesh.Models{Aliases: map[string]mesh.Alias{mesh.DefaultAlias: {Candidates: []string{modelName},
 			Fallback: &mesh.Endpoint{Server: "gpu1", Endpoint: model.URL, Model: modelName}}}},
-		Tools: mesh.Tools{Gateway: gw.URL, Enabled: []string{toolFetch}, NativeTools: mesh.NativeToolsNone}}
+		Tools: mesh.Tools{Gateway: gw.URL, Enabled: []string{toolFetch}, NativeTools: mesh.NativeToolsNone},
+		// The prompt files of a turn are read beside the system prompt: the base files the operator chart ships.
+		Policy: &mesh.Policy{SystemPromptFile: "../../../operator/chart/kubemoot-operator/prompts/kubemoot/system.txt"}}
 	if mutate != nil {
 		mutate(&c)
 	}

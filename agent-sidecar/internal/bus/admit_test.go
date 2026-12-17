@@ -7,6 +7,7 @@ import (
 	"time"
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
 const (
@@ -143,19 +144,41 @@ func TestInstructions(t *testing.T) {
 	}
 	system := write("system.txt", "ALWAYS be brief")
 	write("kubernetes.txt", "WHEN pods fail THEN read events")
-	i := LoadInstructions(system, dir)
-	if got := i.For(nil); got != "ALWAYS be brief" {
-		t.Errorf("no skills: %q", got)
+	prompts := promptfiles.New("../../../operator/chart/kubemoot-operator/prompts/kubemoot")
+	i := LoadInstructions(prompts, system, dir)
+	if got, err := i.For(nil); err != nil || got != "ALWAYS be brief" {
+		t.Errorf("no skills: %q, %v", got, err)
 	}
-	got := i.For([]string{chanKubernetes, "../etc/passwd", "missing", ""})
+	got, err := i.For([]string{chanKubernetes, "../etc/passwd", "missing", ""})
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := "ALWAYS be brief\n\nSkills context for this discussion:\n\n--- Skill: kubernetes ---\nWHEN pods fail THEN read events\n"
 	if got != want {
 		t.Errorf("got %q", got)
 	}
-	if got := LoadInstructions("/no/such/file", dir).For([]string{chanKubernetes}); got == "" || got[:6] != "Skills" {
-		t.Errorf("no system prompt still gets skills: %q", got)
+}
+
+func TestInstructionsWithoutASystemPromptOrSkills(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/"+chanKubernetes+".txt", []byte("WHEN pods fail THEN read events"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got := LoadInstructions("", "").For([]string{chanKubernetes}); got != "" {
-		t.Errorf("nothing configured, nothing said: %q", got)
+	prompts := promptfiles.New("../../../operator/chart/kubemoot-operator/prompts/kubemoot")
+	if got, err := LoadInstructions(prompts, "/no/such/file", dir).For([]string{chanKubernetes}); err != nil || got == "" || got[:6] != "Skills" {
+		t.Errorf("no system prompt still gets skills: %q, %v", got, err)
+	}
+	if got, err := LoadInstructions(prompts, "", "").For([]string{chanKubernetes}); err != nil || got != "" {
+		t.Errorf("nothing configured, nothing said: %q, %v", got, err)
+	}
+}
+
+func TestSkillsWithoutTheirPromptFileFailNeverFallBackToWordsInCode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/"+chanKubernetes+".txt", []byte("WHEN pods fail THEN read events"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadInstructions(promptfiles.New(t.TempDir()), "", dir).For([]string{chanKubernetes}); err == nil {
+		t.Error("skills with no prompt file for their headings must fail")
 	}
 }
