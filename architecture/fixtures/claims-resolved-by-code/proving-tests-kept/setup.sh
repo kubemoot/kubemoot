@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The test that proves a claim is never dropped is gone.
+# One of the tests that prove the check is gone.
 set -euo pipefail
 bash "$(dirname "$0")/../healthy-tree.sh" "$1"
 root="$1"
