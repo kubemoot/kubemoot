@@ -473,8 +473,34 @@ public class DiscussionSubscriber {
             }
             scheduler.submit(() -> tracedTurn(parent, subject, evaluation));
 
+        } catch (AdmissionFailure f) {
+            // The thread could not be put into words for this agent (a prompt file it needs is missing, say):
+            // the coordinator hears a failure signal and does not wait for an answer.
+            log.warn("Could not read thread {} for {}: {}", f.threadId, properties.agentName(), LogContent.reason(f.cause));
+            publishExceptionAsFailure(subject, f.threadId, f.cause, "Reading the thread", 0L, Stopwatch.start(), NOT_PLACED);
         } catch (Exception e) {
             log.warn("Failed to handle discussion message: {}", LogContent.reason(e));
+        }
+    }
+
+    /** The failure to format the thread of a message this agent is to evaluate. */
+    private static final class AdmissionFailure extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        final transient String threadId;
+        final transient Exception cause;
+
+        AdmissionFailure(String threadId, Exception cause) {
+            super(cause);
+            this.threadId = threadId;
+            this.cause = cause;
+        }
+    }
+
+    private String formatThreadForTurn(List<ThreadMessage> messages, String threadId) {
+        try {
+            return formatThread(messages, threadId);
+        } catch (RuntimeException e) {
+            throw new AdmissionFailure(threadId, e);
         }
     }
 
@@ -563,7 +589,7 @@ public class DiscussionSubscriber {
         int round = draft ? msg.path(FIELD_METADATA).path("round").asInt(1) : 0;
         String draftId = draft ? msg.path(FIELD_METADATA).path(RatifyText.FIELD_DRAFT_ID).asText("") : "";
         var recheck = isRecheckTrigger(messageType) ? Recheck.of(msg.path(FIELD_METADATA)) : Recheck.NONE;
-        return new PendingEvaluation(threadId, formatThread(messages, threadId), isExplicitlySelected(data),
+        return new PendingEvaluation(threadId, formatThreadForTurn(messages, threadId), isExplicitlySelected(data),
                 messageType, round, draftId, recheck);
     }
 
@@ -1105,15 +1131,16 @@ public class DiscussionSubscriber {
         }
         var recheck = evaluation.recheck();
         boolean asked = RecheckText.MSG_QUESTION_ASKED.equals(evaluation.trigger());
-        String instruction = recheckInstruction(recheck, asked);
         if (asked && !recheck.questionId().isEmpty()) {
             answering.set(recheck.questionId());
         }
         Stopwatch startMs = Stopwatch.start();
         try (var ignored = RecheckScope.bind()) {
+            // The instruction is a prompt file, read inside the turn: a file that is missing ends the
+            // turn as a failure signal, never as a turn that waits for an answer nobody sends.
             runTurn(threadId, "Recheck",
-                    () -> runMullingPhase(subject, threadId, evaluation.conversation() + "\n\n" + instruction, 0L,
-                            startMs),
+                    () -> runMullingPhase(subject, threadId,
+                            evaluation.conversation() + "\n\n" + recheckInstruction(recheck, asked), 0L, startMs),
                     e -> publishExceptionAsFailure(subject, threadId, e, "Recheck", 0L, startMs, NOT_PLACED));
         } finally {
             answering.remove();

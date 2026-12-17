@@ -354,6 +354,8 @@ final class CoordinatorStateReducer {
             return;
         }
         if (FAILURE.equals(signal)) {
+            // The agent asked is no longer awaited, whether it failed, missed its deadline or was never woken.
+            s.pending.remove(text(d, TARGET));
             questionAsConcern(s, asker, d);
             return;
         }
