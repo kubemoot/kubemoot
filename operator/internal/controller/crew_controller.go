@@ -118,11 +118,7 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return r.updateStatus(ctx, crew, "Error", false, fmt.Sprintf("Crew name cannot scope NATS subjects: %v", err))
 	}
 
-	if err := r.reconcileNamespaceLabel(ctx, crew); err != nil {
-		return ctrl.Result{}, err
-	}
-	// Every crew has a Moot, which owns it.
-	moot, err := r.ensureOwningMoot(ctx, crew)
+	moot, err := r.labelNamespaceAndFindMoot(ctx, crew)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -156,6 +152,14 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		return result, err
 	}
 	return r.withLifecycle(ctx, crew, result)
+}
+
+// labelNamespaceAndFindMoot records the Crew on its namespace and returns the Moot that owns it: every crew has one.
+func (r *CrewReconciler) labelNamespaceAndFindMoot(ctx context.Context, crew *kubemootv1alpha1.Crew) (*kubemootv1alpha1.Moot, error) {
+	if err := r.reconcileNamespaceLabel(ctx, crew); err != nil {
+		return nil, err
+	}
+	return r.ensureOwningMoot(ctx, crew)
 }
 
 // withLifecycle takes an ephemeral crew a step toward retirement after its status is written, and
