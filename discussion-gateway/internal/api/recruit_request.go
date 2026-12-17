@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -22,12 +23,13 @@ import (
 
 const (
 	maxRecruitBody  = 16 << 10
-	maxRecruitTools = 4
 	maxPurposeChars = 512
 	// recruitSafetyNet ends a wait whose Recruitment never reaches a final state. The normal end is the state.
 	recruitSafetyNet = 15 * time.Minute
 	requestIDBytes   = 4
 
+	outcomePending    = "Pending"
+	outcomeEnded      = "Ended"
 	recruitScopeAgent = "agent"
 	recruitScopeCrew  = "crew"
 	memoryMoot        = "moot"
@@ -66,8 +68,8 @@ func invalidRecruitFields(req bus.RecruitAskRequest) string {
 func invalidRecruitScope(req bus.RecruitAskRequest) string {
 	switch req.Scope {
 	case recruitScopeAgent:
-		if len(req.Templates) == 0 || len(req.Templates) > maxRecruitTools || req.Definition != "" {
-			return "scope agent names one to four templates and no definition"
+		if len(req.Templates) == 0 || req.Definition != "" {
+			return "scope agent names its templates and no definition"
 		}
 	case recruitScopeCrew:
 		if req.Definition == "" || len(req.Templates) > 0 {
@@ -162,10 +164,11 @@ func (h *Handler) publishAndAwait(
 func (h *Handler) awaitRecruitment(ctx context.Context, name, requestID string) bus.RecruitAskResponse {
 	ctx, cancel := context.WithTimeout(ctx, recruitSafetyNet)
 	defer cancel()
-	out := bus.RecruitAskResponse{Outcome: "Pending", RequestID: requestID}
+	out := bus.RecruitAskResponse{Outcome: outcomePending, RequestID: requestID}
+	seen := false
 	watcher, ok := h.recruitments.(RecruitmentWatcher)
 	if !ok {
-		h.readRecruitment(ctx, name, &out)
+		h.readRecruitment(ctx, name, &out, &seen)
 		return out
 	}
 	changes, err := watcher.Changes(ctx, name)
@@ -175,7 +178,7 @@ func (h *Handler) awaitRecruitment(ctx context.Context, name, requestID string) 
 		return out
 	}
 	for {
-		if h.readRecruitment(ctx, name, &out) {
+		if h.readRecruitment(ctx, name, &out, &seen) {
 			return out
 		}
 		select {
@@ -191,12 +194,19 @@ func (h *Handler) awaitRecruitment(ctx context.Context, name, requestID string) 
 	}
 }
 
-// readRecruitment records the Recruitment's state in out, and reports whether it is a final one.
-func (h *Handler) readRecruitment(ctx context.Context, name string, out *bus.RecruitAskResponse) bool {
+// readRecruitment records the Recruitment's state in out, and reports whether it is a final one. seen says the
+// record has been read before: a record that is gone after that was removed with its ended conversation, which is
+// a final state.
+func (h *Handler) readRecruitment(ctx context.Context, name string, out *bus.RecruitAskResponse, seen *bool) bool {
 	rec, err := h.recruitments.Get(ctx, name)
+	if errors.Is(err, ErrRecruitmentNotFound) && *seen {
+		out.Outcome, out.Reason = outcomeEnded, "the request's record is gone, so its conversation ended"
+		return true
+	}
 	if err != nil {
 		return false
 	}
+	*seen = true
 	out.Outcome, out.Reason, out.Crew, out.Agents = rec.Phase, rec.Reason, rec.SubCrew, rec.Agents
 	if rec.Message != "" && (rec.Phase == "Refused" || rec.Phase == "Failed") {
 		out.Reason = rec.Reason + ": " + rec.Message

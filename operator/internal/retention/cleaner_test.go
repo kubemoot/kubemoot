@@ -12,6 +12,7 @@ package retention
 
 import (
 	"errors"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -149,7 +150,7 @@ func TestCleanLeavesKindsWithoutAPolicy(t *testing.T) {
 	s := newFakeStore()
 	s.kv[convBucket] = []KVEntry{{keyConvOld, ago(900 * day)}}
 	got, err := cleaner(s).Run(scope, Policy{})
-	if err != nil || got != (Removed{}) || len(s.purged) != 0 || len(s.deleted) != 0 {
+	if err != nil || !reflect.DeepEqual(got, Removed{}) || len(s.purged) != 0 || len(s.deleted) != 0 {
 		t.Errorf("an empty policy removes nothing: %+v %v", got, err)
 	}
 }
@@ -209,6 +210,9 @@ func TestCleanRemovesExpiredOwnerRecordsOfTheNamespaceOnly(t *testing.T) {
 	want := "own.ns.new,own.ns2.old"
 	if g := strings.Join(s.keys(bus.ConversationOwnersBucket), ","); g != want {
 		t.Errorf("left %s, want %s", g, want)
+	}
+	if wantEnded := strings.TrimPrefix(ownOld, "own.ns."); len(got.EndedConversations) != 1 || got.EndedConversations[0] != wantEnded {
+		t.Errorf("ended conversations %v, want [%s]", got.EndedConversations, wantEnded)
 	}
 }
 

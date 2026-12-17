@@ -226,6 +226,7 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 		report.Failed = append(report.Failed, "peers: could not be cleared")
 	}
 	h.requests.forget(id)
+	h.endRecruits(ctx, scope, id, &report)
 	answerErasure(w, scope, id, report)
 }
 
@@ -317,4 +318,16 @@ func validThreads(values []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// endRecruits tells the Recruitments of the deleted conversation that it ended, so the recruits made for it retire.
+// A failure is part of the report, so the person repeats the delete.
+func (h *Handler) endRecruits(ctx context.Context, scope crewscope.Scope, id string, report *erasure) {
+	if h.recruitments == nil {
+		return
+	}
+	if err := h.recruitments.EndConversation(ctx, id); err != nil {
+		handlerLog.Error(err, "Could not record that a conversation ended", "crew", scope.Crew)
+		report.Failed = append(report.Failed, "recruits: could not be told the conversation ended")
+	}
 }

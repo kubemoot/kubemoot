@@ -213,3 +213,29 @@ func TestRequestHelpReturnsTheSentenceThatNamesWhatIsOnOffer(t *testing.T) {
 		t.Errorf("answer %+v", got)
 	}
 }
+
+// vanishingRecruitments answers not found, then NeedsApproval, then not found again: the record was removed with
+// its ended conversation.
+type vanishingRecruitments struct{ phasedRecruitments }
+
+func (v *vanishingRecruitments) Get(_ context.Context, name string) (Recruitment, error) {
+	v.mu2.Lock()
+	defer v.mu2.Unlock()
+	v.asked = append(v.asked, name)
+	v.wakes <- struct{}{}
+	if len(v.asked) == 2 {
+		return Recruitment{Name: name, Phase: "NeedsApproval"}, nil
+	}
+	return Recruitment{}, ErrRecruitmentNotFound
+}
+
+// A record that is not found before it was ever read is awaited; one that is gone after it was read is a final
+// state, Ended.
+func TestRequestHelpEndsWhenTheRecordIsGoneAfterItExisted(t *testing.T) {
+	store := &vanishingRecruitments{}
+	h := &Handler{recruitments: store}
+	got := h.awaitRecruitment(context.Background(), "r", "req-1")
+	if got.Outcome != outcomeEnded || len(store.asked) != 3 {
+		t.Errorf("answer %+v after %d reads, want Ended after 3", got, len(store.asked))
+	}
+}

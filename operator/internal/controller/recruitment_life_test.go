@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -242,5 +243,104 @@ func TestRecruitmentTellsTheCoordinatorEachPhaseChange(t *testing.T) {
 		if _, ok := meta[k]; ok {
 			t.Errorf("metadata carries %s", k)
 		}
+	}
+}
+
+// endConversation records on the Recruitment that its conversation ended, as the door and the retention cleanup do.
+func endConversation(t *testing.T, f *recruitFixture) {
+	t.Helper()
+	rec := f.get()
+	rec.Status.ConversationEnded = true
+	if err := f.r.Status().Update(context.Background(), rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A conversation recorded as ended retires its recruits through the reconciler, with no conversation source wired.
+func TestRecruitRetiresThroughTheReconcilerWhenTheRecruitmentRecordsTheConversationEnded(t *testing.T) {
+	f := readySeat(t)
+	f.r.Conversations = nil
+	if rec := f.step(); rec.Status.Phase != kubemootv1alpha1.RecruitmentReady {
+		t.Fatalf("phase %s, want Ready while the conversation is open", rec.Status.Phase)
+	}
+	endConversation(t, f)
+	if rec := f.until(kubemootv1alpha1.RecruitmentRetired); rec.Status.Reason != reasonRetireEnd {
+		t.Errorf("reason %s", rec.Status.Reason)
+	}
+	if _, err := f.agent(seatName()); !apierrors.IsNotFound(err) {
+		t.Errorf("the Agent was kept: %v", err)
+	}
+}
+
+// A Ready recruitment that is not marked asks for no later reconcile: a clock decides nothing.
+func TestAReadyRecruitmentIsNotRequeuedByAClock(t *testing.T) {
+	f := readySeat(t)
+	f.r.Conversations = nil
+	res, err := f.r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: poolNS, Name: recruitName}})
+	if err != nil || res.RequeueAfter != 0 || res.Requeue {
+		t.Errorf("result %+v %v, want none", res, err)
+	}
+}
+
+// With no conversation source wired in, the requesting crew's threads decide: a crew that is gone ends it.
+func TestRecruitReadsTheCrewsThreadsWhenConversationsIsUnset(t *testing.T) {
+	f := readySeat(t)
+	f.r.Conversations = nil
+	if rec := f.step(); rec.Status.Phase != kubemootv1alpha1.RecruitmentReady {
+		t.Fatalf("phase %s, want Ready while the crew has its thread", rec.Status.Phase)
+	}
+	crew := &kubemootv1alpha1.Crew{}
+	if err := f.r.Get(context.Background(), types.NamespacedName{Namespace: poolNS, Name: recruitTable}, crew); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.r.Delete(context.Background(), crew); err != nil {
+		t.Fatal(err)
+	}
+	f.until(kubemootv1alpha1.RecruitmentRetired)
+}
+
+func (f *recruitFixture) reconcileNamed(name string) *kubemootv1alpha1.Recruitment {
+	f.t.Helper()
+	key := types.NamespacedName{Namespace: poolNS, Name: name}
+	if _, err := f.r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		f.t.Fatalf("reconcile %s: %v", name, err)
+	}
+	rec := &kubemootv1alpha1.Recruitment{}
+	if err := f.r.Get(context.Background(), key, rec); err != nil {
+		f.t.Fatal(err)
+	}
+	return rec
+}
+
+// Two requests that arrive together at an allowance of one are judged one after the other: the first is
+// admitted, and the second is refused because the first has passed admission.
+func TestTwoRequestsTogetherAtAnAllowanceOfOneAdmitOneAndRefuseOne(t *testing.T) {
+	one := int32(1)
+	archetype := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: defaultArchetypeName},
+		Spec: kubemootv1alpha1.MootArchetypeSpec{Recruit: &kubemootv1alpha1.ArchetypeRecruit{MaxPerDiscussion: &one}}}
+	second := seatRecruitment(poolTemplate)
+	second.Name, second.UID, second.Spec.RequestID = "r-second", "uid-2", "req-00000002"
+	f := newRecruitFixture(t, poolMoot(nil), seatRecruitment(poolTemplate), second, archetype)
+	f.reconcileNamed(recruitName)
+	f.reconcileNamed("r-second")
+	if got := f.reconcileNamed(recruitName).Status.Phase; got == kubemootv1alpha1.RecruitmentRefused || got == kubemootv1alpha1.RecruitmentPending {
+		t.Errorf("the first request is %s, want it admitted", got)
+	}
+	rec := f.reconcileNamed("r-second")
+	if rec.Status.Phase != kubemootv1alpha1.RecruitmentRefused || rec.Status.Reason != ReasonOverMaxPerDiscussion {
+		t.Errorf("the second request is %s (%s), want Refused for %s", rec.Status.Phase, rec.Status.Reason, ReasonOverMaxPerDiscussion)
+	}
+}
+
+// With no recruit block the archetype sets no per-thread limit, so a second request on the thread is admitted.
+func TestNoRecruitBlockSetsNoPerThreadLimit(t *testing.T) {
+	second := seatRecruitment(poolTemplate)
+	second.Name, second.UID, second.Spec.RequestID = "r-second", "uid-2", "req-00000002"
+	f := newRecruitFixture(t, poolMoot(nil), seatRecruitment(poolTemplate), second)
+	f.reconcileNamed(recruitName)
+	f.reconcileNamed("r-second")
+	f.reconcileNamed(recruitName)
+	if rec := f.reconcileNamed("r-second"); rec.Status.Phase == kubemootv1alpha1.RecruitmentRefused {
+		t.Errorf("refused for %s with no limit set", rec.Status.Reason)
 	}
 }

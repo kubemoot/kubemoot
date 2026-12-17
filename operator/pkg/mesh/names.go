@@ -96,7 +96,7 @@ func (i Identity) CoordinatorStream() string { return bus.CoordinatorStream(i.Cr
 // RequestStream is the crew's work queue of requests from its door.
 func (i Identity) RequestStream() string { return bus.RequestStream(i.Crew) }
 
-// RecruitStream is the crew's queue of recruit requests: the coordinator publishes, the operator takes.
+// RecruitStream is the crew's queue of requests for help: the crew's door publishes, the operator takes.
 func (i Identity) RecruitStream() string { return bus.RecruitStream(i.Crew) }
 
 // StateBucket is the KV bucket of the crew's agent heartbeats.

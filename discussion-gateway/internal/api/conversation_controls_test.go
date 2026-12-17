@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -507,4 +508,25 @@ func TestADeleteLeavesAnotherCrewsDataWithTheSameThreadId(t *testing.T) {
 	if _, err := theirs.GetInfo(ctx, "ns/other/"+threadCtl+"/agent/o"); err != nil {
 		t.Fatalf("another crew's workspace object: %v", err)
 	}
+}
+
+// A deleted conversation is recorded as ended on its own Recruitments only, so the recruits retire by that state;
+// a store that cannot be reached makes the delete report a failure, so the person repeats it.
+func TestDeleteRecordsTheConversationEndedOnItsRecruitments(t *testing.T) {
+	store := &fakeRecruitments{records: map[string]*Recruitment{
+		"mine":   {Name: "mine", ConversationID: convCtl},
+		"theirs": {Name: "theirs", ConversationID: convOther},
+	}}
+	h := NewHandler(nil, "ns").WithRecruitments(store)
+	var report erasure
+	h.endRecruits(context.Background(), crewscope.Scope{Namespace: "ns", Crew: "pilot"}, convCtl, &report)
+	if !store.records["mine"].Ended || store.records["theirs"].Ended || len(report.Failed) != 0 {
+		t.Errorf("mine %v theirs %v failed %v", store.records["mine"].Ended, store.records["theirs"].Ended, report.Failed)
+	}
+	store.err = errors.New("api down")
+	h.endRecruits(context.Background(), crewscope.Scope{Namespace: "ns", Crew: "pilot"}, convCtl, &report)
+	if len(report.Failed) != 1 {
+		t.Errorf("failed %v, want the delete to report it", report.Failed)
+	}
+	(&Handler{}).endRecruits(context.Background(), crewscope.Scope{}, convCtl, &report)
 }

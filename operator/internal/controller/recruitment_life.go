@@ -22,7 +22,7 @@ import (
 
 // crewThreadStates reads a recruitment's conversation from the requesting crew's open threads, the state the
 // operator already tracks: open while the crew has an open thread, idle when it has none, ended when the crew is
-// gone. It is the default until the door's conversation state is wired in.
+// gone. The Recruitment's own record of an ended conversation comes first.
 type crewThreadStates struct{ c client.Reader }
 
 // State implements ConversationStates.
@@ -40,11 +40,26 @@ func (s crewThreadStates) State(ctx context.Context, rec *kubemootv1alpha1.Recru
 	return ConversationIdle, nil
 }
 
+// recordedStates is where a recruitment's conversation stands: ended when the Recruitment records it (the door
+// does when a person deletes the conversation, and the retention cleanup does when it expires one), else what the
+// requesting crew's threads say.
+type recordedStates struct{ crews ConversationStates }
+
+// State implements ConversationStates.
+func (s recordedStates) State(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ConversationState, error) {
+	if rec.Status.ConversationEnded {
+		return ConversationEnded, nil
+	}
+	return s.crews.State(ctx, rec)
+}
+
+// conversations is where a recruitment's conversation stands: the wired source, or the record and the requesting
+// crew's threads.
 func (r *RecruitmentReconciler) conversations() ConversationStates {
 	if r.Conversations != nil {
 		return r.Conversations
 	}
-	return crewThreadStates{c: r.Client}
+	return recordedStates{crews: crewThreadStates{c: r.Client}}
 }
 
 // stepLife is the life of a Ready recruitment, by the state of its conversation: active while the conversation

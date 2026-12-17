@@ -9,7 +9,7 @@ A crew lives for one of two lifetimes, set in `spec.lifecycle.mode` when the cre
 | Mode | Lifetime | Made by |
 |------|----------|---------|
 | `standing` (the default) | Kept until someone deletes it | An installer, from git or a chart |
-| `ephemeral` | Formed for a purpose, retired when it has been idle for its window | The operator, for a request that passes the Moot's rules |
+| `ephemeral` | Formed for a purpose, retired with the conversation that asked for it (a sub-crew formed by a request for help), or when it has been idle for its window | The operator, for a request that passes the Moot's rules |
 
 The mode cannot change after the crew exists. A crew that declares no `spec.lifecycle` is standing, so every crew an installer declares today behaves as it always has. An ephemeral crew needs a `spec.purpose`, one sentence on why it exists.
 
@@ -22,7 +22,7 @@ A Moot owns its crews' lifecycle: it forms and retires ephemeral crews, adopts s
 | Ephemeral crew | The operator, for the Moot (the assembler forms it) | The operator | The operator at retirement, or garbage collection with the Moot |
 | Standing crew | A person (kubectl apply, CrewForge) | A person | A person, or garbage collection with the Moot |
 
-Like a ReplicaSet adopting Pods whose labels match, the Moot holds an owner reference to every crew in its namespace, so deleting the Moot cascades while each crew's finalizer still runs. Unlike a Deployment, a Moot keeps no template or replica count, and an ephemeral crew is made for one purpose and retired when idle after its write-up, closer to a Job.
+Like a ReplicaSet adopting Pods whose labels match, the Moot holds an owner reference to every crew in its namespace, so deleting the Moot cascades while each crew's finalizer still runs. Unlike a Deployment, a Moot keeps no template or replica count, and an ephemeral crew is made for one purpose and retired after its write-up, closer to a Job. A sub-crew formed by a request for help retires by the state of the conversation that asked for it, not by an idle window.
 
 The Moot owns each crew in its namespace, so deleting the Moot removes its crews. A sub-crew names its parent in `spec.lifecycle.parent` (a crew of the same namespace), and the parent owns it next to the Moot: the sub-crew goes when its parent does. A parent that does not exist, or that names itself, leaves the Moot as the only owner. Nothing is deleted for a missing parent.
 
