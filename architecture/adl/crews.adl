@@ -235,9 +235,9 @@ NEVER [independent-subcrew-shares-nothing/seeds-memory-from-the-parent] a file o
 WHEN the tree holds no recruit make file THEN [independent-subcrew-shares-nothing/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [independent-subcrew-asked-through-the-door] the parent crew reaches its independent sub-crew only by the Moot's door, as a peer call that carries the thread and the conversation, because the door checks the thread, the person's access and the lineage's limits
-NEVER [independent-subcrew-asked-through-the-door/publishes-to-the-subcrew-directly] the recruit flow of the agent runtime publishes to the bus or builds the scope of another crew
-NEVER [independent-subcrew-asked-through-the-door/brief-skips-the-door] the DiscussionOrchestrator briefs a sub-crew by any call other than the ask_crew tool
-WHEN the tree holds no recruit flow file THEN [independent-subcrew-asked-through-the-door/nothing-read] the rule fails with this case, because nothing was checked
+NEVER [independent-subcrew-asked-through-the-door/tool-reaches-the-subcrew] the request_help tool of the crew liaison publishes to the bus, builds the scope of another crew or posts to the peer call route: it only asks the door for help, and the ask_crew tool is the one peer call
+NEVER [independent-subcrew-asked-through-the-door/route-reaches-the-subcrew] the request route of the Moot's door, recruit_request.go, builds the scope or the discuss or lifecycle subject of another crew, posts a peer call, or does not publish to the recruit subject of the crew that asked
+WHEN the tree holds no recruit_help.go of the crew liaison THEN [independent-subcrew-asked-through-the-door/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [recruitment-never-twice] the name of a seat, a sub-crew and a Recruitment is a function of the template or definition and the request id, so a request replayed or a reconcile repeated finds what it made and makes nothing more
 NEVER [recruitment-never-twice/names-from-time-or-chance] the make file or the recruit intake derives a name from the clock, a random number or a generated id
