@@ -94,4 +94,23 @@ class MissingPromptFileTurnTest {
         assertEquals("failure", msg.path("messageType").asText());
         assertTrue(msg.path("content").asText().contains("discussion.md"), msg.toString());
     }
+
+    @Test
+    void theJetStreamPathAlsoPublishesTheFailureAndAcks() throws Exception {
+        var conn = mock(Connection.class);
+        var sub = subscriber(conn);
+        PromptFiles.useDirectory(empty);
+        var natsMsg = mock(io.nats.client.Message.class);
+        when(natsMsg.getSubject()).thenReturn(SUBJECT);
+        when(natsMsg.getData()).thenReturn(("{\"messageType\":\"draft\",\"threadId\":\"t1\","
+                + "\"agentName\":\"coordinator\",\"messageId\":\"d1\",\"content\":\"14 nodes.\","
+                + "\"metadata\":{\"draftId\":\"d-7\",\"round\":1,\"innerCircle\":[\"k8s-nodes\"]}}").getBytes());
+
+        sub.handleJetStreamMessage(natsMsg);
+
+        var msg = lastPublished(conn);
+        assertEquals("failure", msg.path("messageType").asText());
+        assertTrue(msg.path("content").asText().contains("discussion.md"), msg.toString());
+        verify(natsMsg).ack();
+    }
 }
