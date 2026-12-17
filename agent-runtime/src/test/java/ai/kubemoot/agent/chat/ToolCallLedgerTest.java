@@ -131,7 +131,7 @@ class ToolCallLedgerTest {
                 "length " + manifest.length());
         assertTrue(manifest.length() <= ToolCallLedger.MAX_MANIFEST_CHARS, "empty blocks count against the descriptions");
         assertTrue(manifest.contains("calls=100"), manifest);
-        assertTrue(CallManifest.OMITTED_LINE.matcher(manifest).find(), manifest);
+        assertTrue(CallManifest.omittedLinePattern().matcher(manifest).find(), manifest);
     }
 
     @Test
@@ -145,7 +145,7 @@ class ToolCallLedgerTest {
 
         assertTrue(manifest.contains("tool=the_data"), manifest);
         assertTrue(manifest.contains("pod-a Running"), manifest);
-        assertTrue(CallManifest.OMITTED_LINE.matcher(manifest).find(), manifest);
+        assertTrue(CallManifest.omittedLinePattern().matcher(manifest).find(), manifest);
     }
 
     @Test
@@ -398,7 +398,7 @@ class ToolCallLedgerTest {
 
         assertTrue(manifest.contains("[CALL key=agent-x/001-pods_list tool=pods_list call=agent-x/001-pods_list.call args="),
                 manifest);
-        assertTrue(manifest.contains(CallManifest.WORKING_NOTE), "the footer says what a call= key holds: " + manifest);
+        assertTrue(manifest.contains(CallManifest.workingNote()), "the footer says what a call= key holds: " + manifest);
         var m = CallManifest.CALL_LINE.matcher(manifest);
         assertTrue(m.find());
         assertEquals("agent-x/001-pods_list", m.group(1), "readers still find the result's key");

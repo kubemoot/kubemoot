@@ -1,6 +1,7 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.logging.LogContent;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -8,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.Map;
 
 /**
  * Loads skill ADL bodies from the skills ConfigMap mount.
@@ -60,13 +62,13 @@ class SkillBodyLoader {
             if (!sb.isEmpty()) {
                 sb.append("\n\n");
             }
-            sb.append("--- Skill: ").append(name).append(" ---\n");
+            sb.append(PromptFiles.render("context-blocks.md", "skill-heading", Map.of("name", name))).append('\n');
             sb.append(body);
         }
         if (sb.isEmpty()) {
             return "";
         }
-        return "Skills context for this discussion:\n\n" + sb + "\n\n";
+        return PromptFiles.section("context-blocks.md", "skills") + "\n\n" + sb + "\n\n";
     }
 
     /**

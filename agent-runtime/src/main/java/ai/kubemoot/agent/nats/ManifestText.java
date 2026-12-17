@@ -17,7 +17,7 @@ final class ManifestText {
      * call lines, not-stored lines and result blocks too.
      */
     static String strip(String text, boolean withCalls) {
-        String out = CallManifest.FOOTER_LINE.matcher(CallManifest.HEADER_LINE.matcher(text).replaceAll(""))
+        String out = CallManifest.footerLine().matcher(CallManifest.HEADER_LINE.matcher(text).replaceAll(""))
                 .replaceAll("");
         return withCalls ? withoutCalls(out) : out;
     }

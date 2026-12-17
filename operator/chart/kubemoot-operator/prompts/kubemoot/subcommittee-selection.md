@@ -21,3 +21,6 @@ ${shape}
 
 <!-- section: shape-skills -->
 {"selected": [agent names], "brief": "...", "memberTasks": {agent name: its task}, "technologies": [...], "skills": [skill names or empty]}
+
+<!-- section: no-other-agents -->
+(none: you are the only member of this crew)

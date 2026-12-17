@@ -52,6 +52,7 @@ var requiredBaseFiles = []string{
 	"subcommittee-selection.md", "synthesis-files.md", "tool-less.md", "tool-result-limits.md",
 	"tool-result-standin.md", "triage.md",
 	"advisory.schema.json", "claims.schema.json", "subcommittee-selection.schema.json", "triage.schema.json",
+	"call-manifest.md", "context-blocks.md", "turn-context.md",
 }
 
 // systemBaseFiles are the base files the runtime does not read by name: system files that join every
