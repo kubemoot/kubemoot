@@ -291,13 +291,14 @@ func (k *KubeRecruitments) EndConversation(ctx context.Context, conversationID s
 		return err
 	}
 	patch := []byte(`{"status":{"conversationEnded":true}}`)
+	res := k.client.Resource(recruitmentsGVR).Namespace(k.namespace)
 	var errs []error
 	for i := range list.Items {
 		rec := recruitmentOf(&list.Items[i])
 		if rec.ConversationID != conversationID || rec.Ended {
 			continue
 		}
-		_, err := k.client.Resource(recruitmentsGVR).Namespace(k.namespace).Patch(ctx, rec.Name, types.MergePatchType, patch, metav1.PatchOptions{}, "status")
+		_, err := res.Patch(ctx, rec.Name, types.MergePatchType, patch, metav1.PatchOptions{}, "status")
 		if !apierrors.IsNotFound(err) {
 			errs = append(errs, err)
 		}
