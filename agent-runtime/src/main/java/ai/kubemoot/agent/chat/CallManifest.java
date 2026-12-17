@@ -1,7 +1,9 @@
 package ai.kubemoot.agent.chat;
 
 import ai.kubemoot.agent.mcp.WorkspaceTools;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -31,15 +33,22 @@ public final class CallManifest {
      * Opens the line of a call by an agent that does not store its results:
      * {@code [CALL tool=<tool> args=... type=... bytes=... rows=... error=... stored=no]}. It has no
      * key, because nothing was stored to read; a posted result follows it. A result that is not
-     * posted gets a {@link #NOT_STORED_PREFIX} line with {@link #NOT_KEPT_NOTE}.
+     * posted gets a {@link #NOT_STORED_PREFIX} line with {@link #notKeptNote()}.
      */
     public static final String UNSTORED_CALL_PREFIX = "[CALL tool=";
 
+    /** The prompt file that holds the words of the lines this class describes. */
+    public static final String FILE = "call-manifest.md";
+
     /** What a {@code [NOT STORED ...]} line says of a call whose agent stores nothing and whose result is not posted. */
-    public static final String NOT_KEPT_NOTE = "the agent does not store results and this one is not shown here, so it is not available";
+    public static String notKeptNote() {
+        return PromptFiles.section(FILE, "not-kept");
+    }
 
     /** What a {@code [NOT STORED ...]} line says of a call whose write failed. */
-    public static final String WRITE_FAILED_NOTE = "the result could not be written to the workspace and is not available";
+    public static String writeFailedNote() {
+        return PromptFiles.section(FILE, "write-failed");
+    }
 
     /**
      * What is appended to a result's key to name the call's working: its arguments exactly as the
@@ -54,17 +63,19 @@ public final class CallManifest {
     public static final String WORKING_UNAVAILABLE = "unavailable";
 
     /** What the closing line says of the workings, so a reader knows the call= key opens the call itself. */
-    public static final String WORKING_NOTE = "each call's full arguments (the program of " + WorkspaceTools.CODE_TOOL + ", the query, "
-            + "the parameters) are stored under its key followed by " + WORKING_SUFFIX
-            + " (the call= key), read like any result";
+    public static String workingNote() {
+        return PromptFiles.render(FILE, "working-note", Map.of("code_tool", WorkspaceTools.CODE_TOOL, "suffix", WORKING_SUFFIX));
+    }
 
     /** The key of the working of the call whose result is stored under {@code resultKey}. */
     public static String workingKeyOf(String resultKey) {
         return resultKey + WORKING_SUFFIX;
     }
 
-    /** Opens the closing line that says where the results are. */
-    public static final String FOOTER_PREFIX = "The results are stored under these keys";
+    /** Opens the closing line that says where the results are; the prompt file is the one source of the words. */
+    public static String footerPrefix() {
+        return PromptFiles.section(FILE, "footer-prefix");
+    }
 
     /** A header line with its line break. */
     public static final Pattern HEADER_LINE = Pattern.compile("\\[WORKSPACE [^\\]]*+\\]\\n?");
@@ -88,19 +99,31 @@ public final class CallManifest {
 
     /** The no-call line of {@code agent}, which was offered {@code toolCount} tools and called none. */
     public static String noCallLine(String agent, int toolCount) {
-        return NO_CALL_PREFIX + agent + " tools=" + toolCount + ": the agent called none of its tools, so this finding"
-                + " rests on what the model already knew, not on anything read or computed in this discussion]";
+        return NO_CALL_PREFIX + agent + " tools=" + toolCount + ": " + PromptFiles.section(FILE, "no-call") + "]";
     }
 
     /** A not-stored line. */
     public static final Pattern NOT_STORED_LINE = Pattern.compile("\\[NOT STORED tool=[^\\]]*+\\]");
 
     /** The line that counts the calls a long manifest leaves out. */
-    public static final Pattern OMITTED_LINE = Pattern.compile("\\n?\\[\\d++ more calls under the prefix\\]");
+    public static Pattern omittedLinePattern() {
+        return countLinePattern("omitted");
+    }
+
+    /** The bracketed line whose words are the section, with the count in place of {@code ${count}}. */
+    private static Pattern countLinePattern(String section) {
+        String words = PromptFiles.section(FILE, section);
+        int at = words.indexOf(COUNT);
+        return Pattern.compile("\\n?\\[" + Pattern.quote(words.substring(0, Math.max(at, 0))) + "\\d++"
+                + Pattern.quote(words.substring(at + COUNT.length())) + "\\]");
+    }
+
+    private static final String COUNT = "${count}";
 
     /** The closing line, up to its end. */
-    public static final Pattern FOOTER_LINE =
-            Pattern.compile("\\n?" + Pattern.quote(FOOTER_PREFIX) + "[^\\n]*+");
+    public static Pattern footerLine() {
+        return Pattern.compile("\\n?" + Pattern.quote(footerPrefix()) + "[^\\n]*+");
+    }
 
     /** Opens the block that holds a call's whole result. */
     public static final String RESULT_OPEN = "[RESULT]";
@@ -112,15 +135,19 @@ public final class CallManifest {
     public static final String EMPTY_RESULT_OPEN = "[EMPTY RESULT]";
 
     /** The whole block of a successful call whose result is empty. */
-    public static final String EMPTY_RESULT_TEXT = EMPTY_RESULT_OPEN
-            + "\n(empty: the call succeeded and returned nothing)\n[END RESULT]";
+    public static String emptyResultText() {
+        return EMPTY_RESULT_OPEN + "\n" + PromptFiles.section(FILE, "empty-result") + "\n" + RESULT_CLOSE;
+    }
 
     /** The block of a failed call that returned no text. */
-    public static final String FAILED_NO_TEXT_TEXT = FAILED_RESULT_OPEN
-            + "\n(the call failed and returned no text)\n[END RESULT]";
+    public static String failedNoTextText() {
+        return FAILED_RESULT_OPEN + "\n" + PromptFiles.section(FILE, "failed-no-text") + "\n" + RESULT_CLOSE;
+    }
 
     /** The blocks the ledger writes itself: they hold no data, and a call that has one is dropped before a call with data. */
-    public static final List<String> NO_DATA_BLOCKS = List.of(EMPTY_RESULT_TEXT, FAILED_NO_TEXT_TEXT);
+    public static List<String> noDataBlocks() {
+        return List.of(emptyResultText(), failedNoTextText());
+    }
 
     /** Closes each block. */
     public static final String RESULT_CLOSE = "[END RESULT]";
@@ -141,11 +168,14 @@ public final class CallManifest {
     public static final List<String> RESULT_OPENERS = List.of(RESULT_OPEN, FAILED_RESULT_OPEN, EMPTY_RESULT_OPEN);
 
     /** The line that counts the calls an agent that stores nothing leaves out: their results are not available. */
-    public static final Pattern OMITTED_UNSTORED_LINE = Pattern.compile(
-            "\\n?\\[\\d++ more calls not listed; this agent stores no results, so theirs are not available\\]");
+    public static Pattern omittedUnstoredLinePattern() {
+        return countLinePattern("omitted-unstored");
+    }
 
     /** The block of an empty result, with its line break. */
-    public static final Pattern EMPTY_RESULT_BLOCK = Pattern.compile(Pattern.quote(EMPTY_RESULT_TEXT) + "\\n?");
+    public static Pattern emptyResultBlock() {
+        return Pattern.compile(Pattern.quote(emptyResultText()) + "\\n?");
+    }
 
     /** Most characters of the descriptions an agent's contribution carries. */
     public static final int MAX_CHARS = 4_000;
@@ -162,15 +192,12 @@ public final class CallManifest {
     /** A run of the white space Go's strings.Fields-style folding in workspace-access treats as space: ASCII only. */
     private static final Pattern ASCII_SPACE_RUNS = Pattern.compile("[ \\t\\n\\x0B\\f\\r]+");
 
-    /** All three kinds of result block, in the order they are removed. */
-    private static final List<Pattern> RESULT_BLOCKS = List.of(RESULT_BLOCK, FAILED_RESULT_BLOCK, EMPTY_RESULT_BLOCK);
-
     private CallManifest() {}
 
     /** The text without any result block: a result, an error text or an empty result. */
     public static String withoutResultBlocks(String text) {
         String out = text;
-        for (Pattern block : RESULT_BLOCKS) {
+        for (Pattern block : List.of(RESULT_BLOCK, FAILED_RESULT_BLOCK, emptyResultBlock())) {
             out = block.matcher(out).replaceAll("");
         }
         return out;
@@ -192,12 +219,12 @@ public final class CallManifest {
 
     /** The line, with its leading line break, that says {@code count} calls of an agent that stores nothing are not listed. */
     public static String omittedUnstoredLine(int count) {
-        return "\n[" + count + " more calls not listed; this agent stores no results, so theirs are not available]";
+        return "\n[" + PromptFiles.render(FILE, "omitted-unstored", Map.of("count", String.valueOf(count))) + "]";
     }
 
     /** The line, with its leading line break, that says {@code count} calls are not listed. */
     public static String omittedLine(int count) {
-        return "\n[" + count + " more calls under the prefix]";
+        return "\n[" + PromptFiles.render(FILE, "omitted", Map.of("count", String.valueOf(count))) + "]";
     }
 
     /**

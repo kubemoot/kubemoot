@@ -50,6 +50,7 @@ var requiredBaseFiles = []string{
 	"subcommittee-selection.md", "synthesis-files.md", "tool-less.md", "tool-result-limits.md",
 	"tool-result-standin.md", "triage.md",
 	"advisory.schema.json", "claims.schema.json", "subcommittee-selection.schema.json", "triage.schema.json",
+	"call-manifest.md", "context-blocks.md", "turn-context.md",
 }
 
 // assemblePolicyPrompts is every prompt key of the agent's policy ConfigMap: system.txt, each

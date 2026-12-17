@@ -115,8 +115,8 @@ class RagClientThresholdTest {
     @Test
     void zeroChunksFromAFlooredSourceSaysNoDocumentationMatched() throws Exception {
         var client = client(source("docs", queryService(200, NO_CHUNKS), Optional.of(0.9)));
-        assertEquals(RagClient.NO_MATCH_CONTEXT, client.queryForContext("describe the databases"));
-        assertEquals("## Retrieved Context\n\nNo documentation matched the question.\n\n", RagClient.NO_MATCH_CONTEXT);
+        assertEquals(RagClient.noMatchContext(), client.queryForContext("describe the databases"));
+        assertEquals("## Retrieved Context\n\nNo documentation matched the question.\n\n", RagClient.noMatchContext());
     }
 
     @Test

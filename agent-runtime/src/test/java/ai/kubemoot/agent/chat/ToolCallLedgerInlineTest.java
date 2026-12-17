@@ -170,7 +170,7 @@ class ToolCallLedgerInlineTest {
 
         String manifest = ledger.manifest();
 
-        assertEquals(3, manifest.split(java.util.regex.Pattern.quote(CallManifest.EMPTY_RESULT_TEXT), -1).length - 1,
+        assertEquals(3, manifest.split(java.util.regex.Pattern.quote(CallManifest.emptyResultText()), -1).length - 1,
                 manifest);
         assertFalse(manifest.contains("[RESULT]"), "an empty result is not a result block: " + manifest);
         assertTrue(manifest.contains("calls=3"));
@@ -183,7 +183,7 @@ class ToolCallLedgerInlineTest {
 
         String manifest = ledger.manifest();
 
-        assertTrue(manifest.contains("bytes=0 rows=unknown error=false]\n" + CallManifest.EMPTY_RESULT_TEXT), manifest);
+        assertTrue(manifest.contains("bytes=0 rows=unknown error=false]\n" + CallManifest.emptyResultText()), manifest);
     }
 
     @Test
@@ -192,7 +192,7 @@ class ToolCallLedgerInlineTest {
         recordCall(ledger, "big", "x".repeat(10), false);
         recordCall(ledger, "none", "", false);
 
-        assertTrue(ledger.manifest().contains(CallManifest.EMPTY_RESULT_TEXT), ledger.manifest());
+        assertTrue(ledger.manifest().contains(CallManifest.emptyResultText()), ledger.manifest());
     }
 
     @Test

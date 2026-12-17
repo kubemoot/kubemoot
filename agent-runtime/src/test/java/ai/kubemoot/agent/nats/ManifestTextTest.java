@@ -39,7 +39,7 @@ class ManifestTextTest {
 
     @Test
     void anEmptyResultBlockGoesWithTheCallLinesAndStaysWhenCallsAreKept() {
-        String block = CallManifest.EMPTY_RESULT_TEXT;
+        String block = CallManifest.emptyResultText();
         String text = "Own words.\n" + HEADER + LINE2 + "\n" + block + "\n" + LINE1 + FOOTER;
 
         assertEquals("Own words.\n", ManifestText.strip(text, true).replaceAll("\\n+$", "\n"));

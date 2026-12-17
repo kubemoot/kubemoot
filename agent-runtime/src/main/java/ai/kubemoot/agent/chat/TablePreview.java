@@ -1,7 +1,9 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A bounded view of a column-aligned table that did not fit an agent's window: the header
@@ -56,11 +58,11 @@ final class TablePreview {
         int width = kept < titles.size() ? starts[kept] : widest(lines);
 
         StringBuilder out = new StringBuilder();
-        out.append(rows.size()).append(rows.size() == 1 ? " row" : " rows")
-                .append(". Columns shown: ").append(String.join(", ", titles.subList(0, kept))).append('.');
+        out.append(PromptFiles.render(ToolResultStandIn.FILE, rows.size() == 1 ? "table-shown-one" : "table-shown",
+                Map.of("rows", String.valueOf(rows.size()), "shown", String.join(", ", titles.subList(0, kept)))));
         if (kept < titles.size()) {
-            out.append(" Columns left out: ").append(String.join(", ", titles.subList(kept, titles.size())))
-                    .append(" (read them from the stored result with a query).");
+            out.append(' ').append(PromptFiles.render(ToolResultStandIn.FILE, "table-left-out",
+                    Map.of("left", String.join(", ", titles.subList(kept, titles.size())))));
         }
         out.append('\n').append(cut(header, width));
         int shown = 0;

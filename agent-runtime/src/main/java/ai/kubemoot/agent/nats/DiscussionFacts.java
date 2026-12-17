@@ -65,7 +65,7 @@ final class DiscussionFacts {
     /** The contribution's own words: what is left after the descriptions, result blocks and protocol words are taken out. */
     static String ownText(String content) {
         String text = ManifestText.strip(content, true);
-        text = CallManifest.OMITTED_UNSTORED_LINE.matcher(CallManifest.OMITTED_LINE.matcher(text).replaceAll("")).replaceAll("");
+        text = CallManifest.omittedUnstoredLinePattern().matcher(CallManifest.omittedLinePattern().matcher(text).replaceAll("")).replaceAll("");
         return PROTOCOL_WORDS.matcher(text).replaceAll("").strip();
     }
 
@@ -76,7 +76,7 @@ final class DiscussionFacts {
      */
     static String noDataAnswer(String question, StoredResults.Status why) {
         var out = new StringBuilder("I could not get the data needed to answer this question, so I have no answer to give.\n\n");
-        out.append("You asked: ").append(question == null || question.isBlank() ? "(not recorded)"
+        out.append("You asked: ").append(question == null || question.isBlank() ? "(not recorded)" // person-facing
                 : cut(oneLine(question), QUESTION_CHARS)).append("\n\n");
         return out.append(switch (why) {
             case UNREADABLE -> "Some lookups returned results, but they could not be read here, so nothing from them is reported.";

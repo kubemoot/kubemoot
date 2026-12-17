@@ -131,7 +131,7 @@ class DiscussionFactsTest {
 
     @Test
     void anEmptyResultBlockIsNotAFact() {
-        var thread = List.of(agree("k8s-workloads", HEADER + CALL3 + "\n" + CallManifest.EMPTY_RESULT_TEXT),
+        var thread = List.of(agree("k8s-workloads", HEADER + CALL3 + "\n" + CallManifest.emptyResultText()),
                 new Message("human", "thread_start", QUESTION));
 
         assertTrue(DiscussionFacts.noData(thread));

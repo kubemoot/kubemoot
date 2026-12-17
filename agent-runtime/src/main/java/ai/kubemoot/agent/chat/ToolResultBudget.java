@@ -130,7 +130,7 @@ final class ToolResultBudget {
     static String fullError(String toolName, long tokens, long available, String preview) {
         return errorJson(PromptFiles.render(FILE, "too-large", Map.of("tool", toolName,
                 "tokens", String.valueOf(tokens), "available", String.valueOf(available)))
-                + aggregateHint(toolName) + (preview == null ? "" : " Table preview: " + preview));
+                + aggregateHint(toolName) + (preview == null ? "" : " " + ToolResultStandIn.tablePreview(preview)));
     }
 
     /** For tools that read stored data: count, select or query it instead of reading rows. */

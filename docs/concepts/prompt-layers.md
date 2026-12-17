@@ -133,12 +133,17 @@ The operator chart ships them under `prompts/kubemoot/`. Helm renders each into 
 | `tool-result-limits.md` | tool | The errors a tool call gets when its result or its repetition does not fit |
 | `signal-tool.md` | tool | The signal tool: its description, its parameters, its answers |
 | `peer-answer.md` | turn | The label of an answer from another crew |
+| `turn-context.md` | turn | The line every turn starts with: the date and zone, the namespace and crew the agent runs in, and who the caller is (the agent sidecar of a harness agent reads the same file) |
+| `context-blocks.md` | turn | The headings and notes written around the context a turn gathers: skills, retrieved documentation, the thread, the review and clarifying-question lines of the signal context, and what an agent that ran out of turns leaves behind (the sidecar reads the skill headings from it) |
+| `call-manifest.md` | tool | What the file descriptions an agent's contribution carries say in words: where the results are, what a call line holds, what an empty or missing result means |
 | `advisory.schema.json` | schema | The advisory answer |
 | `subcommittee-selection.schema.json` | schema | The selection and brief answer (skills optional) |
 | `triage.schema.json` | schema | The pick of agents |
 | `claims.schema.json` | schema | A claim and what backs it |
 
-What the runtime matches stays in code and is not prose: message types, field names, the markers a file declares, and the words `AGREE`, `CONCERN`, `BLOCK`, `REMEMBER:` and `REMEMBER_PERSON:`. Notices a person reads, and the descriptions of MCP tools, stay with the code that sends them.
+What the runtime matches stays in code and is not prose: message types, field names, the bracketed structural lines of a discussion (`[CALL ...]`, `[WORKSPACE ...]`, `[END RESULT]`), and the words `AGREE`, `CONCERN`, `BLOCK`, `REMEMBER:` and `REMEMBER_PERSON:`. A phrase the runtime matches inside the text of a file is not held in code: the file holds it in a section of its own (`marker`, `footer-prefix`), declares it in its `marker` frontmatter, and the runtime reads it from the file, so an override that changes it is refused and a file can never drift from the match. Notices and answers a person reads, errors, log lines and metric descriptions stay with the code that sends them; a line of that kind in the agent runtime that speaks to its reader as "you" carries the comment `person-facing`, and a fitness function (`agent-runtime-holds-no-prompt-prose`) fails any other.
+
+The Go components that speak to a model read their words the same way, through `promptfiles` in the operator module. The agent sidecar of a harness agent reads `turn-context.md` and `context-blocks.md` from the agent's policy directory. The crew liaison reads `liaison-tools.md` (each tool's description and the hints its results carry) from a ConfigMap the chart ships from `prompts/liaison/` and mounts at `/etc/kubemoot/prompts`; it is not a PromptModule, because the liaison is not an Agent. In both, a missing file or section is an error that fails the turn or stops the door at start.
 
 ## Upgrade notes
 

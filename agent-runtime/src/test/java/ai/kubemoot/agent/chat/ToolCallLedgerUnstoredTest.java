@@ -44,7 +44,7 @@ class ToolCallLedgerUnstoredTest {
         assertTrue(manifest.contains("[CALL tool=artifact_select args={\"q\": \"events\"} type=text/plain bytes=15 "
                 + "rows=unknown error=false stored=no]\n[RESULT]\nnode-a NotReady\n[END RESULT]"), manifest);
         assertFalse(manifest.contains("key="), manifest);
-        assertFalse(manifest.contains(CallManifest.FOOTER_PREFIX), "no results are stored under any key: " + manifest);
+        assertFalse(manifest.contains(CallManifest.footerPrefix()), "no results are stored under any key: " + manifest);
         assertFalse(manifest.contains("only in its file"), manifest);
         assertTrue(ledger.holdsOutput());
     }
@@ -55,7 +55,7 @@ class ToolCallLedgerUnstoredTest {
 
         String manifest = ledger.manifest();
 
-        assertTrue(manifest.contains("bytes=3 rows=unknown error=false stored=no]\n" + CallManifest.EMPTY_RESULT_TEXT),
+        assertTrue(manifest.contains("bytes=3 rows=unknown error=false stored=no]\n" + CallManifest.emptyResultText()),
                 manifest);
     }
 
@@ -73,7 +73,7 @@ class ToolCallLedgerUnstoredTest {
 
         String manifest = ledger.manifest();
 
-        assertTrue(manifest.contains("[NOT STORED tool=big args={\"a\": 1} error=false - " + CallManifest.NOT_KEPT_NOTE + "]"),
+        assertTrue(manifest.contains("[NOT STORED tool=big args={\"a\": 1} error=false - " + CallManifest.notKeptNote() + "]"),
                 manifest);
         assertFalse(manifest.contains(large), "a result is never cut or partly shown");
         assertFalse(manifest.contains("only in its file"), manifest);
@@ -113,7 +113,7 @@ class ToolCallLedgerUnstoredTest {
     void aFailedCallWithNoTextPostsTheNoTextBlockSoEveryLineHasABlock() {
         recordCall("t", "{}", " ", true);
 
-        assertTrue(ledger.manifest().contains("error=true stored=no]\n" + CallManifest.FAILED_NO_TEXT_TEXT), ledger.manifest());
+        assertTrue(ledger.manifest().contains("error=true stored=no]\n" + CallManifest.failedNoTextText()), ledger.manifest());
     }
 
     @Test
@@ -125,8 +125,8 @@ class ToolCallLedgerUnstoredTest {
         String manifest = ledger.manifest();
 
         assertTrue(manifest.length() <= ToolCallLedger.MAX_MANIFEST_CHARS, "" + manifest.length());
-        assertTrue(CallManifest.OMITTED_UNSTORED_LINE.matcher(manifest).find(), manifest);
-        assertFalse(CallManifest.OMITTED_LINE.matcher(manifest).find(), "no prefix to point at: " + manifest);
+        assertTrue(CallManifest.omittedUnstoredLinePattern().matcher(manifest).find(), manifest);
+        assertFalse(CallManifest.omittedLinePattern().matcher(manifest).find(), "no prefix to point at: " + manifest);
     }
 
     @Test
@@ -169,7 +169,7 @@ class ToolCallLedgerUnstoredTest {
         String manifest = storing.manifest();
 
         assertTrue(manifest.contains("[CALL key=a/001-t tool=t"), manifest);
-        assertTrue(manifest.contains(CallManifest.FOOTER_PREFIX), manifest);
+        assertTrue(manifest.contains(CallManifest.footerPrefix()), manifest);
         assertFalse(manifest.contains("stored=no"), manifest);
         assertEquals(1, storing.size());
     }

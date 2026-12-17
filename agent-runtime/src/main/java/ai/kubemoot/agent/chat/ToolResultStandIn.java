@@ -24,7 +24,8 @@ final class ToolResultStandIn {
     /** Text every stand-in contains, which tells one apart from a real tool result. */
     static final String FILE = "tool-result-standin.md";
 
-    private static final String MARKER = "The full result is kept for the crew and posted with your output";
+    /** The section of {@link #FILE} that holds the words every stand-in contains; the file is the one source of them. */
+    private static final String MARKER_SECTION = "marker";
 
     /** Extra characters counted for each digit in a stand-in; see {@link TokenDensity}. */
     static final int DIGIT_EXTRA = TokenDensity.DIGIT_EXTRA;
@@ -36,7 +37,12 @@ final class ToolResultStandIn {
 
     /** True when {@code text} is a stand-in built by {@link #of}. */
     static boolean isStandIn(String text) {
-        return text != null && text.contains(MARKER);
+        return text != null && text.contains(marker());
+    }
+
+    /** The words every stand-in contains, as the prompt file gives them. */
+    static String marker() {
+        return PromptFiles.section(FILE, MARKER_SECTION);
     }
 
     /**
@@ -69,16 +75,10 @@ final class ToolResultStandIn {
     static String of(String toolName, String result, boolean withHead, String artifactKey) {
         String text = result == null ? "" : result;
         StringBuilder out = new StringBuilder();
-        out.append(PromptFiles.render(FILE, "header", Map.of("tool", toolName))).append('\n');
-        out.append("Size: ").append(text.getBytes(StandardCharsets.UTF_8).length).append(" bytes, ")
-                .append(lineCount(text)).append(" lines");
-        int items = itemCount(text);
-        if (items >= 0) {
-            out.append(", ").append(items).append(" items");
-        }
-        out.append(".\n");
+        out.append(PromptFiles.render(FILE, "header", Map.of("tool", toolName, "marker", marker()))).append('\n');
+        out.append(size(text)).append('\n');
         if (artifactKey != null) {
-            out.append("Stored as workspace artifact ").append(artifactKey).append(".\n");
+            out.append(PromptFiles.render(FILE, "stored", Map.of("key", artifactKey))).append('\n');
         }
         if (withHead) {
             appendView(out, text);
@@ -87,15 +87,32 @@ final class ToolResultStandIn {
         return out.toString();
     }
 
+    private static String size(String text) {
+        Map<String, String> values = new java.util.HashMap<>();
+        values.put("bytes", String.valueOf(text.getBytes(StandardCharsets.UTF_8).length));
+        values.put("lines", String.valueOf(lineCount(text)));
+        int items = itemCount(text);
+        if (items < 0) {
+            return PromptFiles.render(FILE, "size", values);
+        }
+        values.put("items", String.valueOf(items));
+        return PromptFiles.render(FILE, "size-items", values);
+    }
+
     /** A table is shown by its leading columns for every row; anything else by its first lines. */
     private static void appendView(StringBuilder out, String text) {
         String table = TablePreview.of(text);
         if (table != null) {
-            out.append("Table preview: ").append(table).append('\n');
+            out.append(tablePreview(table)).append('\n');
         } else {
-            out.append("First ").append(HEAD_LINES).append(" lines (cut at ").append(HEAD_CHARS)
-                    .append(" characters):\n").append(head(text)).append('\n');
+            out.append(PromptFiles.render(FILE, "head", Map.of("lines", String.valueOf(HEAD_LINES),
+                    "chars", String.valueOf(HEAD_CHARS)))).append('\n').append(head(text)).append('\n');
         }
+    }
+
+    /** The words that introduce the preview of a table. */
+    static String tablePreview(String table) {
+        return PromptFiles.render(FILE, "table-preview", Map.of("table", table));
     }
 
     /** The first {@link #HEAD_LINES} lines of {@code text}, at most {@link #HEAD_CHARS} characters. */

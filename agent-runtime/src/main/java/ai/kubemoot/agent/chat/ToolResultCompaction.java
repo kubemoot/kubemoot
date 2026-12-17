@@ -50,10 +50,11 @@ final class ToolResultCompaction {
 
     /** True for a note this class wrote. */
     static boolean isNote(String text) {
-        return text != null && text.contains(MARKER);
+        return text != null && text.contains(PromptFiles.section(ToolResultBudget.FILE, MARKER_SECTION));
     }
 
-    private static final String MARKER = "was removed from the context window";
+    /** The section of the limits file that holds the words every note contains; the file is the one source of them. */
+    private static final String MARKER_SECTION = "marker";
 
     private static int largestReplaceable(List<ChatMessage> messages) {
         int best = -1;
@@ -74,8 +75,9 @@ final class ToolResultCompaction {
         return TokenDensity.countedChars(result.text());
     }
 
-    private static String note(String toolName, long tokens) {
+    static String note(String toolName, long tokens) {
         return ToolResultBudget.errorJson(PromptFiles.render(ToolResultBudget.FILE, "compacted",
-                Map.of("tool", toolName, "tokens", String.valueOf(tokens))));
+                Map.of("tool", toolName, "tokens", String.valueOf(tokens),
+                "marker", PromptFiles.section(ToolResultBudget.FILE, MARKER_SECTION))));
     }
 }

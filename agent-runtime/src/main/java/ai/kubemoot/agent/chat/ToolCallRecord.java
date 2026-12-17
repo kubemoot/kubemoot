@@ -63,6 +63,6 @@ record ToolCallRecord(Storage storage, String key, String workingKey, String too
 
     /** True when a result with data is posted: a posted result that is not one of the fixed no-data blocks. */
     boolean hasData() {
-        return hasInline() && !CallManifest.NO_DATA_BLOCKS.contains(inline);
+        return hasInline() && !CallManifest.noDataBlocks().contains(inline);
     }
 }
