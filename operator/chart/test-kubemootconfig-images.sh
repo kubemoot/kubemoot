@@ -30,6 +30,14 @@ for key in indexer queryService queryServiceGo agentRuntime agentSidecar harness
   case "$value" in *:latest) fail "spec.images.$key floats: $value" ;; esac
 done
 
+# The third-party docling-serve image is a version tag plus its digest, never a floating tag.
+docling="$(yq -N .doclingServe <<<"$out")"
+case "$docling" in
+  *:latest|*:main) fail "spec.images.doclingServe floats: $docling" ;;
+  *:v[0-9]*@sha256:????????????????????????????????????????????????????????????????) ;;
+  *) fail "spec.images.doclingServe must be tag@sha256:digest, got: $docling" ;;
+esac
+
 [ "$(yq -N .workspaceAccess <<<"$out")" = "ghcr.io/kubemoot/workspace-access:0.0.0" ] \
   || fail "workspaceAccess should be the registry-prefixed workspace-access image"
 
