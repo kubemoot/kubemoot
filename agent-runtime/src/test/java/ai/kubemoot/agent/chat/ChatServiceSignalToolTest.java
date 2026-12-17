@@ -93,7 +93,7 @@ class ChatServiceSignalToolTest {
             };
         });
 
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             var result = service("analyst").callWithToolLoop(question(), chatModel, "s", "test", false, 0);
 
             assertEquals("The cluster has 2 nodes: rig0 and rig1.", result.text(), "the reply stays the finding");
@@ -126,7 +126,7 @@ class ChatServiceSignalToolTest {
             default -> response(new AiMessage("Nothing to add."));
         });
 
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             var result = service("tooler").callWithToolLoop(question(), chatModel, "s", "test", true, 0);
 
             assertFalse(result.contributionIsToolOutput(), "no tool ran, so there is no raw output to post");
@@ -147,7 +147,7 @@ class ChatServiceSignalToolTest {
             };
         });
 
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             service("analyst").callWithToolLoop(question(), chatModel, "s", "test", false, 0);
             assertTrue(scope.call().isEmpty());
         }
@@ -175,7 +175,7 @@ class ChatServiceSignalToolTest {
                     : response(new AiMessage("{\"scores\":[]}"));
         });
 
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             var result = judge.callWithToolLoop(question(), chatModel, "s", "test", false, 0);
 
             assertEquals("{\"scores\":[]}", result.text());
@@ -195,7 +195,7 @@ class ChatServiceSignalToolTest {
                 default -> response(new AiMessage("done"));
             };
         });
-        try (var ignored = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var ignored = SignalScope.bind(SignalTestKinds.panel())) {
             service("analyst").callWithToolLoop(question(), chatModel, "s", "test", false, 0);
         }
         assertTrue(offered(seen.get(1)).contains("signal"));

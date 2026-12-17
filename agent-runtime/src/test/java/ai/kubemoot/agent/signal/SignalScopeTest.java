@@ -26,7 +26,7 @@ class SignalScopeTest {
 
     @Test
     void theToolIsOfferedOnlyWhileBound() {
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             assertSame(scope, SignalScope.current());
             assertTrue(scope.handles("signal"));
             assertFalse(scope.handles("resources_list"));
@@ -37,8 +37,8 @@ class SignalScopeTest {
 
     @Test
     void aNestedScopeRestoresTheOuterOne() {
-        try (var outer = SignalScope.bind(SignalTestKinds.consent3())) {
-            try (var inner = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var outer = SignalScope.bind(SignalTestKinds.panel())) {
+            try (var inner = SignalScope.bind(SignalTestKinds.panel())) {
                 assertSame(inner, SignalScope.current());
             }
             assertSame(outer, SignalScope.current());
@@ -48,7 +48,7 @@ class SignalScopeTest {
 
     @Test
     void theLastValidCallIsTheVerdictAndARefusedCallKeepsIt() {
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             scope.handle("{\"kind\":\"agree\",\"statement\":\"7 nodes\"}");
             scope.handle("{\"kind\":\"concern\",\"statement\":\"one is NotReady\"}");
             String refused = scope.handle("{\"kind\":\"vote\",\"statement\":\"x\"}");
@@ -60,12 +60,12 @@ class SignalScopeTest {
     @Test
     void noDataAToolGapAndAStandAsideDeclareNoFinding() {
         for (String kind : new String[]{"no_data", "tool_gap", "stand_aside"}) {
-            try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+            try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
                 scope.handle("{\"kind\":\"" + kind + "\",\"statement\":\"x\"}");
                 assertTrue(scope.declaresNoFinding(), kind);
             }
         }
-        try (var scope = SignalScope.bind(SignalTestKinds.consent3())) {
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
             scope.handle("{\"kind\":\"agree\",\"statement\":\"x\"}");
             assertFalse(scope.declaresNoFinding());
         }

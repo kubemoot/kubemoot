@@ -78,7 +78,7 @@ class SignalToolSubscriberTest {
     @Test
     void theVerdictIsTheSignalCallAndTheReplyStaysTheFinding() throws Exception {
         var conn = mock(Connection.class);
-        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
         var call = new SignalCall("concern", "", "k8s-nodes counted 100 nodes", "the node list has 7", "k1");
 
         sub.classifyAndPublishResult(SUBJECT, "t1", result("The node list holds 7 nodes."),
@@ -95,7 +95,7 @@ class SignalToolSubscriberTest {
     @Test
     void aReplyThatOpensWithAnAgreeWordIsStillTheToolsVerdict() throws Exception {
         var conn = mock(Connection.class);
-        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
 
         sub.classifyAndPublishResult(SUBJECT, "t1", result("NO_DATA: nothing"), DiscussionSubscriber.SignalTiming.NONE,
                 "static", new SignalCall("agree", "", "7 nodes", "", ""));
@@ -106,7 +106,7 @@ class SignalToolSubscriberTest {
     @Test
     void noDataFromTheToolIsAFailureNotAnAgree() throws Exception {
         var conn = mock(Connection.class);
-        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
 
         sub.classifyAndPublishResult(SUBJECT, "t1", result("The queries came back empty."),
                 DiscussionSubscriber.SignalTiming.NONE, "static",
@@ -120,7 +120,7 @@ class SignalToolSubscriberTest {
     @Test
     void withoutASignalCallTheReplysOpeningWordsDecideAsBefore() throws Exception {
         var conn = mock(Connection.class);
-        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
 
         sub.classifyAndPublishResult(SUBJECT, "t1", result("CONCERN: the count is wrong"),
                 DiscussionSubscriber.SignalTiming.NONE, "static", null);
@@ -138,7 +138,7 @@ class SignalToolSubscriberTest {
         var conn = mock(Connection.class);
         var chat = chatThatSignals("{\"kind\":\"question\",\"to\":\"k8s-config\",\"statement\":\"recheck the count?\"}",
                 "My review of the node count.");
-        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, chat, SignalTestKinds.PANEL);
 
         sub.recheckAndRespond(SUBJECT, answered("t1"));
 
@@ -157,7 +157,7 @@ class SignalToolSubscriberTest {
             seen.set(ai.kubemoot.agent.chat.RecheckScope.active());
             return result("7 nodes");
         });
-        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, chat, SignalTestKinds.PANEL);
 
         sub.recheckAndRespond(SUBJECT, asked("t1", "t1/0/q1"));
 
@@ -184,7 +184,7 @@ class SignalToolSubscriberTest {
     void theAgentAskedRerunsAndItsRevisedFindingNamesTheQuestion() throws Exception {
         var conn = mock(Connection.class);
         var chat = chatThatSignals("{\"kind\":\"agree\",\"statement\":\"7 nodes\"}", "7 nodes; 100 was the pod count.");
-        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, chat, SignalTestKinds.PANEL);
 
         sub.recheckAndRespond(SUBJECT, asked("t1", "t1/0/q1"));
 
@@ -204,7 +204,7 @@ class SignalToolSubscriberTest {
     void anotherRunOnTheSameThreadNeverCountsAsTheAnswer() throws Exception {
         var conn = mock(Connection.class);
         var chat = mock(ChatService.class);
-        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, chat, SignalTestKinds.PANEL);
         when(chat.directChat(any(), anyBoolean(), any())).thenAnswer(inv -> {
             var other = new Thread(() -> sub.classifyAndPublishResult(SUBJECT, "t1", result("an earlier run's finding"),
                     DiscussionSubscriber.SignalTiming.NONE, "static", null));
@@ -226,7 +226,7 @@ class SignalToolSubscriberTest {
         var conn = mock(Connection.class);
         var chat = mock(ChatService.class);
         when(chat.directChat(any(), anyBoolean(), any())).thenThrow(new IllegalStateException("model server down"));
-        var sub = subscriber(conn, chat, SignalTestKinds.CONSENT_3);
+        var sub = subscriber(conn, chat, SignalTestKinds.PANEL);
 
         sub.recheckAndRespond(SUBJECT, asked("t1", "t1/0/q1"));
 
@@ -237,7 +237,7 @@ class SignalToolSubscriberTest {
 
     @Test
     void aRelayedQuestionWakesOnlyTheAgentAskedAndCarriesTheQuestion() throws Exception {
-        var sub = subscriber(mock(Connection.class), mock(ChatService.class), SignalTestKinds.CONSENT_3);
+        var sub = subscriber(mock(Connection.class), mock(ChatService.class), SignalTestKinds.PANEL);
         var mine = sub.admitForEvaluation(relay("m1", AGENT));
         assertNotNull(mine);
         assertEquals("question_asked", mine.trigger());
