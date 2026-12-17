@@ -981,8 +981,12 @@ public class DiscussionOrchestrator {
             try (var ignored = spans.inThread(threadId)) {
                 applyMessage(msg, ReplayFilter.LIVE, null, streamSequence);
             }
-        } catch (Exception e) {
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             log.debug("Failed to parse orchestrator message: {}", LogContent.reason(e));
+        } catch (Exception e) {
+            // Not a parse error: the message was read and handling it failed, for example for want of a
+            // prompt file. That is never a debug line.
+            log.warn("Failed to handle an orchestrator message: {}", LogContent.reason(e));
         }
     }
 
@@ -1657,14 +1661,36 @@ public class DiscussionOrchestrator {
             return;
         }
         log.info("Thread {} - {} asked {} to recheck; relaying the question", state.threadId, asker, target);
-        relayQuestion(state, question, RecheckText.relayed(asker, target, question.text()));
+        relayQuestion(state, question, () -> RecheckText.relayed(asker, target, question.text()));
     }
 
     /** Opens the target's deadline, logs the question as relayed and publishes {@code text} to the target. */
-    private void relayQuestion(ThreadState state, RecheckState.Question question, String text) {
+    private void relayQuestion(ThreadState state, RecheckState.Question question,
+                               java.util.function.Supplier<String> words) {
+        String text;
+        try {
+            text = words.get();
+        } catch (RuntimeException e) {
+            // The words of the relay are prompt files. Without them the question is not asked, and the
+            // asker's doubt stands as its concern with the reason: no wording of the runtime's own is sent.
+            relayUnwritten(state, question, e);
+            return;
+        }
         long deadline = openRecheckDeadline(state, question.target());
         if (events.get().questionAsked(state, question, null, deadline)) {
             publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, question.target(), text, question);
+        }
+    }
+
+    /** A question whose words cannot be written is dropped: its asker's concern stands, and the reason is logged. */
+    private void relayUnwritten(ThreadState state, RecheckState.Question question, RuntimeException e) {
+        log.warn("Thread {} - the question from {} to {} cannot be written: {}", state.threadId, question.asker(),
+                question.target(), LogContent.reason(e));
+        // The log holds the question and then its failed answer, so a restarted coordinator rebuilds the
+        // same concern; the target was never woken and nothing was sent to it.
+        if (events.get().questionAsked(state, question, null, 0L)) {
+            abandonQuestions(state, question.target(), "its words could not be read from the prompt files: "
+                    + LogContent.reason(e));
         }
     }
 
@@ -1763,7 +1789,7 @@ public class DiscussionOrchestrator {
     private void relayReengagement(ThreadState state, RecheckState.Question question, String content) {
         log.info("Thread {} - {} raised a concern in {}'s domain; re-convening it", state.threadId, question.asker(),
                 question.target());
-        relayQuestion(state, question, RecheckText.reengaged(question.asker(), question.target(), content));
+        relayQuestion(state, question, () -> RecheckText.reengaged(question.asker(), question.target(), content));
     }
 
     /**
@@ -1846,12 +1872,22 @@ public class DiscussionOrchestrator {
             events.get().questionAnswered(state, question, 0L, why);
             return;
         }
+        String revised;
+        try {
+            revised = RecheckText.answered(question.asker(), agent, content);
+        } catch (RuntimeException e) {
+            String why = "the answer could not be relayed: " + LogContent.reason(e);
+            log.warn("Thread {} - {} rechecked, and the asker {} cannot be woken: {}", state.threadId, agent,
+                    question.asker(), LogContent.reason(e));
+            recordQuestionAsConcern(state, question, why);
+            events.get().questionAnswered(state, question, 0L, why);
+            return;
+        }
         long deadline = openRecheckDeadline(state, question.asker());
         log.info("Thread {} - {} rechecked ({}); waking {} with the revised finding", state.threadId, agent, signal,
                 question.asker());
         if (events.get().questionAnswered(state, question, deadline, "")) {
-            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ANSWERED, question.asker(),
-                    RecheckText.answered(question.asker(), agent, content), question);
+            publishRecheckMessage(state, RecheckText.MSG_QUESTION_ANSWERED, question.asker(), revised, question);
         }
     }
 

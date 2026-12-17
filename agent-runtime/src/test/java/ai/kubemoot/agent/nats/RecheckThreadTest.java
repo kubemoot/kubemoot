@@ -165,6 +165,32 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
         assertTrue(state().phase != DiscussionOrchestrator.Phase.REVIEW, "the review settled on state");
     }
 
+    /**
+     * The words of the relay are prompt files. When one is missing the question is not asked, the asker's
+     * doubt stands as its concern with the reason, and the asker's turn ends: the thread never waits on an
+     * agent that was not woken. No text of the runtime's own replaces the file.
+     */
+    @Test
+    void aMissingRelayFileMakesTheQuestionTheAskersConcernAndWakesNoOne(@org.junit.jupiter.api.io.TempDir java.nio.file.Path empty)
+            throws Exception {
+        toReview(WRONG);
+        ai.kubemoot.agent.prompt.PromptFiles.useDirectory(empty);
+        try {
+            ask(ANALYST, METRICS);
+        } finally {
+            ai.kubemoot.agent.prompt.PromptFiles.useDirectory(null);
+        }
+
+        assertTrue(publishedOfType("question_asked").isEmpty(), "nothing was relayed");
+        agreesNow(THREAD, "the log holds the failed question, so a restart rebuilds the concern");
+        assertFalse(state().pendingEvaluations.containsKey(METRICS), "the agent asked was never woken");
+        assertFalse(state().pendingEvaluations.containsKey(ANALYST));
+        assertTrue(state().concernSignals.get(ANALYST).contains("recheck-relay.md"), state().concernSignals.toString());
+        assertTrue(state().phaseRoster.get().signalled().contains(ANALYST), "the concern ends the asker's turn");
+        settle(THREAD, REVIEW_TO_SYNTHESIS);
+        assertTrue(state().phase != DiscussionOrchestrator.Phase.REVIEW, "the review settled on state");
+    }
+
     @Test
     void aQuestionToAnAgentNotInTheCrewIsAConcern() throws Exception {
         toReview(WRONG);
