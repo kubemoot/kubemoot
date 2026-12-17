@@ -26,7 +26,6 @@ const (
 	maxPurposeChars = 512
 	// recruitSafetyNet ends a wait whose Recruitment never reaches a final state. The normal end is the state.
 	recruitSafetyNet = 15 * time.Minute
-	recruitReadEvery = time.Second
 	requestIDBytes   = 4
 
 	recruitScopeAgent = "agent"
@@ -156,27 +155,51 @@ func (h *Handler) publishAndAwait(
 	writeJSON(w, http.StatusOK, h.awaitRecruitment(ctx, bus.RecruitmentName(caller.scope.Crew, id), id))
 }
 
-// awaitRecruitment reads the Recruitment until it reaches a final state, which ends the call. The request is
-// recorded by the operator, so a record not found yet is a state to wait on. The safety net, or the caller going
-// away, ends the wait with the phase it had reached.
+// awaitRecruitment waits for the Recruitment to reach a final state, which ends the call: it reads the state at
+// the start and again at each change the store reports. The request is recorded by the operator, so a record not
+// found yet is a state to wait on. The safety net, or the caller going away, ends the wait with the phase it had
+// reached. A store that cannot say when a Recruitment changes is read once.
 func (h *Handler) awaitRecruitment(ctx context.Context, name, requestID string) bus.RecruitAskResponse {
 	ctx, cancel := context.WithTimeout(ctx, recruitSafetyNet)
 	defer cancel()
-	tick := time.NewTicker(recruitReadEvery)
-	defer tick.Stop()
 	out := bus.RecruitAskResponse{Outcome: "Pending", RequestID: requestID}
+	watcher, ok := h.recruitments.(RecruitmentWatcher)
+	if !ok {
+		h.readRecruitment(ctx, name, &out)
+		return out
+	}
+	changes, err := watcher.Changes(ctx, name)
+	if err != nil {
+		handlerLog.Error(err, "Could not watch a Recruitment", "recruitment", name)
+		out.Reason = "the door could not watch the request: it may still complete"
+		return out
+	}
 	for {
-		if rec, err := h.recruitments.Get(ctx, name); err == nil {
-			out.Outcome, out.Reason, out.Crew, out.Agents = rec.Phase, rec.Reason, rec.SubCrew, rec.Agents
-			if finalRecruitPhases[rec.Phase] {
-				return out
-			}
+		if h.readRecruitment(ctx, name, &out) {
+			return out
 		}
 		select {
 		case <-ctx.Done():
 			out.Reason = "the request had no final state when the wait ended: it may still complete"
 			return out
-		case <-tick.C:
+		case _, open := <-changes:
+			if !open {
+				out.Reason = "the request had no final state when the watch ended: it may still complete"
+				return out
+			}
 		}
 	}
+}
+
+// readRecruitment records the Recruitment's state in out, and reports whether it is a final one.
+func (h *Handler) readRecruitment(ctx context.Context, name string, out *bus.RecruitAskResponse) bool {
+	rec, err := h.recruitments.Get(ctx, name)
+	if err != nil {
+		return false
+	}
+	out.Outcome, out.Reason, out.Crew, out.Agents = rec.Phase, rec.Reason, rec.SubCrew, rec.Agents
+	if rec.Message != "" && (rec.Phase == "Refused" || rec.Phase == "Failed") {
+		out.Reason = rec.Reason + ": " + rec.Message
+	}
+	return finalRecruitPhases[rec.Phase]
 }

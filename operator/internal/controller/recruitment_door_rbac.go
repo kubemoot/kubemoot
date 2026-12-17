@@ -21,11 +21,11 @@ import (
 )
 
 // doorRecruitRules are what the Moot's door holds on Recruitments, in the Moot's namespace only: it reads them to
-// list what a caller may decide and patches the status of the one it records a decision on. It creates, updates and
+// list what a caller may decide, watches the one a request for help waits on, and patches the status of the one it records a decision on. It creates, updates and
 // deletes none: the operator makes and moves every Recruitment.
 func doorRecruitRules() []rbacv1.PolicyRule {
 	return []rbacv1.PolicyRule{
-		{APIGroups: []string{kubemootv1alpha1.GroupVersion.Group}, Resources: []string{"recruitments"}, Verbs: []string{verbGet, verbList}},
+		{APIGroups: []string{kubemootv1alpha1.GroupVersion.Group}, Resources: []string{"recruitments"}, Verbs: []string{verbGet, verbList, verbWatch}},
 		{APIGroups: []string{kubemootv1alpha1.GroupVersion.Group}, Resources: []string{"recruitments/status"}, Verbs: []string{verbPatch}},
 	}
 }

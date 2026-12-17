@@ -13,6 +13,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -202,7 +203,8 @@ func checkDefinitionExists(ctx context.Context, v *poolView) *Decision {
 	crew := &kubemootv1alpha1.Crew{}
 	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: v.req.Definition}, crew)
 	if apierrors.IsNotFound(err) {
-		return refuse(ReasonDefinitionMissing, "crew definition %s does not exist in namespace %s", v.req.Definition, v.moot.Status.Namespace)
+		return refuse(ReasonDefinitionMissing, "crew definition %s does not exist in namespace %s.%s",
+			v.req.Definition, v.moot.Status.Namespace, offered(ctx, v, false))
 	}
 	if err != nil {
 		return deferRefusal(ReasonDefinitionMissing, "crew definition %s could not be read: %v", v.req.Definition, err)
@@ -248,15 +250,47 @@ func checkOneTemplate(ctx context.Context, v *poolView, name string) *Decision {
 	tmpl := &kubemootv1alpha1.Agent{}
 	err := v.reader.Get(ctx, client.ObjectKey{Namespace: v.moot.Status.Namespace, Name: name}, tmpl)
 	if apierrors.IsNotFound(err) || (err == nil && !tmpl.Spec.Template) {
-		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s", name, v.moot.Status.Namespace)
+		return refuse(ReasonTemplateMissing, "template %s does not exist in namespace %s.%s",
+			name, v.moot.Status.Namespace, offered(ctx, v, true))
 	}
 	if err != nil {
 		return deferRefusal(ReasonTemplateMissing, "template %s could not be read: %v", name, err)
 	}
 	if !templateSelected(v.policy.Templates, tmpl) {
-		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates", name)
+		return refuse(ReasonTemplateNotInPool, "template %s is not selected by spec.crews.pool.templates.%s",
+			name, offered(ctx, v, true))
 	}
 	return nil
+}
+
+// offered names what a request for help may ask for in place of what it named: the templates the pool selects, or
+// the standing crews a sub-crew is formed from, each with its description, so the one that asked learns the
+// options from the refusal. It is empty when the catalog cannot be read.
+func offered(ctx context.Context, v *poolView, templates bool) string {
+	catalog, err := buildRecruitCatalog(ctx, v.reader, v.moot, v.moot.Status.Namespace, v.req.Crew)
+	if err != nil {
+		return ""
+	}
+	if templates {
+		return " Templates on offer: " + describeOptions(catalog.Templates) + "."
+	}
+	return " Crew definitions on offer: " + describeOptions(catalog.Definitions) + "."
+}
+
+// describeOptions is the options as "name (description)" in a list, or "none".
+func describeOptions(opts []RecruitOption) string {
+	if len(opts) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(opts))
+	for _, o := range opts {
+		if o.Description == "" {
+			parts = append(parts, o.Name)
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", o.Name, o.Description))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func checkCrewCount(ctx context.Context, v *poolView) *Decision {

@@ -135,45 +135,46 @@ func restrictToError(crew string, err error) error {
 // Changes implements CrewWatcher over a watch of the namespace's Crews. A watch the API server ends is made
 // again, and each new watch sends once, so the state is read again after any gap.
 func (k *KubeCrews) Changes(ctx context.Context) (<-chan struct{}, error) {
-	first, err := k.client.Resource(crewsGVR).Namespace(k.namespace).Watch(ctx, metav1.ListOptions{})
+	return watchWakeups(ctx, func(ctx context.Context) (watch.Interface, error) {
+		return k.client.Resource(crewsGVR).Namespace(k.namespace).Watch(ctx, metav1.ListOptions{})
+	})
+}
+
+// watchWakeups turns the watch that open makes into wake-ups: one when it begins and one per event, until ctx
+// ends. A watch the API server ends is opened again, trying until it can or ctx ends, and the new watch sends
+// once, so a change in the gap is not missed. The wait between tries is a safety net for an API server that
+// cannot be reached, and decides nothing else.
+func watchWakeups(ctx context.Context, open func(context.Context) (watch.Interface, error)) (<-chan struct{}, error) {
+	first, err := open(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make(chan struct{}, 1)
-	go k.relay(ctx, first, out)
+	go func() {
+		defer close(out)
+		for w := first; w != nil; w = reopen(ctx, open) {
+			wake(out)
+			for range w.ResultChan() {
+				wake(out)
+			}
+			w.Stop()
+		}
+	}()
 	return out, nil
 }
 
-// relay passes the watch's events on as one wake-up each, and replaces a watch that ended.
-func (k *KubeCrews) relay(ctx context.Context, w watch.Interface, out chan<- struct{}) {
-	defer close(out)
-	for {
-		wake(out)
-		for range w.ResultChan() {
-			wake(out)
-		}
-		w.Stop()
-		var ok bool
-		if w, ok = k.rewatch(ctx); !ok {
-			return
-		}
-	}
-}
-
-// rewatch watches again, trying until it can or ctx ends. The wait between tries is a safety net for an API
-// server that cannot be reached, and decides nothing else.
-func (k *KubeCrews) rewatch(ctx context.Context) (watch.Interface, bool) {
+// reopen opens a watch again, or returns nil when ctx ends first.
+func reopen(ctx context.Context, open func(context.Context) (watch.Interface, error)) watch.Interface {
 	for ctx.Err() == nil {
-		w, err := k.client.Resource(crewsGVR).Namespace(k.namespace).Watch(ctx, metav1.ListOptions{})
-		if err == nil {
-			return w, true
+		if w, err := open(ctx); err == nil {
+			return w
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(watchRetry):
 		}
 	}
-	return nil, false
+	return nil
 }
 
 // watchRetry is how long a failed re-watch waits before it tries again.
