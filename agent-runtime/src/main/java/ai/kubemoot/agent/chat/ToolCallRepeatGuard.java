@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.chat;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -31,9 +32,8 @@ final class ToolCallRepeatGuard {
 
     /** The tool error the model gets in place of a refused call. */
     static String refusal(String toolName) {
-        return ToolResultBudget.errorJson("You already called " + toolName + " " + MAX_IDENTICAL_CALLS
-                + " times with these exact arguments and the result will not change. Change the arguments"
-                + " or answer from what you have.");
+        return ToolResultBudget.errorJson(PromptFiles.render(ToolResultBudget.FILE, "repeat",
+                Map.of("tool", toolName, "max", String.valueOf(MAX_IDENTICAL_CALLS))));
     }
 
     /** The arguments as JSON with object keys sorted and no whitespace; the trimmed text when not JSON. */

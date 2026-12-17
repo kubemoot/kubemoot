@@ -1,12 +1,12 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
 import java.util.List;
 
 /**
- * The words of the ratification protocol, built in code: what a ratifier is asked, and what the
- * coordinator is asked when it revises. They state the contract (check the draft against what
- * you found, open the reply with the verdict) and name no tool: an agent chooses its tools by
- * their own descriptions.
+ * The protocol facts of ratification: message types, metadata fields and the marker. The words a
+ * ratifier is asked, and the coordinator when it revises, are the prompt files ratify.md and
+ * ratify-revision.md, which a crew may replace.
  */
 final class RatifyText {
 
@@ -28,31 +28,21 @@ final class RatifyText {
     /** The line a composed {@value #PROMPT_MODULE} module opens with: what the runtime looks for in an agent's prompt. */
     static final String MODULE_SENTINEL = "DEFINE COMPONENT " + PROMPT_MODULE;
 
-    /**
-     * What a ratifier is told when its crew ships no {@value #PROMPT_MODULE} module: the least the
-     * protocol needs (the verdict word first, a check against its own results). The crew's module
-     * is the full instruction and the one to read.
-     */
-    private static final String DEFAULT_INSTRUCTION = String.join("\n",
-            RATIFY_MARKER,
-            "ASSERT check each name, count and status in the draft above against your own results before you answer.",
-            "ASSERT the first word of your reply is AGREE, CONCERN or BLOCK; the rest is your reason.");
+    /** The prompt file of what a ratifier is told when its crew ships no ratify-prompt module. */
+    static final String INSTRUCTION_FILE = "ratify.md";
 
-    private static final String REVISION_RULES = String.join("\n",
-            "ASSERT the objections come from agents that checked the draft against what they found.",
-            "WHEN an objection shows a statement of the draft is not in the discussion THEN correct it from the discussion or remove it.",
-            "WHEN an objection is wrong about the discussion THEN keep the statement.",
-            "ASSERT write the whole revised answer and nothing else.");
+    /** The prompt file of the rules the coordinator follows when it revises. */
+    static final String REVISION_FILE = "ratify-revision.md";
 
     private RatifyText() {}
 
     /**
      * What a ratifier is asked after the thread, which already ends with the draft: the marker
      * alone when its prompt carries the crew's {@value #PROMPT_MODULE} module (the crew's wording
-     * governs), else the built-in default.
+     * governs), else the prompt file ratify.md.
      */
     static String ratifierInstruction(boolean promptHasModule) {
-        return promptHasModule ? RATIFY_MARKER : DEFAULT_INSTRUCTION;
+        return promptHasModule ? RATIFY_MARKER : PromptFiles.text(INSTRUCTION_FILE);
     }
 
     /** The coordinator's revision prompt: the evidence, the draft, and the objections to it. */
@@ -61,6 +51,6 @@ final class RatifyText {
         out.append("\n\n[DRAFT]\n").append(draft).append("\n\n[OBJECTIONS]\n");
         objections.forEach(v -> out.append("- ").append(v.agent()).append(" (").append(v.kind().signal())
                 .append("): ").append(v.text().isEmpty() ? "no reason given" : v.text()).append('\n'));
-        return out.append('\n').append(REVISION_RULES).toString();
+        return out.append('\n').append(PromptFiles.text(REVISION_FILE)).toString();
     }
 }

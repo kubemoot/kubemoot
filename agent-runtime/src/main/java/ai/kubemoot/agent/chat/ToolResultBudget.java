@@ -1,5 +1,7 @@
 package ai.kubemoot.agent.chat;
 
+import java.util.Map;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import ai.kubemoot.agent.mcp.WorkspaceTools;
 
 /**
@@ -46,6 +48,9 @@ final class ToolResultBudget {
     static long replyReserve(long contextLength) {
         return Math.max(MIN_REPLY_RESERVE, contextLength / REPLY_RESERVE_DIVISOR);
     }
+
+    /** The prompt file of the errors a tool call gets when its result or its repetition does not fit the turn. */
+    static final String FILE = "tool-result-limits.md";
 
     /** A tool error result: {@code {"error": "<message>"}} with the message JSON-escaped. */
     static String errorJson(String message) {
@@ -123,21 +128,19 @@ final class ToolResultBudget {
 
     /** As above, with the {@link TablePreview} of the result when it is a table: its rows by their leading columns. */
     static String fullError(String toolName, long tokens, long available, String preview) {
-        return errorJson("Tool result larger than the room left in the context window: " + toolName
-                + " returned about " + tokens + " tokens and about " + available + " tokens are left."
-                + " The result was not kept. Call " + toolName + " again with a filter,"
-                + " a limit, or a narrower range." + aggregateHint(toolName)
-                + (preview == null ? "" : " Table preview: " + preview));
+        return errorJson(PromptFiles.render(FILE, "too-large", Map.of("tool", toolName,
+                "tokens", String.valueOf(tokens), "available", String.valueOf(available)))
+                + aggregateHint(toolName) + (preview == null ? "" : " Table preview: " + preview));
     }
 
     /** For tools that read stored data: count, select or query it instead of reading rows. */
     private static String aggregateHint(String toolName) {
-        return WorkspaceTools.readsData(toolName) ? " To read stored data, ask for fewer lines or rows, or"
-                + " aggregate it with SQL in " + WorkspaceTools.QUERY + " and read only the answer." : "";
+        return WorkspaceTools.readsData(toolName)
+                ? " " + PromptFiles.render(FILE, "aggregate-hint", Map.of("query_tool", WorkspaceTools.QUERY)) : "";
     }
 
     /** Used when the room is gone, so many parallel oversized calls cannot fill the window with errors. */
     static String shortError(String toolName) {
-        return errorJson(toolName + ": result too large for the context window; call again with a filter or a limit.");
+        return errorJson(PromptFiles.render(FILE, "short", Map.of("tool", toolName)));
     }
 }

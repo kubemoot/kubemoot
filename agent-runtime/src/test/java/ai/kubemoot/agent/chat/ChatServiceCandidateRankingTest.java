@@ -316,7 +316,7 @@ class ChatServiceCandidateRankingTest {
             assertTrue(request.toolSpecifications() == null || request.toolSpecifications().isEmpty(),
                     "no tool definitions go to a model that cannot call tools");
             assertTrue(request.messages().stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.SystemMessage sm
-                    && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.FACT)), "the turn carries the fact");
+                    && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.fact())), "the turn carries the fact");
         }
     }
 
@@ -327,7 +327,7 @@ class ChatServiceCandidateRankingTest {
         assertTrue(sent.stream().anyMatch(r -> r.toolSpecifications() != null && !r.toolSpecifications().isEmpty()),
                 "only a missing tool-calling takes the tools away");
         assertTrue(sent.stream().noneMatch(r -> r.messages().stream().anyMatch(m -> m instanceof
-                dev.langchain4j.data.message.SystemMessage sm && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.FACT))));
+                dev.langchain4j.data.message.SystemMessage sm && sm.text().equals(ai.kubemoot.agent.modelserver.ToolLessChatModel.fact()))));
     }
 
     @Test

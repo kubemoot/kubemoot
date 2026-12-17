@@ -1,9 +1,13 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
+import java.util.Map;
+
 /**
  * The words of the clarifying-question round, shared by the coordinator that relays a question
  * and the agents that answer it: the message types, their metadata fields, and the short turn
- * instructions the runtime ends an agent's message with. What an agent should check stays in
+ * instructions the runtime ends an agent's message with, which are the prompt files recheck.md,
+ * recheck-answered.md, reengage.md and recheck-relay.md. What an agent should check stays in
  * the crew's prompts; these only say what the turn is.
  */
 final class RecheckText {
@@ -24,6 +28,9 @@ final class RecheckText {
     /** On an agent's signal: the question it answers, so its finding replaces its earlier one. */
     static final String FIELD_ANSWERS = "answers";
 
+    /** The prompt file of what the coordinator relays: a question, an answer, a concern. */
+    private static final String RELAY_FILE = "recheck-relay.md";
+
     private RecheckText() {
     }
 
@@ -34,13 +41,12 @@ final class RecheckText {
 
     /** What the coordinator relays to {@code target}: who asks, and the question, quoted. */
     static String relayed(String asker, String target, String question) {
-        return "@" + target + ", " + asker + " asks:\n" + quoted(question);
+        return PromptFiles.render(RELAY_FILE, "relayed", Map.of("asker", asker, "target", target, "quoted", quoted(question)));
     }
 
     /** What the coordinator tells {@code asker}: who rechecked, and its revised finding, quoted. */
     static String answered(String asker, String target, String finding) {
-        return "@" + asker + ", " + target + " rechecked in answer to your question. Its revised finding:\n"
-                + quoted(finding);
+        return PromptFiles.render(RELAY_FILE, "answered", Map.of("asker", asker, "target", target, "quoted", quoted(finding)));
     }
 
     /** {@code text} between the quote markers, so the reader takes it as what an agent said. */
@@ -72,26 +78,21 @@ final class RecheckText {
 
     /** What the coordinator tells {@code owner}: whose concern touches its domain, quoted. */
     static String reengaged(String asker, String owner, String concern) {
-        return "@" + owner + ", " + asker + " raised a concern that touches a domain you declare:\n" + quoted(concern);
+        return PromptFiles.render(RELAY_FILE, "reengaged", Map.of("asker", asker, "owner", owner, "quoted", quoted(concern)));
     }
 
     /** The end of the message the re-convened owner answers. */
     static String reengagedInstruction(String asker) {
-        return "[RE-ENGAGED] " + asker + " raised the concern above, which touches a domain you declare, and you had "
-                + "not weighed in. Answer it with your tools: contribute what you find, or say plainly in your reply "
-                + "why you cannot. Then record your verdict with the signal tool.";
+        return PromptFiles.render("reengage.md", Map.of("asker", asker));
     }
 
     /** The end of the message the asked agent answers. */
     static String recheckInstruction(String asker) {
-        return "[RECHECK] " + asker + " asked you the question above about your finding. Run your assessment again "
-                + "with your tools, answer the question in your reply, and record your verdict with the signal tool. "
-                + "Your reply replaces your earlier finding.";
+        return PromptFiles.render("recheck.md", Map.of("asker", asker));
     }
 
     /** The end of the message the asker answers once its question is answered. */
     static String answeredInstruction(String target) {
-        return "[RECHECK ANSWERED] " + target + " answered your question above with a revised finding. Check it "
-                + "again and record your verdict with the signal tool.";
+        return PromptFiles.render("recheck-answered.md", Map.of("target", target));
     }
 }

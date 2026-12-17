@@ -1105,17 +1105,20 @@ class DiscussionSubscriberHelpersTest {
     @Test
     void claimsOn_aReviewReadsTheCheckedClaimsAndTheNoteOnHowToWriteThem() throws Exception {
         var sub = createSubscriber("k8s-agent");
-        sub.useClaims(new ClaimsReading(true, t -> new SourcedClaims.Sources() {
+        var reading = new ClaimsReading(true, t -> new SourcedClaims.Sources() {
             @Override public boolean producedKey(String agent, String ref) {
                 return agent.equals("k8s-workloads") && CLAIM_KEY.equals(ref);
             }
             @Override public boolean givenLabel(String agent, String ref) { return false; }
-        }, null));
+        }, null);
+        sub.useClaims(reading);
         String conversation = reviewConversation(sub, null);
         assertTrue(conversation.contains("c1 SUPPORTED: three cronjobs [" + CLAIM_KEY + "]"), conversation);
         assertTrue(conversation.contains("c2 UNSUPPORTED (no ref): one failed"), conversation);
         assertFalse(conversation.contains(SourcedClaims.OPEN + "["), "the raw block is replaced");
-        assertTrue(conversation.endsWith(ClaimsReading.PROMPT_NOTE), "the note comes last");
+        assertTrue(conversation.endsWith(reading.promptNote()), "the note comes last");
+        assertTrue(reading.promptNote().startsWith("--- Claims ---\nASSERT a finding that states facts ends with a block: "
+                + SourcedClaims.OPEN + " a JSON array of"), "the note is the text of claims.md with its markers filled in");
     }
 
     @Test

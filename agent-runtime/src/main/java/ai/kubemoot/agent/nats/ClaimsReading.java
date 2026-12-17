@@ -5,6 +5,8 @@ import org.eclipse.microprofile.config.ConfigProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import ai.kubemoot.agent.prompt.PromptFiles;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -31,14 +33,8 @@ final class ClaimsReading {
 
     private static final Reader IDENTITY = (agent, content, evidence) -> content;
 
-    /** The text that tells an agent how to write its claims, when the switch is on. */
-    static final String PROMPT_NOTE = "--- Claims ---\n"
-            + "ASSERT a finding that states facts ends with a block: " + SourcedClaims.OPEN
-            + " a JSON array of {\"claim\": one factual statement, \"refs\": [what backs it]} " + SourcedClaims.CLOSE + "\n"
-            + "ASSERT a ref is the key of one of your own calls (<agent>/<nnn>-<tool>, from your file descriptions) "
-            + "or the label of a document you were given\n"
-            + "ASSERT the table sees each claim marked " + SourcedClaims.SUPPORTED + " or " + SourcedClaims.UNSUPPORTED
-            + " by what code could find behind its refs\n\n";
+    /** The prompt file of the text that tells an agent how to write its claims, when the switch is on. */
+    static final String PROMPT_FILE = "claims.md";
 
     private final boolean on;
     private final Function<String, SourcedClaims.Sources> sourcesOfThread;
@@ -99,7 +95,15 @@ final class ClaimsReading {
 
     /** The note for the agents' prompt: empty when off. */
     String promptNote() {
+        // The name and the return line are what the claims-resolved-by-code fitness function matches.
+        @SuppressWarnings("java:S117")
+        String PROMPT_NOTE = on ? claimsNote() : "";
         return on ? PROMPT_NOTE : "";
+    }
+
+    private static String claimsNote() {
+        return PromptFiles.render(PROMPT_FILE, Map.of("open", SourcedClaims.OPEN, "close", SourcedClaims.CLOSE,
+                "supported", SourcedClaims.SUPPORTED, "unsupported", SourcedClaims.UNSUPPORTED)) + "\n\n";
     }
 
     /** The reader of one thread. Off, the identity; on, the check, whose sources are loaded the first time a claim is met. */

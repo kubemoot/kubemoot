@@ -120,7 +120,28 @@ tasks.jacocoTestReport {
     }
 }
 
+// The tests read the base prompt files the operator chart ships, as the operator writes them to
+// an agent's policy directory: the same files with their frontmatter removed.
+val basePromptDir = layout.projectDirectory.dir("../operator/chart/kubemoot-operator/prompts/kubemoot")
+val promptFixtures = layout.buildDirectory.dir("prompt-fixtures")
+val prepareBasePrompts by tasks.registering {
+    inputs.dir(basePromptDir)
+    outputs.dir(promptFixtures)
+    doLast {
+        val out = promptFixtures.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        basePromptDir.asFile.listFiles()!!.forEach { f ->
+            val text = f.readText()
+            val body = if (text.startsWith("---\n")) text.substringAfter("\n---\n").trimStart('\n') else text
+            File(out, f.name).writeText(body)
+        }
+    }
+}
+
 tasks.test {
+    dependsOn(prepareBasePrompts)
+    systemProperty("agent.prompt-files-dir", promptFixtures.get().asFile.absolutePath)
     finalizedBy(tasks.jacocoTestReport)
 }
 
