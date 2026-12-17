@@ -31,7 +31,9 @@ cat > "${nats}/ClaimsReading.java" <<'JAVA'
 package ai.kubemoot.agent.nats;
 
 final class ClaimsReading {
-    static final String PROMPT_NOTE = "note";
+    private static String claimsNote() {
+        return "note";
+    }
     private final boolean on;
 
     ClaimsReading(boolean on) {
@@ -39,7 +41,7 @@ final class ClaimsReading {
     }
 
     String promptNote() {
-        return on ? PROMPT_NOTE : "";
+        return on ? claimsNote() : "";
     }
 
     Object of(String threadId) {

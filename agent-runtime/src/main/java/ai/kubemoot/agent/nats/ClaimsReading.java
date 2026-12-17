@@ -95,10 +95,7 @@ final class ClaimsReading {
 
     /** The note for the agents' prompt: empty when off. */
     String promptNote() {
-        // The name and the return line are what the claims-resolved-by-code fitness function matches.
-        @SuppressWarnings("java:S117")
-        String PROMPT_NOTE = on ? claimsNote() : "";
-        return on ? PROMPT_NOTE : "";
+        return on ? claimsNote() : "";
     }
 
     private static String claimsNote() {
