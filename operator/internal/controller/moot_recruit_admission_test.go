@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -55,7 +56,8 @@ func seatReq() FormationRequest {
 
 func subcrewReq() FormationRequest {
 	return FormationRequest{Scope: kubemootv1alpha1.RecruitScopeCrew, Crew: recruitTable, ThreadID: recruitThread,
-		RequestID: recruitReq, Definition: poolDefinition, MaxPerDiscussion: 1}
+		RequestID: recruitReq, Definition: poolDefinition, MaxPerDiscussion: 1,
+		AllowedScope: kubemootv1alpha1.ArchetypeRecruitBoth}
 }
 
 func recruitment(thread, id string, phase kubemootv1alpha1.RecruitmentPhase) *kubemootv1alpha1.Recruitment {
@@ -162,5 +164,39 @@ func TestAdmitRecruitmentAsksApprovalOnlyAfterTheLimitsHold(t *testing.T) {
 	got = AdmitRecruitment(context.Background(), mootFakeClient(t, seatObjects()...), asker, over)
 	if got.NeedsApproval || got.Allowed {
 		t.Errorf("a request over a limit is never put to a person: %+v", got)
+	}
+}
+
+// The archetype's scope says what a request may ask for: agent (the default) a seat, crew a sub-crew, both either.
+func TestAdmissionHoldsARequestToTheScopeOfTheArchetype(t *testing.T) {
+	standing := poolCrew(poolDefinition, "", false)
+	cases := []struct {
+		name    string
+		allowed kubemootv1alpha1.ArchetypeRecruitScope
+		sub     bool
+		reason  string
+	}{
+		{"a seat under the default scope", "", false, ReasonAdmitted},
+		{"a sub-crew under the default scope", "", true, ReasonScopeNotAllowed},
+		{"a seat under agent", kubemootv1alpha1.ArchetypeRecruitScope("agent"), false, ReasonAdmitted},
+		{"a sub-crew under agent", kubemootv1alpha1.ArchetypeRecruitScope("agent"), true, ReasonScopeNotAllowed},
+		{"a seat under crew", kubemootv1alpha1.ArchetypeRecruitScope("crew"), false, ReasonScopeNotAllowed},
+		{"a sub-crew under crew", kubemootv1alpha1.ArchetypeRecruitScope("crew"), true, ReasonAdmitted},
+		{"a seat under both", kubemootv1alpha1.ArchetypeRecruitBoth, false, ReasonAdmitted},
+		{"a sub-crew under both", kubemootv1alpha1.ArchetypeRecruitBoth, true, ReasonAdmitted},
+	}
+	for _, c := range cases {
+		req, objs := seatReq(), seatObjects()
+		if c.sub {
+			req, objs = subcrewReq(), subcrewObjects(standing)
+		}
+		req.AllowedScope = c.allowed
+		d := AdmitRecruitment(context.Background(), mootFakeClient(t, objs...), poolMoot(nil), req)
+		if d.Reason != c.reason {
+			t.Errorf("%s: reason %q (%s), want %q", c.name, d.Reason, d.Message, c.reason)
+		}
+		if c.reason == ReasonScopeNotAllowed && !strings.Contains(d.Message, "lets a request ask for scope") {
+			t.Errorf("%s: the refusal does not say why: %q", c.name, d.Message)
+		}
 	}
 }

@@ -149,42 +149,28 @@ spec:
                 type: object
               recruit:
                 description: |-
-                  Recruit declares when the coordinator may ask for more help. Absent means when: never.
-                  The archetype says when recruiting is allowed; the Moot (spec.crews) says whether it may
-                  happen and how much.
+                  Recruit declares what a crew may ask for (a seat, a sub-crew or either) and how many requests a
+                  thread may hold. Absent means a seat and one request. The Moot (spec.crews) says whether help may
+                  be formed at all and how much.
                 properties:
                   maxPerDiscussion:
                     default: 1
                     description: |-
-                      MaxPerDiscussion is the requests honored per discussion. A request past it is not forwarded
-                      and the signal is answered as declined. Unset: 1.
+                      MaxPerDiscussion is the requests honored per discussion. The operator refuses a request past it.
+                      Unset: 1.
                     format: int32
                     maximum: 4
                     minimum: 0
                     type: integer
                   scope:
                     default: agent
-                    description: 'Scope is whether a request is for one more agent,
-                      for a sub-crew, or either (both). Unset: agent.'
+                    description: |-
+                      Scope is what a request may be for: one more agent (a seat), a sub-crew, or either (both). The
+                      operator refuses a request for the other. Unset: agent.
                     enum:
                     - agent
                     - crew
                     - both
-                    type: string
-                  signal:
-                    description: |-
-                      Signal is the name of the archetype signal that carries the request. Required when when is
-                      gap, and it names an entry of spec.signals.
-                    maxLength: 32
-                    type: string
-                  when:
-                    default: never
-                    description: |-
-                      When is never (the default) or gap: the coordinator may ask for more help when the
-                      discussion signals a capability gap.
-                    enum:
-                    - never
-                    - gap
                     type: string
                 type: object
               review:
@@ -335,12 +321,6 @@ spec:
             required:
             - phases
             type: object
-            x-kubernetes-validations:
-            - message: recruit.when gap needs recruit.signal, and it must name an
-                entry of spec.signals
-              rule: '!has(self.recruit) || !has(self.recruit.when) || self.recruit.when
-                != ''gap'' || (has(self.recruit.signal) && has(self.signals) && self.signals.exists(s,
-                s.name == self.recruit.signal))'
           status:
             description: MootArchetypeStatus reflects validation state.
             properties:
