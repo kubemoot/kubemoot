@@ -3,6 +3,22 @@ DEFINE COMPONENT claims-point-to-sources
 DESCRIPTION A claim names what backs it, code checks the name before anyone reads the claim, and a claim nothing backs stays visible as unsupported
 PATHS agent-runtime/src/main/java/ai/kubemoot/agent/nats/SourcedClaims.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/CatalogSources.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/ClaimsReading.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionOrchestrator.java agent-runtime/src/main/java/ai/kubemoot/agent/nats/DiscussionSubscriber.java operator/internal/controller/agent_controller.go agent-sidecar/internal/bus/turnrun.go
 ASSERT [claims-resolved-by-code] when a crew turns claims on (spec.claims.sourced), every ref of every claim in a finding is resolved by code before the review and the synthesis read it: SourcedClaims.read, with no model, is the one reading point, called by the coordinator's and the agents' thread formatting through one shared ClaimsWiring, and it marks a claim with no ref, or with a ref that is not the key of a stored result the same agent produced in the same thread or the label of a document that agent was given, as unsupported; an unresolved claim is marked, never dropped and never repaired, no other production code reads a claim, and with the switch off nothing changes (the operator sets the variable only when the Crew asks, the sidecar publishes no claim or ref, and the readers return every text as sent)
+NEVER [claims-resolved-by-code/a-file-is-missing] a file the rule reads is missing (the check, the reading, the wiring, the coordinator, the agent, the operator env or the sidecar), so nothing can be checked
+NEVER [claims-resolved-by-code/check-calls-a-model] SourcedClaims asks a model to check a claim, so the check is not deterministic code
+NEVER [claims-resolved-by-code/check-filters-its-claims] SourcedClaims drops, filters, skips or limits claims: an unresolved claim is marked, never dropped
+NEVER [claims-resolved-by-code/check-no-longer-marks] SourcedClaims no longer marks an unresolved claim as unsupported
+NEVER [claims-resolved-by-code/check-ignores-the-agents-keys] SourcedClaims no longer asks whether the agent itself produced the key a ref names
+NEVER [claims-resolved-by-code/check-ignores-document-labels] SourcedClaims no longer asks whether the agent was given the document label a ref names
+NEVER [claims-resolved-by-code/synthesis-reads-unchecked] the coordinator formats a thread or a message without the claims reading, so the synthesis reads claims unchecked
+NEVER [claims-resolved-by-code/review-reads-unchecked] an agent formats a thread or a message without the claims reading, so a review reads claims unchecked
+NEVER [claims-resolved-by-code/reading-skips-the-check] ClaimsReading does not read through SourcedClaims.read
+NEVER [claims-resolved-by-code/second-copy-of-the-wiring] a claims reading is built outside the one shared ClaimsWiring, or ClaimsWiring does not build it from the operator switch, so two paths can drift
+NEVER [claims-resolved-by-code/another-reader-of-claims] production code outside SourcedClaims and ClaimsWiring reads a claim or a message evidence, so it would read it unchecked
+NEVER [claims-resolved-by-code/off-reading-is-not-the-identity] with the switch off ClaimsReading no longer returns the identity reader, so a text changes
+NEVER [claims-resolved-by-code/off-adds-prompt-text] with the switch off the claims note still joins the prompt: the note method returns text only when the switch is on
+NEVER [claims-resolved-by-code/operator-sets-the-variable-always] the operator sets the claims variable of an agent without the Crew asking for sourced claims
+NEVER [claims-resolved-by-code/sidecar-publishes-claims-always] the sidecar publishes the claims and refs of a harness whatever the Crew asked
+ASSERT [claims-resolved-by-code/proving-tests-kept] the tests that prove the check and the off switch are kept: aClaimWhoseRefIsAKeyTheAgentProducedIsSupported, anUnknownKeyIsUnsupportedAndStaysVisible, anotherAgentsKeyDoesNotBackThisAgentsClaim, claimsAreNeverDroppedEvenPastTheCap, withTheSwitchOffTheSynthesisReadsTheThreadExactlyAsBeforeClaimsExisted and claimsOff_aReviewReadsTheThreadExactlyAsBeforeClaimsExisted
 
 DEFINE COMPONENT review-concern-gate
 DESCRIPTION A review wakes another agent only for a doubt that names what it doubts and what contradicts it, and a recheck re-reads what the agent already stored instead of calling its tools again
