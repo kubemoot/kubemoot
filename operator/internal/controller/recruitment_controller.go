@@ -153,10 +153,21 @@ func (r *RecruitmentReconciler) formationRequest(ctx context.Context, rec *kubem
 		Scope: rec.Spec.Scope, Crew: rec.Spec.Crew, ThreadID: rec.Spec.ThreadID, RequestID: rec.Spec.RequestID,
 		Templates: rec.Spec.Templates, Definition: rec.Spec.Definition,
 		MaxPerDiscussion: r.maxPerDiscussion(ctx, rec),
+		AllowedScope:     r.allowedScope(ctx, rec),
 	}
 }
 
 // maxPerDiscussion is the archetype's limit on requests per thread: 1 when the archetype sets none.
+// allowedScope is what the crew's archetype lets a request ask for: agent when the archetype sets none.
+func (r *RecruitmentReconciler) allowedScope(ctx context.Context, rec *kubemootv1alpha1.Recruitment) kubemootv1alpha1.ArchetypeRecruitScope {
+	probe := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: rec.Namespace, Labels: map[string]string{labelCrew: rec.Spec.Crew}}}
+	archetype := (&AgentReconciler{Client: r.Client}).crewArchetype(ctx, probe)
+	if archetype == nil || archetype.Spec.Recruit == nil || archetype.Spec.Recruit.Scope == "" {
+		return kubemootv1alpha1.ArchetypeRecruitScope(kubemootv1alpha1.RecruitScopeAgent)
+	}
+	return archetype.Spec.Recruit.Scope
+}
+
 func (r *RecruitmentReconciler) maxPerDiscussion(ctx context.Context, rec *kubemootv1alpha1.Recruitment) int32 {
 	probe := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: rec.Namespace, Labels: map[string]string{labelCrew: rec.Spec.Crew}}}
 	archetype := (&AgentReconciler{Client: r.Client}).crewArchetype(ctx, probe)

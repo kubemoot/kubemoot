@@ -159,25 +159,15 @@ var _ = Describe("Moot crews, Agent template and archetype recruit declarations"
 			}
 			return err
 		}
-		It("takes no block, never, and gap naming a declared signal", func() {
+		It("takes no block, an empty block, and each scope", func() {
 			Expect(archetype(nil)).To(Succeed())
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenNever})).To(Succeed())
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "gap",
-				Scope: kubemootv1alpha1.ArchetypeRecruitScope("crew"), MaxPerDiscussion: i32(4)}, "agree", "gap")).To(Succeed())
-		})
-		It("takes the scopes agent and crew as before, and both", func() {
+			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{})).To(Succeed())
 			for _, scope := range []string{"agent", "crew", "both"} {
-				Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "gap",
-					Scope: kubemootv1alpha1.ArchetypeRecruitScope(scope)}, "gap")).To(Succeed(), scope)
+				Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{
+					Scope: kubemootv1alpha1.ArchetypeRecruitScope(scope), MaxPerDiscussion: i32(4)})).To(Succeed(), scope)
 			}
 		})
-		It("refuses gap with no signal, or a signal that names none of spec.signals", func() {
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap}, "gap")).NotTo(Succeed())
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "missing"}, "gap")).NotTo(Succeed())
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: kubemootv1alpha1.RecruitWhenGap, Signal: "gap"})).NotTo(Succeed())
-		})
-		It("refuses an unknown when or scope and a maxPerDiscussion outside 0 to 4", func() {
-			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{When: "always"})).NotTo(Succeed())
+		It("refuses an unknown scope and a maxPerDiscussion outside 0 to 4", func() {
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{Scope: "team"})).NotTo(Succeed())
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{MaxPerDiscussion: i32(5)})).NotTo(Succeed())
 			Expect(archetype(&kubemootv1alpha1.ArchetypeRecruit{MaxPerDiscussion: i32(-1)})).NotTo(Succeed())

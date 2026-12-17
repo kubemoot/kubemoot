@@ -2418,8 +2418,6 @@ crd-field	MootArchetype.spec.recheck.maxRounds
 crd-field	MootArchetype.spec.recruit
 crd-field	MootArchetype.spec.recruit.maxPerDiscussion
 crd-field	MootArchetype.spec.recruit.scope
-crd-field	MootArchetype.spec.recruit.signal
-crd-field	MootArchetype.spec.recruit.when
 crd-field	MootArchetype.spec.review
 crd-field	MootArchetype.spec.review.convene
 crd-field	MootArchetype.spec.review.fallback

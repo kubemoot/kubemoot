@@ -93,13 +93,19 @@ func TestRequestOverALimitIsRefused(t *testing.T) {
 	}
 }
 
+// archetypeAllowing is the default archetype with a recruit block that lets a request ask for scope.
+func archetypeAllowing(scope kubemootv1alpha1.ArchetypeRecruitScope) *kubemootv1alpha1.MootArchetype {
+	return &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: defaultArchetypeName},
+		Spec: kubemootv1alpha1.MootArchetypeSpec{Recruit: &kubemootv1alpha1.ArchetypeRecruit{Scope: scope}}}
+}
+
 func subcrewFixture(t *testing.T, extra ...client.Object) *recruitFixture {
 	t.Helper()
 	def := poolCrew(poolDefinition, "", false)
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: "scribe-policy", Namespace: poolNS},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: poolDefinition, ArchetypeRef: "custom"}}
-	objs := make([]client.Object, 0, 5+len(extra))
-	objs = append(objs, subcrewRecruitment(), def, recruitAgent("reviewer", poolDefinition, recruitTool), policy,
+	objs := make([]client.Object, 0, 6+len(extra))
+	objs = append(objs, subcrewRecruitment(), def, archetypeAllowing(kubemootv1alpha1.ArchetypeRecruitBoth), recruitAgent("reviewer", poolDefinition, recruitTool), policy,
 		poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5))
 	return newRecruitFixture(t, poolMoot(nil), append(objs, extra...)...)
 }

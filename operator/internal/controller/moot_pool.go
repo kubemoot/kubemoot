@@ -84,6 +84,9 @@ type FormationRequest struct {
 	// MaxPerDiscussion is the archetype's limit on requests honored per thread, resolved by the caller (the
 	// default is 1); 0 honors none.
 	MaxPerDiscussion int32
+	// AllowedScope is what the archetype lets a request ask for: agent (a seat), crew (a sub-crew) or both,
+	// resolved by the caller (the default is agent).
+	AllowedScope kubemootv1alpha1.ArchetypeRecruitScope
 }
 
 // Decision is the answer of AdmitFormation. It never creates anything.

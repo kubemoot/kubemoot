@@ -36,6 +36,8 @@ const (
 	ReasonDefinitionEphemeral = "DefinitionEphemeral"
 	// ReasonNoTemplates: a seat names no template.
 	ReasonNoTemplates = "NoTemplates"
+	// ReasonScopeNotAllowed: the crew's archetype does not let a request ask for what this one asks for.
+	ReasonScopeNotAllowed = "ScopeNotAllowed"
 )
 
 // seatChecks are the checks of a request for a seat at the crew's table, in order.
@@ -43,6 +45,7 @@ var seatChecks = []formationCheck{
 	checkFormationEnabled,
 	checkMootLive,
 	checkRequestingCrew,
+	checkScopeAllowed,
 	checkThreadOpen,
 	checkPerDiscussion,
 	checkTemplatesNamed,
@@ -57,6 +60,7 @@ var subcrewChecks = []formationCheck{
 	checkFormationEnabled,
 	checkMootLive,
 	checkRequestingCrew,
+	checkScopeAllowed,
 	checkThreadOpen,
 	checkPerDiscussion,
 	checkDefinitionExists,
@@ -138,6 +142,20 @@ func checkPerDiscussion(ctx context.Context, v *poolView) *Decision {
 // countsAsHonored: a request that was refused or failed made nothing, so it does not use the thread's allowance.
 func countsAsHonored(p kubemootv1alpha1.RecruitmentPhase) bool {
 	return p != kubemootv1alpha1.RecruitmentRefused && p != kubemootv1alpha1.RecruitmentFailed
+}
+
+// checkScopeAllowed refuses a request for what the crew's archetype does not allow: a seat under scope crew, or
+// a sub-crew under scope agent (the default). Scope both allows either.
+func checkScopeAllowed(_ context.Context, v *poolView) *Decision {
+	allowed := v.req.AllowedScope
+	if allowed == "" {
+		allowed = kubemootv1alpha1.ArchetypeRecruitScope(kubemootv1alpha1.RecruitScopeAgent)
+	}
+	if allowed == kubemootv1alpha1.ArchetypeRecruitBoth || string(allowed) == string(v.req.Scope) {
+		return nil
+	}
+	return refuse(ReasonScopeNotAllowed, "the archetype of crew %s lets a request ask for scope %s, not %s",
+		v.req.Crew, allowed, v.req.Scope)
 }
 
 func checkTemplatesNamed(_ context.Context, v *poolView) *Decision {

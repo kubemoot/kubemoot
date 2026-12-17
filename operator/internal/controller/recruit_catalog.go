@@ -12,19 +12,12 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"sort"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 )
-
-// recruitCatalogSuffix names the catalog's key beside the crew's resume key in the crew's resumes bucket. It is a
-// key of its own: the resume index names the resume key only, so the catalog is never embedded or read as a member.
-const recruitCatalogSuffix = ".recruit"
 
 // RecruitOption is one thing a coordinator may ask for, named as a request names it, with what its author said it is
 // for. It holds no prompt, no tool and no credential.
@@ -94,30 +87,4 @@ func recruitDefinitions(ctx context.Context, c client.Reader, namespace, crewNam
 
 func sortRecruitOptions(opts []RecruitOption) {
 	sort.Slice(opts, func(i, j int) bool { return opts[i].Name < opts[j].Name })
-}
-
-// publishRecruitCatalog writes the catalog for a coordinator whose archetype lets it ask for help. Non-fatal, like
-// the resume sync it rides on: a coordinator with no catalog asks for nothing it cannot name.
-func (r *AgentReconciler) publishRecruitCatalog(ctx context.Context, coordinator *kubemootv1alpha1.Agent, scope crewscope.Scope) {
-	archetype := r.crewArchetype(ctx, coordinator)
-	if archetype == nil || archetype.Spec.Recruit == nil || archetype.Spec.Recruit.When != kubemootv1alpha1.RecruitWhenGap || !r.NATS.Configured() {
-		return
-	}
-	log := logf.FromContext(ctx)
-	moot := r.mootOfNamespace(ctx, coordinator.Namespace)
-	if moot == nil {
-		return
-	}
-	catalog, err := buildRecruitCatalog(ctx, r.Client, moot, coordinator.Namespace, scope.Crew)
-	if err != nil {
-		log.Info("Recruit catalog not published: the namespace could not be read", "crew", scope.Crew, "error", err.Error())
-		return
-	}
-	data, err := json.Marshal(catalog)
-	if err != nil {
-		return
-	}
-	if err := r.NATS.In(scope.Namespace).PutKVValue(resumeBucket(scope.Crew), scope.ResumeKey()+recruitCatalogSuffix, data); err != nil {
-		log.Info("Recruit catalog not written to NATS KV", "crew", scope.Crew, "error", err.Error())
-	}
 }
