@@ -23,17 +23,30 @@ import (
 // request again. Nothing holds a call open while a request waits on a person or on pods.
 
 // reasonNoSuchRequest is the reason of a read that names no request of the caller's crew.
-const reasonNoSuchRequest = "this crew has no such request: it made none, or its conversation ended and the record went"
+const reasonNoSuchRequest = "no such request: this crew and person made none, or its conversation ended"
 
 const (
 	maxRecruitBody  = 16 << 10
 	maxPurposeChars = 512
-	// recruitSafetyNet ends a wait for a record that never appears. The normal end is the record.
-	recruitSafetyNet = 15 * time.Minute
+	// recruitSafetyNet ends a wait for a record that never appears. The normal end is the record. It stays below
+	// the 30 s the gateway proxy gives a tool call, so the agent gets an answer and reads the request later by id.
+	recruitSafetyNet = 20 * time.Second
 	requestIDBytes   = 4
 
-	outcomePending    = "pending"
-	outcomeNotFound   = "NotFound"
+	// outcomePending is the outcome of an answer whose request is not final; its phase says where it stands. It is
+	// not the phase Pending, which is the first phase a recorded request is in.
+	outcomePending  = "pending"
+	outcomeNotFound = "NotFound"
+
+	recruitPhasePending  = "Pending"
+	recruitPhaseRefused  = "Refused"
+	recruitPhaseFailed   = "Failed"
+	recruitPhaseRetired  = "Retired"
+	recruitPhasePromoted = "Promoted"
+	// recruitPhaseUnrecorded is the phase of a request whose record did not exist when the wait ended: it was
+	// published, and the agent reads it again by its id and does not publish another.
+	recruitPhaseUnrecorded = "Unrecorded"
+
 	recruitScopeAgent = "agent"
 	recruitScopeCrew  = "crew"
 	memoryMoot        = "moot"
@@ -42,7 +55,8 @@ const (
 
 // finalRecruitPhases are the phases a request_help call returns on.
 var finalRecruitPhases = map[string]bool{
-	"Ready": true, "Refused": true, "Failed": true, "Retired": true, "Promoted": true,
+	recruitPhaseReady: true, recruitPhaseRefused: true, recruitPhaseFailed: true,
+	recruitPhaseRetired: true, recruitPhasePromoted: true,
 }
 
 // invalidRecruitAsk is why a body cannot be a request for help, or "".
@@ -166,8 +180,10 @@ func (h *Handler) publishAndAwait(
 	writeJSON(w, http.StatusOK, h.awaitRecord(ctx, bus.RecruitmentName(caller.scope.Crew, id), id))
 }
 
-// readRequest answers a read of a request the calling crew made before: the Recruitment's state now, with no
-// waiting. The name is made from the caller's own crew, so another crew's request id names nothing here.
+// readRequest answers a read of a request the calling crew and its person made before: the Recruitment's state
+// now, with no waiting. The name is made from the caller's own crew, and the requester digest on the record must be
+// the one derived from the conversation's person as the create path derives it. A request id that names no such
+// request, or one of another crew or another person, gets the same answer.
 func (h *Handler) readRequest(w http.ResponseWriter, r *http.Request, caller peerCaller, requestID string) {
 	if !validRequestID(requestID) {
 		httpError(w, http.StatusBadRequest, "requestId is not a request id")
@@ -175,17 +191,30 @@ func (h *Handler) readRequest(w http.ResponseWriter, r *http.Request, caller pee
 	}
 	out := bus.RecruitAskResponse{RequestID: requestID}
 	rec, err := h.recruitments.Get(r.Context(), bus.RecruitmentName(caller.scope.Crew, requestID))
-	switch {
-	case errors.Is(err, ErrRecruitmentNotFound) || (err == nil && rec.Crew != caller.scope.Crew):
-		out.Outcome, out.Reason = outcomeNotFound, reasonNoSuchRequest
-		writeJSON(w, http.StatusNotFound, out)
-	case err != nil:
+	if err != nil && !errors.Is(err, ErrRecruitmentNotFound) {
 		handlerLog.Error(err, "Could not read a Recruitment", "crew", caller.scope.Crew)
 		httpError(w, http.StatusServiceUnavailable, "could not read the request")
-	default:
-		fillRecruitAnswer(&out, rec)
-		writeJSON(w, http.StatusOK, out)
+		return
 	}
+	if err != nil || rec.Crew != caller.scope.Crew || !h.askedByPersonOf(r.Context(), rec) {
+		out.Outcome, out.Reason = outcomeNotFound, reasonNoSuchRequest
+		writeJSON(w, http.StatusNotFound, out)
+		return
+	}
+	fillRecruitAnswer(&out, rec)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// askedByPersonOf is whether the person the record's conversation belongs to is the one who asked: the digest of the
+// conversation's owner, derived as the create path derives it, equals the digest the request carries. A person that
+// cannot be found or a check that cannot be made is a no.
+func (h *Handler) askedByPersonOf(ctx context.Context, rec Recruitment) bool {
+	js, err := h.natsClient.JetStream()
+	if err != nil {
+		return false
+	}
+	person, refusal := h.personOf(ctx, js, rec.ConversationID)
+	return refusal == nil && digestOf(person.Principal.ID) == rec.RequesterHash
 }
 
 // validRequestID is whether s has the shape newRequestID makes.
@@ -199,13 +228,14 @@ func validRequestID(s string) bool {
 }
 
 // awaitRecord waits only until the Recruitment's record exists, which the operator makes from the published request,
-// and answers with its state then: a final one in full, any other as pending with its phase. The request id lets the
-// caller read it again. A record not there yet is a state to wait on; the safety net, or the caller going away, ends
-// that wait. A store that cannot say when a Recruitment changes is read once.
+// and answers with its state then: a final phase in full, any other as pending with its phase. The request id lets the
+// caller read it again. A record not there yet is a state to wait on; the safety net, the caller going away, a watch
+// that ends or cannot begin end that wait with the phase Unrecorded, so the caller reads the request by its id and
+// never publishes a second one. A store that cannot say when a Recruitment changes is read once.
 func (h *Handler) awaitRecord(ctx context.Context, name, requestID string) bus.RecruitAskResponse {
-	ctx, cancel := context.WithTimeout(ctx, recruitSafetyNet)
+	ctx, cancel := context.WithTimeout(ctx, h.recordWait())
 	defer cancel()
-	out := bus.RecruitAskResponse{Outcome: outcomePending, RequestID: requestID}
+	out := bus.RecruitAskResponse{Outcome: outcomePending, Phase: recruitPhaseUnrecorded, RequestID: requestID}
 	watcher, ok := h.recruitments.(RecruitmentWatcher)
 	if !ok {
 		h.recordedState(ctx, name, &out)
@@ -214,7 +244,6 @@ func (h *Handler) awaitRecord(ctx context.Context, name, requestID string) bus.R
 	changes, err := watcher.Changes(ctx, name)
 	if err != nil {
 		handlerLog.Error(err, "Could not watch a Recruitment", "recruitment", name)
-		out.Reason = "the door could not watch the request"
 		return out
 	}
 	for {
@@ -223,15 +252,21 @@ func (h *Handler) awaitRecord(ctx context.Context, name, requestID string) bus.R
 		}
 		select {
 		case <-ctx.Done():
-			out.Reason = "the request was not recorded when the wait ended"
 			return out
 		case _, open := <-changes:
 			if !open {
-				out.Reason = "the request was not recorded when the watch ended"
 				return out
 			}
 		}
 	}
+}
+
+// recordWait is how long the door waits for a record to exist: the safety net unless a test set another.
+func (h *Handler) recordWait() time.Duration {
+	if h.recordWaitFor > 0 {
+		return h.recordWaitFor
+	}
+	return recruitSafetyNet
 }
 
 // recordedState puts the Recruitment's state in out and reports whether the record exists.
@@ -250,13 +285,13 @@ func fillRecruitAnswer(out *bus.RecruitAskResponse, rec Recruitment) {
 	if !finalRecruitPhases[rec.Phase] {
 		phase := rec.Phase
 		if phase == "" {
-			phase = "Pending"
+			phase = recruitPhasePending
 		}
 		out.Outcome, out.Phase, out.Reason = outcomePending, phase, rec.Reason
 		return
 	}
 	out.Outcome, out.Phase, out.Reason, out.Crew, out.Agents = rec.Phase, "", rec.Reason, rec.SubCrew, rec.Agents
-	if rec.Message != "" && (rec.Phase == "Refused" || rec.Phase == "Failed") {
+	if rec.Message != "" && (rec.Phase == recruitPhaseRefused || rec.Phase == recruitPhaseFailed) {
 		out.Reason = rec.Reason + ": " + rec.Message
 	}
 }
