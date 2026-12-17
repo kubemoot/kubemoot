@@ -177,12 +177,13 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
         ai.kubemoot.agent.prompt.PromptFiles.useDirectory(empty);
         try {
             ask(ANALYST, METRICS);
+            // Replay after a restart must not depend on the prompt files: the files are still missing here.
+            agreesNow(THREAD, "the log holds the failed question, so a restart rebuilds the concern with no file");
         } finally {
             ai.kubemoot.agent.prompt.PromptFiles.useDirectory(null);
         }
 
         assertTrue(publishedOfType("question_asked").isEmpty(), "nothing was relayed");
-        agreesNow(THREAD, "the log holds the failed question, so a restart rebuilds the concern");
         assertFalse(state().pendingEvaluations.containsKey(METRICS), "the agent asked was never woken");
         assertFalse(state().pendingEvaluations.containsKey(ANALYST));
         assertTrue(state().concernSignals.get(ANALYST).contains("recheck-relay.md"), state().concernSignals.toString());
@@ -199,6 +200,7 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
         ai.kubemoot.agent.prompt.PromptFiles.useDirectory(empty);
         try {
             answer(METRICS, "agree", REVISED);
+            agreesNow(THREAD, "the replay reads no prompt file, so the missing file changes nothing");
         } finally {
             ai.kubemoot.agent.prompt.PromptFiles.useDirectory(null);
         }
@@ -207,7 +209,6 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
         assertFalse(state().pendingEvaluations.containsKey(ANALYST));
         assertTrue(state().concernSignals.get(ANALYST).contains("recheck-relay.md"), state().concernSignals.toString());
         assertTrue(state().phaseRoster.get().signalled().contains(ANALYST), "the concern ends the asker's turn");
-        agreesNow(THREAD, "the log holds the failed answer");
     }
 
     @Test
