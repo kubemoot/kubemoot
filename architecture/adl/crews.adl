@@ -127,6 +127,7 @@ ASSERT [formation-off-unless-enabled] a Moot forms no crew on its own unless its
 NEVER [formation-off-unless-enabled/default-on] the kubebuilder default of the Enabled field of MootFormation is true, or EffectiveCrews gives FormationEnabled the value true outside the branch that copies Formation.Enabled
 NEVER [formation-off-unless-enabled/not-checked-first] the admission of a formation does not ask whether formation is on before it asks anything else, so a Moot that never turned formation on is put through other checks first
 NEVER [formation-off-unless-enabled/check-not-run] the admission of a formation, AdmitFormation or the one shared walk it hands formationChecks to (runAdmission), does not run every test it is given, in order, so a test is skipped and a refusal that should come is never asked
+ASSERT [formation-off-unless-enabled/shared-walk] AdmitFormation may hand formationChecks to the one shared walk, runAdmission, which ranges over every check it is given: that is the admission running every test, and it is allowed
 WHEN the tree holds no pool admission file THEN [formation-off-unless-enabled/nothing-read] the rule fails with this case, because nothing was checked
 
 ASSERT [formation-needs-measured-definition] a Moot forms a crew only from a crew definition that has a fitness baseline, a CrewFitnessSuite of that crew that has completed with at least one iteration, and a definition with none is refused

@@ -54,7 +54,7 @@ if [ "${first}" != checkFormationEnabled ]; then
   arch_fail not-checked-first "the first entry of formationChecks in ${pool_path} is '${first}', not checkFormationEnabled"
 fi
 
-# formation-off-unless-enabled/check-not-run: AdmitFormation, or the shared walk runAdmission it hands formationChecks to, runs every check it is given and never leaves or skips one.
+# formation-off-unless-enabled/check-not-run, narrowed by the allowance formation-off-unless-enabled/shared-walk: AdmitFormation, or the shared walk runAdmission it hands formationChecks to, runs every check it is given and never leaves or skips one.
 # walk_runs_all <text> <function> <list>: the function ranges over the list and never leaves or skips early.
 walk_runs_all() {
   local body
