@@ -20,6 +20,23 @@ report() {
   done <<<"${found}"
 }
 
+# A line of the agent runtime that is judged: not a comment, and not what is for people (a log line, an exception, a metric description, a line marked person-facing).
+judged() {
+  grep -E "${runtime_java}" <<<"$1" \
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' \
+    | grep -vE 'person-facing|[Ll]og\.|LOG\.|logger\.|\.(warn|info|debug|error|trace)\(|throw new |Exception\(|\.description\(' || true
+}
+
+# A finding of one case among the judged lines ($2) of the files matching the path pattern ($3): each line that matches the string pattern ($4) is reported, with what it does ($5).
+report_judged() {
+  local case_id="$1" code="$2" files="$3" pattern="$4" what="$5" found line
+  found="$(judged "${code}" | grep -E "${files}" | grep -E "${pattern}" || true)"
+  while IFS= read -r line; do
+    [ -n "${line}" ] || continue
+    arch_fail "${case_id}" "${line%%:*} ${what}: ${line#*:*:}"
+  done <<<"${found}"
+}
+
 if ! code="$(arch_read_production_code)"; then
   arch_fail nothing-read "the tree holds no production code, so nothing was checked"
 else
@@ -33,6 +50,11 @@ else
   report instruction-sentence-in-code "${code}" '"[^"]*(Respond in JSON only|respond with one JSON object|Reply with EXACTLY|Do not explain your reasoning|answer from what you have|again with a (narrower|filter))' "holds a sentence addressed to a model"
   # agent-runtime-holds-no-prompt-prose/missing-file-answered-with-text: the error of a missing file is caught.
   # agent-runtime-holds-no-prompt-prose/protocol-facts-allowed: markers, types, field names, verdict words and data labels match none of the patterns above, so they are honored.
+  # agent-runtime-holds-no-prompt-prose/second-person-sentence-in-code: a string that speaks to its reader as you or your.
+  # agent-runtime-holds-no-prompt-prose/person-facing-allowed: judged() leaves out log lines, exceptions, metric descriptions and lines marked person-facing.
+  report_judged second-person-sentence-in-code "${code}" '.' '"[^"]*\b([Yy]ou|[Yy]our)\b[^"]*"' "holds a sentence that speaks to its reader"
+  # agent-runtime-holds-no-prompt-prose/sentence-in-model-text-builder: a string of four or more words in a file that builds model text.
+  report_judged sentence-in-model-text-builder "${code}" '/(TurnContext|ToolResultStandIn|TablePreview|ToolResultCompaction|ToolResultBudget|CallManifest|ToolCallLedger|SkillBodyLoader)\.java:' '"[^"]*[A-Za-z]+( +[^" ]+){3,}[^"]*"' "holds words a prompt file must hold"
   report missing-file-answered-with-text "${code}" 'catch \((final )?([a-z.]+\.)?PromptFileException' "catches the error of a missing prompt file"
 fi
 arch_done
