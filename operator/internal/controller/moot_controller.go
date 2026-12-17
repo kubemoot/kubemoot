@@ -318,7 +318,9 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 		return err
 	}
 	reportPeers(moot)
-	r.reportArchetype(ctx, moot)
+	if err := r.reportArchetype(ctx, moot); err != nil {
+		return err
+	}
 	budgetErr := r.reportBudget(ctx, moot, time.Now())
 	var doorErr, storeErr error
 	if r.runsDoor() {
@@ -384,10 +386,13 @@ func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns, storeRuns bool) {
 
 // reportArchetype sets the ArchetypeResolved condition: which MootArchetype coordinates the Moot's crews, and,
 // when the Moot names none, a recommendation to name one.
-func (r *MootReconciler) reportArchetype(ctx context.Context, moot *kubemootv1alpha1.Moot) {
-	choice := chooseMootArchetype(moot)
-	found := mootArchetypeInstalled(ctx, r.Client, choice.Name)
-	setArchetypeCondition(&moot.Status.Conditions, moot.Generation, archetypeCondition(choice, found, "MootArchetype"))
+func (r *MootReconciler) reportArchetype(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
+	arch, choice, err := mootArchetypeWith(ctx, r.Client, moot)
+	if err != nil {
+		return fmt.Errorf("reading MootArchetype %s: %w", choice.Name, err)
+	}
+	setArchetypeCondition(&moot.Status.Conditions, moot.Generation, archetypeCondition(choice, arch != nil, "MootArchetype"))
+	return nil
 }
 
 // reportBus sets status.bus and the Bus condition from the state of the namespace's account.
@@ -456,6 +461,9 @@ func (r *MootReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Secret{}, enqueueMootOfNamespaceObject(mgr.GetClient()),
 			builder.WithPredicates(doorCredentialAppearsOrGoes())).
 		Watches(&kubemootv1alpha1.Moot{}, enqueueMootsSharingAccounts(mgr.GetClient()),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// The MootArchetype a Moot runs on being installed or removed changes its ArchetypeResolved condition.
+		Watches(&kubemootv1alpha1.MootArchetype{}, enqueueMootsOnMootArchetypeChange(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}))
 	if r.ConfigCache != nil {
 		b = b.Watches(&kubemootv1alpha1.KubemootConfig{}, enqueueAllOnKubemootConfigChange(mgr.GetClient(), r.ConfigCache,

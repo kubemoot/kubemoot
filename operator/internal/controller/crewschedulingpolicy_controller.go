@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
 // CrewSchedulingPolicyReconciler validates CrewSchedulingPolicy CRs against
@@ -49,11 +50,23 @@ func (r *CrewSchedulingPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, err
 	}
 
-	crew := &kubemootv1alpha1.Crew{}
-	if err := r.Get(ctx, types.NamespacedName{Namespace: policy.Namespace, Name: policy.Spec.CrewRef}, crew); err != nil {
-		crew = nil
+	// A policy names its crew in crewRef. With no crew of that name (an empty crewRef, or a crew not made yet)
+	// it is validated against the CrewArchetype the namespace's Moot resolves for a crew that names none.
+	var crew *kubemootv1alpha1.Crew
+	if policy.Spec.CrewRef != "" {
+		found := &kubemootv1alpha1.Crew{}
+		err := r.Get(ctx, types.NamespacedName{Namespace: policy.Namespace, Name: policy.Spec.CrewRef}, found)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return ctrl.Result{}, err
+		}
+		if err == nil {
+			crew = found
+		}
 	}
-	archetype, choice := crewArchetypeFor(ctx, r.Client, policy.Namespace, crew)
+	archetype, choice, err := crewArchetypeFor(ctx, r.Client, policy.Namespace, crew)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	if archetype == nil {
 		// If the archetype isn't installed yet, leave the policy permissive.
 		// We can't validate phase strings without it.
@@ -96,6 +109,14 @@ func (r *CrewSchedulingPolicyReconciler) SetupWithManager(mgr ctrl.Manager) erro
 		// cluster's catalog, so adding or deleting one re-evaluates the policy.
 		Watches(&kubemootv1alpha1.Model{}, enqueuePoliciesOnModelChange(mgr.GetClient()),
 			builder.WithPredicates(modelBindingChanged())).
+		// The phases of a policy are validated against the CrewArchetype its crew runs on, so a change to the
+		// crew's choice, to the Moot's allowed list, or to the archetype's phases validates it again.
+		Watches(&kubemootv1alpha1.Crew{}, enqueuePoliciesOnCrewChange(mgr.GetClient()),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&kubemootv1alpha1.Moot{}, enqueuePoliciesOnMootChange(mgr.GetClient()),
+			builder.WithPredicates(mootRulesOrNamespaceChanged)).
+		Watches(&kubemootv1alpha1.CrewArchetype{}, enqueuePoliciesOnCrewArchetypeChange(mgr.GetClient()),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Complete(r)
 }
 

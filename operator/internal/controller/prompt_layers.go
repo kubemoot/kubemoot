@@ -144,12 +144,19 @@ func layerModule(pm *kubemootv1alpha1.PromptModule, isDefault bool) promptlayers
 // archetypeLayerModules reads the two archetype layers for an agent: the files of the MootArchetype of
 // its Moot, and the files of the CrewArchetype of its Crew that name no role or the agent's own role.
 func (r *AgentReconciler) archetypeLayerModules(ctx context.Context, agent *kubemootv1alpha1.Agent) ([]kubemootv1alpha1.PromptModule, error) {
-	moot := r.mootOfNamespace(ctx, agent.Namespace)
+	moot, err := r.mootOfNamespace(ctx, agent.Namespace)
+	if err != nil {
+		return nil, err
+	}
 	out, err := archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, chooseMootArchetype(moot).Name)
 	if err != nil {
 		return nil, err
 	}
-	choice := chooseCrewArchetype(crewOfAgent(ctx, r.Client, agent), moot)
+	crew, err := crewOfAgent(ctx, r.Client, agent)
+	if err != nil {
+		return nil, err
+	}
+	choice := chooseCrewArchetype(crew, moot)
 	crewFiles, err := archetypeModules(ctx, r.Client, promptlayers.LayerCrewArchetype, choice.Name)
 	if err != nil {
 		return nil, err

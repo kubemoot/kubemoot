@@ -1070,21 +1070,26 @@ func (r *AgentReconciler) buildEnvVars(ctx context.Context, agent *kubemootv1alp
 	env = append(env, r.memoryEnvVars(ctx, agent.Namespace)...)
 	env = append(env, r.crewOnlyMemoryEnv(ctx, agent)...)
 	env = append(env, r.defaultTimeZoneEnvVars(ctx, agent.Namespace)...)
-	env = append(env, agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace))...)
+	moot, err := r.mootOfNamespace(ctx, agent.Namespace)
+	if err != nil {
+		// The env builders return no error; the prompt assembly of the same reconcile reads the Moot too and
+		// fails the reconcile on the same error, so a read that fails here is requeued there.
+		logf.FromContext(ctx).Error(err, "could not read the Moot of the agent's namespace; its agents are told nothing of who is asking", "agent", agent.Name)
+	}
+	env = append(env, agentIdentityEnv(moot)...)
 	env = append(env, r.claimsSourcedEnvVars(ctx, agent.Namespace)...)
 
 	return env
 }
 
-// mootOfNamespace is the Moot of a namespace, which says whether its agents are told who is asking,
-// or nil when there is none or it cannot be read. A read that fails behaves as no Moot, which tells
-// the agents nothing: the safe side, and the next reconcile reads it again.
-func (r *AgentReconciler) mootOfNamespace(ctx context.Context, namespace string) *kubemootv1alpha1.Moot {
+// mootOfNamespace is the Moot of a namespace, which says whether its agents are told who is asking and which
+// archetypes coordinate them: nil with no error when there is none, and the error when the read fails.
+func (r *AgentReconciler) mootOfNamespace(ctx context.Context, namespace string) (*kubemootv1alpha1.Moot, error) {
 	moot, err := mootOf(ctx, r.Client, namespace)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("reading the Moot of namespace %s: %w", namespace, err)
 	}
-	return moot
+	return moot, nil
 }
 
 // crewOf is the Crew of a namespace (a crew maps to a namespace), or nil when there is none or the

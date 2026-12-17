@@ -147,28 +147,32 @@ func (r *RecruitmentReconciler) moot(ctx context.Context, rec *kubemootv1alpha1.
 
 // formationRequest is what admission is asked, from the record: the crew's archetype says how many requests
 // a thread may hold.
-func (r *RecruitmentReconciler) formationRequest(ctx context.Context, rec *kubemootv1alpha1.Recruitment) FormationRequest {
+func (r *RecruitmentReconciler) formationRequest(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (FormationRequest, error) {
+	block, err := r.crewRecruitBlock(ctx, rec)
+	if err != nil {
+		return FormationRequest{}, err
+	}
 	return FormationRequest{
 		Scope: rec.Spec.Scope, Crew: rec.Spec.Crew, ThreadID: rec.Spec.ThreadID, RequestID: rec.Spec.RequestID,
 		Templates: rec.Spec.Templates, Definition: rec.Spec.Definition,
-		MaxPerDiscussion: r.maxPerDiscussion(ctx, rec),
-		AllowedScope:     r.allowedScope(ctx, rec),
-	}
+		MaxPerDiscussion: maxPerDiscussion(block),
+		AllowedScope:     allowedScope(block),
+	}, nil
 }
 
 // crewRecruitBlock is the recruit block of the MootArchetype of the Moot that owns the recruitment's namespace
-// (the Moot admits a crew's request), nil when the archetype is not installed or has no block.
-func (r *RecruitmentReconciler) crewRecruitBlock(ctx context.Context, rec *kubemootv1alpha1.Recruitment) *kubemootv1alpha1.ArchetypeRecruit {
-	archetype := mootArchetypeFor(ctx, r.Client, rec.Namespace)
-	if archetype == nil {
-		return nil
+// (the Moot admits a crew's request), nil when the archetype is not installed or has no block. A failed read is
+// returned, so the recruitment is looked at again and never admitted under limits that were not read.
+func (r *RecruitmentReconciler) crewRecruitBlock(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (*kubemootv1alpha1.ArchetypeRecruit, error) {
+	archetype, err := mootArchetypeFor(ctx, r.Client, rec.Namespace)
+	if err != nil || archetype == nil {
+		return nil, err
 	}
-	return archetype.Spec.Recruit
+	return archetype.Spec.Recruit, nil
 }
 
-// allowedScope is what the crew's archetype lets a request ask for: agent when the archetype sets none.
-func (r *RecruitmentReconciler) allowedScope(ctx context.Context, rec *kubemootv1alpha1.Recruitment) kubemootv1alpha1.ArchetypeRecruitScope {
-	block := r.crewRecruitBlock(ctx, rec)
+// allowedScope is what the Moot's archetype lets a request ask for: agent when the archetype sets none.
+func allowedScope(block *kubemootv1alpha1.ArchetypeRecruit) kubemootv1alpha1.ArchetypeRecruitScope {
 	if block == nil || block.Scope == "" {
 		return kubemootv1alpha1.ArchetypeRecruitScope(kubemootv1alpha1.RecruitScopeAgent)
 	}
@@ -177,11 +181,11 @@ func (r *RecruitmentReconciler) allowedScope(ctx context.Context, rec *kubemootv
 
 // maxPerDiscussion is the archetype's limit on requests per thread. Its default lives in the CRD: with no recruit
 // block the archetype sets no limit and only the Moot's quotas bound a thread.
-func (r *RecruitmentReconciler) maxPerDiscussion(ctx context.Context, rec *kubemootv1alpha1.Recruitment) *int32 {
-	if block := r.crewRecruitBlock(ctx, rec); block != nil {
-		return block.MaxPerDiscussion
+func maxPerDiscussion(block *kubemootv1alpha1.ArchetypeRecruit) *int32 {
+	if block == nil {
+		return nil
 	}
-	return nil
+	return block.MaxPerDiscussion
 }
 
 func (r *RecruitmentReconciler) stepPending(ctx context.Context, rec *kubemootv1alpha1.Recruitment) (ctrl.Result, error) {
@@ -192,7 +196,11 @@ func (r *RecruitmentReconciler) stepPending(ctx context.Context, rec *kubemootv1
 	if moot == nil {
 		return r.settle(ctx, rec, kubemootv1alpha1.RecruitmentRefused, reasonNoMoot, "no Moot owns namespace "+rec.Namespace)
 	}
-	d := AdmitRecruitment(ctx, r.Client, moot, r.formationRequest(ctx, rec))
+	req, err := r.formationRequest(ctx, rec)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	d := AdmitRecruitment(ctx, r.Client, moot, req)
 	return r.applyAdmission(ctx, rec, moot, d)
 }
 

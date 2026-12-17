@@ -330,7 +330,11 @@ func (r *AgentReconciler) buildSidecarDeployment(ctx context.Context, agent *kub
 		tmpl.Annotations[contractHashAnnotation] = hashString(data)
 	}
 	patch := r.sidecarPatch(agent, policyCMName)
-	patch.SidecarEnv = append(agentIdentityEnv(r.mootOfNamespace(ctx, agent.Namespace)), r.claimsSourcedEnvVars(ctx, agent.Namespace)...)
+	moot, err := r.mootOfNamespace(ctx, agent.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	patch.SidecarEnv = append(agentIdentityEnv(moot), r.claimsSourcedEnvVars(ctx, agent.Namespace)...)
 	if r.toolTokenWanted(ctx, agent) {
 		volume, mount := toolGatewayTokenWiring()
 		patch.ExtraVolumes = append(patch.ExtraVolumes, volume)
