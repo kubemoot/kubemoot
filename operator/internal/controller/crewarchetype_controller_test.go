@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -46,26 +47,26 @@ func TestValidateStateMachine(t *testing.T) {
 	}
 }
 
-func reconcileArch(t *testing.T, arch *kubemootv1alpha1.MootArchetype) *kubemootv1alpha1.MootArchetype {
+func reconcileArch(t *testing.T, arch *kubemootv1alpha1.CrewArchetype) *kubemootv1alpha1.CrewArchetype {
 	t.Helper()
 	scheme := agentReconcileScheme(t)
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(arch).WithStatusSubresource(arch).Build()
-	r := &MootArchetypeReconciler{Client: cli, Scheme: scheme}
+	r := &CrewArchetypeReconciler{Client: cli, Scheme: scheme}
 	name := types.NamespacedName{Name: arch.Name, Namespace: arch.Namespace}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: name}); err != nil {
 		t.Fatalf("reconcile %s: %v", arch.Name, err)
 	}
-	got := &kubemootv1alpha1.MootArchetype{}
+	got := &kubemootv1alpha1.CrewArchetype{}
 	if err := cli.Get(context.Background(), name, got); err != nil {
 		t.Fatal(err)
 	}
 	return got
 }
 
-func TestMootArchetypeReconcile_ValidAndInvalid(t *testing.T) {
-	valid := reconcileArch(t, &kubemootv1alpha1.MootArchetype{
+func TestCrewArchetypeReconcile_ValidAndInvalid(t *testing.T) {
+	valid := reconcileArch(t, &kubemootv1alpha1.CrewArchetype{
 		ObjectMeta: metav1.ObjectMeta{Name: "ar-ok", Namespace: testNS1},
-		Spec: kubemootv1alpha1.MootArchetypeSpec{
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{
 			Phases: []kubemootv1alpha1.ArchetypePhase{{Name: "a"}, {Name: "b"}},
 			StateMachine: &kubemootv1alpha1.ArchetypeStateMachine{
 				Initial:     "a",
@@ -77,9 +78,9 @@ func TestMootArchetypeReconcile_ValidAndInvalid(t *testing.T) {
 		t.Errorf("a well-formed archetype should be Valid, msg=%q", valid.Status.Message)
 	}
 
-	invalid := reconcileArch(t, &kubemootv1alpha1.MootArchetype{
+	invalid := reconcileArch(t, &kubemootv1alpha1.CrewArchetype{
 		ObjectMeta: metav1.ObjectMeta{Name: "ar-bad", Namespace: testNS1},
-		Spec: kubemootv1alpha1.MootArchetypeSpec{
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{
 			Phases:       []kubemootv1alpha1.ArchetypePhase{{Name: "a"}},
 			StateMachine: &kubemootv1alpha1.ArchetypeStateMachine{Initial: "missing"},
 		},
@@ -89,13 +90,69 @@ func TestMootArchetypeReconcile_ValidAndInvalid(t *testing.T) {
 	}
 }
 
-func TestMootArchetypeReconcile_NotFoundIsNoOp(t *testing.T) {
+func TestCrewArchetypeReconcile_NotFoundIsNoOp(t *testing.T) {
 	scheme := agentReconcileScheme(t)
 	cli := fake.NewClientBuilder().WithScheme(scheme).Build()
-	r := &MootArchetypeReconciler{Client: cli, Scheme: scheme}
+	r := &CrewArchetypeReconciler{Client: cli, Scheme: scheme}
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{
 		NamespacedName: types.NamespacedName{Name: testAbsent, Namespace: testNS1},
 	}); err != nil {
 		t.Errorf("absent archetype reconcile must be a no-op, got %v", err)
+	}
+}
+
+func TestCrewArchetypeReconcile_ListsItsFilesPerRole(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := agentReconcileScheme(t)
+	arch := &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archBallot},
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{Phases: []kubemootv1alpha1.ArchetypePhase{{Name: "a"}}}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(arch).WithObjects(arch,
+		archetypeModule("p1", layerCrewArchetype, archBallot, "", "part.md", "x"),
+		archetypeModule("p2", layerCrewArchetype, archBallot, "", "ARCHETYPE.md", "x"),
+		archetypeModule("r1", layerCrewArchetype, archBallot, roleConductor, fileOpening, "x"),
+		archetypeModule("r2", layerCrewArchetype, archBallot, roleSinger, "sing.md", "x"),
+		archetypeModule("elsewhere", layerCrewArchetype, "other", "", "other.md", "x"),
+	).Build()
+	r := &CrewArchetypeReconciler{Client: cli, Scheme: scheme}
+	key := types.NamespacedName{Name: archBallot}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.CrewArchetype{}
+	if err := cli.Get(context.Background(), key, got); err != nil {
+		t.Fatal(err)
+	}
+	want := []kubemootv1alpha1.CrewArchetypeFiles{
+		{Files: []string{"ARCHETYPE.md", "part.md"}},
+		{Role: roleConductor, Files: []string{fileOpening}},
+		{Role: roleSinger, Files: []string{"sing.md"}},
+	}
+	if !reflect.DeepEqual(got.Status.Files, want) {
+		t.Fatalf("files = %+v, want %+v", got.Status.Files, want)
+	}
+}
+
+func TestMootArchetypeReconcile_ListsItsFiles(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := agentReconcileScheme(t)
+	arch := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype}}
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(arch).WithObjects(arch,
+		archetypeModule("b", layerMootArchetype, fallbackMootArchetype, "", "b.md", "x"),
+		archetypeModule("a", layerMootArchetype, fallbackMootArchetype, "", "a.md", "x"),
+	).Build()
+	r := &MootArchetypeReconciler{Client: cli, Scheme: scheme}
+	key := types.NamespacedName{Name: fallbackMootArchetype}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: key}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.MootArchetype{}
+	if err := cli.Get(context.Background(), key, got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Status.Valid || !reflect.DeepEqual(got.Status.Files, []string{"a.md", "b.md"}) {
+		t.Fatalf("status = %+v", got.Status)
+	}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: testAbsent}}); err != nil {
+		t.Errorf("an absent archetype is a no-op, got %v", err)
 	}
 }

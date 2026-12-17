@@ -1211,13 +1211,19 @@ dashboard:
   # workshop.infraNamespace, workshop.replicaCount, workshop.resources.
   #   --set dashboard.enabled=true --set dashboard.workshop.enabled=true
 
-# The default MootArchetypes the operator ships (consent-3 and its deprecated twin).
+# The archetypes the operator ships (templates/archetypes.yaml renders each directory of archetypes/):
+# the MootArchetype commons, which coordinates a Moot's crews, and the CrewArchetype panel, which
+# coordinates a crew's agents.
 archetypes:
-  consent3:
+  # The archetype a Moot, or a Crew, runs on when it names none (Moot.spec.archetype, Crew.spec.archetype).
+  # The resource carries an informational ArchetypeResolved condition that recommends naming one.
+  defaultMoot: commons
+  defaultCrew: panel
+  panel:
     review:
-      # When the review phase runs: always (today's behavior), disagreement (only when the
-      # evaluation produced a concern, a block or a failure, or differing verdicts) or never.
-      # The shipped consent-3 does not review: on the reference crew's fitness scenarios the
+      # When the review phase runs: always, disagreement (only when the evaluation produced a
+      # concern, a block or a failure, or differing verdicts) or never.
+      # The shipped panel does not review: on the reference crew's fitness scenarios the
       # review did not change how many answers passed and tripled the time to an answer.
       # Set always or disagreement to turn it on; empty leaves the CRD's own default, always.
       when: "never"

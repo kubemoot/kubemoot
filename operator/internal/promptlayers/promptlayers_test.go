@@ -264,3 +264,86 @@ func TestEveryKeyMergeEmitsIsAValidConfigMapKey(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLayerKnowsTheArchetypeLayers(t *testing.T) {
+	for label, want := range map[string]Layer{
+		"base": LayerBase, "moot-archetype": LayerMootArchetype, "moot": LayerMoot,
+		"crew-archetype": LayerCrewArchetype, "crew": LayerCrew, "agent": LayerAgent, "": LayerCrew, "nonsense": LayerCrew,
+	} {
+		if got := ParseLayer(label); got != want {
+			t.Errorf("ParseLayer(%q) = %q, want %q", label, got, want)
+		}
+	}
+}
+
+func TestMergeOrdersBaseMootArchetypeMootCrewArchetypeCrewAgent(t *testing.T) {
+	out, err := merge([]Module{
+		{Name: "m-agent", File: "a.md", Layer: LayerAgent, Content: "agent"},
+		{Name: "m-crew", File: "c.md", Layer: LayerCrew, Content: "crew"},
+		{Name: "m-carch", File: "ca.md", Layer: LayerCrewArchetype, Content: "crew archetype"},
+		{Name: "m-moot", File: "m.md", Layer: LayerMoot, Content: "moot"},
+		{Name: "m-march", File: "ma.md", Layer: LayerMootArchetype, Content: "moot archetype"},
+		{Name: "m-base", File: "b.md", Layer: LayerBase, Content: "base"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "base\n\nmoot archetype\n\nmoot\n\ncrew archetype\n\ncrew\n\nagent"; out[SystemKey] != want {
+		t.Fatalf("system.txt = %q, want %q", out[SystemKey], want)
+	}
+}
+
+func TestMergeEachLayerReplacesTheOneBelowByFileName(t *testing.T) {
+	layers := []Layer{LayerBase, LayerMootArchetype, LayerMoot, LayerCrewArchetype, LayerCrew, LayerAgent}
+	for i := 1; i < len(layers); i++ {
+		out, err := merge([]Module{
+			{Name: "high", File: "x.md", Layer: layers[i], Content: "high"},
+			{Name: "low", File: "x.md", Layer: layers[i-1], Content: "low"},
+		})
+		if err != nil || out[SystemKey] != "high" {
+			t.Errorf("%s over %s: system.txt = %q, err %v", layers[i], layers[i-1], out[SystemKey], err)
+		}
+	}
+}
+
+func TestMergeARoleFileReplacesARolelessFileOfTheSameArchetypeLayer(t *testing.T) {
+	res, err := Merge([]Module{
+		{Name: "general", File: "x.md", Layer: LayerCrewArchetype, Content: "general"},
+		{Name: "coordinator", File: "x.md", Layer: LayerCrewArchetype, Role: "coordinator", Content: "role"},
+		{Name: "plain", File: "y.md", Layer: LayerCrewArchetype, Content: "plain"},
+		{Name: "crew", File: "z.md", Layer: LayerCrew, Content: "crew"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "plain\n\nrole\n\ncrew"; res.Data[SystemKey] != want {
+		t.Fatalf("system.txt = %q, want %q", res.Data[SystemKey], want)
+	}
+	var sources map[string]Source
+	if err := json.Unmarshal([]byte(res.Data[LayersKey]), &sources); err != nil {
+		t.Fatal(err)
+	}
+	if s := sources["x.md"]; s.Role != "coordinator" || s.Layer != LayerCrewArchetype || sources["y.md"].Role != "" {
+		t.Errorf("layers.json = %+v", sources)
+	}
+	if strings.Contains(res.Data[LayersKey], `"role":""`) {
+		t.Errorf("a file with no role names none: %s", res.Data[LayersKey])
+	}
+}
+
+func TestMergeTwoRoleFilesOfOneNameInOneRoleFail(t *testing.T) {
+	_, err := Merge([]Module{
+		{Name: "one", File: "x.md", Layer: LayerCrewArchetype, Role: "coordinator", Content: "1"},
+		{Name: "two", File: "x.md", Layer: LayerCrewArchetype, Role: "coordinator", Content: "2"},
+	})
+	if err == nil {
+		t.Fatal("two role files with one name in one layer must fail, not pick one")
+	}
+}
+
+func TestParseFileReadsTheSignalsAFileNames(t *testing.T) {
+	meta, body, err := ParseFile("---\nsignals: [agree, block]\n---\nVote.")
+	if err != nil || body != "Vote." || len(meta.Signals) != 2 || meta.Signals[1] != "block" {
+		t.Fatalf("meta %+v body %q err %v", meta, body, err)
+	}
+}

@@ -32,8 +32,8 @@ const (
 
 // These specs run against the real CRD in envtest: startsRecheck is an optional boolean
 // on a signal, kept as declared and absent when not declared.
-var _ = Describe("MootArchetype spec.signals startsRecheck", func() {
-	gvk := schema.GroupVersionKind{Group: tierCRDGroup, Version: sigCRDVersion, Kind: "MootArchetype"}
+var _ = Describe("CrewArchetype spec.signals startsRecheck", func() {
+	gvk := schema.GroupVersionKind{Group: tierCRDGroup, Version: sigCRDVersion, Kind: "CrewArchetype"}
 	ctx := context.Background()
 
 	archetype := func(name string, signal map[string]any) *unstructured.Unstructured {

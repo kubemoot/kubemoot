@@ -23,6 +23,7 @@ rules:
       - embeddingmodels
       - kubemootconfigs
       - busaccesses
+      - crewarchetypes
       - mcpcatalogs
       - mcpgateways
       - mcpqualitypolicies

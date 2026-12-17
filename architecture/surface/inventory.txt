@@ -162,9 +162,11 @@ chart-value	kubemoot-operator	agentgateway.resources.requests
 chart-value	kubemoot-operator	agentgateway.resources.requests.cpu
 chart-value	kubemoot-operator	agentgateway.resources.requests.memory
 chart-value	kubemoot-operator	archetypes
-chart-value	kubemoot-operator	archetypes.consent3
-chart-value	kubemoot-operator	archetypes.consent3.review
-chart-value	kubemoot-operator	archetypes.consent3.review.when
+chart-value	kubemoot-operator	archetypes.defaultCrew
+chart-value	kubemoot-operator	archetypes.defaultMoot
+chart-value	kubemoot-operator	archetypes.panel
+chart-value	kubemoot-operator	archetypes.panel.review
+chart-value	kubemoot-operator	archetypes.panel.review.when
 chart-value	kubemoot-operator	catalog
 chart-value	kubemoot-operator	catalog.readableByAuthenticated
 chart-value	kubemoot-operator	coordinator
@@ -861,6 +863,8 @@ crd-field	Crew.apiVersion
 crd-field	Crew.kind
 crd-field	Crew.metadata
 crd-field	Crew.spec
+crd-field	Crew.spec.archetype
+crd-field	Crew.spec.archetype.name
 crd-field	Crew.spec.claims
 crd-field	Crew.spec.claims.sourced
 crd-field	Crew.spec.connectedAccounts
@@ -973,6 +977,55 @@ crd-field	Crew.status.revisions.observedAt
 crd-field	Crew.status.revisions.owner
 crd-field	Crew.status.revisions.revision
 crd-field	Crew.status.revisions.source
+crd-field	CrewArchetype.apiVersion
+crd-field	CrewArchetype.kind
+crd-field	CrewArchetype.metadata
+crd-field	CrewArchetype.spec
+crd-field	CrewArchetype.spec.description
+crd-field	CrewArchetype.spec.phases
+crd-field	CrewArchetype.spec.phases.description
+crd-field	CrewArchetype.spec.phases.name
+crd-field	CrewArchetype.spec.phases.role
+crd-field	CrewArchetype.spec.ratify
+crd-field	CrewArchetype.spec.ratify.enabled
+crd-field	CrewArchetype.spec.ratify.maxRounds
+crd-field	CrewArchetype.spec.ratify.roster
+crd-field	CrewArchetype.spec.recheck
+crd-field	CrewArchetype.spec.recheck.maxRounds
+crd-field	CrewArchetype.spec.review
+crd-field	CrewArchetype.spec.review.convene
+crd-field	CrewArchetype.spec.review.fallback
+crd-field	CrewArchetype.spec.review.generalists
+crd-field	CrewArchetype.spec.review.order
+crd-field	CrewArchetype.spec.review.when
+crd-field	CrewArchetype.spec.roles
+crd-field	CrewArchetype.spec.roles.description
+crd-field	CrewArchetype.spec.roles.name
+crd-field	CrewArchetype.spec.signals
+crd-field	CrewArchetype.spec.signals.addressed
+crd-field	CrewArchetype.spec.signals.meaning
+crd-field	CrewArchetype.spec.signals.name
+crd-field	CrewArchetype.spec.signals.startsRecheck
+crd-field	CrewArchetype.spec.signals.terminal
+crd-field	CrewArchetype.spec.stateMachine
+crd-field	CrewArchetype.spec.stateMachine.initial
+crd-field	CrewArchetype.spec.stateMachine.transitions
+crd-field	CrewArchetype.spec.stateMachine.transitions.from
+crd-field	CrewArchetype.spec.stateMachine.transitions.on
+crd-field	CrewArchetype.spec.stateMachine.transitions.to
+crd-field	CrewArchetype.status
+crd-field	CrewArchetype.status.conditions
+crd-field	CrewArchetype.status.conditions.lastTransitionTime
+crd-field	CrewArchetype.status.conditions.message
+crd-field	CrewArchetype.status.conditions.observedGeneration
+crd-field	CrewArchetype.status.conditions.reason
+crd-field	CrewArchetype.status.conditions.status
+crd-field	CrewArchetype.status.conditions.type
+crd-field	CrewArchetype.status.files
+crd-field	CrewArchetype.status.files.files
+crd-field	CrewArchetype.status.files.role
+crd-field	CrewArchetype.status.message
+crd-field	CrewArchetype.status.valid
 crd-field	CrewFitness.apiVersion
 crd-field	CrewFitness.kind
 crd-field	CrewFitness.metadata
@@ -1263,7 +1316,6 @@ crd-field	CrewSchedulingPolicy.kind
 crd-field	CrewSchedulingPolicy.metadata
 crd-field	CrewSchedulingPolicy.spec
 crd-field	CrewSchedulingPolicy.spec.abilityWeight
-crd-field	CrewSchedulingPolicy.spec.archetypeRef
 crd-field	CrewSchedulingPolicy.spec.crewRef
 crd-field	CrewSchedulingPolicy.spec.placementPolicy
 crd-field	CrewSchedulingPolicy.spec.qualityBias
@@ -2246,6 +2298,7 @@ crd-field	Moot.kind
 crd-field	Moot.metadata
 crd-field	Moot.spec
 crd-field	Moot.spec.adoptNamespace
+crd-field	Moot.spec.allowedCrewArchetypes
 crd-field	Moot.spec.archetype
 crd-field	Moot.spec.archetype.name
 crd-field	Moot.spec.bus
@@ -2405,37 +2458,9 @@ crd-field	MootArchetype.kind
 crd-field	MootArchetype.metadata
 crd-field	MootArchetype.spec
 crd-field	MootArchetype.spec.description
-crd-field	MootArchetype.spec.phases
-crd-field	MootArchetype.spec.phases.description
-crd-field	MootArchetype.spec.phases.name
-crd-field	MootArchetype.spec.phases.role
-crd-field	MootArchetype.spec.ratify
-crd-field	MootArchetype.spec.ratify.enabled
-crd-field	MootArchetype.spec.ratify.maxRounds
-crd-field	MootArchetype.spec.ratify.roster
-crd-field	MootArchetype.spec.recheck
-crd-field	MootArchetype.spec.recheck.maxRounds
 crd-field	MootArchetype.spec.recruit
 crd-field	MootArchetype.spec.recruit.maxPerDiscussion
 crd-field	MootArchetype.spec.recruit.scope
-crd-field	MootArchetype.spec.review
-crd-field	MootArchetype.spec.review.convene
-crd-field	MootArchetype.spec.review.fallback
-crd-field	MootArchetype.spec.review.generalists
-crd-field	MootArchetype.spec.review.order
-crd-field	MootArchetype.spec.review.when
-crd-field	MootArchetype.spec.signals
-crd-field	MootArchetype.spec.signals.addressed
-crd-field	MootArchetype.spec.signals.meaning
-crd-field	MootArchetype.spec.signals.name
-crd-field	MootArchetype.spec.signals.startsRecheck
-crd-field	MootArchetype.spec.signals.terminal
-crd-field	MootArchetype.spec.stateMachine
-crd-field	MootArchetype.spec.stateMachine.initial
-crd-field	MootArchetype.spec.stateMachine.transitions
-crd-field	MootArchetype.spec.stateMachine.transitions.from
-crd-field	MootArchetype.spec.stateMachine.transitions.on
-crd-field	MootArchetype.spec.stateMachine.transitions.to
 crd-field	MootArchetype.status
 crd-field	MootArchetype.status.conditions
 crd-field	MootArchetype.status.conditions.lastTransitionTime
@@ -2444,6 +2469,7 @@ crd-field	MootArchetype.status.conditions.observedGeneration
 crd-field	MootArchetype.status.conditions.reason
 crd-field	MootArchetype.status.conditions.status
 crd-field	MootArchetype.status.conditions.type
+crd-field	MootArchetype.status.files
 crd-field	MootArchetype.status.message
 crd-field	MootArchetype.status.valid
 crd-field	NotificationSink.apiVersion

@@ -145,6 +145,7 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	r.setDiscussionEndpoint(crew, moot)
 
 	r.reconcileCrewSettings(crew, moot)
+	r.reconcileArchetype(ctx, crew, moot)
 	r.reconcileContext(crew, agents.Items)
 	result, err := r.withContextRefresh(crew, func() (ctrl.Result, error) {
 		return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
@@ -197,6 +198,15 @@ func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot
 	r.reconcilePersonMemory(crew)
 	reconcileMootCondition(crew, moot)
 	reconcileRestriction(crew, moot)
+}
+
+// reconcileArchetype records the ArchetypeResolved condition: which CrewArchetype the crew runs on, and,
+// when it names none, a recommendation to name one.
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crewarchetypes,verbs=get;list;watch
+func (r *CrewReconciler) reconcileArchetype(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
+	choice := chooseCrewArchetype(crew, moot)
+	found := crewArchetypeInstalled(ctx, r.Client, choice.Name)
+	setArchetypeCondition(&crew.Status.Conditions, crew.Generation, archetypeCondition(choice, found, "CrewArchetype"))
 }
 
 // reconcileNamespaceLabel records the Crew on its namespace, for the network policy baseline and

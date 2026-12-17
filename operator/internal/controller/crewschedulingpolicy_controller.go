@@ -25,7 +25,7 @@ import (
 )
 
 // CrewSchedulingPolicyReconciler validates CrewSchedulingPolicy CRs against
-// the referenced MootArchetype's phase vocabulary and records validation
+// the phase vocabulary of the CrewArchetype of the policy's crew and records validation
 // state in .status. It does not perform scheduling — that lives in the
 // Agent reconciler.
 type CrewSchedulingPolicyReconciler struct {
@@ -33,20 +33,10 @@ type CrewSchedulingPolicyReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-const defaultArchetypeName = "consent-3"
-
-// archetypeRefOrDefault is the archetype a policy names, or the default one when it names none.
-func archetypeRefOrDefault(ref string) string {
-	if ref == "" {
-		return defaultArchetypeName
-	}
-	return ref
-}
-
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crewschedulingpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crewschedulingpolicies/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crewschedulingpolicies/finalizers,verbs=update
-// +kubebuilder:rbac:groups=kubemoot.ai,resources=mootarchetypes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crewarchetypes,verbs=get;list;watch
 
 func (r *CrewSchedulingPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
@@ -59,22 +49,21 @@ func (r *CrewSchedulingPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, err
 	}
 
-	archetypeName := archetypeRefOrDefault(policy.Spec.ArchetypeRef)
-
-	archetype := &kubemootv1alpha1.MootArchetype{}
-	if err := r.Get(ctx, types.NamespacedName{Name: archetypeName}, archetype); err != nil {
+	crew := &kubemootv1alpha1.Crew{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: policy.Namespace, Name: policy.Spec.CrewRef}, crew); err != nil {
+		crew = nil
+	}
+	archetype, choice := crewArchetypeFor(ctx, r.Client, policy.Namespace, crew)
+	if archetype == nil {
 		// If the archetype isn't installed yet, leave the policy permissive.
 		// We can't validate phase strings without it.
-		if apierrors.IsNotFound(err) {
-			policy.Status.ValidationError = fmt.Sprintf("referenced MootArchetype %q not found; accepting policy permissively until it exists", archetypeName)
-			policy.Status.LastValidated = nowPtr()
-			r.applyCatalogConditions(ctx, policy)
-			return ctrl.Result{}, r.Status().Update(ctx, policy)
-		}
-		return ctrl.Result{}, err
+		policy.Status.ValidationError = fmt.Sprintf("CrewArchetype %q not found; accepting policy permissively until it exists", choice.Name)
+		policy.Status.LastValidated = nowPtr()
+		r.applyCatalogConditions(ctx, policy)
+		return ctrl.Result{}, r.Status().Update(ctx, policy)
 	}
 
-	policy.Status.ValidationError = policyPhaseValidationError(policy, archetype, archetypeName)
+	policy.Status.ValidationError = policyPhaseValidationError(policy, archetype, choice.Name)
 	policy.Status.LastValidated = nowPtr()
 	r.applyCatalogConditions(ctx, policy)
 	if err := r.Status().Update(ctx, policy); err != nil {
@@ -112,7 +101,7 @@ func (r *CrewSchedulingPolicyReconciler) SetupWithManager(mgr ctrl.Manager) erro
 
 // policyPhaseValidationError names the policy's rule phases that are not in the
 // archetype's phase vocabulary, sorted; it is empty when every phase is known.
-func policyPhaseValidationError(policy *kubemootv1alpha1.CrewSchedulingPolicy, archetype *kubemootv1alpha1.MootArchetype, archetypeName string) string {
+func policyPhaseValidationError(policy *kubemootv1alpha1.CrewSchedulingPolicy, archetype *kubemootv1alpha1.CrewArchetype, archetypeName string) string {
 	allowed := map[string]bool{}
 	for _, p := range archetype.Spec.Phases {
 		allowed[p.Name] = true

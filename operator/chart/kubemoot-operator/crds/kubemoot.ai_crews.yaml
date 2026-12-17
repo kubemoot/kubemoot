@@ -67,6 +67,22 @@ spec:
           spec:
             description: CrewSpec defines the desired state of Crew
             properties:
+              archetype:
+                description: |-
+                  Archetype names the CrewArchetype that coordinates the crew's agents: the discussion among
+                  them, their roles and their craft. Unset means the install's default (the operator chart's
+                  archetypes.defaultCrew), and the crew carries an informational ArchetypeResolved condition that
+                  recommends naming one. A Moot that lists allowedCrewArchetypes and does not list this one gets
+                  the Moot's default instead, and the condition says so.
+                properties:
+                  name:
+                    description: Name is the CrewArchetype's name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
               claims:
                 description: |-
                   Claims declares how the crew's agents back what they say. Unset, or sourced false, the

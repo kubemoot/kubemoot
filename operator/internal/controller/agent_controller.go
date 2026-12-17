@@ -181,6 +181,7 @@ const (
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=models,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=modelservers,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crewschedulingpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crewarchetypes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mootarchetypes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=promptmodules,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=ragsources,verbs=get;list;watch
@@ -1517,10 +1518,10 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&kubemootv1alpha1.CrewSchedulingPolicy{},
 			enqueueAgentsOnCSPChange(mgr.GetClient()),
 		).
-		// Re-reconcile the coordinators when a MootArchetype changes so an edited
+		// Re-reconcile the coordinators when a CrewArchetype changes so an edited
 		// review block reaches the crews that use it. See agent_env_review.go.
 		Watches(
-			&kubemootv1alpha1.MootArchetype{},
+			&kubemootv1alpha1.CrewArchetype{},
 			enqueueAgentsOnArchetypeChange(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{}),
 		).

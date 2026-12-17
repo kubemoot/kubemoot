@@ -28,10 +28,10 @@ const (
 )
 
 func signalTestArchetype(name string, signals []kubemootv1alpha1.ArchetypeSignal,
-	recheck *kubemootv1alpha1.ArchetypeRecheck) *kubemootv1alpha1.MootArchetype {
-	return &kubemootv1alpha1.MootArchetype{
+	recheck *kubemootv1alpha1.ArchetypeRecheck) *kubemootv1alpha1.CrewArchetype {
+	return &kubemootv1alpha1.CrewArchetype{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec:       kubemootv1alpha1.MootArchetypeSpec{Signals: signals, Recheck: recheck},
+		Spec:       kubemootv1alpha1.CrewArchetypeSpec{Signals: signals, Recheck: recheck},
 	}
 }
 
@@ -110,9 +110,9 @@ func TestRecheckEnvVars(t *testing.T) {
 
 func TestAgentSignalEnvVars_EveryAgentOfTheCrewGetsTheArchetypesSignals(t *testing.T) {
 	r := reviewTestReconciler(t,
-		signalTestArchetype(defaultArchetypeName, signalTestDeclared(), nil),
-		signalTestArchetype(reviewTestPanel, nil, nil),
-		reviewTestPolicyFor(reviewTestPanel),
+		signalTestArchetype(fallbackCrewArchetype, signalTestDeclared(), nil),
+		signalTestArchetype(reviewTestOther, nil, nil),
+		reviewTestCrewNaming(reviewTestOther),
 	)
 	tooler := &kubemootv1alpha1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: signalTestTooler, Namespace: testCrewNamespace,
@@ -139,7 +139,7 @@ func TestAgentSignalEnvVars_MissingArchetypeSetsNothing(t *testing.T) {
 
 func TestCoordinatorRecheckEnvVars_FollowsTheCrewsArchetype(t *testing.T) {
 	r := reviewTestReconciler(t,
-		signalTestArchetype(defaultArchetypeName, nil, &kubemootv1alpha1.ArchetypeRecheck{MaxRounds: ptr.To(int32(2))}),
+		signalTestArchetype(fallbackCrewArchetype, nil, &kubemootv1alpha1.ArchetypeRecheck{MaxRounds: ptr.To(int32(2))}),
 	)
 	got := r.coordinatorRecheckEnvVars(context.Background(), reviewTestCoordinatorOf(testCrewName))
 	if v, ok := envValue(got, envRecheckMaxRounds); !ok || v != "2" {
@@ -148,7 +148,7 @@ func TestCoordinatorRecheckEnvVars_FollowsTheCrewsArchetype(t *testing.T) {
 }
 
 func TestArchetypeSignal_DecodesTheEarlierBareNameForm(t *testing.T) {
-	var spec kubemootv1alpha1.MootArchetypeSpec
+	var spec kubemootv1alpha1.CrewArchetypeSpec
 	raw := `{"phases":[{"name":"evaluating"}],"signals":["agree",{"name":"question","meaning":"ask","terminal":false,"addressed":true}]}`
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		t.Fatalf("a stored archetype with bare names must decode: %v", err)
@@ -181,7 +181,7 @@ func TestSignalEnvVars_StartsRecheckIsCarriedAndOffByDefault(t *testing.T) {
 }
 
 func TestArchetypeSignal_StartsRecheckDecodesAndEarlierFormsKeepOff(t *testing.T) {
-	var spec kubemootv1alpha1.MootArchetypeSpec
+	var spec kubemootv1alpha1.CrewArchetypeSpec
 	raw := `{"phases":[{"name":"evaluating"}],"signals":[{"name":"concern","meaning":"x","addressed":true,"startsRecheck":true},{"name":"agree","meaning":"y"}]}`
 	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 		t.Fatal(err)

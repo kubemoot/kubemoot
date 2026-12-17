@@ -96,15 +96,16 @@ func TestRequestOverALimitIsRefused(t *testing.T) {
 
 // archetypeAllowing is the default archetype with a recruit block that lets a request ask for scope.
 func archetypeAllowing(scope kubemootv1alpha1.ArchetypeRecruitScope) *kubemootv1alpha1.MootArchetype {
-	return &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: defaultArchetypeName},
+	return &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype},
 		Spec: kubemootv1alpha1.MootArchetypeSpec{Recruit: &kubemootv1alpha1.ArchetypeRecruit{Scope: scope}}}
 }
 
 func subcrewFixture(t *testing.T, extra ...client.Object) *recruitFixture {
 	t.Helper()
 	def := poolCrew(poolDefinition, "", false)
+	def.Spec.Archetype = &kubemootv1alpha1.CrewArchetypeRef{Name: "custom"}
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: "scribe-policy", Namespace: poolNS},
-		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: poolDefinition, ArchetypeRef: "custom"}}
+		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: poolDefinition}}
 	objs := make([]client.Object, 0, 6+len(extra))
 	objs = append(objs, subcrewRecruitment(), def, archetypeAllowing(kubemootv1alpha1.ArchetypeRecruitBoth), recruitAgent("reviewer", poolDefinition, recruitTool), policy,
 		poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5))
@@ -118,6 +119,9 @@ func assertSubcrewShape(t *testing.T, crew *kubemootv1alpha1.Crew) {
 	if life == nil || life.Mode != kubemootv1alpha1.CrewLifecycleEphemeral || life.Parent != recruitTable || life.FormerHash == "" || crew.Spec.Purpose == "" {
 		t.Errorf("lifecycle %+v purpose %q", life, crew.Spec.Purpose)
 	}
+	if crew.Spec.Archetype == nil || crew.Spec.Archetype.Name != "custom" {
+		t.Errorf("the sub-crew runs on %+v, want its definition's archetype custom", crew.Spec.Archetype)
+	}
 	if len(crew.OwnerReferences) < 2 {
 		t.Errorf("owner references %v, want the parent crew, the Moot and the Recruitment", crew.OwnerReferences)
 	}
@@ -128,7 +132,7 @@ func assertPolicyCopied(t *testing.T, f *recruitFixture, crew string) {
 	t.Helper()
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{}
 	key := types.NamespacedName{Namespace: poolNS, Name: madeName("scribe-policy", "req-00000001")}
-	if err := f.r.Get(context.Background(), key, policy); err != nil || policy.Spec.CrewRef != crew || policy.Spec.ArchetypeRef != "custom" {
+	if err := f.r.Get(context.Background(), key, policy); err != nil || policy.Spec.CrewRef != crew {
 		t.Errorf("the definition's policy was not copied to the sub-crew: %v %+v", err, policy.Spec)
 	}
 }
@@ -316,7 +320,7 @@ func (f *recruitFixture) reconcileNamed(name string) *kubemootv1alpha1.Recruitme
 // admitted, and the second is refused because the first has passed admission.
 func TestTwoRequestsTogetherAtAnAllowanceOfOneAdmitOneAndRefuseOne(t *testing.T) {
 	one := int32(1)
-	archetype := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: defaultArchetypeName},
+	archetype := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype},
 		Spec: kubemootv1alpha1.MootArchetypeSpec{Recruit: &kubemootv1alpha1.ArchetypeRecruit{MaxPerDiscussion: &one}}}
 	second := seatRecruitment(poolTemplate)
 	second.Name, second.UID, second.Spec.RequestID = "r-second", "uid-2", "req-00000002"

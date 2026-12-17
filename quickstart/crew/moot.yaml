@@ -14,6 +14,10 @@ metadata:
   name: hello
 spec:
   namespacePattern: "*"
+  # How the namespace's crews work together, as the MootArchetype commons describes it. Unset takes the
+  # install's default; naming one is recommended.
+  archetype:
+    name: commons
   door:
     access:
       allowAnonymous: true

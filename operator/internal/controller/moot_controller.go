@@ -104,6 +104,7 @@ type MootReconciler struct {
 // +kubebuilder:rbac:groups=core,resources=namespaces,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=events,verbs=create;patch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=mootarchetypes,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=moots/finalizers,verbs=update
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crews,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=agents,verbs=get;list;watch
@@ -317,6 +318,7 @@ func (r *MootReconciler) updateStatus(ctx context.Context, moot *kubemootv1alpha
 		return err
 	}
 	reportPeers(moot)
+	r.reportArchetype(ctx, moot)
 	budgetErr := r.reportBudget(ctx, moot, time.Now())
 	var doorErr, storeErr error
 	if r.runsDoor() {
@@ -378,6 +380,14 @@ func setMootConditions(moot *kubemootv1alpha1.Moot, doorRuns, storeRuns bool) {
 			ObservedGeneration: moot.Generation,
 		})
 	}
+}
+
+// reportArchetype sets the ArchetypeResolved condition: which MootArchetype coordinates the Moot's crews, and,
+// when the Moot names none, a recommendation to name one.
+func (r *MootReconciler) reportArchetype(ctx context.Context, moot *kubemootv1alpha1.Moot) {
+	choice := chooseMootArchetype(moot)
+	found := mootArchetypeInstalled(ctx, r.Client, choice.Name)
+	setArchetypeCondition(&moot.Status.Conditions, moot.Generation, archetypeCondition(choice, found, "MootArchetype"))
 }
 
 // reportBus sets status.bus and the Bus condition from the state of the namespace's account.

@@ -31,12 +31,6 @@ type CrewSchedulingPolicySpec struct {
 	// +kubebuilder:validation:Required
 	CrewRef string `json:"crewRef"`
 
-	// ArchetypeRef is the name of the MootArchetype that defines the phase
-	// vocabulary used by Rules[].Phase. If unset, defaults to "consent-3".
-	// +optional
-	// +kubebuilder:default=consent-3
-	ArchetypeRef string `json:"archetypeRef,omitempty"`
-
 	// Rules is the ordered list of per-phase scheduling rules.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
@@ -124,12 +118,12 @@ type QualityEvidence struct {
 }
 
 // SchedulingRule is the rule for a single discussion phase. Phase strings must
-// match the vocabulary of the referenced MootArchetype.
+// match the vocabulary of the CrewArchetype of the policy's crew.
 type SchedulingRule struct {
 	// Phase is the discussion phase this rule applies to (e.g., "mulling",
-	// "triage", "synthesis" for consent-3; "motion", "debate", "vote" for
+	// "triage", "synthesis" for panel; "motion", "debate", "vote" for
 	// Robert's Rules archetype). Open string set — validated against the
-	// active MootArchetype's phase vocabulary at admission time.
+	// phase vocabulary of the crew's CrewArchetype.
 	// +kubebuilder:validation:Required
 	Phase string `json:"phase"`
 
@@ -224,7 +218,7 @@ type TopologySpread struct {
 // CrewSchedulingPolicyStatus reflects the observed state of the policy.
 type CrewSchedulingPolicyStatus struct {
 	// LastValidated is the timestamp of the most recent successful validation
-	// of this policy against the active MootArchetype's phase vocabulary.
+	// of this policy against the phase vocabulary of the crew's CrewArchetype.
 	// +optional
 	LastValidated *metav1.Time `json:"lastValidated,omitempty"`
 
@@ -276,7 +270,6 @@ type PhaseStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=csp
 // +kubebuilder:printcolumn:name="Crew",type=string,JSONPath=`.spec.crewRef`
-// +kubebuilder:printcolumn:name="Archetype",type=string,JSONPath=`.spec.archetypeRef`
 // +kubebuilder:printcolumn:name="Rules",type=integer,JSONPath=`.spec.rules[*].phase`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

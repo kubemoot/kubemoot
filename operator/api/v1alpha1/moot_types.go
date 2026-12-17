@@ -57,6 +57,12 @@ const (
 	MootConditionStore = "Store"
 	// MootConditionBus reports the namespace's bus account.
 	MootConditionBus = "Bus"
+	// ConditionArchetypeResolved reports which archetype a Moot or a Crew runs on: True with reason
+	// ArchetypeNamed when it names one that exists, True with reason ArchetypeDefaulted when it names none
+	// and the install's default applies (the message recommends naming one), False with reason
+	// ArchetypeNotFound when the archetype it resolves to is not installed, and, on a Crew, False with
+	// reason ArchetypeNotAllowed when the Moot's allowedCrewArchetypes does not list the one it names.
+	ConditionArchetypeResolved = "ArchetypeResolved"
 	// MootConditionNamespaceAvailable reports whether the Moot owns its namespace: True once the
 	// namespace is created or adopted, False with the reason when the pattern resolves to a
 	// namespace the Moot may not take or to a name that is not a namespace name.
@@ -192,10 +198,21 @@ type MootSpec struct {
 	// +optional
 	Bus *MootBus `json:"bus,omitempty"`
 
-	// Archetype is the consensus archetype crews of the namespace use unless they name their
-	// own. Reserved: today a CrewSchedulingPolicy names the archetype.
+	// Archetype names the MootArchetype that coordinates the crews of the namespace: how a crew
+	// asks another crew, how it asks the Moot for help, how ephemeral crews are formed and retired.
+	// Unset means the install's default (the operator chart's archetypes.defaultMoot), and the Moot
+	// carries an informational ArchetypeResolved condition that recommends naming one.
 	// +optional
 	Archetype *MootArchetypeRef `json:"archetype,omitempty"`
+
+	// AllowedCrewArchetypes limits the CrewArchetypes the crews of the namespace may name in
+	// spec.archetype. A crew that names another gets a condition and runs on the Moot's default
+	// instead: the install's default CrewArchetype when the list allows it, else the first one listed.
+	// Absent or empty, a crew may name any.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +listType=set
+	AllowedCrewArchetypes []string `json:"allowedCrewArchetypes,omitempty"`
 
 	// Crews is the policy for the crews that form in the namespace: the pool of agent templates
 	// a formation may recruit from, the limits on count, depth and budget, and whether the Moot

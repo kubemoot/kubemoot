@@ -319,6 +319,7 @@ value when there is one. Call with (list $ <explicit value>). Renders "true" or 
 {{- define "kubemoot-dashboard.kubemootKinds" -}}
 - agents
 - busaccesses
+- crewarchetypes
 - crewfitnesses
 - crewfitnesssuites
 - crews

@@ -24,9 +24,8 @@ import (
 )
 
 const (
-	reviewTestPolicy    = "pilot-policy"
 	reviewTestOtherCrew = "other-crew"
-	reviewTestPanel     = "panel"
+	reviewTestOther     = "ballot"
 	reviewTestAll       = "all"
 	reviewTestAnalyst   = "analyst"
 	reviewTestCalculate = "calculate"
@@ -41,18 +40,20 @@ func reviewTestReconciler(t *testing.T, objs ...runtime.Object) *AgentReconciler
 	return &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()}
 }
 
-func reviewTestArchetype(name string, review *kubemootv1alpha1.ArchetypeReview) *kubemootv1alpha1.MootArchetype {
-	return &kubemootv1alpha1.MootArchetype{
+func reviewTestArchetype(name string, review *kubemootv1alpha1.ArchetypeReview) *kubemootv1alpha1.CrewArchetype {
+	return &kubemootv1alpha1.CrewArchetype{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
-		Spec:       kubemootv1alpha1.MootArchetypeSpec{Review: review},
+		Spec:       kubemootv1alpha1.CrewArchetypeSpec{Review: review},
 	}
 }
 
-func reviewTestPolicyFor(archetype string) *kubemootv1alpha1.CrewSchedulingPolicy {
-	return &kubemootv1alpha1.CrewSchedulingPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: reviewTestPolicy + "-" + testCrewName, Namespace: testCrewNamespace},
-		Spec:       kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: testCrewName, ArchetypeRef: archetype},
+// reviewTestCrewNaming is the test crew, naming the CrewArchetype (none when the name is empty).
+func reviewTestCrewNaming(archetype string) *kubemootv1alpha1.Crew {
+	crew := &kubemootv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: testCrewName, Namespace: testCrewNamespace}}
+	if archetype != "" {
+		crew.Spec.Archetype = &kubemootv1alpha1.CrewArchetypeRef{Name: archetype}
 	}
+	return crew
 }
 
 func reviewTestCoordinator() *kubemootv1alpha1.Agent {
@@ -120,20 +121,6 @@ func TestReviewEnvVars_WhenBecomesAVariableOnlyWhenSet(t *testing.T) {
 	}
 }
 
-func TestCrewArchetypeName_FirstPolicyThatNamesOneWinsOtherwiseTheDefault(t *testing.T) {
-	named := reviewTestPolicyFor(reviewTestPanel)
-	unset := reviewTestPolicyFor("")
-	if got := crewArchetypeName([]*kubemootv1alpha1.CrewSchedulingPolicy{unset, named}); got != reviewTestPanel {
-		t.Errorf("policies in name order, the first that names one wins: want %q, got %q", reviewTestPanel, got)
-	}
-	if got := crewArchetypeName([]*kubemootv1alpha1.CrewSchedulingPolicy{unset}); got != defaultArchetypeName {
-		t.Errorf("policy with no archetypeRef: want %q, got %q", defaultArchetypeName, got)
-	}
-	if got := crewArchetypeName(nil); got != defaultArchetypeName {
-		t.Errorf("no policies: want %q, got %q", defaultArchetypeName, got)
-	}
-}
-
 func reviewTestCoordinatorOf(crew string) *kubemootv1alpha1.Agent {
 	a := reviewTestCoordinator()
 	a.Labels = map[string]string{labelCrew: crew}
@@ -142,17 +129,17 @@ func reviewTestCoordinatorOf(crew string) *kubemootv1alpha1.Agent {
 
 func TestCoordinatorReviewEnvVars_FollowsTheCrewsArchetype(t *testing.T) {
 	r := reviewTestReconciler(t,
-		reviewTestArchetype(defaultArchetypeName, &kubemootv1alpha1.ArchetypeReview{Convene: kubemootv1alpha1.ReviewConveneDomain}),
-		reviewTestArchetype(reviewTestPanel, &kubemootv1alpha1.ArchetypeReview{Convene: kubemootv1alpha1.ReviewConveneAll}),
-		reviewTestPolicyFor(reviewTestPanel),
+		reviewTestArchetype(fallbackCrewArchetype, &kubemootv1alpha1.ArchetypeReview{Convene: kubemootv1alpha1.ReviewConveneDomain}),
+		reviewTestArchetype(reviewTestOther, &kubemootv1alpha1.ArchetypeReview{Convene: kubemootv1alpha1.ReviewConveneAll}),
+		reviewTestCrewNaming(reviewTestOther),
 	)
 	got := r.coordinatorReviewEnvVars(context.Background(), reviewTestCoordinatorOf(testCrewName))
 	if len(got) != 1 || got[0].Name != envReviewConvene || got[0].Value != reviewTestAll {
-		t.Fatalf("crew on the panel archetype: want convene=all, got %v", got)
+		t.Fatalf("crew naming another archetype: want convene=all, got %v", got)
 	}
 	got = r.coordinatorReviewEnvVars(context.Background(), reviewTestCoordinatorOf(reviewTestOtherCrew))
 	if len(got) != 1 || got[0].Value != "domain" {
-		t.Fatalf("crew without a policy uses the default archetype: want convene=domain, got %v", got)
+		t.Fatalf("crew that names none uses the default archetype: want convene=domain, got %v", got)
 	}
 }
 
