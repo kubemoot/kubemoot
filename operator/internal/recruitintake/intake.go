@@ -49,6 +49,28 @@ type Intake struct {
 
 	mu   sync.Mutex
 	subs map[crewscope.Scope]*nats.Subscription
+	// base is the manager's context, set by Start. A request is taken for as long as the operator runs, not for
+	// as long as the reconcile that followed the stream.
+	base context.Context
+}
+
+// Start gives the intake the manager's context and holds it until the manager stops, so it implements
+// manager.Runnable. A subscription taken before Start uses a context cut loose from its reconcile.
+func (i *Intake) Start(ctx context.Context) error {
+	i.mu.Lock()
+	i.base = ctx
+	i.mu.Unlock()
+	<-ctx.Done()
+	return nil
+}
+
+// followContext is the context a delivery runs in: the manager's once it is set, else the caller's values with
+// the caller's cancellation removed. The caller holds the lock.
+func (i *Intake) followContext(ctx context.Context) context.Context {
+	if i.base != nil {
+		return i.base
+	}
+	return context.WithoutCancel(ctx)
 }
 
 // Follow subscribes to the crew's recruit stream if it is not followed yet. The consumer is durable, so a request
@@ -70,8 +92,9 @@ func (i *Intake) Follow(ctx context.Context, scope crewscope.Scope) error {
 		return nil
 	}
 	id := mesh.Identity{Namespace: scope.Namespace, Crew: scope.Crew}
+	deliverCtx := i.followContext(ctx)
 	s, err := sub.SubscribeDurable(bus.RecruitStream(scope.Crew), id.RecruitSubject(), id.RecruitConsumer(),
-		func(m *nats.Msg) { i.deliver(ctx, scope, m) })
+		func(m *nats.Msg) { i.deliver(deliverCtx, scope, m) })
 	if err != nil {
 		return fmt.Errorf("following the recruit stream of crew %s/%s: %w", scope.Namespace, scope.Crew, err)
 	}

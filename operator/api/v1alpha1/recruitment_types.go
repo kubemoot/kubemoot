@@ -188,6 +188,12 @@ type RecruitmentStatus struct {
 	// Decision is the approver's decision, once made.
 	// +optional
 	Decision *RecruitmentDecision `json:"decision,omitempty"`
+
+	// ConversationEnded is true once the conversation the request belongs to has ended: a person deleted it, or
+	// retention expired it. The Moot's door and the operator's retention cleanup set it, and the recruits retire
+	// by it. Nothing sets it back.
+	// +optional
+	ConversationEnded bool `json:"conversationEnded,omitempty"`
 }
 
 // +kubebuilder:object:root=true

@@ -168,6 +168,12 @@ spec:
                 - mode
                 - moot
                 type: object
+              conversationEnded:
+                description: |-
+                  ConversationEnded is true once the conversation the request belongs to has ended: a person deleted it, or
+                  retention expired it. The Moot's door and the operator's retention cleanup set it, and the recruits retire
+                  by it. Nothing sets it back.
+                type: boolean
               crew:
                 description: Crew is the name of the sub-crew formed. Scope crew only.
                 type: string

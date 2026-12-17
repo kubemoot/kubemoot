@@ -2702,6 +2702,7 @@ crd-field	Recruitment.status.agents
 crd-field	Recruitment.status.approval
 crd-field	Recruitment.status.approval.mode
 crd-field	Recruitment.status.approval.moot
+crd-field	Recruitment.status.conversationEnded
 crd-field	Recruitment.status.crew
 crd-field	Recruitment.status.decision
 crd-field	Recruitment.status.decision.approverHash

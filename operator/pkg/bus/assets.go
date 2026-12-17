@@ -63,7 +63,7 @@ func CoordinatorStream(crew string) string { return CrewAsset(CoordinatorStreamB
 // RequestStream is the crew's work queue of requests from its door.
 func RequestStream(crew string) string { return CrewAsset(RequestStreamBase, crew) }
 
-// RecruitStream is the crew's queue of requests for help from its coordinator, taken by the operator.
+// RecruitStream is the crew's queue of requests for help, published by its door and taken by the operator.
 func RecruitStream(crew string) string { return CrewAsset(RecruitStreamBase, crew) }
 
 // The Moot store's assets inside its Moot's namespace account. The operator creates every one and the store only binds

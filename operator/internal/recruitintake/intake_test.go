@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -135,4 +136,41 @@ type subscriberFunc func(stream, subject, durable string) (*nats.Subscription, e
 
 func (f subscriberFunc) SubscribeDurable(stream, subject, durable string, _ nats.MsgHandler) (*nats.Subscription, error) {
 	return f(stream, subject, durable)
+}
+
+// A delivery outlives the reconcile that followed the stream: the manager's context is used once Start gave it,
+// and before that the reconcile's cancellation is cut away.
+func TestADeliveryRunsInTheManagersContextNotTheReconcilesOne(t *testing.T) {
+	i, _ := newIntake(t)
+	reconcile, cancelReconcile := context.WithCancel(context.Background())
+	cancelReconcile()
+	if got := i.followContext(reconcile); got.Err() != nil {
+		t.Errorf("before Start the delivery context is cancelled: %v", got.Err())
+	}
+	manager, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- i.Start(manager) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		i.mu.Lock()
+		set := i.base != nil
+		i.mu.Unlock()
+		if set || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	i.mu.Lock()
+	got := i.followContext(reconcile)
+	i.mu.Unlock()
+	if got.Err() != nil {
+		t.Errorf("the manager's context is cancelled early: %v", got.Err())
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Errorf("Start: %v", err)
+	}
+	if got.Err() == nil {
+		t.Error("the delivery context does not end with the manager's")
+	}
 }

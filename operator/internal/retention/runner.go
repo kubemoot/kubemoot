@@ -12,6 +12,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -98,6 +99,8 @@ func (r *Runner) runCrew(ctx context.Context, crew *kubemootv1alpha1.Crew, now t
 	}
 	r.attempts.Store(client.ObjectKeyFromObject(crew), now)
 	removed, runErr := r.Cleaner.Run(scope, policy)
+	// A conversation whose record was removed has ended: the recruits made for it retire by that state.
+	runErr = errors.Join(runErr, MarkConversationsEnded(ctx, r.Client, crew.Namespace, removed.EndedConversations))
 	status := &kubemootv1alpha1.RetentionStatus{
 		LastRunTime: &metav1.Time{Time: now},
 		Removed: kubemootv1alpha1.RetentionRemoved{

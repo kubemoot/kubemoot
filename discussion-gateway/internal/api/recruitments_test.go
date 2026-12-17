@@ -10,6 +10,10 @@ import (
 	"time"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -48,6 +52,20 @@ func (f *fakeRecruitments) Get(_ context.Context, name string) (Recruitment, err
 		return Recruitment{}, ErrRecruitmentNotFound
 	}
 	return *r, nil
+}
+
+func (f *fakeRecruitments) EndConversation(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	for _, r := range f.records {
+		if r.ConversationID == id {
+			r.Ended = true
+		}
+	}
+	return nil
 }
 
 func (f *fakeRecruitments) Decide(_ context.Context, name, outcome, approver string, _ time.Time) error {
@@ -183,5 +201,31 @@ func TestListShowsOnlyWhatTheCallerMayDecide(t *testing.T) {
 	}
 	if strings.Contains(body, digestOf(askerPerson)) {
 		t.Errorf("the list shows a digest: %s", body)
+	}
+}
+
+func recruitmentObject(name, conversation string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "kubemoot.ai/v1alpha1", "kind": "Recruitment",
+		"metadata": map[string]any{"name": name, "namespace": "ns"},
+		"spec":     map[string]any{"conversationId": conversation},
+	}}
+}
+
+// EndConversation patches the status of the Recruitments of that conversation and leaves the others.
+func TestKubeRecruitmentsEndsOnlyTheConversationsRecruitments(t *testing.T) {
+	scheme := runtime.NewScheme()
+	client := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme,
+		map[schema.GroupVersionResource]string{recruitmentsGVR: "RecruitmentList"},
+		recruitmentObject("mine", "c1"), recruitmentObject("theirs", "c2"))
+	store := NewKubeRecruitments(client, "ns")
+	if err := store.EndConversation(context.Background(), "c1"); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"mine": true, "theirs": false} {
+		got, err := store.Get(context.Background(), name)
+		if err != nil || got.Ended != want {
+			t.Errorf("%s ended %v (%v), want %v", name, got.Ended, err, want)
+		}
 	}
 }

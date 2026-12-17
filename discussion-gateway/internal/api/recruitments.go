@@ -61,6 +61,10 @@ type Recruitment struct {
 	// Agents are the Agents the request made.
 	Agents  []string `json:"-"`
 	Decided bool     `json:"decided"`
+	// ConversationID is the conversation the request belongs to.
+	ConversationID string `json:"-"`
+	// Ended says the conversation ended, which the recruits retire by.
+	Ended bool `json:"-"`
 }
 
 // RecruitmentStore reads the namespace's Recruitments and records a decision on one.
@@ -70,6 +74,9 @@ type RecruitmentStore interface {
 	// Decide writes the decision to the status of the request that waits for one. A request that already
 	// carries a decision or is not waiting returns ErrRecruitmentDecided.
 	Decide(ctx context.Context, name, outcome, approverHash string, at time.Time) error
+	// EndConversation records on every Recruitment of the conversation that it ended, so the recruits retire by
+	// that state. A conversation with no Recruitment changes nothing.
+	EndConversation(ctx context.Context, conversationID string) error
 }
 
 // RecruitmentWatcher is a RecruitmentStore that says when one Recruitment changed, so a call waiting on it reads
@@ -277,10 +284,32 @@ func (k *KubeRecruitments) Decide(ctx context.Context, name, outcome, approverHa
 	return err
 }
 
+// EndConversation implements RecruitmentStore with a merge patch of each Recruitment's status.
+func (k *KubeRecruitments) EndConversation(ctx context.Context, conversationID string) error {
+	list, err := k.client.Resource(recruitmentsGVR).Namespace(k.namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return err
+	}
+	patch := []byte(`{"status":{"conversationEnded":true}}`)
+	var errs []error
+	for i := range list.Items {
+		rec := recruitmentOf(&list.Items[i])
+		if rec.ConversationID != conversationID || rec.Ended {
+			continue
+		}
+		_, err := k.client.Resource(recruitmentsGVR).Namespace(k.namespace).Patch(ctx, rec.Name, types.MergePatchType, patch, metav1.PatchOptions{}, "status")
+		if !apierrors.IsNotFound(err) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 	str := func(path ...string) string { v, _, _ := unstructured.NestedString(obj.Object, path...); return v }
 	_, decided, _ := unstructured.NestedMap(obj.Object, "status", "decision")
 	agents, _, _ := unstructured.NestedStringSlice(obj.Object, "status", "agents")
+	ended, _, _ := unstructured.NestedBool(obj.Object, "status", "conversationEnded")
 	return Recruitment{
 		Agents: agents, Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"),
 		Scope:   str("spec", "scope"),
@@ -288,5 +317,6 @@ func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 		Reason: str("status", "reason"), Message: str("status", "message"),
 		RequesterHash: str("spec", "requesterHash"), ApprovalMode: str("status", "approval", "mode"),
 		Moot: str("status", "approval", "moot"), SubCrew: str("status", "crew"), Decided: decided,
+		ConversationID: str("spec", "conversationId"), Ended: ended,
 	}
 }

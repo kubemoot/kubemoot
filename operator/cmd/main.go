@@ -596,6 +596,14 @@ func runOperator() {
 		CalibrationMemory: natsPublisher.CalibrationStore(),
 		Drift:             driftWatch(mgr.GetClient(), natsPublisher),
 	}
+	recruitIntake := &recruitintake.Intake{
+		Client:      mgr.GetClient(),
+		Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) },
+	}
+	if err := mgr.Add(recruitIntake); err != nil {
+		setupLog.Error(err, "unable to add the recruit intake")
+		os.Exit(1)
+	}
 	mustSetupControllers(mgr, []controllerSetup{
 		{"KubemootConfig", (&controller.KubemootConfigReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
@@ -675,10 +683,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"RecruitIntake", (&recruitintake.Reconciler{
 			Client: mgr.GetClient(),
-			Intake: &recruitintake.Intake{
-				Client:      mgr.GetClient(),
-				Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) },
-			},
+			Intake: recruitIntake,
 		}).SetupWithManager},
 		{"Recruitment", (&controller.RecruitmentReconciler{
 			Client: mgr.GetClient(), Ledger: mootStore[controller.CrewLedger](),
