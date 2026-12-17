@@ -199,7 +199,7 @@ func TestRequiredBaseFilesAreTheChartFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var shipped []string
+	shipped := make([]string, 0, len(entries))
 	for _, e := range entries {
 		shipped = append(shipped, e.Name())
 	}
@@ -211,34 +211,46 @@ func TestRequiredBaseFilesAreTheChartFiles(t *testing.T) {
 	}
 }
 
-// Every shipped file reads: its frontmatter parses, it names its own file, and it declares each
-// placeholder its text uses, so the webhook can compare an override with it.
+// Every shipped file reads: its frontmatter parses, and it declares each placeholder its text
+// uses and holds each marker it declares, so the webhook can compare an override with it.
 func TestShippedBaseFilesDeclareWhatTheyUse(t *testing.T) {
-	const dir = "../../chart/kubemoot-operator/prompts/kubemoot/"
-	placeholder := regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_.]*)\}`)
 	for _, name := range requiredBaseFiles {
-		raw, err := os.ReadFile(dir + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		use := ""
-		if strings.HasSuffix(name, ".json") {
-			use = "schema"
-		}
-		f, err := promptlayers.Module{Name: name, File: name, Use: use, Content: string(raw)}.Resolve()
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		for _, m := range placeholder.FindAllStringSubmatch(f.Body, -1) {
-			if !slices.Contains(f.Meta.Placeholders, m[1]) {
-				t.Errorf("%s uses ${%s} and does not declare it", name, m[1])
-			}
-		}
-		for _, m := range f.Meta.Marker {
-			if !strings.Contains(f.Body, m) {
-				t.Errorf("%s declares the marker %q and does not contain it", name, m)
-			}
+		f := resolveShipped(t, name)
+		for _, problem := range declarationProblems(f) {
+			t.Errorf("%s: %s", name, problem)
 		}
 	}
+}
+
+func resolveShipped(t *testing.T, name string) promptlayers.File {
+	t.Helper()
+	raw, err := os.ReadFile("../../chart/kubemoot-operator/prompts/kubemoot/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	use := ""
+	if strings.HasSuffix(name, ".json") {
+		use = "schema"
+	}
+	f, err := promptlayers.Module{Name: name, File: name, Use: use, Content: string(raw)}.Resolve()
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return f
+}
+
+func declarationProblems(f promptlayers.File) []string {
+	placeholder := regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_.]*)\}`)
+	var problems []string
+	for _, m := range placeholder.FindAllStringSubmatch(f.Body, -1) {
+		if !slices.Contains(f.Meta.Placeholders, m[1]) {
+			problems = append(problems, "uses ${"+m[1]+"} and does not declare it")
+		}
+	}
+	for _, m := range f.Meta.Marker {
+		if !strings.Contains(f.Body, m) {
+			problems = append(problems, "declares the marker "+m+" and does not contain it")
+		}
+	}
+	return problems
 }
