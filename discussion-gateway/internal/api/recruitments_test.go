@@ -44,6 +44,8 @@ func (f *fakeRecruitments) List(context.Context) ([]Recruitment, error) {
 }
 
 func (f *fakeRecruitments) Get(_ context.Context, name string) (Recruitment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return Recruitment{}, f.err
 	}

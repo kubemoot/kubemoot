@@ -18,8 +18,9 @@ import (
 const (
 	// recruitAskRoute is the door's route for a crew's request for help.
 	recruitAskRoute = "/api/v1/recruitments/request"
-	// recruitWaitSafetyNet bounds the wait for the request to be recorded. It equals the door's safety net.
-	recruitWaitSafetyNet = 15 * time.Minute
+	// recruitWaitSafetyNet bounds the call. The door's own wait for the record is 20 s, so it answers first, and
+	// both stay below the 30 s the gateway proxy gives a tool call.
+	recruitWaitSafetyNet = 25 * time.Second
 
 	kindSeat   = "seat"
 	kindCrew   = "subcrew"

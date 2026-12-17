@@ -73,6 +73,8 @@ type Handler struct {
 	peers *peerSupport
 	// recruitments are the requests for help the door lets a person decide; nil answers 503. See WithRecruitments.
 	recruitments RecruitmentStore
+	// recordWaitFor overrides the safety net of the wait for a request's record; a test sets it. Zero keeps it.
+	recordWaitFor time.Duration
 	// deprecatedRoute logs the first call of a deprecated route once.
 	deprecatedRoute sync.Once
 }
