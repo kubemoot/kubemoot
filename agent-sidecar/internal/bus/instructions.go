@@ -33,7 +33,9 @@ func LoadInstructions(prompts promptfiles.Dir, systemFile, skillsDir string) Ins
 }
 
 // For returns the instructions for a turn that selected the named skills. A skill name that is
-// malformed (a path separator) or whose file is missing is skipped; it never fails the turn.
+// malformed (a path separator) or whose file is missing is skipped. The headings that introduce the
+// skills come from context-blocks.md: when that file or a section is missing and a skill is
+// selected, the turn fails with the error, never with a default heading.
 func (i Instructions) For(skills []string) (string, error) {
 	body, err := i.skills(skills)
 	switch {

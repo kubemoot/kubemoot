@@ -4,6 +4,7 @@ import ai.kubemoot.agent.mcp.WorkspaceTools;
 import ai.kubemoot.agent.prompt.PromptFiles;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -112,17 +113,24 @@ public final class CallManifest {
 
     /** The bracketed line whose words are the section, with the count in place of {@code ${count}}. */
     private static Pattern countLinePattern(String section) {
-        String words = PromptFiles.section(FILE, section);
+        String words = PromptFiles.sectionHolding(FILE, section, COUNT);
         int at = words.indexOf(COUNT);
-        return Pattern.compile("\\n?\\[" + Pattern.quote(words.substring(0, Math.max(at, 0))) + "\\d++"
+        return compiled("\\n?\\[" + Pattern.quote(words.substring(0, at)) + "\\d++"
                 + Pattern.quote(words.substring(at + COUNT.length())) + "\\]");
+    }
+
+    /** Patterns built from the prompt files, compiled once per distinct text: the callers run on every call line. */
+    private static final Map<String, Pattern> COMPILED = new ConcurrentHashMap<>();
+
+    private static Pattern compiled(String regex) {
+        return COMPILED.computeIfAbsent(regex, Pattern::compile);
     }
 
     private static final String COUNT = "${count}";
 
     /** The closing line, up to its end. */
     public static Pattern footerLine() {
-        return Pattern.compile("\\n?" + Pattern.quote(footerPrefix()) + "[^\\n]*+");
+        return compiled("\\n?" + Pattern.quote(footerPrefix()) + "[^\\n]*+");
     }
 
     /** Opens the block that holds a call's whole result. */
@@ -174,7 +182,7 @@ public final class CallManifest {
 
     /** The block of an empty result, with its line break. */
     public static Pattern emptyResultBlock() {
-        return Pattern.compile(Pattern.quote(emptyResultText()) + "\\n?");
+        return compiled(Pattern.quote(emptyResultText()) + "\\n?");
     }
 
     /** Most characters of the descriptions an agent's contribution carries. */

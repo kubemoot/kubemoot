@@ -35,6 +35,7 @@ public final class PromptFiles {
     private static final Pattern SECTION = Pattern.compile("(?m)^<!-- section: ([A-Za-z0-9._-]+) -->[ \\t]*$");
 
     private static final Map<String, String> CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Map<String, String>> SECTIONS = new ConcurrentHashMap<>();
     private static volatile Path directory;
 
     private PromptFiles() {
@@ -44,6 +45,7 @@ public final class PromptFiles {
     public static void useDirectory(Path dir) {
         directory = dir;
         CACHE.clear();
+        SECTIONS.clear();
     }
 
     /** The text of a file, with blank lines at both ends removed. */
@@ -58,13 +60,33 @@ public final class PromptFiles {
 
     /** One section of a file, with blank lines at both ends removed. */
     public static String section(String file, String name) {
-        Map<String, String> sections = sections(text(file));
+        Map<String, String> sections = SECTIONS.computeIfAbsent(directory().resolve(file).toString(),
+                key -> sections(text(file)));
         String found = sections.get(name);
         if (found == null) {
             throw new PromptFileException("prompt file " + file + " has no section '" + name + "' (it has "
                     + sections.keySet() + "); the operator writes it from the PromptModule that gives " + file);
         }
         return found;
+    }
+
+    /**
+     * One section of a file that must hold {@code token} (a placeholder or a protocol marker the
+     * runtime relies on); a section without it is a {@link PromptFileException}, not a silent gap.
+     */
+    public static String sectionHolding(String file, String name, String token) {
+        String found = section(file, name);
+        if (!found.contains(token)) {
+            throw new PromptFileException("prompt file " + file + " section '" + name + "' lacks " + token
+                    + ", which the runtime fills or matches on; the operator writes it from the PromptModule that gives "
+                    + file);
+        }
+        return found;
+    }
+
+    /** One section that must hold {@code token}, rendered as {@link #render(String, Map)}. */
+    public static String renderHolding(String file, String name, String token, Map<String, String> values) {
+        return fill(sectionHolding(file, name, token), values);
     }
 
     /** The file with each {@code ${name}} the values hold replaced; a name the values lack stays as written. */

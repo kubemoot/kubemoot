@@ -391,6 +391,15 @@ func (a *App) observe(ctx context.Context, hc *http.Client) {
 	}
 }
 
+// promptsBeside is the prompt files that lie in the directory of the system prompt file; a policy
+// that names no such file leaves their directory unknown, which is an error, never the working directory.
+func promptsBeside(systemPromptFile string) (promptfiles.Dir, error) {
+	if systemPromptFile == "" {
+		return promptfiles.Dir{}, errors.New("the policy names no system prompt file, so the prompt directory is unknown")
+	}
+	return promptfiles.New(filepath.Dir(systemPromptFile)), nil
+}
+
 // runner builds the publisher and the bus runner.
 func (a *App) runner(conn *nats.Conn, harness *a2a.Client, tools *toolsdoor.Door) (*bus.Publisher, *bus.Runner, error) {
 	js, err := conn.JetStream()
@@ -409,7 +418,10 @@ func (a *App) runner(conn *nats.Conn, harness *a2a.Client, tools *toolsdoor.Door
 		turnAliases[name] = name
 	}
 	planner, _ := a.placer.(placement.Planner)
-	prompts := promptfiles.New(filepath.Dir(pol.SystemPromptFile))
+	prompts, err := promptsBeside(pol.SystemPromptFile)
+	if err != nil {
+		return nil, nil, err
+	}
 	run := &bus.Runner{ID: a.c.Identity, Bus: a.c.Bus, Turn: a.c.Turn, Conn: conn, JS: js, Harness: harness,
 		Registry: a.reg, Pub: pub, Planner: planner, Tools: tools, Metrics: a.met, Log: a.log, Aliases: a.aliases,
 		ModelAliases: turnAliases, Prompts: prompts,
