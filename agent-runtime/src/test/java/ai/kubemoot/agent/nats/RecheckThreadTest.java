@@ -192,6 +192,25 @@ class RecheckThreadTest extends CoordinatorThreadTestBase {
     }
 
     @Test
+    void aMissingFileWhenTheAnswerComesBackLeavesTheQuestionAsTheAskersConcern(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path empty) throws Exception {
+        toReview(WRONG);
+        ask(ANALYST, METRICS);
+        ai.kubemoot.agent.prompt.PromptFiles.useDirectory(empty);
+        try {
+            answer(METRICS, "agree", REVISED);
+        } finally {
+            ai.kubemoot.agent.prompt.PromptFiles.useDirectory(null);
+        }
+
+        assertTrue(publishedOfType("question_answered").isEmpty(), "the asker was not woken");
+        assertFalse(state().pendingEvaluations.containsKey(ANALYST));
+        assertTrue(state().concernSignals.get(ANALYST).contains("recheck-relay.md"), state().concernSignals.toString());
+        assertTrue(state().phaseRoster.get().signalled().contains(ANALYST), "the concern ends the asker's turn");
+        agreesNow(THREAD, "the log holds the failed answer");
+    }
+
+    @Test
     void aQuestionToAnAgentNotInTheCrewIsAConcern() throws Exception {
         toReview(WRONG);
 
