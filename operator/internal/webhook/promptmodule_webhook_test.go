@@ -15,7 +15,7 @@ import (
 const (
 	pmBaseNS    = "kubemoot"
 	pmRatifyMD  = "ratify.md"
-	pmBaseBody  = "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nbase"
+	pmBaseBody  = "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nbase [RATIFY] ${asker}"
 	pmSchemaFn  = "advisory.schema.json"
 	pmSchemaDoc = `{"required":["technologies","layers"]}`
 )
@@ -47,7 +47,7 @@ func TestPromptModuleWebhookAccepts(t *testing.T) {
 	for name, m := range map[string]*aiv1alpha1.PromptModule{
 		"a legacy module":                pm("crew", "old", "", "", "", "any content"),
 		"a new file":                     pm("crew", "n", "persona.md", "", "crew", "words"),
-		"a compatible override":          pm("crew", "o", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nmine [RATIFY]"),
+		"a compatible override":          pm("crew", "o", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nmine [RATIFY] ${asker}"),
 		"a schema with more fields":      pm("crew", "s", pmSchemaFn, "schema", "crew", `{"required":["layers","technologies","extra"]}`),
 		"a base module of the same file": pm(pmBaseNS, "b2", pmRatifyMD, "", "base", "---\nuse: turn\n---\nanything"),
 	} {
@@ -64,7 +64,8 @@ func TestPromptModuleWebhookRefuses(t *testing.T) {
 		want string
 	}{
 		"wrong placeholders": {pm("crew", "a", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [other]\nmarker: [\"[RATIFY]\"]\n---\nx"), "placeholders"},
-		"no markers":         {pm("crew", "b", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\n---\nx"), "markers"},
+		"no markers":         {pm("crew", "b", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\n---\n${asker}"), "markers"},
+		"undeclared use":     {pm("crew", "j", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\n[RATIFY] ${asker} ${more}"), "uses"},
 		"a path":             {pm("crew", "c", "../x.md", "", "crew", "x"), "plain file name"},
 		"bad frontmatter":    {pm("crew", "d", "x.md", "", "crew", "---\nname: [\n---\nx"), "frontmatter"},
 		"unclosed":           {pm("crew", "e", "x.md", "", "crew", "---\nname: x\n"), "never closes"},

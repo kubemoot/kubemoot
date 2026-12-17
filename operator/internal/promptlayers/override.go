@@ -19,6 +19,7 @@ package promptlayers
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -38,11 +39,33 @@ func CheckOverride(base, over File) error {
 		return fmt.Errorf("file %s must declare the markers of the base file: %v (it declares %v)",
 			base.Name, base.Meta.Marker, over.Meta.Marker)
 	}
+	if err := checkPlaceholdersUsed(over); err != nil {
+		return err
+	}
 	if err := checkMarkersPresent(over); err != nil {
 		return err
 	}
 	if base.Use == UseSchema {
 		return checkSchemaRequired(base, over)
+	}
+	return nil
+}
+
+var placeholderPattern = regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_.]*)\}`)
+
+// checkPlaceholdersUsed refuses a text file whose ${names} are not the ones it declares, both
+// ways: a name used and not declared would escape the comparison with the base, and a name
+// declared and not used is a placeholder the runtime fills for nothing.
+func checkPlaceholdersUsed(f File) error {
+	if f.Use == UseSchema {
+		return nil
+	}
+	var used []string
+	for _, m := range placeholderPattern.FindAllStringSubmatch(f.Body, -1) {
+		used = append(used, m[1])
+	}
+	if !sameSet(used, f.Meta.Placeholders) {
+		return fmt.Errorf("file %s declares the placeholders %v and its text uses %v", f.Name, f.Meta.Placeholders, used)
 	}
 	return nil
 }

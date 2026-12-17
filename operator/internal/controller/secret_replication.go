@@ -227,11 +227,12 @@ func secretSourceAllowed(namespace string) bool {
 	return false
 }
 
-// OperatorNamespace is the namespace the operator runs in.
-func OperatorNamespace() string { return operatorNamespace() }
+func operatorNamespace() string { return OperatorNamespace() }
 
-func operatorNamespace() string {
-	ns := os.Getenv("OPERATOR_NAMESPACE")
+// OperatorNamespace is the namespace the operator is installed in: OPERATOR_NAMESPACE, else "kubemoot".
+// It is the one place that answers, for the controllers and the webhooks; the base prompt layer lives there.
+func OperatorNamespace() string {
+	ns := os.Getenv(envOperatorNamespace)
 	if ns == "" {
 		ns = defaultOperatorNamespace
 	}

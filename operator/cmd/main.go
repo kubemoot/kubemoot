@@ -346,7 +346,7 @@ func mustSetupWebhooks(mgr ctrl.Manager) {
 		validatingWebhook("Agent", &aiv1alpha1.Agent{},
 			&kubemootwebhook.AgentValidator{Crews: mgr.GetAPIReader(), Authorizer: identity.Reviewer{Client: kube}}),
 		validatingWebhook("PromptModule", &aiv1alpha1.PromptModule{},
-			&kubemootwebhook.PromptModuleValidator{Base: mgr.GetAPIReader(), BaseNamespace: operatorNamespaceFromEnv()}),
+			&kubemootwebhook.PromptModuleValidator{Base: mgr.GetAPIReader(), BaseNamespace: controller.OperatorNamespace()}),
 		validatingWebhook("MCPServer", &aiv1alpha1.MCPServer{}, &kubemootwebhook.MCPServerValidator{}),
 		validatingWebhook("RAGSource", &aiv1alpha1.RAGSource{}, &kubemootwebhook.RAGSourceValidator{}),
 		validatingWebhook("Crew", &aiv1alpha1.Crew{}, &kubemootwebhook.CrewValidator{Agents: mgr.GetAPIReader()}),
@@ -849,13 +849,4 @@ func splitRoles(list string) []string {
 		}
 	}
 	return out
-}
-
-// operatorNamespaceFromEnv is the namespace the operator is installed in, where the base
-// prompt layer lives.
-func operatorNamespaceFromEnv() string {
-	if ns := os.Getenv("OPERATOR_NAMESPACE"); ns != "" {
-		return ns
-	}
-	return "kubemoot"
 }

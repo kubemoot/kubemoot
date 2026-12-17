@@ -73,12 +73,17 @@ type Source struct {
 	Use    Use    `json:"use"`
 }
 
-// FileName is the file a module provides.
+// LegacyPrefix starts the key of a module with no spec.file. A legacy module is a system file that
+// only joins system.txt; its key can never be the name of a base turn, tool or schema file, so a
+// module that happens to be named ratify cannot replace ratify.md.
+const LegacyPrefix = "legacy/"
+
+// FileName is the file a module provides: spec.file, else legacy/<module name>.md.
 func (m Module) FileName() string {
 	if m.File != "" {
 		return m.File
 	}
-	return m.Name + ".md"
+	return LegacyPrefix + m.Name + ".md"
 }
 
 // Resolve turns a module into the file it provides. A module with no spec.file is a legacy
@@ -118,15 +123,30 @@ func firstNonEmpty(a, b string) string {
 	return b
 }
 
-// Merge builds the files of the policy ConfigMap that prompts fill: system.txt (the system
-// files joined by layer, then order, then module name, a blank line between them), every turn,
-// tool and schema file under its own name, and layers.json. The same file name in a higher
-// layer replaces the lower one. Two modules of one layer that give the same file are an error,
-// unless one is a Default, which yields.
-func Merge(modules []Module) (map[string]string, error) {
-	chosen, err := choose(modules)
+// Rejection is a module the merge left out, and why. The other modules still merge, so one bad
+// module of a Moot cannot fail every agent of its namespace.
+type Rejection struct {
+	Module string
+	Reason string
+}
+
+// Result is the merge of the layers: the prompt keys of the policy ConfigMap and the modules left out.
+type Result struct {
+	Data     map[string]string
+	Rejected []Rejection
+}
+
+// Merge builds the files of the policy ConfigMap that prompts fill: system.txt (the system files
+// joined by layer, then order, then module name, a blank line between them), every turn, tool
+// and schema file under its own name, and layers.json. The same file name in a higher layer
+// replaces the lower one. A module whose file or frontmatter cannot be read, or that replaces a
+// base file and changes what the runtime depends on in it, is left out and listed in Rejected.
+// Two modules of one layer that give the same file are an error, unless one is a Default, which
+// yields; of two Defaults the lower module name stays.
+func Merge(modules []Module) (Result, error) {
+	chosen, rejected, err := choose(modules)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	out := map[string]string{SystemKey: joinSystem(chosen)}
 	sources := make(map[string]Source, len(chosen))
@@ -138,38 +158,95 @@ func Merge(modules []Module) (map[string]string, error) {
 	}
 	raw, err := json.Marshal(sources)
 	if err != nil {
-		return nil, fmt.Errorf("writing %s: %w", LayersKey, err)
+		return Result{}, fmt.Errorf("writing %s: %w", LayersKey, err)
 	}
 	out[LayersKey] = string(raw)
-	return out, nil
+	return Result{Data: out, Rejected: rejected}, nil
 }
 
-// choose picks, for each file name, the file of the highest layer.
-func choose(modules []Module) (map[string]File, error) {
+type candidate struct {
+	file Module
+	f    File
+}
+
+// choose picks, for each file name, the file of the highest layer among the modules that are fit.
+func choose(modules []Module) (map[string]File, []Rejection, error) {
+	fit, rejected := fitModules(modules)
 	chosen := map[string]File{}
 	defaults := map[string]bool{}
+	for _, c := range fit {
+		prev, seen := chosen[c.f.Name]
+		take := !seen
+		if seen {
+			var err error
+			if take, err = replaces(prev, defaults[c.f.Name], c.f, c.file.Default); err != nil {
+				return nil, nil, err
+			}
+		}
+		if take {
+			chosen[c.f.Name] = c.f
+			defaults[c.f.Name] = c.file.Default
+		}
+	}
+	return chosen, rejected, nil
+}
+
+// replaces says whether f takes the place of prev, which was chosen first for the same file name.
+// A higher layer wins. In one layer a Default yields to a module that is not one, of two Defaults
+// the lower module name stays, and two modules that are not Defaults are an error.
+func replaces(prev File, prevDefault bool, f File, isDefault bool) (bool, error) {
+	if layerRank[f.Layer] != layerRank[prev.Layer] {
+		return layerRank[f.Layer] > layerRank[prev.Layer], nil
+	}
+	switch {
+	case prevDefault && isDefault:
+		return f.Module < prev.Module, nil
+	case prevDefault:
+		return true, nil
+	case isDefault:
+		return false, nil
+	}
+	return false, fmt.Errorf("modules %s and %s both give file %s in the %s layer", prev.Module, f.Module, f.Name, f.Layer)
+}
+
+// fitModules resolves each module and leaves out the ones that cannot be read or that replace a
+// base file unfit.
+func fitModules(modules []Module) ([]candidate, []Rejection) {
+	var resolved []candidate
+	var rejected []Rejection
+	base := map[string]File{}
 	for _, m := range modules {
 		f, err := m.Resolve()
 		if err != nil {
-			return nil, err
-		}
-		prev, seen := chosen[f.Name]
-		if !seen || layerRank[f.Layer] > layerRank[prev.Layer] {
-			chosen[f.Name], defaults[f.Name] = f, m.Default
+			rejected = append(rejected, Rejection{Module: m.Name, Reason: err.Error()})
 			continue
 		}
-		if f.Layer != prev.Layer {
-			continue
-		}
-		switch {
-		case defaults[f.Name] && !m.Default:
-			chosen[f.Name], defaults[f.Name] = f, false
-		case m.Default:
-		default:
-			return nil, fmt.Errorf("modules %s and %s both give file %s in the %s layer", prev.Module, f.Module, f.Name, f.Layer)
+		resolved = append(resolved, candidate{m, f})
+		if f.Layer == LayerBase {
+			base[f.Name] = f
 		}
 	}
-	return chosen, nil
+	fit := resolved[:0:0]
+	for _, c := range resolved {
+		if err := checkAgainstBase(c.f, base); err != nil {
+			rejected = append(rejected, Rejection{Module: c.f.Module, Reason: err.Error()})
+			continue
+		}
+		fit = append(fit, c)
+	}
+	return fit, rejected
+}
+
+// checkAgainstBase is the override check for a module above the base layer that replaces a base file.
+func checkAgainstBase(f File, base map[string]File) error {
+	if f.Layer == LayerBase || strings.HasPrefix(f.Name, LegacyPrefix) {
+		return nil
+	}
+	b, ok := base[f.Name]
+	if !ok {
+		return nil
+	}
+	return CheckOverride(b, f)
 }
 
 func joinSystem(chosen map[string]File) string {
