@@ -138,6 +138,20 @@ func mustAddBrokerCertificate(mgr ctrl.Manager, installCA *controller.InstallCA)
 
 // mustAddRunnables registers the operator's non-controller runnables, logging
 // and exiting on any failure.
+// mustAddRecruitIntake adds the recruit intake as a runnable, so its deliveries run in the manager's context,
+// and exits on failure.
+func mustAddRecruitIntake(mgr ctrl.Manager, pool *kubemootnats.Pool) *recruitintake.Intake {
+	intake := &recruitintake.Intake{
+		Client:      mgr.GetClient(),
+		Subscribers: func(ns string) recruitintake.Subscriber { return pool.In(ns) },
+	}
+	if err := mgr.Add(intake); err != nil {
+		setupLog.Error(err, "unable to add the recruit intake")
+		os.Exit(1)
+	}
+	return intake
+}
+
 func mustAddRunnables(
 	mgr ctrl.Manager, pool *kubemootnats.Pool, bm *busacct.Manager, reports reportsAPIFlags,
 	installCA *controller.InstallCA, crewCaughtUp *crewactivity.CaughtUp,
@@ -596,14 +610,7 @@ func runOperator() {
 		CalibrationMemory: natsPublisher.CalibrationStore(),
 		Drift:             driftWatch(mgr.GetClient(), natsPublisher),
 	}
-	recruitIntake := &recruitintake.Intake{
-		Client:      mgr.GetClient(),
-		Subscribers: func(ns string) recruitintake.Subscriber { return natsPool.In(ns) },
-	}
-	if err := mgr.Add(recruitIntake); err != nil {
-		setupLog.Error(err, "unable to add the recruit intake")
-		os.Exit(1)
-	}
+	recruitIntake := mustAddRecruitIntake(mgr, natsPool)
 	mustSetupControllers(mgr, []controllerSetup{
 		{"KubemootConfig", (&controller.KubemootConfigReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
