@@ -2500,7 +2500,9 @@ crd-field	PromptModule.kind
 crd-field	PromptModule.metadata
 crd-field	PromptModule.spec
 crd-field	PromptModule.spec.content
+crd-field	PromptModule.spec.file
 crd-field	PromptModule.spec.order
+crd-field	PromptModule.spec.use
 crd-field	PromptModule.status
 crd-field	PromptModule.status.conditions
 crd-field	PromptModule.status.conditions.lastTransitionTime
