@@ -325,7 +325,7 @@ func TestPolicyReconcileRecordsCatalogModeAndLegacyLatencyClass(t *testing.T) {
 	scheme := gatewayScheme(t)
 	policy := pilotPolicy()
 	policy.Spec.Rules[1].Prefer[0].Selector = &metav1.LabelSelector{MatchLabels: map[string]string{latencyClassLabel: candLow}}
-	archetype := &aiv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: defaultArchetypeName}, Spec: aiv1alpha1.MootArchetypeSpec{
+	archetype := &aiv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackCrewArchetype}, Spec: aiv1alpha1.CrewArchetypeSpec{
 		Phases: []aiv1alpha1.ArchetypePhase{{Name: phaseMulling}, {Name: phaseTriage}},
 	}}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(policy, archetype).WithStatusSubresource(policy).Build()

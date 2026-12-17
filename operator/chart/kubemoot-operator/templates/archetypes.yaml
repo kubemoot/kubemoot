@@ -1,0 +1,97 @@
+{{- /*
+The archetypes the operator ships. An archetype is a directory of this chart, authored in markdown like a
+skill:
+
+  archetypes/moot/<name>/ARCHETYPE.md        a MootArchetype: how a Moot's crews work together
+  archetypes/crew/<name>/ARCHETYPE.md        a CrewArchetype: how a crew's agents work together
+  archetypes/<kind>/<name>/<file>.md         a behavior file of the archetype
+  archetypes/crew/<name>/roles/<role>/*.md   a behavior file for the agents of one discussRole
+
+The frontmatter of ARCHETYPE.md holds only the meta the operator reads and enforces; it becomes the spec
+of the cluster-scoped resource. The body of ARCHETYPE.md and every other .md become a PromptModule in
+this namespace, labelled with the archetype's layer (moot-archetype or crew-archetype), its name and, for
+a role file, the role. The operator merges them into the prompt of each agent (docs/concepts/archetypes.md).
+Markdown is rendered as it is: no template function runs on it. An extra archetype is its own chart with
+this same layout and this same template.
+
+A CrewArchetype reads one install value, archetypes.<name>.review.when, which sets spec.review.when.
+*/ -}}
+{{- range $kind := list "moot" "crew" }}
+{{- $resource := ternary "MootArchetype" "CrewArchetype" (eq $kind "moot") }}
+{{- range $path, $_ := $.Files.Glob (printf "archetypes/%s/*/ARCHETYPE.md" $kind) }}
+{{- $dir := dir $path }}
+{{- $name := base $dir }}
+{{- $parts := regexSplit "\n---\n" (trimPrefix "---\n" ($.Files.Get $path)) 2 }}
+{{- $meta := index $parts 0 | fromYaml }}
+{{- $overview := index $parts 1 }}
+{{- if eq $kind "crew" }}
+{{- $installed := index ($.Values.archetypes | default dict) $name | default dict }}
+{{- with (($installed.review | default dict).when) }}
+{{- $review := $meta.review | default dict }}
+{{- $_ := set $review "when" . }}
+{{- $_ := set $meta "review" $review }}
+{{- end }}
+{{- end }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: {{ $resource }}
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    kubemoot.ai/builtin: "true"
+    kubemoot.ai/internal: "true"
+spec:
+  {{- $meta | toYaml | nindent 2 }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: {{ printf "kubemoot-archetype-%s-%s-overview" $kind $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    kubemoot.ai/internal: "true"
+    kubemoot.ai/layer: {{ printf "%s-archetype" $kind }}
+    kubemoot.ai/archetype: {{ $name }}
+spec:
+  file: {{ printf "%s-archetype-%s.md" $kind $name | quote }}
+  content: {{ $overview | toJson }}
+{{- range $file, $_ := $.Files.Glob (printf "%s/*.md" $dir) }}
+{{- if ne (base $file) "ARCHETYPE.md" }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: {{ printf "kubemoot-archetype-%s-%s-%s" $kind $name (regexReplaceAll "[^a-z0-9]+" (lower (trimSuffix ".md" (base $file))) "-") | trimSuffix "-" }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    kubemoot.ai/internal: "true"
+    kubemoot.ai/layer: {{ printf "%s-archetype" $kind }}
+    kubemoot.ai/archetype: {{ $name }}
+spec:
+  file: {{ base $file | quote }}
+  content: {{ $.Files.Get $file | toJson }}
+{{- end }}
+{{- end }}
+{{- range $file, $_ := $.Files.Glob (printf "%s/roles/*/*.md" $dir) }}
+{{- $role := base (dir $file) }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: {{ printf "kubemoot-archetype-%s-%s-%s-%s" $kind $name $role (regexReplaceAll "[^a-z0-9]+" (lower (trimSuffix ".md" (base $file))) "-") | trimSuffix "-" }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    kubemoot.ai/internal: "true"
+    kubemoot.ai/layer: {{ printf "%s-archetype" $kind }}
+    kubemoot.ai/archetype: {{ $name }}
+    kubemoot.ai/role: {{ $role }}
+spec:
+  file: {{ base $file | quote }}
+  content: {{ $.Files.Get $file | toJson }}
+{{- end }}
+{{- end }}
+{{- end }}

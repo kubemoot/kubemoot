@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-# Render test for the MootArchetypes the operator chart ships: consent-3 turns ratification
-# off (it is opt-in), declares the signal kinds the runtime understands, each with a meaning,
-# one clarifying-question round (started by a question or a concern that names the agent it doubts) and the generalists-first review order; the deprecated consent-3-unratified stays one release
-# and is identical.
+# Render test for the archetypes the operator chart ships. Each is a directory of archetypes/ in markdown:
+# the frontmatter of its ARCHETYPE.md becomes the spec of the cluster-scoped resource, and every markdown
+# file becomes a PromptModule labelled with its layer, its archetype and, for a role file, its role.
+#
+# MootArchetype commons coordinates a Moot's crews: a recruit block, and the files asking-a-crew.md and
+# asking-for-help.md. CrewArchetype panel coordinates a crew's agents: ratification off (it is opt-in), the
+# signal kinds the runtime understands each with a meaning, one clarifying-question round (started by a
+# question or a concern that names the agent it doubts), the generalists-first review order, the roles
+# coordinator, tooler, analyst and researcher, participation.md, and the coordinator's opening.md,
+# decision.md and synthesis.md. consent-3 and consent-3-unratified are gone. The CRDs are in crds/, which a
+# Flux upgrade (crds: CreateReplace) applies; Helm alone never upgrades crds/, so the CRD must be there to
+# be applied. No webhook that sees chart-created objects reaches them: the PromptModule webhook skips
+# kubemoot.ai/internal=true with a matchConditions expression, never an objectSelector.
 # Needs helm and yq. Run from anywhere: operator/chart/test-moot-archetypes.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -11,34 +20,76 @@ helm dependency build "$chart" >/dev/null
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 out="$(helm template kubemoot-operator "$chart" --namespace kubemoot)"
-spec() { yq -N -o=json -I=0 "select(.kind == \"MootArchetype\" and .metadata.name == \"$1\") | .spec | $2" <<<"$out"; }
+# yq prints an empty array for each document an array expression skips: keep the last real line.
+spec() { yq -N -o=json -I=0 "select(.kind == \"$1\" and .metadata.name == \"$2\") | .spec | $3" <<<"$out" | sed '/^\[\]$/d;/^$/d' | tail -n1; }
+modules() { yq -N -o=json -I=0 "select(.kind == \"PromptModule\" and .metadata.labels[\"kubemoot.ai/layer\"] == \"$1\") | [.spec.file, (.metadata.labels[\"kubemoot.ai/role\"] // \"\")] | join(\":\")" <<<"$out" | tr -d '"' | grep -v '^$' | sort | paste -sd, -; }
 
-[ -n "$(spec consent-3 '.phases')" ] || fail "consent-3 did not render"
-[ "$(spec consent-3 '.ratify')" = '{"enabled":false}' ] || fail "consent-3 must set ratify.enabled false"
-[ "$(spec consent-3-unratified '.ratify')" = '{"enabled":false}' ] || fail "consent-3-unratified must set ratify.enabled false"
-case "$(spec consent-3-unratified '.description')" in *DEPRECATED*) ;; *) fail "consent-3-unratified must be marked DEPRECATED";; esac
-signals="$(spec consent-3 '.signals')"
+# the retired names
+[ -z "$(yq -N 'select(.kind == "MootArchetype" and (.metadata.name == "consent-3" or .metadata.name == "consent-3-unratified")) | .metadata.name' <<<"$out")" ] \
+  || fail "consent-3 and consent-3-unratified are gone: panel and commons replace them"
+
+# MootArchetype commons
+[ -n "$(spec MootArchetype commons '.recruit')" ] || fail "MootArchetype commons did not render"
+[ "$(spec MootArchetype commons '.recruit')" = '{"maxPerDiscussion":1,"scope":"agent"}' ] || fail "commons must allow a seat and one request"
+[ "$(spec MootArchetype commons '.phases // "none"')" = '"none"' ] || fail "a MootArchetype holds no discussion mechanics"
+[ "$(modules moot-archetype)" = "asking-a-crew.md:,asking-for-help.md:,moot-archetype-commons.md:" ] \
+  || fail "commons files wrong: $(modules moot-archetype)"
+
+# CrewArchetype panel
+[ -n "$(spec CrewArchetype panel '.phases')" ] || fail "CrewArchetype panel did not render"
+[ "$(spec CrewArchetype panel '.ratify')" = '{"enabled":false}' ] || fail "panel must set ratify.enabled false"
+[ "$(spec CrewArchetype panel '[.roles[].name]')" = '["coordinator","tooler","analyst","researcher"]' ] || fail "panel must declare its four roles"
+[ "$(modules crew-archetype)" = "crew-archetype-panel.md:,decision.md:coordinator,opening.md:coordinator,participation.md:,synthesis.md:coordinator" ] \
+  || fail "panel files wrong: $(modules crew-archetype)"
+signals="$(spec CrewArchetype panel '.signals')"
 of_signals() { yq -p=json -o=json -I=0 "$1" <<<"$signals"; }
 want_kinds='["agree","concern","question","stand_aside","tool_gap","no_data","block"]'
-[ "$(of_signals '[.[].name]')" = "$want_kinds" ] || fail "consent-3 must declare the kinds $want_kinds"
-[ "$(of_signals '[.[] | select((.meaning // "") == "")] | length')" = "0" ] || fail "every consent-3 signal needs a meaning"
+[ "$(of_signals '[.[].name]')" = "$want_kinds" ] || fail "panel must declare the kinds $want_kinds"
+[ "$(of_signals '[.[] | select((.meaning // "") == "")] | length')" = "0" ] || fail "every panel signal needs a meaning"
 [ "$(of_signals '.[] | select(.name == "question") | [.terminal, .addressed]')" = '[false,true]' ] \
   || fail "question must be addressed and not terminal"
 [ "$(of_signals '.[] | select(.name == "concern") | [(.terminal // true), .addressed, .startsRecheck]')" = '[true,true,true]' ] \
   || fail "concern must be addressed and start the named agent's recheck"
 [ "$(of_signals '[.[] | select(.startsRecheck == true) | .name]')" = '["concern"]' ] \
   || fail "only concern starts a recheck besides the question round itself"
-[ "$(spec consent-3 '.recheck.maxRounds')" = "1" ] || fail "consent-3 must allow one recheck round"
-[ "$(spec consent-3 '.review.order')" = '"generalistsFirst"' ] || fail "consent-3 must review generalistsFirst"
-[ "$(spec consent-3-unratified '.review.order')" = '"generalistsFirst"' ] || fail "consent-3-unratified must review generalistsFirst"
-[ "$(spec consent-3 '.review.when')" = '"never"' ] || fail "consent-3 must ship with review.when never"
-out_unset="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.consent3.review.when=)"
-[ "$(yq -N -o=json -I=0 'select(.kind == "MootArchetype" and .metadata.name == "consent-3") | .spec.review.when // "absent"' <<<"$out_unset")" = '"absent"' ] \
-  || fail "an empty archetypes.consent3.review.when must leave review.when unset (the CRD's absent means always)"
-out_when="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.consent3.review.when=disagreement)"
-[ "$(yq -N -o=json -I=0 'select(.kind == "MootArchetype" and .metadata.name == "consent-3") | .spec.review.when' <<<"$out_when")" = '"disagreement"' ] \
-  || fail "archetypes.consent3.review.when must set consent-3 review.when"
-a="$(spec consent-3 'del(.description)')"
-b="$(spec consent-3-unratified 'del(.description)')"
-[ "$a" = "$b" ] || fail "the deprecated archetype must stay identical to consent-3"
-echo "PASS: consent-3 ships with ratification off, its signals and one recheck round; consent-3-unratified is deprecated and identical"
+[ "$(spec CrewArchetype panel '.recheck.maxRounds')" = "1" ] || fail "panel must allow one recheck round"
+[ "$(spec CrewArchetype panel '.review.order')" = '"generalistsFirst"' ] || fail "panel must review generalistsFirst"
+[ "$(spec CrewArchetype panel '.stateMachine.transitions[0].on')" = '"all-triaged"' ] || fail "the state machine's \"on\" key must stay a string key"
+[ "$(spec CrewArchetype panel '.review.when')" = '"never"' ] || fail "panel must ship with review.when never"
+out_unset="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.panel.review.when=)"
+[ "$(yq -N -o=json -I=0 'select(.kind == "CrewArchetype" and .metadata.name == "panel") | .spec.review.when // "absent"' <<<"$out_unset")" = '"absent"' ] \
+  || fail "an empty archetypes.panel.review.when must leave review.when unset (the CRD's absent means always)"
+out_when="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.panel.review.when=disagreement)"
+[ "$(yq -N -o=json -I=0 'select(.kind == "CrewArchetype" and .metadata.name == "panel") | .spec.review.when' <<<"$out_when")" = '"disagreement"' ] \
+  || fail "archetypes.panel.review.when must set panel review.when"
+
+# every chart-made archetype object is internal, and every file lives in the release namespace
+[ -z "$(yq -N 'select((.kind == "MootArchetype" or .kind == "CrewArchetype") and .metadata.labels["kubemoot.ai/internal"] != "true") | .metadata.name' <<<"$out")" ] \
+  || fail "the chart's archetypes must carry kubemoot.ai/internal=true"
+[ -z "$(yq -N 'select(.kind == "PromptModule" and .metadata.labels["kubemoot.ai/archetype"] != null and (.metadata.namespace != "kubemoot" or .metadata.labels["kubemoot.ai/internal"] != "true")) | .metadata.name' <<<"$out")" ] \
+  || fail "archetype PromptModules must be internal and in the release namespace"
+
+# the file the agent runtime reads by name stays a base file
+[ -n "$(yq -N 'select(.kind == "PromptModule" and .spec.file == "careful-worker.md" and .metadata.labels["kubemoot.ai/layer"] == "base") | .metadata.name' <<<"$out")" ] \
+  || fail "careful-worker.md must join the base layer"
+
+# the defaults reach the operator
+env_of() { yq -N "select(.kind == \"Deployment\" and .metadata.name == \"kubemoot-operator\") | .spec.template.spec.containers[0].env[] | select(.name == \"$1\") | .value" <<<"$2"; }
+[ "$(env_of KUBEMOOT_DEFAULT_MOOT_ARCHETYPE "$out")" = "commons" ] || fail "the operator must get the default MootArchetype commons"
+[ "$(env_of KUBEMOOT_DEFAULT_CREW_ARCHETYPE "$out")" = "panel" ] || fail "the operator must get the default CrewArchetype panel"
+out_default="$(helm template kubemoot-operator "$chart" --namespace kubemoot --set archetypes.defaultCrew=ballot --set archetypes.defaultMoot=town)"
+[ "$(env_of KUBEMOOT_DEFAULT_CREW_ARCHETYPE "$out_default")" = "ballot" ] || fail "archetypes.defaultCrew must reach the operator"
+[ "$(env_of KUBEMOOT_DEFAULT_MOOT_ARCHETYPE "$out_default")" = "town" ] || fail "archetypes.defaultMoot must reach the operator"
+
+# a Helm upgrade from a release without these kinds needs their CRDs, which only crds/ carries
+for crd in crewarchetypes mootarchetypes; do
+  [ -s "$chart/crds/kubemoot.ai_$crd.yaml" ] || fail "crds/ lacks the $crd CRD, which an upgrade must apply"
+done
+grep -q '^  scope: Cluster' "$chart/crds/kubemoot.ai_crewarchetypes.yaml" || fail "CrewArchetype is cluster scoped"
+
+# the webhooks that see chart-created objects skip the internal label on the new object
+hook="$(yq -N 'select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] | select(.name == "vpromptmodule.kubemoot.ai")' <<<"$(helm template kubemoot-operator "$chart" --namespace kubemoot --set webhook.enabled=true)")"
+[ -n "$hook" ] || fail "the PromptModule webhook did not render"
+case "$(yq '.matchConditions[0].expression' <<<"$hook")" in *"'kubemoot.ai/internal'"*"object.metadata.labels"*) ;; *) fail "the PromptModule webhook must skip kubemoot.ai/internal=true with a matchConditions expression";; esac
+[ "$(yq '.objectSelector // "none"' <<<"$hook")" = "none" ] || fail "no webhook that sees chart-created objects may use an objectSelector: it also matches the old object on UPDATE"
+echo "PASS: commons and panel render from their markdown directories; panel ships ratification off, its signals, roles, one recheck round and the generalists-first review; the defaults reach the operator; the CRDs are in crds/; the webhook skips internal objects by matchConditions"

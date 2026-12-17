@@ -302,7 +302,7 @@ var _ = Describe("Agent controller and a missing RuntimeClass", func() {
 			Scheme:                 scheme.Scheme,
 			Metrics:                metricsserver.Options{BindAddress: "0"},
 			HealthProbeBindAddress: "0",
-			Cache:                  cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}}},
+			Cache:                  cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}, operatorNamespace(): {}}},
 			Controller:             config.Controller{SkipNameValidation: ptr.To(true)},
 		})
 		Expect(err).NotTo(HaveOccurred())

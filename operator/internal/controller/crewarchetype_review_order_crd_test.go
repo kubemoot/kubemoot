@@ -24,8 +24,8 @@ import (
 
 // These specs run against the real CRD in envtest: the schema is where an unknown
 // review order is refused, and where an absent one is defaulted to together.
-var _ = Describe("MootArchetype spec.review.order", func() {
-	gvk := schema.GroupVersionKind{Group: tierCRDGroup, Version: "v1alpha1", Kind: "MootArchetype"}
+var _ = Describe("CrewArchetype spec.review.order", func() {
+	gvk := schema.GroupVersionKind{Group: tierCRDGroup, Version: "v1alpha1", Kind: "CrewArchetype"}
 	ctx := context.Background()
 
 	archetype := func(name string, review map[string]any) *unstructured.Unstructured {

@@ -17,11 +17,13 @@ import (
 	"github.com/kubemoot/kubemoot/operator/internal/promptlayers"
 )
 
-// An agent's prompt is built from PromptModules in four layers, lowest first: base (modules
-// labelled base in the operator's namespace), moot (labelled moot in the agent's namespace),
-// crew (the agent's promptRefs, and the internal default modules) and agent (labelled agent,
-// with kubemoot.ai/agent naming this agent). The same file name in a higher layer replaces the
-// lower one. promptlayers.Merge does that; this file gathers the modules.
+// An agent's prompt is built from PromptModules in six layers, lowest first: base (modules
+// labelled base in the operator's namespace), moot-archetype (the files of the MootArchetype of the
+// agent's Moot, in the operator's namespace), moot (labelled moot in the agent's namespace),
+// crew-archetype (the files of the CrewArchetype of the agent's Crew that name no role, then the
+// files of the role the agent's discussRole names), crew (the agent's promptRefs, and the internal
+// default modules) and agent (labelled agent, with kubemoot.ai/agent naming this agent). The same
+// file name in a higher layer replaces the lower one. promptlayers.Merge does that; this file gathers the modules.
 const (
 	// labelLayer names the layer of a PromptModule: base, moot, crew or agent. Unset means crew.
 	labelLayer = "kubemoot.ai/layer"
@@ -52,6 +54,11 @@ var requiredBaseFiles = []string{
 	"advisory.schema.json", "claims.schema.json", "subcommittee-selection.schema.json", "triage.schema.json",
 }
 
+// systemBaseFiles are the base files the runtime does not read by name: system files that join every
+// agent's system prompt, shipped in the same directory as the required ones. A missing one is no
+// condition, since the runtime does not depend on it.
+var systemBaseFiles = []string{"careful-worker.md"}
+
 // assemblePolicyPrompts is every prompt key of the agent's policy ConfigMap: system.txt, each
 // turn, tool and schema file, and layers.json. The ConfigMap and the pod hash both come from it.
 func (r *AgentReconciler) assemblePolicyPrompts(ctx context.Context, agent *kubemootv1alpha1.Agent) (map[string]string, error) {
@@ -68,7 +75,7 @@ func (r *AgentReconciler) mergePrompts(ctx context.Context, agent *kubemootv1alp
 	return promptlayers.Merge(modules)
 }
 
-// gatherLayerModules reads the modules of all four layers for an agent.
+// gatherLayerModules reads the modules of all six layers for an agent.
 func (r *AgentReconciler) gatherLayerModules(ctx context.Context, agent *kubemootv1alpha1.Agent) ([]promptlayers.Module, error) {
 	own, err := loadPromptModules(ctx, r.Client, agent.Namespace, agent.Spec.PromptRefs)
 	if err != nil {
@@ -91,6 +98,11 @@ func (r *AgentReconciler) gatherLayerModules(ctx context.Context, agent *kubemoo
 	}
 	add(own, false)
 	add(internal.defaults, true)
+	archetypes, err := r.archetypeLayerModules(ctx, agent)
+	if err != nil {
+		return nil, err
+	}
+	add(archetypes, false)
 	for _, q := range []struct {
 		ns     string
 		labels client.MatchingLabels
@@ -112,6 +124,11 @@ func (r *AgentReconciler) gatherLayerModules(ctx context.Context, agent *kubemoo
 // kind provides that kind's file, so it replaces the default of the same file.
 func layerModule(pm *kubemootv1alpha1.PromptModule, isDefault bool) promptlayers.Module {
 	file := pm.Spec.File
+	layer := promptlayers.ParseLayer(pm.Labels[labelLayer])
+	role := ""
+	if layer == promptlayers.LayerCrewArchetype {
+		role = pm.Labels[annoRole]
+	}
 	if kind := pm.Labels[labelAnswers]; file == "" && kind != "" {
 		file = "answers-" + kind + ".md"
 	}
@@ -120,8 +137,29 @@ func layerModule(pm *kubemootv1alpha1.PromptModule, isDefault bool) promptlayers
 	}
 	return promptlayers.Module{
 		Name: pm.Name, File: file, Use: pm.Spec.Use, Order: pm.Spec.Order, Default: isDefault,
-		Layer: promptlayers.ParseLayer(pm.Labels[labelLayer]), Content: pm.Spec.Content,
+		Layer: layer, Role: role, Content: pm.Spec.Content,
 	}
+}
+
+// archetypeLayerModules reads the two archetype layers for an agent: the files of the MootArchetype of
+// its Moot, and the files of the CrewArchetype of its Crew that name no role or the agent's own role.
+func (r *AgentReconciler) archetypeLayerModules(ctx context.Context, agent *kubemootv1alpha1.Agent) ([]kubemootv1alpha1.PromptModule, error) {
+	moot := r.mootOfNamespace(ctx, agent.Namespace)
+	out, err := archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, chooseMootArchetype(moot).Name)
+	if err != nil {
+		return nil, err
+	}
+	choice := chooseCrewArchetype(crewOfAgent(ctx, r.Client, agent), moot)
+	crewFiles, err := archetypeModules(ctx, r.Client, promptlayers.LayerCrewArchetype, choice.Name)
+	if err != nil {
+		return nil, err
+	}
+	for i := range crewFiles {
+		if role := crewFiles[i].Labels[annoRole]; role == "" || role == agent.Spec.DiscussRole {
+			out = append(out, crewFiles[i])
+		}
+	}
+	return out, nil
 }
 
 // promptHashOf is the hash of every prompt key, so a change to any file rolls the pod.
@@ -165,10 +203,40 @@ func (r *AgentReconciler) syncBasePromptCondition(ctx context.Context, agent *ku
 	if setRejectedCondition(agent, res.Rejected) {
 		changed = true
 	}
+	if r.setArchetypeRoleCondition(ctx, agent) {
+		changed = true
+	}
 	if len(res.Rejected) > 0 {
 		logf.FromContext(ctx).Info("Prompt modules rejected", "agent", agent.Name, "modules", len(res.Rejected))
 	}
 	return r.writeConditionChange(ctx, agent, changed)
+}
+
+// setArchetypeRoleCondition records ArchetypeRole False, with reason ArchetypeRoleUnknown, while the
+// agent's CrewArchetype does not declare its discussRole, and clears it when the role is declared, the
+// agent has none or the archetype is not installed. It reports whether the condition changed.
+func (r *AgentReconciler) setArchetypeRoleCondition(ctx context.Context, agent *kubemootv1alpha1.Agent) bool {
+	archetype := r.crewArchetype(ctx, agent)
+	role := agent.Spec.DiscussRole
+	if archetype == nil || role == "" || archetypeDeclaresRole(archetype, role) {
+		return meta.RemoveStatusCondition(&agent.Status.Conditions, ConditionArchetypeRole)
+	}
+	return meta.SetStatusCondition(&agent.Status.Conditions, metav1.Condition{
+		Type: ConditionArchetypeRole, Status: metav1.ConditionFalse, Reason: reasonArchetypeRoleUnknown,
+		ObservedGeneration: agent.Generation,
+		Message: fmt.Sprintf("CrewArchetype %q declares no role %q, so the agent takes only the archetype's files that name no role",
+			archetype.Name, role),
+	})
+}
+
+// archetypeDeclaresRole reports whether the CrewArchetype lists the role.
+func archetypeDeclaresRole(archetype *kubemootv1alpha1.CrewArchetype, role string) bool {
+	for _, r := range archetype.Spec.Roles {
+		if r.Name == role {
+			return true
+		}
+	}
+	return false
 }
 
 func setBaseFilesCondition(agent *kubemootv1alpha1.Agent, missing []string) bool {

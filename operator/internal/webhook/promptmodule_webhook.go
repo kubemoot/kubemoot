@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -30,7 +31,11 @@ import (
 
 // +kubebuilder:webhook:path=/validate-kubemoot-ai-v1alpha1-promptmodule,mutating=false,failurePolicy=fail,sideEffects=None,groups=kubemoot.ai,resources=promptmodules,verbs=create;update,versions=v1alpha1,name=vpromptmodule.kubemoot.ai,admissionReviewVersions=v1
 
-const labelLayer = "kubemoot.ai/layer"
+const (
+	labelLayer = "kubemoot.ai/layer"
+	// labelArchetype names the archetype a PromptModule of an archetype layer belongs to.
+	labelArchetype = "kubemoot.ai/archetype"
+)
 
 // PromptModuleValidator refuses a PromptModule whose file cannot be read, and one that replaces
 // a base-layer file while changing what the runtime depends on in it (its placeholders, its
@@ -76,9 +81,17 @@ func (v *PromptModuleValidator) validate(ctx context.Context, pm *aiv1alpha1.Pro
 			return fmt.Errorf("file %s: %w", file.Name, err)
 		}
 	}
+	if err := v.checkSignals(ctx, pm, file); err != nil {
+		return err
+	}
 	if pm.Labels[labelLayer] == string(promptlayers.LayerBase) {
 		return nil
 	}
+	return v.checkAgainstBase(ctx, pm, file)
+}
+
+// checkAgainstBase refuses a module that replaces a base file and changes what the runtime depends on in it.
+func (v *PromptModuleValidator) checkAgainstBase(ctx context.Context, pm *aiv1alpha1.PromptModule, file promptlayers.File) error {
 	if v.Base == nil {
 		return errors.New("the PromptModule webhook has no reader for the base layer")
 	}
@@ -116,4 +129,52 @@ func (v *PromptModuleValidator) baseFile(ctx context.Context, name string) (prom
 		return f, true, nil
 	}
 	return promptlayers.File{}, false, nil
+}
+
+// checkSignals refuses a behavior file of an archetype whose frontmatter names a signal its archetype
+// does not declare. A MootArchetype declares none, so a file of one that names a signal is refused. A
+// CrewArchetype that is not installed yet declares nothing to compare with, so its files are admitted:
+// a chart may apply them before the archetype.
+func (v *PromptModuleValidator) checkSignals(ctx context.Context, pm *aiv1alpha1.PromptModule, file promptlayers.File) error {
+	if len(file.Meta.Signals) == 0 {
+		return nil
+	}
+	var declared map[string]bool
+	switch file.Layer {
+	case promptlayers.LayerMootArchetype:
+		declared = map[string]bool{}
+	case promptlayers.LayerCrewArchetype:
+		found, names, err := v.crewArchetypeSignals(ctx, pm.Labels[labelArchetype])
+		if err != nil || !found {
+			return err
+		}
+		declared = names
+	default:
+		return nil
+	}
+	for _, name := range file.Meta.Signals {
+		if !declared[name] {
+			return fmt.Errorf("file %s names the signal %q, which archetype %q does not declare", file.Name, name, pm.Labels[labelArchetype])
+		}
+	}
+	return nil
+}
+
+// crewArchetypeSignals is the signal names a CrewArchetype declares; found is false when it is not installed.
+func (v *PromptModuleValidator) crewArchetypeSignals(ctx context.Context, name string) (bool, map[string]bool, error) {
+	if v.Base == nil {
+		return false, nil, errors.New("the PromptModule webhook has no reader for the archetypes")
+	}
+	arch := &aiv1alpha1.CrewArchetype{}
+	if err := v.Base.Get(ctx, client.ObjectKey{Name: name}, arch); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil, nil
+		}
+		return false, nil, fmt.Errorf("reading CrewArchetype %s: %w", name, err)
+	}
+	names := map[string]bool{}
+	for _, s := range arch.Spec.Signals {
+		names[s.Name] = true
+	}
+	return true, names, nil
 }

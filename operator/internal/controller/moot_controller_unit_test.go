@@ -111,8 +111,8 @@ func TestMootReconcileListsThisNamespacesLiveCrewsSorted(t *testing.T) {
 
 func TestMootReconcileReportsEverySectionNotYetWired(t *testing.T) {
 	got := reconcileFakeMoot(t, fakeMoot())
-	if len(got.Status.Conditions) != len(mootConditionTypes)+3 { // and NamespaceAvailable, Pool and Peers
-		t.Errorf("got %d conditions, want %d", len(got.Status.Conditions), len(mootConditionTypes)+3)
+	if len(got.Status.Conditions) != len(mootConditionTypes)+4 { // and NamespaceAvailable, Pool, Peers and ArchetypeResolved
+		t.Errorf("got %d conditions, want %d", len(got.Status.Conditions), len(mootConditionTypes)+4)
 	}
 	for _, typ := range mootConditionTypes {
 		cond := meta.FindStatusCondition(got.Status.Conditions, typ)

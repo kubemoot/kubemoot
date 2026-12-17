@@ -159,8 +159,8 @@ func (r *RecruitmentReconciler) ensureCrewObject(ctx context.Context, rec *kubem
 }
 
 // copyPolicies copies each CrewSchedulingPolicy keyed to the definition, keyed to the sub-crew: a policy applies to
-// a crew by name, so without the copy the sub-crew would run on the defaults, not on its definition's archetype and
-// model rules. A policy that names no crew applies to every crew and needs no copy.
+// a crew by name, so without the copy the sub-crew would run on the defaults, not on its definition's model rules (the
+// archetype is part of the copied Crew spec). A policy that names no crew applies to every crew and needs no copy.
 func (r *RecruitmentReconciler) copyPolicies(ctx context.Context, rec *kubemootv1alpha1.Recruitment, definition, crew string) error {
 	list := &kubemootv1alpha1.CrewSchedulingPolicyList{}
 	if err := r.List(ctx, list, client.InNamespace(rec.Namespace)); err != nil {

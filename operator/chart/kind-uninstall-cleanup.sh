@@ -75,7 +75,7 @@ spec:
 YAML
   kubectl -n "$ns" patch embeddingmodel nomic-embed --type=merge -p '{"metadata":{"finalizers":["kubemoot.ai/embeddingmodel-finalizer"]}}' >/dev/null
   kubectl -n default patch embeddingmodel ours --type=merge -p '{"metadata":{"finalizers":["kubemoot.ai/embeddingmodel-finalizer"]}}' >/dev/null
-  kubectl patch mootarchetype consent-3 --type=merge -p '{"metadata":{"finalizers":["kubemoot.ai/test-finalizer"]}}' >/dev/null
+  kubectl patch mootarchetype commons --type=merge -p '{"metadata":{"finalizers":["kubemoot.ai/test-finalizer"]}}' >/dev/null
 }
 # The hook's cluster-scoped access objects and its namespaced ones (labelled by the chart).
 hook_sel="app.kubernetes.io/component=uninstall-cleanup,app.kubernetes.io/instance=kubemoot-operator"
@@ -100,7 +100,7 @@ if timeout 300 helm uninstall kubemoot-operator --namespace "$ns" --timeout 4m >
 fi
 log="$(kubectl -n "$ns" logs job/kubemoot-operator-uninstall 2>&1)"
 grep -q 'still there' <<<"$log" || fail "the hook's log does not name what is left: $log"
-grep -q 'nomic-embed' <<<"$log" && grep -q 'consent-3' <<<"$log" || fail "the hook's log misses an object: $log"
+grep -q 'nomic-embed' <<<"$log" && grep -q 'commons' <<<"$log" || fail "the hook's log misses an object: $log"
 grep -q 'finalizers' <<<"$log" || fail "the hook's log does not say how to clear them"
 pass "with the operator stopped the hook fails after its deadline and names what is left"
 # A failed hook must leave no cluster-scoped access object: its ClusterRole may delete every kubemoot.ai object.

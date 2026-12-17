@@ -19,7 +19,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-func ratifyTestArchetype(name string, ratify *kubemootv1alpha1.ArchetypeRatify) *kubemootv1alpha1.MootArchetype {
+func ratifyTestArchetype(name string, ratify *kubemootv1alpha1.ArchetypeRatify) *kubemootv1alpha1.CrewArchetype {
 	a := reviewTestArchetype(name, nil)
 	a.Spec.Ratify = ratify
 	return a
@@ -59,19 +59,19 @@ func TestRatifyEnvVars_EveryFieldBecomesAVariable(t *testing.T) {
 
 func TestCoordinatorRatifyEnvVars_FollowsTheCrewsArchetype(t *testing.T) {
 	r := reviewTestReconciler(t,
-		ratifyTestArchetype(defaultArchetypeName, &kubemootv1alpha1.ArchetypeRatify{MaxRounds: ptr.To(int32(2))}),
-		ratifyTestArchetype(reviewTestPanel, &kubemootv1alpha1.ArchetypeRatify{Enabled: ptr.To(false)}),
-		reviewTestPolicyFor(reviewTestPanel),
+		ratifyTestArchetype(fallbackCrewArchetype, &kubemootv1alpha1.ArchetypeRatify{MaxRounds: ptr.To(int32(2))}),
+		ratifyTestArchetype(reviewTestOther, &kubemootv1alpha1.ArchetypeRatify{Enabled: ptr.To(false)}),
+		reviewTestCrewNaming(reviewTestOther),
 	)
 	got := r.coordinatorRatifyEnvVars(context.Background(), reviewTestCoordinatorOf(testCrewName))
 	if len(got) != 1 || got[0].Name != envRatifyEnabled || got[0].Value != valueFalse {
-		t.Fatalf("crew on the panel archetype: want ratify off, got %v", got)
+		t.Fatalf("crew naming another archetype: want ratify off, got %v", got)
 	}
 	got = r.coordinatorRatifyEnvVars(context.Background(), reviewTestCoordinatorOf(reviewTestOtherCrew))
 	rounds, _ := envValue(got, envRatifyMaxRounds)
 	enabled, _ := envValue(got, envRatifyEnabled)
 	if len(got) != 2 || rounds != "2" || enabled != valueFalse {
-		t.Fatalf("crew without a policy uses the default archetype: want maxRounds=2 and ratify off, got %v", got)
+		t.Fatalf("crew that names none uses the default archetype: want maxRounds=2 and ratify off, got %v", got)
 	}
 }
 

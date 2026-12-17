@@ -193,7 +193,7 @@ func TestPropagationFollowsTheLayer(t *testing.T) {
 	}
 }
 
-// The files the runtime requires are the files the chart ships as the base layer.
+// The files the runtime requires, and the system files that join every prompt, are the files the chart ships as the base layer.
 func TestRequiredBaseFilesAreTheChartFiles(t *testing.T) {
 	entries, err := os.ReadDir("../../chart/kubemoot-operator/prompts/kubemoot")
 	if err != nil {
@@ -203,7 +203,7 @@ func TestRequiredBaseFilesAreTheChartFiles(t *testing.T) {
 	for _, e := range entries {
 		shipped = append(shipped, e.Name())
 	}
-	want := slices.Clone(requiredBaseFiles)
+	want := append(slices.Clone(requiredBaseFiles), systemBaseFiles...)
 	slices.Sort(want)
 	slices.Sort(shipped)
 	if !slices.Equal(want, shipped) {

@@ -1,0 +1,421 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: crewarchetypes.kubemoot.ai
+spec:
+  group: kubemoot.ai
+  names:
+    kind: CrewArchetype
+    listKind: CrewArchetypeList
+    plural: crewarchetypes
+    shortNames:
+    - crewarch
+    singular: crewarchetype
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.phases[*].name
+      name: Phases
+      type: string
+    - jsonPath: .spec.roles[*].name
+      name: Roles
+      type: string
+    - jsonPath: .status.valid
+      name: Valid
+      type: boolean
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          CrewArchetype coordinates the communication and lifecycles of a crew's agents: the
+          discussion among them (phases, signals, recheck, review, ratify), their roles and
+          their craft. Cluster-scoped: one CrewArchetype is named by many Crews, through
+          Crew.spec.archetype, or is the install's default.
+
+          See kubemoot/docs/concepts/archetypes.md.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              CrewArchetypeSpec defines how a crew's agents coordinate: the phases of a
+              discussion, the signals an agent may record, the recheck, review and ratify
+              rounds, the state machine, and the roles the archetype writes behavior for.
+              A CrewArchetype is the machine-read meta of a directory in the operator chart
+              (archetypes/crew/<name>/ARCHETYPE.md); the behavior itself, the text agents read,
+              lives in the markdown files beside it and reaches an agent as PromptModules.
+
+              CrewSchedulingPolicy.spec.rules[].phase is validated against the Phases of the
+              CrewArchetype the policy's crew resolves to.
+            properties:
+              description:
+                description: Description is the human-readable explanation of this
+                  archetype.
+                type: string
+              phases:
+                description: |-
+                  Phases is the ordered set of phase definitions emitted by a coordinator
+                  running this archetype.
+                items:
+                  description: ArchetypePhase declares one phase by name plus optional
+                    metadata.
+                  properties:
+                    description:
+                      description: Description is a one-line explanation shown in
+                        dashboards.
+                      type: string
+                    name:
+                      description: |-
+                        Name of the phase as emitted by the coordinator and referenced from
+                        CrewSchedulingPolicy.spec.rules[].phase.
+                      type: string
+                    role:
+                      description: |-
+                        Role categorizes what the phase accomplishes (gatekeeping, deliberation,
+                        closure, vote, …). Informational; the scheduler does not interpret it.
+                      type: string
+                  required:
+                  - name
+                  type: object
+                minItems: 1
+                type: array
+              ratify:
+                description: |-
+                  Ratify declares whether the agents that contributed to a turn ratify the
+                  coordinator's draft answer before it is released, and how. Optional;
+                  absent means they do not: ratification is opt-in and experimental.
+                properties:
+                  enabled:
+                    default: false
+                    description: |-
+                      Enabled turns ratification on or off. Ratification is off by default,
+                      whether the block is absent or omits this field; true opts the crew in,
+                      and the draft is otherwise released as the answer.
+                    type: boolean
+                  maxRounds:
+                    default: 2
+                    description: |-
+                      MaxRounds is the most rounds the draft is put to the table: round 1 is
+                      the draft and each further round a revision on the objections. The default
+                      of 2 revises once.
+                    format: int32
+                    maximum: 5
+                    minimum: 1
+                    type: integer
+                  roster:
+                    default: contributors
+                    description: |-
+                      Roster is "contributors" (the agents that contributed to the turn) or
+                      "crew" (every Tooler and Analyst of the crew).
+                    enum:
+                    - contributors
+                    - crew
+                    type: string
+                type: object
+              recheck:
+                description: |-
+                  Recheck declares the clarifying-question round: an agent that doubts a finding
+                  asks the agent that made it, which re-runs its assessment and answers. Absent
+                  means one round per thread.
+                properties:
+                  maxRounds:
+                    default: 1
+                    description: |-
+                      MaxRounds is the most questions relayed per thread. 0 turns the round off:
+                      a question is then recorded as a concern.
+                    format: int32
+                    maximum: 5
+                    minimum: 0
+                    type: integer
+                type: object
+              review:
+                description: |-
+                  Review declares which analysts the coordinator convenes for the review
+                  phase. Optional; absent means every analyst reviews.
+                properties:
+                  convene:
+                    default: all
+                    description: |-
+                      Convene is "all" (every analyst reviews) or "domain" (only analysts whose
+                      declared domains touch the question or the gathered data).
+                    enum:
+                    - all
+                    - domain
+                    type: string
+                  fallback:
+                    default: primary
+                    description: |-
+                      Fallback applies when Convene is "domain" and no analyst matches: "primary"
+                      convenes the best-matching analyst alone, "all" convenes every analyst.
+                    enum:
+                    - primary
+                    - all
+                    type: string
+                  generalists:
+                    default: always
+                    description: |-
+                      Generalists applies when Convene is "domain" and says whether an analyst that
+                      declares no domain (a cross-cutting reviewer such as arithmetic) reviews every
+                      discussion ("always") or only those where the coordinator selected it ("selected").
+                    enum:
+                    - always
+                    - selected
+                    type: string
+                  order:
+                    default: together
+                    description: |-
+                      Order is "together" (every convened analyst reviews at once) or "generalistsFirst"
+                      (the convened analysts that declare no domain review first; the convened analysts
+                      that declare a domain review after every generalist has replied, with the
+                      generalists' findings and the working behind them in front of them). One pass runs
+                      when the convened analysts are all generalists or all domain analysts.
+                    enum:
+                    - together
+                    - generalistsFirst
+                    type: string
+                  when:
+                    description: |-
+                      When is "always" (the review runs after every evaluation), "disagreement" (it runs
+                      only when the evaluation produced a concern, a block or a failure, or agents
+                      signalled different kinds of verdict) or "never" (it is skipped). When it is skipped
+                      the analysts do not act and the coordinator goes straight to synthesis. Absent means
+                      "always"; the field has no CRD default, so an archetype that sets none sets no variable.
+                    enum:
+                    - always
+                    - disagreement
+                    - never
+                    type: string
+                type: object
+              roles:
+                description: |-
+                  Roles are the discussion roles the archetype writes behavior for, an open list: no code
+                  enumerates role names. An agent takes the files of the role its spec.discussRole names;
+                  a role not declared here gets only the files that name no role.
+                items:
+                  description: ArchetypeRole names a discussion role an archetype
+                    writes behavior for.
+                  properties:
+                    description:
+                      description: Description says what the role does in the crew.
+                      type: string
+                    name:
+                      description: Name is the role as an agent's spec.discussRole
+                        names it, such as coordinator.
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              signals:
+                description: |-
+                  Signals are the kinds of verdict an agent may record in a discussion, each with
+                  the meaning the model is shown. The runtime offers every agent of a crew on this
+                  archetype a signal tool whose kinds are these names. Absent, agents record their
+                  verdict as before the tool existed (the reply's opening words).
+                items:
+                  description: ArchetypeSignal declares one kind of verdict an agent
+                    may record.
+                  properties:
+                    addressed:
+                      description: |-
+                        Addressed is true when the kind is said to one named agent of the crew, so
+                        the tool call must name it (a question to the agent that made a finding).
+                      type: boolean
+                    meaning:
+                      description: |-
+                        Meaning is what the kind says, in plain words; the model reads it in the
+                        tool's description to choose a kind.
+                      maxLength: 300
+                      minLength: 1
+                      type: string
+                    name:
+                      description: Name is the kind the agent passes to the signal
+                        tool, such as agree or concern.
+                      maxLength: 32
+                      pattern: ^[a-z][a-z0-9_]*$
+                      type: string
+                    startsRecheck:
+                      description: |-
+                        StartsRecheck is true when the kind, said to a named agent, starts that agent's
+                        recheck: the agent is asked to run its assessment again and answer, and the agent
+                        that said the kind signals again. It applies within recheck.maxRounds. The kind
+                        stays a note on the table when it names no agent, names one that is not in the
+                        crew, or no round is left. A kind that is not addressed ignores it. Unset keeps
+                        the earlier behavior: only a question starts a recheck.
+                      type: boolean
+                    terminal:
+                      default: true
+                      description: |-
+                        Terminal is true when the kind ends the agent's turn in the phase, so the
+                        phase can settle on it. A kind that is not terminal (a question) leaves the
+                        agent's turn open.
+                      type: boolean
+                  required:
+                  - meaning
+                  - name
+                  type: object
+                maxItems: 16
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              stateMachine:
+                description: |-
+                  StateMachine declares the legal phase transitions. Optional; absence
+                  implies sequential progression through Phases in declaration order.
+                properties:
+                  initial:
+                    description: Initial is the name of the starting phase.
+                    type: string
+                  transitions:
+                    description: Transitions are the legal edges of the state machine.
+                    items:
+                      description: PhaseTransition is one edge in the state machine.
+                      properties:
+                        from:
+                          description: From phase name.
+                          type: string
+                        "on":
+                          description: |-
+                            On is the trigger condition (e.g., "all-triaged", "settled",
+                            "majority-vote"). Informational; the coordinator interprets it.
+                          type: string
+                        to:
+                          description: To phase name.
+                          type: string
+                      required:
+                      - from
+                      - to
+                      type: object
+                    minItems: 1
+                    type: array
+                required:
+                - initial
+                - transitions
+                type: object
+            required:
+            - phases
+            type: object
+          status:
+            description: CrewArchetypeStatus reflects validation state and the files
+              the archetype resolved.
+            properties:
+              conditions:
+                description: Conditions represent the latest available observations.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              files:
+                description: |-
+                  Files are the behavior files the archetype resolved from the PromptModules labelled with its
+                  name, for the files that name no role and then for each role.
+                items:
+                  description: CrewArchetypeFiles lists the behavior files an archetype
+                    resolves for one role.
+                  properties:
+                    files:
+                      description: Files are the file names, sorted.
+                      items:
+                        type: string
+                      type: array
+                    role:
+                      description: |-
+                        Role is the discussion role the files belong to. Empty means the files name no role: every
+                        agent of a crew on the archetype takes them.
+                      type: string
+                  type: object
+                type: array
+              message:
+                description: Message provides additional status information.
+                type: string
+              valid:
+                description: |-
+                  Valid is true when the spec parses cleanly (Phases referenced by
+                  StateMachine edges all exist, no cycles in sequential interpretation).
+                type: boolean
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

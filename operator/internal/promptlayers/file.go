@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package promptlayers holds the rules by which prompt files from several layers (base, moot,
-// crew, agent) become the files one agent reads: the file-name and frontmatter rules, the
+// crew, agent, and the two archetype layers) become the files one agent reads: the file-name and frontmatter rules, the
 // merge, and the check a file that replaces a base file must pass. It does no I/O.
 package promptlayers
 
@@ -82,6 +82,9 @@ type Meta struct {
 	Placeholders []string `json:"placeholders,omitempty"`
 	Marker       []string `json:"marker,omitempty"`
 	Schema       string   `json:"schema,omitempty"`
+	// Signals names the signals a behavior file of an archetype speaks of; the PromptModule webhook
+	// refuses a name its archetype does not declare.
+	Signals []string `json:"signals,omitempty"`
 }
 
 // ParseFile splits a prompt file into its frontmatter and its body. A file that does not open

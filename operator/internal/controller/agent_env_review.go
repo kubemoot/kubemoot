@@ -14,7 +14,6 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -31,13 +30,11 @@ const (
 	envReviewWhen        = "KUBEMOOT_DISCUSS_REVIEW_WHEN"
 )
 
-// +kubebuilder:rbac:groups=kubemoot.ai,resources=mootarchetypes,verbs=get;list;watch
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crewarchetypes,verbs=get;list;watch
 
 // coordinatorReviewEnvVars tells the coordinator which analysts to convene for
-// review, as its crew's consensus archetype declares. The crew's archetype is the
-// archetypeRef of the CrewSchedulingPolicy that governs the crew (consent-3 when
-// none sets one). Nothing is set when the archetype is missing or declares no
-// review block, and the runtime then convenes every analyst.
+// review, as its crew's CrewArchetype declares. Nothing is set when the archetype is
+// missing or declares no review block, and the runtime then convenes every analyst.
 func (r *AgentReconciler) coordinatorReviewEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
 	archetype := r.crewArchetype(ctx, agent)
 	if archetype == nil {
@@ -46,42 +43,27 @@ func (r *AgentReconciler) coordinatorReviewEnvVars(ctx context.Context, agent *k
 	return reviewEnvVars(archetype.Spec.Review)
 }
 
-// crewArchetype is the consensus archetype that governs the agent's crew, or nil when it is
-// not installed. The coordinator's review and ratify settings both come from it.
-func (r *AgentReconciler) crewArchetype(ctx context.Context, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.MootArchetype {
-	archetype := &kubemootv1alpha1.MootArchetype{}
-	name := crewArchetypeName(r.matchingPolicies(ctx, agent))
-	if err := r.Get(ctx, types.NamespacedName{Name: name}, archetype); err != nil {
-		return nil
-	}
+// crewArchetype is the CrewArchetype that coordinates the agent's crew, or nil when it is not
+// installed: the one the agent's Crew names in spec.archetype, else the install's default (an
+// agent with no Crew takes the default). The coordinator's review and ratify settings, the
+// signals and the recheck all come from it.
+func (r *AgentReconciler) crewArchetype(ctx context.Context, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.CrewArchetype {
+	archetype, _ := crewArchetypeFor(ctx, r.Client, agent.Namespace, crewOfAgent(ctx, r.Client, agent))
 	return archetype
 }
 
-// crewArchetypeName is the archetypeRef of the first policy (policies are ordered
-// by name, as matchingPolicies returns them) that sets one, or the default archetype.
-func crewArchetypeName(policies []*kubemootv1alpha1.CrewSchedulingPolicy) string {
-	ref := ""
-	for _, p := range policies {
-		if p.Spec.ArchetypeRef != "" {
-			ref = p.Spec.ArchetypeRef
-			break
-		}
-	}
-	return archetypeRefOrDefault(ref)
-}
-
-// enqueueAgentsOnArchetypeChange re-reconciles every agent when a MootArchetype
+// enqueueAgentsOnArchetypeChange re-reconciles every agent when a CrewArchetype
 // changes, so an edited block reaches the crews that use it: the coordinators read
 // review, ratify and recheck, and every agent reads the declared signals. A
-// MootArchetype is cluster-scoped.
+// CrewArchetype is cluster-scoped.
 func enqueueAgentsOnArchetypeChange(cli client.Client) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		if _, ok := obj.(*kubemootv1alpha1.MootArchetype); !ok {
+		if _, ok := obj.(*kubemootv1alpha1.CrewArchetype); !ok {
 			return nil
 		}
 		agents := &kubemootv1alpha1.AgentList{}
 		if err := cli.List(ctx, agents); err != nil {
-			logf.FromContext(ctx).Error(err, "MootArchetype propagation: list agents failed", "archetype", obj.GetName())
+			logf.FromContext(ctx).Error(err, "CrewArchetype propagation: list agents failed", "archetype", obj.GetName())
 			return nil
 		}
 		return agentRequests(agents.Items)

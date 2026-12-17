@@ -146,12 +146,8 @@ var _ = Describe("Moot crews, Agent template and archetype recruit declarations"
 	})
 
 	Describe("MootArchetype spec.recruit", func() {
-		archetype := func(r *kubemootv1alpha1.ArchetypeRecruit, signals ...string) error {
+		archetype := func(r *kubemootv1alpha1.ArchetypeRecruit) error {
 			a := &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: nextName("recruit")}}
-			a.Spec.Phases = []kubemootv1alpha1.ArchetypePhase{{Name: "triaging"}}
-			for _, s := range signals {
-				a.Spec.Signals = append(a.Spec.Signals, kubemootv1alpha1.ArchetypeSignal{Name: s, Meaning: "m"})
-			}
 			a.Spec.Recruit = r
 			err := k8sClient.Create(ctx, a)
 			if err == nil {

@@ -656,6 +656,9 @@ func runOperator() {
 		{"MootArchetype", (&controller.MootArchetypeReconciler{
 			Client: mgr.GetClient(),
 		}).SetupWithManager},
+		{"CrewArchetype", (&controller.CrewArchetypeReconciler{
+			Client: mgr.GetClient(),
+		}).SetupWithManager},
 		{"Moot", (&controller.MootReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			Recorder: mgr.GetEventRecorder("moot-controller"), NetPol: netPol, GatewayTLS: gatewayTLS,

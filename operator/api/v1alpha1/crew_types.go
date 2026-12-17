@@ -283,6 +283,14 @@ func (a *DiscussionAccess) AnonymousAllowed() bool {
 	return a.AllowAnonymous != nil && *a.AllowAnonymous
 }
 
+// CrewArchetypeRef names a CrewArchetype, which is cluster scoped.
+type CrewArchetypeRef struct {
+	// Name is the CrewArchetype's name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+}
+
 // CrewSpec defines the desired state of Crew
 // +kubebuilder:validation:XValidation:rule="!has(self.connectedAccounts)",message="spec.connectedAccounts moved to the Moot: set spec.door.connectedAccounts on the namespace's Moot"
 // +kubebuilder:validation:XValidation:rule="!has(self.network)",message="spec.network moved to the Moot: set spec.door.network on the namespace's Moot"
@@ -292,6 +300,14 @@ type CrewSpec struct {
 	// Description is a human-readable description of the crew's purpose
 	// +optional
 	Description string `json:"description,omitempty"`
+
+	// Archetype names the CrewArchetype that coordinates the crew's agents: the discussion among
+	// them, their roles and their craft. Unset means the install's default (the operator chart's
+	// archetypes.defaultCrew), and the crew carries an informational ArchetypeResolved condition that
+	// recommends naming one. A Moot that lists allowedCrewArchetypes and does not list this one gets
+	// the Moot's default instead, and the condition says so.
+	// +optional
+	Archetype *CrewArchetypeRef `json:"archetype,omitempty"`
 
 	// Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
 	// ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.

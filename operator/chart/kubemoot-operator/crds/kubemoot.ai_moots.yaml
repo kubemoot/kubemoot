@@ -67,10 +67,23 @@ spec:
                   (NamespaceAvailable=False) and nothing is taken. An adopted namespace is deleted with the
                   Moot, like one the Moot created, so set it only for a namespace the Moot is meant to own.
                 type: boolean
+              allowedCrewArchetypes:
+                description: |-
+                  AllowedCrewArchetypes limits the CrewArchetypes the crews of the namespace may name in
+                  spec.archetype. A crew that names another gets a condition and runs on the Moot's default
+                  instead: the install's default CrewArchetype when the list allows it, else the first one listed.
+                  Absent or empty, a crew may name any.
+                items:
+                  type: string
+                maxItems: 32
+                type: array
+                x-kubernetes-list-type: set
               archetype:
                 description: |-
-                  Archetype is the consensus archetype crews of the namespace use unless they name their
-                  own. Reserved: today a CrewSchedulingPolicy names the archetype.
+                  Archetype names the MootArchetype that coordinates the crews of the namespace: how a crew
+                  asks another crew, how it asks the Moot for help, how ephemeral crews are formed and retired.
+                  Unset means the install's default (the operator chart's archetypes.defaultMoot), and the Moot
+                  carries an informational ArchetypeResolved condition that recommends naming one.
                 properties:
                   name:
                     description: Name is the MootArchetype's name.

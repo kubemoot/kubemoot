@@ -43,7 +43,7 @@ const (
 )
 
 func TestPolicyPhaseValidationError(t *testing.T) {
-	archetype := &kubemootv1alpha1.MootArchetype{}
+	archetype := &kubemootv1alpha1.CrewArchetype{}
 	archetype.Spec.Phases = []kubemootv1alpha1.ArchetypePhase{{Name: ehPhaseMotion}, {Name: ehPhaseDebate}}
 
 	known := &kubemootv1alpha1.CrewSchedulingPolicy{}

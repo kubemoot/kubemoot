@@ -42,6 +42,10 @@ metadata:
       What would change if humans had never discovered fire?
 spec:
   description: "Quickstart crew: a coordinator and a general-knowledge guide who helps a curious person understand."
+  # How the crew's agents work together, as the CrewArchetype panel describes it: a coordinator opens
+  # each turn, the specialist whose lane it is answers, and the coordinator writes the answer.
+  archetype:
+    name: panel
   discussion:
     enabled: true
     # Who may ask is the namespace's Moot, in moot.yaml: the quickstart's allows anyone who can

@@ -26,15 +26,20 @@ import (
 // Layer is where a prompt file comes from. A higher layer replaces a lower one by file name.
 type Layer string
 
-// The layers, lowest first. A module with no layer is a crew module.
+// The layers, lowest first: base, the MootArchetype, the Moot, the CrewArchetype, the crew, the agent. A
+// module with no layer is a crew module.
 const (
-	LayerBase  Layer = "base"
-	LayerMoot  Layer = "moot"
-	LayerCrew  Layer = "crew"
-	LayerAgent Layer = "agent"
+	LayerBase          Layer = "base"
+	LayerMootArchetype Layer = "moot-archetype"
+	LayerMoot          Layer = "moot"
+	LayerCrewArchetype Layer = "crew-archetype"
+	LayerCrew          Layer = "crew"
+	LayerAgent         Layer = "agent"
 )
 
-var layerRank = map[Layer]int{LayerBase: 0, LayerMoot: 1, LayerCrew: 2, LayerAgent: 3}
+var layerRank = map[Layer]int{
+	LayerBase: 0, LayerMootArchetype: 1, LayerMoot: 2, LayerCrewArchetype: 3, LayerCrew: 4, LayerAgent: 5,
+}
 
 // ParseLayer reads the kubemoot.ai/layer label value; an unset or unknown value is the crew layer.
 func ParseLayer(label string) Layer {
@@ -51,7 +56,8 @@ type Module struct {
 	Use     string // spec.use; empty means the frontmatter's, else system
 	Order   int32
 	Layer   Layer
-	Default bool // Kubemoot's default for its file: it yields to a module of the same layer and file
+	Default bool   // Kubemoot's default for its file: it yields to a module of the same layer and file
+	Role    string // the discussion role a CrewArchetype file is written for; empty names no role
 	Content string
 }
 
@@ -62,6 +68,7 @@ type File struct {
 	Layer  Layer
 	Module string
 	Order  int32
+	Role   string
 	Meta   Meta
 	Body   string
 }
@@ -71,6 +78,7 @@ type Source struct {
 	Layer  Layer  `json:"layer"`
 	Module string `json:"module"`
 	Use    Use    `json:"use"`
+	Role   string `json:"role,omitempty"`
 }
 
 // LegacyPrefix starts the key of a module with no spec.file. A legacy module is a system file that
@@ -91,7 +99,7 @@ func (m Module) FileName() string {
 // Resolve turns a module into the file it provides. A module with no spec.file is a legacy
 // module: its content is the body as written, and it is a system file.
 func (m Module) Resolve() (File, error) {
-	f := File{Name: m.FileName(), Use: UseSystem, Layer: m.layer(), Module: m.Name, Order: m.Order, Body: m.Content}
+	f := File{Name: m.FileName(), Use: UseSystem, Layer: m.layer(), Module: m.Name, Order: m.Order, Role: m.Role, Body: m.Content}
 	if m.File == "" {
 		// A legacy module is always a system file, whatever spec.use says: its key has a "/" and is never a ConfigMap key.
 		return f, nil
@@ -155,7 +163,7 @@ func Merge(modules []Module) (Result, error) {
 	out := map[string]string{SystemKey: joinSystem(chosen)}
 	sources := make(map[string]Source, len(chosen))
 	for name, f := range chosen {
-		sources[name] = Source{Layer: f.Layer, Module: f.Module, Use: f.Use}
+		sources[name] = Source{Layer: f.Layer, Module: f.Module, Use: f.Use, Role: f.Role}
 		if f.Use != UseSystem {
 			out[name] = f.Body
 		}
@@ -196,11 +204,11 @@ func choose(modules []Module) (map[string]File, []Rejection, error) {
 }
 
 // replaces says whether f takes the place of prev, which was chosen first for the same file name.
-// A higher layer wins. In one layer a Default yields to a module that is not one, of two Defaults
+// A higher layer wins; within a layer a file written for a role wins over one that names no role. In one layer a Default yields to a module that is not one, of two Defaults
 // the lower module name stays, and two modules that are not Defaults are an error.
 func replaces(prev File, prevDefault bool, f File, isDefault bool) (bool, error) {
-	if layerRank[f.Layer] != layerRank[prev.Layer] {
-		return layerRank[f.Layer] > layerRank[prev.Layer], nil
+	if rankOf(f) != rankOf(prev) {
+		return rankOf(f) > rankOf(prev), nil
 	}
 	switch {
 	case prevDefault && isDefault:
@@ -253,6 +261,15 @@ func checkAgainstBase(f File, base map[string]File) error {
 	return CheckOverride(b, f)
 }
 
+// rankOf orders files for replacement: the layer, then a role file above a file with no role.
+func rankOf(f File) int {
+	rank := layerRank[f.Layer] * 2
+	if f.Role != "" {
+		rank++
+	}
+	return rank
+}
+
 func joinSystem(chosen map[string]File) string {
 	var files []File
 	for _, f := range chosen {
@@ -269,8 +286,8 @@ func joinSystem(chosen map[string]File) string {
 }
 
 func lessSystem(a, b File) bool {
-	if a.Layer != b.Layer {
-		return layerRank[a.Layer] < layerRank[b.Layer]
+	if rankOf(a) != rankOf(b) {
+		return rankOf(a) < rankOf(b)
 	}
 	if a.Order != b.Order {
 		return a.Order < b.Order

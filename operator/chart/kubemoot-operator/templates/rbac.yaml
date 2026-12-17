@@ -139,6 +139,7 @@ rules:
   - kubemoot.ai
   resources:
   - agents
+  - crewarchetypes
   - crewfitnesssuites
   - crews
   - crewschedulingpolicies
@@ -168,6 +169,7 @@ rules:
   resources:
   - agents/finalizers
   - busaccesses/finalizers
+  - crewarchetypes/finalizers
   - crewfitnesses/finalizers
   - crewfitnesssuites/finalizers
   - crews/finalizers
@@ -193,6 +195,7 @@ rules:
   resources:
   - agents/status
   - busaccesses/status
+  - crewarchetypes/status
   - crewfitnesses/status
   - crewfitnesssuites/status
   - crews/status

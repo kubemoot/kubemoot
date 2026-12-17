@@ -16,7 +16,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -157,11 +156,10 @@ func (r *RecruitmentReconciler) formationRequest(ctx context.Context, rec *kubem
 	}
 }
 
-// crewRecruitBlock is the recruit block of the requesting crew's archetype, nil when the crew has no archetype or
-// the archetype has no block.
+// crewRecruitBlock is the recruit block of the MootArchetype of the Moot that owns the recruitment's namespace
+// (the Moot admits a crew's request), nil when the archetype is not installed or has no block.
 func (r *RecruitmentReconciler) crewRecruitBlock(ctx context.Context, rec *kubemootv1alpha1.Recruitment) *kubemootv1alpha1.ArchetypeRecruit {
-	probe := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Namespace: rec.Namespace, Labels: map[string]string{labelCrew: rec.Spec.Crew}}}
-	archetype := (&AgentReconciler{Client: r.Client}).crewArchetype(ctx, probe)
+	archetype := mootArchetypeFor(ctx, r.Client, rec.Namespace)
 	if archetype == nil {
 		return nil
 	}

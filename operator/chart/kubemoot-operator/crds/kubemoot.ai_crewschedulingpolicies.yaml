@@ -20,9 +20,6 @@ spec:
     - jsonPath: .spec.crewRef
       name: Crew
       type: string
-    - jsonPath: .spec.archetypeRef
-      name: Archetype
-      type: string
     - jsonPath: .spec.rules[*].phase
       name: Rules
       type: integer
@@ -78,12 +75,6 @@ spec:
                 maximum: 100
                 minimum: 0
                 type: integer
-              archetypeRef:
-                default: consent-3
-                description: |-
-                  ArchetypeRef is the name of the MootArchetype that defines the phase
-                  vocabulary used by Rules[].Phase. If unset, defaults to "consent-3".
-                type: string
               crewRef:
                 description: CrewRef is the name of the Crew this policy applies to.
                 type: string
@@ -153,14 +144,14 @@ spec:
                 items:
                   description: |-
                     SchedulingRule is the rule for a single discussion phase. Phase strings must
-                    match the vocabulary of the referenced MootArchetype.
+                    match the vocabulary of the CrewArchetype of the policy's crew.
                   properties:
                     phase:
                       description: |-
                         Phase is the discussion phase this rule applies to (e.g., "mulling",
-                        "triage", "synthesis" for consent-3; "motion", "debate", "vote" for
+                        "triage", "synthesis" for panel; "motion", "debate", "vote" for
                         Robert's Rules archetype). Open string set — validated against the
-                        active MootArchetype's phase vocabulary at admission time.
+                        phase vocabulary of the crew's CrewArchetype.
                       type: string
                     prefer:
                       description: |-
@@ -490,7 +481,7 @@ spec:
               lastValidated:
                 description: |-
                   LastValidated is the timestamp of the most recent successful validation
-                  of this policy against the active MootArchetype's phase vocabulary.
+                  of this policy against the phase vocabulary of the crew's CrewArchetype.
                 format: date-time
                 type: string
               phaseStatus:
