@@ -1,33 +1,40 @@
 ---
 title: "Prompt Layers"
 weight: 60
-description: "How the words an agent is told are written as markdown files in four layers (base, Moot, crew, agent), how the operator merges them, and how to replace one base file."
+description: "How the words an agent is told are written as markdown files in layers (base, moot archetype, Moot, crew archetype, crew, agent), how the operator merges them, and how to replace one base file."
 ---
 
 An agent is told what to do by words, and those words are files. Kubemoot ships the words it needs to run a Moot (how a subcommittee is chosen, how a recheck is asked, what a ratifier is told) as markdown and JSON Schema files, one file for each behavior. The agent runtime holds no instruction text of its own. A person who designs a Moot, a crew or an agent can read every file, and can replace any of them, without building an image.
 
 ## Who reads and writes which layer
 
-Five people meet the same files from different sides.
+Six people meet the same files from different sides.
 
 | Person | What they do with prompt files |
 |--------|-------------------------------|
 | The Kubernetes admin | Installs Kubemoot and sees the base layer as `PromptModule` resources in the operator's namespace. Reads them with `kubectl get promptmodules`. |
 | The installer | Sets the chart values and chooses the namespace the operator runs in. The base layer lands in that namespace. |
 | The Kubemoot maintainers | Write and review the base files in the operator chart, and keep each file's declared placeholders and markers true. |
-| The Moot and crew designer | Adds files for a whole Moot, a crew, or one agent, and replaces a base file when a crew needs other words. |
+| The archetype author | Writes the behavior files of a [MootArchetype or CrewArchetype](../archetypes/) once, so every Moot and crew that names it shares them. |
+| The Moot and crew designer | Adds files for a whole Moot, a crew, or one agent, and replaces a base or archetype file when a crew needs other words. |
 | The person at the door | Asks questions. They do not change prompt files. What they type is a question, never an instruction layer. |
 
-## The four layers
+## The layers
 
-Layers run from the most general to the most specific.
+Layers run from the most general to the most specific. Each has one owner.
 
-| Layer | Where its modules live | Who reads them |
-|-------|------------------------|----------------|
-| `base` | `PromptModule` resources labelled `kubemoot.ai/layer: base` in the namespace the operator is installed in | Every agent of the cluster |
-| `moot` | Modules labelled `kubemoot.ai/layer: moot` in the agent's namespace (the Moot's namespace) | Every agent of that Moot |
-| `crew` | The modules in the agent's `spec.promptRefs`. A module with no layer label is a crew module. | Agents that list them |
-| `agent` | Modules labelled `kubemoot.ai/layer: agent` and `kubemoot.ai/agent: <agent name>` in the agent's namespace | That one agent |
+| Layer | Where its modules live | Owned by | Who reads them |
+|-------|------------------------|----------|----------------|
+| `base` | `PromptModule` resources labelled `kubemoot.ai/layer: base` in the namespace the operator is installed in | The Kubemoot maintainers | Every agent of the cluster |
+| `moot-archetype` | Modules labelled `kubemoot.ai/layer: moot-archetype` and `kubemoot.ai/archetype: <name>`, in the namespace the operator is installed in | The MootArchetype's author | Every agent of a Moot that runs on that archetype |
+| `moot` | Modules labelled `kubemoot.ai/layer: moot` in the agent's namespace (the Moot's namespace) | The Moot's designer | Every agent of that Moot |
+| `crew-archetype` | Modules labelled `kubemoot.ai/layer: crew-archetype` and `kubemoot.ai/archetype: <name>`, in the namespace the operator is installed in; files of one role also carry `kubemoot.ai/role: <role>` | The CrewArchetype's author | Agents of crews that run on that archetype |
+| `crew` | The modules in the agent's `spec.promptRefs`. A module with no layer label is a crew module. | The crew's designer | Agents that list them |
+| `agent` | Modules labelled `kubemoot.ai/layer: agent` and `kubemoot.ai/agent: <agent name>` in the agent's namespace | The agent's designer | That one agent |
+
+The two archetype layers are rendered from the directory of an archetype in the chart; see [Archetypes](../archetypes/). An archetype layer holds the behavior every crew of that kind shares, so a crew holds only what is its own and overrides a file where it differs.
+
+**The role rule.** In the `crew-archetype` layer an agent takes the files that name no role, then the files of its `spec.discussRole`. A role file replaces a role-less file of the same name in the same layer. An agent whose `discussRole` the archetype does not declare takes only the role-less files and shows the condition `ArchetypeRole` `False`.
 
 Each module provides one file. `spec.file` names it (`ratify.md`, `subcommittee-selection.schema.json`). A module with no `spec.file` provides `<module name>.md`, which is how every module written before layers keeps working: it is a system file in the crew layer.
 
@@ -35,14 +42,14 @@ Each module provides one file. `spec.file` names it (`ratify.md`, `subcommittee-
 
 The operator builds each agent's policy `ConfigMap` and the agent reads it as files.
 
-1. It gathers the modules of the four layers for the agent.
+1. It gathers the modules of the layers for the agent.
 2. For each file name, the module in the highest layer wins. The same file name in a higher layer replaces the lower file. A new name adds a file.
 3. Two modules of one layer that give the same file name are an error, and the Agent shows it as a condition. Neither is picked silently.
-4. Files whose `use` is `system` join into `system.txt`: by layer (base first, agent last, so the more specific text comes later), then by `spec.order`, then by module name, with a blank line between them.
+4. Files whose `use` is `system` join into `system.txt`: by layer (base first, agent last, so the more specific text comes later), within the `crew-archetype` layer the role-less files before the role files, then by `spec.order`, then by module name, then by file name, with a blank line between them.
 5. Files whose `use` is `turn`, `tool` or `schema` are written under their own file name in the same `ConfigMap`. The runtime reads them by name.
-6. `layers.json` records, for each file, the layer and the module it came from.
+6. `layers.json` records, for each file, the layer (and, for a role file, the role) and the module it came from.
 
-All of it goes into the hash of the pod, so any change to any file rolls the agent. `kubectl kmoot prompt show AGENT --layers` prints the result.
+Every file and `layers.json` go into the hash of the pod, so any change to any file rolls the agent. `kubectl kmoot prompt show AGENT --layers` prints the result, naming the layer of each file, including `moot-archetype` and `crew-archetype`.
 
 If a file the runtime reads is in no layer, the Agent gets the condition `BasePromptFiles` set to `False` with the reason `BaseFileMissing`, and a turn that needs the file fails with a message that names it. The runtime never answers with built-in text.
 
@@ -132,6 +139,7 @@ The operator chart ships them under `prompts/kubemoot/`. Helm renders each into 
 | `tool-result-standin.md` | tool | What a model sees in place of a result that does not fit |
 | `tool-result-limits.md` | tool | The errors a tool call gets when its result or its repetition does not fit |
 | `signal-tool.md` | tool | The signal tool: its description, its parameters, its answers |
+| `careful-worker.md` | system | How every agent works: say when you do not know, report "I could not verify" as a finding, name the assumption you made |
 | `peer-answer.md` | turn | The label of an answer from another crew |
 | `advisory.schema.json` | schema | The advisory answer |
 | `subcommittee-selection.schema.json` | schema | The selection and brief answer (skills optional) |
@@ -155,5 +163,6 @@ A module with a malformed file or frontmatter, or one that replaces a base file 
 ## See also
 
 - [`PromptModule` reference](../../reference/promptmodule/)
+- [Archetypes](../archetypes/)
 - [Crews and agents](../crews-and-agents/)
 - [Writing agents and ADL](../../user-guides/write-agents-and-adl/)

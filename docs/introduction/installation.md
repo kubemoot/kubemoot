@@ -508,6 +508,8 @@ pointed at an `OCIRepository`, rather than installed imperatively. Set
 `install.crds: Create` and `upgrade.crds: CreateReplace` so CRDs are managed with the
 release. This is how the reference deployment runs Kubemoot.
 
+Helm never upgrades the CRDs in a chart's `crds/` directory, so a plain `helm upgrade` leaves them as installed. Apply the chart's CRDs first with `helm show crds <chart-reference> | kubectl apply --server-side -f -`: an upgrade must apply every CRD of the release, among them `CrewArchetype`, which the operator needs to run any crew.
+
 ## Uninstall
 
 ```bash

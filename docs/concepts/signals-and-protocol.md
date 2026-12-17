@@ -14,15 +14,15 @@ is no central controller issuing commands.
 | Signal | Meaning |
 |--------|---------|
 | `agree` | This contribution supports the emerging answer. |
-| `concern` | A reservation that should be weighed before the crew settles. In `consent-3` it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). The concern wakes that agent only when it also names the claim of the finding it doubts (`metadata.signalDoubted`) and what contradicts it (`metadata.signalContradiction`). A concern naming no agent, or no doubted claim and contradiction, stays a note on the table and reaches the synthesis as the reviewer's note. |
+| `concern` | A reservation that should be weighed before the crew settles. In the `panel` archetype it can name the agent whose claim it doubts in `metadata.signalTo`: that agent is then asked to recheck, as for a `question` (see [Clarifying questions](../consensus-model/#clarifying-questions)). The concern wakes that agent only when it also names the claim of the finding it doubts (`metadata.signalDoubted`) and what contradicts it (`metadata.signalContradiction`). A concern naming no agent, or no doubted claim and contradiction, stays a note on the table and reaches the synthesis as the reviewer's note. |
 | `stand_aside` | No relevant contribution; abstain without blocking. With `metadata.reason` set to `accelerator-busy`, `model-too-large`, or `prompt-too-large`, the agent was willing but could not get an accelerator (see below). |
 | `block` | A strong objection that should stop the answer as it stands. |
 | `failure` | The agent tried and could not complete - surfaced as a first-class signal, not hidden behind silence. |
 | `question` | A clarifying question to the agent that made a finding, named in `metadata.signalTo`. Not terminal: the asker signals again once it is answered (see [Clarifying questions](../consensus-model/#clarifying-questions)). |
 
 The kinds an agent can choose from come from its crew's archetype
-([`signals`](../../reference/mootarchetype/#signals)), not from the runtime and not from a
-prompt. The `consent-3` archetype declares `agree`, `concern`, `question`, `stand_aside`,
+([`signals`](../../reference/crewarchetype/#signals)), not from the runtime and not from a
+prompt. The `panel` archetype declares `agree`, `concern`, `question`, `stand_aside`,
 `tool_gap`, `no_data` and `block`.
 
 ## How an agent records its verdict
@@ -36,7 +36,7 @@ The tool's parameters are generated from the archetype's declared kinds:
 | Parameter | Required | What it holds |
 |-----------|----------|---------------|
 | `kind` | yes | One of the archetype's names. The tool's description lists each name with its meaning. |
-| `to` | for a `question`; optional for a `concern` | The agent the signal is said to, by name. Offered only when the archetype declares an addressed kind (`question` and `concern` in `consent-3`). A concern that names an agent starts that agent's recheck; without `to` it is a note. |
+| `to` | for a `question`; optional for a `concern` | The agent the signal is said to, by name. Offered only when the archetype declares an addressed kind (`question` and `concern` in `panel`). A concern that names an agent starts that agent's recheck; without `to` it is a note. |
 | `statement` | yes | The claim, concern or question, in a sentence or two. |
 | `reason` | no | Why, from the agent's results. |
 | `evidence` | no | A stored-result key, or a short quote from a result. |
@@ -51,7 +51,7 @@ tool call of the agent's work: it is not stored as a result and is not part of a
 posted output.
 
 The runtime publishes each kind it knows by a small table (see the
-[MootArchetype reference](../../reference/mootarchetype/#signals)): `agree`, `concern`,
+[CrewArchetype reference](../../reference/crewarchetype/#signals)): `agree`, `concern`,
 `stand_aside` and `block` as themselves, `question` as `question`, `tool_gap` as a `concern`
 whose content is the missing tool, and `no_data` as a `failure` with `failureType:
 gather_failed`, the same as a failed gather. A `concern`, `block` or `question` posts the

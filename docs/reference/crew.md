@@ -55,6 +55,7 @@ Because the domain is the crew's, a crew must be **portable** across clusters - 
 |-------|------|-------------|
 | `description` | string | Human-readable purpose |
 | `purpose` | string | Why the crew exists, in a sentence (1 to 512 characters). The operator sets it when it forms an ephemeral crew, and an ephemeral crew needs one. The ledger keeps its digest |
+| `archetype.name` | string | The [`CrewArchetype`](../crewarchetype/) that coordinates the crew's agents: their discussion, roles and craft. Unset, the Moot's default applies (the install default, chart value `archetypes.defaultCrew`, `panel`). See [Archetypes](../../concepts/archetypes/) |
 | `lifecycle` | object | How long the crew lives: `mode`, `idleWindow`, `parent`, `formerHash`. Left out, the crew is standing. See [Lifecycle](#lifecycle) |
 | `discussion` | object | Discussion gateway config (`enabled`, `resources`, `access`) - the HTTP entry point for external clients. Left out, `resources` asks for 5m CPU and 48Mi, may use 128Mi, and has no CPU limit; the operator sets `GOMEMLIMIT` to 90 percent of whatever memory limit applies. See [The door](../moot/#the-door) |
 | `memory` | object | Crew working-memory policy - see below |
@@ -239,6 +240,15 @@ A Crew reports two separate things: whether it is reconciled as declared, and wh
 |-----------|--------|---------|
 | `Ready` | The crew is reconciled as declared: its coordinator `Agent` runs, and its agents, gateways and policies exist as specified. Reason `Reconciled`. | A real failure or an unfinished start: a reconcile step failed (reason `Error`, for example an invalid spec or a failed apply), or the crew has no coordinator or its coordinator is not running yet (reason `Pending`). |
 | `CapacityAvailable` | A model in the cluster catalog can run the coordinator (reason `ModelAvailable`). The message names any specialist that has no model. A coordinator that runs on a model lacking a capability it asked for still counts: its `Agent` carries `ModelDegraded`, and the crew keeps its capacity. | No model in the catalog can run the coordinator, or none can run any specialist (reason `NoModelAvailable`): no model is available at all, or none can hold the agent's context window (a required `kubemoot.ai/context-tokens`). The message carries the scheduler's reason, for example `coordinator homelab-coordinator is unschedulable: the cluster's model catalog has no available model for phase=mulling`. `False` with reason `SchedulerUnavailable` while the KubemootConfig's `SchedulerAvailable` condition is `False`: no placement service answers, so no model call is placed whatever the agents' phases say, and this answer replaces the others. `Ready` and the phase are unchanged. `Unknown` (reason `CoordinatorNotRunning`) while the crew has no running coordinator and the scheduler is not known to be missing, so there is nothing to assess. |
+
+The Crew also reports `ArchetypeResolved`, which says which CrewArchetype it runs on:
+
+| Status | Reason | Meaning |
+|--------|--------|---------|
+| `True` | `ArchetypeNamed` | `spec.archetype` names an installed CrewArchetype the Moot allows. |
+| `True` | `ArchetypeDefaulted` | `spec.archetype` is unset and the default applies. The message recommends naming one. |
+| `False` | `ArchetypeNotAllowed` | The Moot's `allowedCrewArchetypes` does not list the archetype the crew names; the crew runs on the Moot's default. |
+| `False` | `ArchetypeNotFound` | The archetype the crew resolves to is not installed. |
 
 `status.phase` is what `kubectl get crews` shows next to `Capacity`:
 

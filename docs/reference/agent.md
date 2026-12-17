@@ -62,6 +62,8 @@ Role this agent plays in a discussion thread.
 | `coordinator` | Receives user queries, generates advisory, runs triage, synthesizes responses. `KUBEMOOT_DISCUSS_COORDINATOR=true`, `KUBEMOOT_DISCUSS_TOOLER=false` |
 | `researcher` | Contributes to synthesis but excluded from settle triggers, fast path, and gap detection. Used for non-settle-gating agents such as internet search that augment the discussion without owning a definitive answer. |
 
+The role also selects behavior files. The crew's [CrewArchetype](../crewarchetype/#roles) declares the roles it knows, and an agent takes the files under `roles/<role>/` of that archetype ([Archetypes](../../concepts/archetypes/#roles)). When the archetype does not declare the agent's `discussRole`, the Agent carries the condition `ArchetypeRole` `False` with reason `ArchetypeRoleUnknown`, and the agent takes only the archetype's files that name no role.
+
 ### `spec.work`
 Optional. The kind of work this agent does, in one word. It describes the agent's work, never a model: a crew declares what its agent does and Kubemoot, not the crew, decides which model does it.
 
@@ -963,5 +965,5 @@ curl -X POST http://k8s-workloads.crew-homelab-pilot:8080/chat \
 - [promptmodule.md](promptmodule.md) - PromptModule CRD reference: prompt files, layers and labels
 - [Prompt Layers](../concepts/prompt-layers.md) - The four prompt layers, the merge and how to replace a base file
 - [skill.md](skill.md) - Skill CRD reference: crew-level procedures the coordinator selects on demand
-- `chart/kubemoot-operator/templates/mootarchetypes.yaml` - built-in `consent-3` MootArchetype
+- `chart/kubemoot-operator/templates/archetypes.yaml` - renders the built-in `commons` MootArchetype and `panel` CrewArchetype, and their behavior files, from `chart/kubemoot-operator/archetypes/`
 - `homelab-pilot/charts/homelab-pilot-crew/templates/` - example Agent CRs for the Homelab Pilot crew

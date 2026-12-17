@@ -1,0 +1,135 @@
+---
+title: "Archetypes"
+weight: 55
+description: "How archetypes carry the behavior that crews share: MootArchetype for how crews work together, CrewArchetype for how a crew's agents work together, written once as markdown and overridden by a crew only where it differs."
+---
+
+Crews that follow the same pattern teach their agents the same things: stay in your lane or say you have nothing to add, never mention the discussion to the person, say what you could not verify, settle a turn by signals. An **archetype** holds that shared behavior once, so each crew carries only what is its own.
+
+## Two archetypes, by what they coordinate
+
+| Archetype | Coordinates | Holds |
+|-----------|-------------|-------|
+| [`MootArchetype`](../../reference/mootarchetype/) | The crews of a Moot | How a crew asks another crew, how it asks the Moot for help (a seat, a sub-crew), and the recruit limits the operator enforces |
+| [`CrewArchetype`](../../reference/crewarchetype/) | The agents of a crew | The discussion among them (phases, signals, recheck, review, ratify), their roles and the craft of each role |
+
+Both are cluster-scoped and ship in the operator chart: the MootArchetype `commons` and the CrewArchetype `panel`. The `panel` archetype is the coordinator-facilitated flow described in [Consensus Model](../consensus-model/#consensus-archetypes): a coordinator opens the turn, the specialists whose lane it is answer, and the coordinator settles the turn and writes the answer. Other archetypes (a hierarchy, a debate) are installed beside it the same way.
+
+## An archetype is a directory
+
+An archetype is a directory of the chart, authored like a skill:
+
+```text
+archetypes/
+  moot/commons/
+    ARCHETYPE.md
+    asking-a-crew.md
+    asking-for-help.md
+  crew/panel/
+    ARCHETYPE.md
+    participation.md
+    roles/
+      coordinator/
+        opening.md
+        decision.md
+        synthesis.md
+```
+
+`ARCHETYPE.md` has two parts. Its frontmatter holds only the meta the operator reads and enforces (the description, and for a CrewArchetype the roles, phases, signals and limits). The chart renders it into the cluster-scoped resource. Its body is an overview for the agents. Every other `.md` is a behavior file, named for the behavior, with no `-prompt` or `-system` suffix.
+
+A small archetype:
+
+```markdown
+---
+description: "Two agents draft and check: the drafter writes, the checker reviews once."
+roles:
+  - name: drafter
+    description: "Writes the answer."
+  - name: checker
+    description: "Reviews the draft once."
+signals:
+  - name: agree
+    meaning: "The draft stands."
+  - name: concern
+    meaning: "The draft states something you could not verify. Say what."
+---
+DEFINE DOMAIN pair
+DESCRIPTION How a drafter and a checker work together
+ASSERT the drafter writes the answer; the checker reviews it once and signals
+```
+
+A behavior file beside it, `roles/checker/review.md`, may name the signals it relies on:
+
+```markdown
+---
+signals: [agree, concern]
+---
+DEFINE DOMAIN pair-review
+DESCRIPTION What the checker looks for
+ASSERT the checker compares each claim in the draft with what the drafter's sources show
+```
+
+The webhook refuses a behavior file that lists a signal its archetype does not declare in `ARCHETYPE.md`.
+
+The chart renders every `.md` into a `PromptModule` in the operator's namespace. The overview file is named `moot-archetype-<name>.md` or `crew-archetype-<name>.md`. Each module carries the labels `kubemoot.ai/layer` (`moot-archetype` or `crew-archetype`), `kubemoot.ai/archetype` (the name), and for a role file `kubemoot.ai/role`. The status of the archetype resource lists the files it resolved.
+
+## Layers
+
+The archetype layers sit between the base files and the crew's own:
+
+```text
+base < moot-archetype < moot < crew-archetype < crew < agent
+```
+
+A later layer wins: the same file name replaces the file below it, and a new name adds a file. System files join the prompt in layer order. The full merge rules, the role rule and `layers.json` are in [Prompt Layers](../prompt-layers/).
+
+To change one behavior for one crew, ship a file of the same name in the crew's layer. A fitness judge, for example, never stands aside and answers only in its JSON format, so its crew replaces `participation.md` with its own. Inspect the result with `kubectl kmoot prompt show AGENT --layers`.
+
+## Roles
+
+A CrewArchetype declares roles. Each agent names its role in `spec.discussRole`, and takes the archetype's role-less files and then the files under `roles/<role>/`. The `panel` archetype declares `coordinator`, `tooler`, `analyst` and `researcher`; its coordinator files are `opening.md`, `decision.md` and `synthesis.md`. An agent whose `discussRole` the archetype does not declare takes only the role-less files, and its Agent carries the condition `ArchetypeRole` `False` ([Agent](../../reference/agent/#specdiscussrole)).
+
+## Choosing an archetype
+
+A Moot names its MootArchetype with `spec.archetype`, and a Crew names its CrewArchetype with `spec.archetype`:
+
+```yaml
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: hello
+spec:
+  archetype:
+    name: panel
+```
+
+Unset, the install default applies: the chart values `archetypes.defaultMoot` (`commons`) and `archetypes.defaultCrew` (`panel`). The resource then carries the condition `ArchetypeResolved` `True` with reason `ArchetypeDefaulted`, which recommends naming one so the crew declares what it runs on. Naming one gives reason `ArchetypeNamed`; naming one that is not installed gives `False` with reason `ArchetypeNotFound`.
+
+A Moot may limit its crews with `spec.allowedCrewArchetypes`. A crew that names an archetype outside the list gets `ArchetypeResolved` `False` with reason `ArchetypeNotAllowed` and runs on the Moot's default: the install default CrewArchetype when the list allows it, else the first one listed. A sub-crew copies its definition's Crew spec, so it keeps the archetype. A [`CrewSchedulingPolicy`](../../architecture/scheduler/) names no archetype: its phases are validated against the archetype of its `crewRef` crew.
+
+## Publish an extra archetype
+
+The defaults ride in the operator chart, so every operator release carries them. An extra archetype is its own Helm chart:
+
+1. Use the same directory layout (`archetypes/moot/<name>/` or `archetypes/crew/<name>/`) and copy the operator chart's `templates/archetypes.yaml`, the renderer.
+2. Install it as one more release (with Flux, one more `HelmRelease` beside the operator's). Versions come from git tags only.
+3. Name it from a Moot or Crew with `spec.archetype`.
+
+The operator needs the `CrewArchetype` CRD for any of this. Helm never upgrades the CRDs in a chart's `crds/` directory, so apply them with Flux (`upgrade.crds: CreateReplace`) or, for plain Helm, `helm show crds <chart> | kubectl apply --server-side -f -` before `helm upgrade` ([Installation](../../introduction/installation/#install-the-operator)).
+
+`kubectl kmoot archetype list` shows every installed archetype of both kinds: name, kind, description, roles, signals and files.
+
+## What stays in the crew
+
+An archetype holds how agents work together. A crew keeps what makes it that crew:
+
+- its audience and register (who it answers and in what voice),
+- its lane: what each agent is for,
+- its domain rules, tools and sources,
+- an override of an archetype file where its behavior differs.
+
+## See also
+
+- [Prompt Layers](../prompt-layers/)
+- [MootArchetype](../../reference/mootarchetype/) and [CrewArchetype](../../reference/crewarchetype/)
+- [Consensus Model](../consensus-model/)
