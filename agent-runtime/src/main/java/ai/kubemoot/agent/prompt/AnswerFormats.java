@@ -9,6 +9,8 @@ import java.util.List;
  * advisory.schema.json), which a prompt engineer may extend with optional fields; a field listed
  * here stays required in every layer's schema, which the PromptModule webhook enforces.
  *
+ * <p>The claims block is read by SourcedClaims alone, so its fields are not listed here (claims-resolved-by-code).
+ *
  * <p>The check is a field check in code, not a validation against the schema file: a JSON Schema
  * library is a test dependency only, because it has not been shown to run in the GraalVM native image.
  */
@@ -25,9 +27,6 @@ public final class AnswerFormats {
 
     /** What each agent of a triage answer carries. */
     public static final List<String> TRIAGE_AGENT = List.of("name");
-
-    /** What each claim of a claims block carries. */
-    public static final List<String> CLAIM = List.of("claim", "refs");
 
     private AnswerFormats() {
     }
