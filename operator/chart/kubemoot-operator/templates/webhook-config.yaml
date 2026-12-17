@@ -94,4 +94,18 @@ webhooks:
     failurePolicy: {{ .Values.webhook.failurePolicy }}
     sideEffects: None
     admissionReviewVersions: ["v1"]
+  - name: vpromptmodule.kubemoot.ai
+    clientConfig:
+      service:
+        name: {{ include "kubemoot-operator.fullname" . }}-webhook
+        namespace: {{ .Release.Namespace }}
+        path: /validate-kubemoot-ai-v1alpha1-promptmodule
+    rules:
+      - apiGroups: ["kubemoot.ai"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["promptmodules"]
+    failurePolicy: {{ .Values.webhook.failurePolicy }}
+    sideEffects: None
+    admissionReviewVersions: ["v1"]
 {{- end }}
