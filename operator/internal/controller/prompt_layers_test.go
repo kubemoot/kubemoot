@@ -1,0 +1,191 @@
+package controller
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/promptlayers"
+)
+
+const (
+	layerNS      = "moot-ns"
+	layerAgent   = "writer"
+	ratifyBase   = "---\nuse: turn\n---\nbase ratify"
+	ratifyCrew   = "---\nuse: turn\n---\ncrew ratify"
+	promptFileMD = "ratify.md"
+)
+
+func layered(ns, name, layer, file, content string) *kubemootv1alpha1.PromptModule {
+	pm := module(ns, name, 10, content)
+	pm.Spec.File = file
+	pm.Labels = map[string]string{labelLayer: layer}
+	return pm
+}
+
+func layerReconciler(t *testing.T, objs ...client.Object) *AgentReconciler {
+	t.Helper()
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	scheme := runtime.NewScheme()
+	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	b := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithStatusSubresource(&kubemootv1alpha1.Agent{})
+	return &AgentReconciler{Client: b.Build(), Scheme: scheme}
+}
+
+func layerAgentObj(refs ...string) *kubemootv1alpha1.Agent {
+	a := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: layerAgent, Namespace: layerNS}}
+	a.Spec.PromptRefs = refs
+	return a
+}
+
+func TestLayersMergeAcrossNamespacesAndLabels(t *testing.T) {
+	agent := layerAgentObj("crew-persona")
+	r := layerReconciler(t, agent,
+		layered(testOpNS, "base-ratify", "base", promptFileMD, ratifyBase),
+		layered(testOpNS, "base-other-ns", "moot", "ignored.md", "a moot module in the operator namespace is not the agent's"),
+		layered(layerNS, "moot-rules", "moot", "moot.md", "moot rules"),
+		layered(layerNS, "crew-persona", "", "persona.md", "crew persona"),
+		layered(layerNS, "other-agent-only", "agent", "other.md", "for another agent"),
+		withAgentLabel(layered(layerNS, "writer-only", "agent", "writer.md", "for the writer"), layerAgent),
+		withAgentLabel(layered(layerNS, "other-agent", "agent", "other.md", "for the other"), "other"),
+	)
+	got, err := r.assemblePolicyPrompts(context.Background(), agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "moot rules\n\ncrew persona\n\nfor the writer"; got[keySystemTxt] != want {
+		t.Fatalf("system.txt = %q, want %q", got[keySystemTxt], want)
+	}
+	if got[promptFileMD] != "base ratify" {
+		t.Fatalf("the base turn file is written under its own key: %v", got)
+	}
+}
+
+func withAgentLabel(pm *kubemootv1alpha1.PromptModule, agent string) *kubemootv1alpha1.PromptModule {
+	pm.Labels[labelAgent] = agent
+	return pm
+}
+
+func TestACrewFileReplacesTheBaseFileOfTheSameName(t *testing.T) {
+	agent := layerAgentObj("my-ratify")
+	r := layerReconciler(t, agent,
+		layered(testOpNS, "base-ratify", "base", promptFileMD, ratifyBase),
+		layered(layerNS, "my-ratify", "crew", promptFileMD, ratifyCrew))
+	got, err := r.assemblePolicyPrompts(context.Background(), agent)
+	if err != nil || got[promptFileMD] != "crew ratify" {
+		t.Fatalf("got %v, err %v", got, err)
+	}
+	if !strings.Contains(got[promptlayers.LayersKey], `"module":"my-ratify"`) {
+		t.Fatalf("layers.json = %s", got[promptlayers.LayersKey])
+	}
+}
+
+func TestTwoModulesOfOneLayerGivingOneFileFail(t *testing.T) {
+	agent := layerAgentObj("one", "two")
+	r := layerReconciler(t, agent,
+		layered(layerNS, "one", "crew", promptFileMD, ratifyCrew), layered(layerNS, "two", "crew", promptFileMD, ratifyCrew))
+	if _, err := r.assemblePolicyPrompts(context.Background(), agent); err == nil {
+		t.Fatal("a duplicate in one layer must fail, not pick one")
+	}
+	if err := r.syncBasePromptCondition(context.Background(), agent); err != nil {
+		t.Fatal(err)
+	}
+	c := meta.FindStatusCondition(agent.Status.Conditions, ConditionBasePromptFiles)
+	if c == nil || c.Reason != "PromptLayersInvalid" {
+		t.Fatalf("condition = %+v", c)
+	}
+}
+
+func TestEveryPromptFileIsInThePodHash(t *testing.T) {
+	agent := layerAgentObj()
+	base := layered(testOpNS, "base-ratify", "base", promptFileMD, ratifyBase)
+	r := layerReconciler(t, agent, base)
+	hash := func() string {
+		got, err := r.assemblePolicyPrompts(context.Background(), agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return promptHashOf(got)
+	}
+	before := hash()
+	if hash() != before {
+		t.Fatal("the hash must be stable")
+	}
+	base.Spec.Content = "---\nuse: turn\n---\nbase ratify, edited"
+	if err := r.Update(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+	if hash() == before {
+		t.Fatal("editing a turn file must change the hash, which rolls the pod")
+	}
+}
+
+func TestAMissingBaseFileIsACondition(t *testing.T) {
+	agent := layerAgentObj()
+	r := layerReconciler(t, agent)
+	ctx := context.Background()
+	if err := r.syncBasePromptCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	c := meta.FindStatusCondition(agent.Status.Conditions, ConditionBasePromptFiles)
+	if c == nil || c.Reason != reasonBaseFileMissing || !strings.Contains(c.Message, "ratify.md") {
+		t.Fatalf("condition = %+v", c)
+	}
+	for _, f := range requiredBaseFiles {
+		use := "turn"
+		if strings.HasSuffix(f, ".json") {
+			use = "schema"
+		}
+		pm := layered(testOpNS, "b-"+strings.ReplaceAll(f, ".", "-"), "base", f, "x")
+		pm.Spec.Use = use
+		if err := r.Create(ctx, pm); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.syncBasePromptCondition(ctx, agent); err != nil {
+		t.Fatal(err)
+	}
+	if meta.FindStatusCondition(agent.Status.Conditions, ConditionBasePromptFiles) != nil {
+		t.Error("the condition must clear once every file is in some layer")
+	}
+}
+
+func TestLegacyModulesAreUnchanged(t *testing.T) {
+	agent := layerAgentObj("b", "a")
+	r := layerReconciler(t, agent, module(layerNS, "a", 20, "A"), module(layerNS, "b", 10, "B"))
+	got, err := r.assemblePolicyPrompts(context.Background(), agent)
+	if err != nil || got[keySystemTxt] != "B\n\nA" {
+		t.Fatalf("got %q, err %v", got[keySystemTxt], err)
+	}
+}
+
+func TestPropagationFollowsTheLayer(t *testing.T) {
+	t.Setenv("OPERATOR_NAMESPACE", testOpNS)
+	mine, other := layerAgentObj(), layerAgentObj()
+	other.Name, other.Namespace = "elsewhere", "other-ns"
+	cases := map[string]struct {
+		pm   *kubemootv1alpha1.PromptModule
+		want int
+	}{
+		"base reaches every namespace":  {layered(testOpNS, "b", "base", promptFileMD, "x"), 2},
+		"moot reaches its namespace":    {layered(layerNS, "m", "moot", "m.md", "x"), 1},
+		"agent reaches the named agent": {withAgentLabel(layered(layerNS, "a", "agent", "a.md", "x"), layerAgent), 1},
+		"agent naming nobody here":      {withAgentLabel(layered(layerNS, "a", "agent", "a.md", "x"), "nobody"), 0},
+		"unlabelled and unreferenced":   {module(layerNS, "free", 1, "x"), 0},
+	}
+	for name, c := range cases {
+		r := layerReconciler(t, mine.DeepCopy(), other.DeepCopy())
+		if got := len(mapPromptModuleToAgentRequests(context.Background(), r.Client, c.pm)); got != c.want {
+			t.Errorf("%s: %d requests, want %d", name, got, c.want)
+		}
+	}
+}
