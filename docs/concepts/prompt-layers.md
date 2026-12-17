@@ -1,0 +1,147 @@
+---
+title: "Prompt Layers"
+weight: 60
+description: "How the words an agent is told are written as markdown files in four layers (base, Moot, crew, agent), how the operator merges them, and how to replace one base file."
+---
+
+An agent is told what to do by words, and those words are files. Kubemoot ships the words it needs to run a Moot (how a subcommittee is chosen, how a recheck is asked, what a ratifier is told) as markdown and JSON Schema files, one file for each behavior. The agent runtime holds no instruction text of its own. A person who designs a Moot, a crew or an agent can read every file, and can replace any of them, without building an image.
+
+## Who reads and writes which layer
+
+Five people meet the same files from different sides.
+
+| Person | What they do with prompt files |
+|--------|-------------------------------|
+| The Kubernetes admin | Installs Kubemoot and sees the base layer as `PromptModule` resources in the operator's namespace. Reads them with `kubectl get promptmodules`. |
+| The installer | Sets the chart values and chooses the namespace the operator runs in. The base layer lands in that namespace. |
+| The Kubemoot maintainers | Write and review the base files in the operator chart, and keep each file's declared placeholders and markers true. |
+| The Moot and crew designer | Adds files for a whole Moot, a crew, or one agent, and replaces a base file when a crew needs other words. |
+| The person at the door | Asks questions. They do not change prompt files. What they type is a question, never an instruction layer. |
+
+## The four layers
+
+Layers run from the most general to the most specific.
+
+| Layer | Where its modules live | Who reads them |
+|-------|------------------------|----------------|
+| `base` | `PromptModule` resources labelled `kubemoot.ai/layer: base` in the namespace the operator is installed in | Every agent of the cluster |
+| `moot` | Modules labelled `kubemoot.ai/layer: moot` in the agent's namespace (the Moot's namespace) | Every agent of that Moot |
+| `crew` | The modules in the agent's `spec.promptRefs`. A module with no layer label is a crew module. | Agents that list them |
+| `agent` | Modules labelled `kubemoot.ai/layer: agent` and `kubemoot.ai/agent: <agent name>` in the agent's namespace | That one agent |
+
+Each module provides one file. `spec.file` names it (`ratify.md`, `subcommittee-selection.schema.json`). A module with no `spec.file` provides `<module name>.md`, which is how every module written before layers keeps working: it is a system file in the crew layer.
+
+## How the operator merges the layers
+
+The operator builds each agent's policy `ConfigMap` and the agent reads it as files.
+
+1. It gathers the modules of the four layers for the agent.
+2. For each file name, the module in the highest layer wins. The same file name in a higher layer replaces the lower file. A new name adds a file.
+3. Two modules of one layer that give the same file name are an error, and the Agent shows it as a condition. Neither is picked silently.
+4. Files whose `use` is `system` join into `system.txt`: by layer (base first, agent last, so the more specific text comes later), then by `spec.order`, then by module name, with a blank line between them.
+5. Files whose `use` is `turn`, `tool` or `schema` are written under their own file name in the same `ConfigMap`. The runtime reads them by name.
+6. `layers.json` records, for each file, the layer and the module it came from.
+
+All of it goes into the hash of the pod, so any change to any file rolls the agent. `kubectl kmoot prompt show AGENT --layers` prints the result.
+
+If a file the runtime reads is in no layer, the Agent gets the condition `BasePromptFiles` set to `False` with the reason `BaseFileMissing`, and a turn that needs the file fails with a message that names it. The runtime never answers with built-in text.
+
+## What a file looks like
+
+A file opens with frontmatter between two `---` lines, then the text.
+
+```markdown
+---
+name: recheck
+description: "The end of the message an agent answers when another agent asks it a question about its finding"
+use: turn
+placeholders: ["asker"]
+marker: ["[RECHECK]"]
+---
+
+[RECHECK] ${asker} asked you the question above about your finding. Run your assessment again ...
+```
+
+| Key | Meaning |
+|-----|---------|
+| `name`, `description` | What the file is, in the style of a skill. |
+| `use` | `system` (joins the system prompt), `turn` (the words of one turn the runtime builds), `tool` (words about a tool or its results) or `schema` (a JSON Schema for an answer). |
+| `placeholders` | The `${name}` values the runtime fills in. |
+| `marker` | Strings the runtime matches in the text later, so a replacement must keep them. |
+| `schema` | The schema file that describes the answer this file asks for. |
+
+The operator reads the frontmatter and does not pass it to the agent. A file with several texts marks each one with a line `<!-- section: name -->`, and the runtime reads a section by name.
+
+JSON Schema files carry no frontmatter. Their `use` is `schema`. The fields the code reads stay required: a replacement may add optional fields and may not drop a required one.
+
+## Replace a base file
+
+To give one crew other words for a base behavior, ship a `PromptModule` with the same `spec.file` in a higher layer.
+
+```yaml
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: my-recheck
+  labels:
+    kubemoot.ai/layer: crew
+spec:
+  file: recheck.md
+  content: |
+    ---
+    name: recheck
+    use: turn
+    placeholders: ["asker"]
+    marker: ["[RECHECK]"]
+    ---
+
+    [RECHECK] ${asker} questions your finding above. Check it again, reply, and signal your verdict.
+```
+
+List the module in each agent's `spec.promptRefs` (or label it `moot` or `agent` instead). The webhook refuses the module when:
+
+- its `use` differs from the base file's,
+- its `placeholders` or `marker` lists differ from the base file's, or its text does not contain a declared marker,
+- it is a schema that drops a field the base schema requires,
+- its file name is a path, holds `..`, or is `system.txt` or `layers.json`.
+
+The checks keep the runtime from looking for a string the model was never given, or filling a placeholder that is no longer there.
+
+## The base files
+
+The operator chart ships them under `prompts/kubemoot/`. Helm renders each into a `PromptModule` named `kubemoot-base-<file name>` with dots turned into hyphens. Markdown is rendered as written: no template function runs on it.
+
+| File | Use | What it says |
+|------|-----|--------------|
+| `advisory.md` | turn | The brief advisory the coordinator asks for when reasoning-based selection failed |
+| `subcommittee-selection.md` | turn | The combined selection and brief call, with the answer shape (sections `prompt`, `shape`, `shape-skills`) |
+| `triage.md` | turn | The coordinator's pick of agents from their resumes |
+| `evaluation-triage.md` | turn | What an agent is asked to decide whether it can contribute |
+| `conversation-context.md` | turn | How earlier turns are introduced, one section for each place they appear |
+| `discussion.md` | turn | How an agent is told it is in a team discussion |
+| `claims.md` | turn | How an agent writes claims that point to their sources, when a crew turns sourced claims on |
+| `recheck.md` | turn | The end of the message an asked agent answers |
+| `recheck-answered.md` | turn | The end of the message the asker answers once its question is answered |
+| `reengage.md` | turn | The end of the message a re-convened domain owner answers |
+| `recheck-relay.md` | turn | What the coordinator relays: a question, an answer, a concern |
+| `ratify.md` | turn | What a ratifier is told when its crew ships no `ratify-prompt` module |
+| `ratify-revision.md` | turn | The rules the coordinator follows when it revises a draft |
+| `synthesis-files.md` | turn | What the thread's file descriptions mean to the synthesizer |
+| `memory.md` | turn | How crew memory is introduced and what each scope is |
+| `tool-less.md` | turn | What a model is told when no tool-capable model was available |
+| `tool-result-standin.md` | tool | What a model sees in place of a result that does not fit |
+| `tool-result-limits.md` | tool | The errors a tool call gets when its result or its repetition does not fit |
+| `signal-tool.md` | tool | The signal tool: its description, its parameters, its answers |
+| `peer-answer.md` | turn | The label of an answer from another crew |
+| `advisory.schema.json` | schema | The advisory answer |
+| `subcommittee-selection.schema.json` | schema | The selection and brief answer (skills optional) |
+| `triage.schema.json` | schema | The pick of agents |
+| `claims.schema.json` | schema | A claim and what backs it |
+
+What the runtime matches stays in code and is not prose: message types, field names, the markers a file declares, and the words `AGREE`, `CONCERN`, `BLOCK`, `REMEMBER:` and `REMEMBER_PERSON:`. Notices a person reads, and the descriptions of MCP tools, stay with the code that sends them.
+
+## See also
+
+- [`PromptModule` reference](../../reference/promptmodule/)
+- [Crews and agents](../crews-and-agents/)
+- [Writing agents and ADL](../../user-guides/write-agents-and-adl/)
