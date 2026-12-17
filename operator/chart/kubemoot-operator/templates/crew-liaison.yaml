@@ -138,8 +138,8 @@ stringData:
 {{- end }}
 ---
 {{- /*
-The words the door says to the model of the client that calls it: each tool's description and the hints
-its results carry, one markdown file under prompts/liaison/ in this chart. The binary reads them from
+The instructions the door returns in its tool results (the tool descriptions stay in the code: they are the tool's MCP contract):
+the hints, one markdown file under prompts/liaison/ in this chart. The binary reads them from
 /etc/kubemoot/prompts by file name and holds no such text itself; a missing file stops it at start.
 */}}
 apiVersion: v1

@@ -9,8 +9,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 out="$(helm template t . --namespace kubemoot-system --set liaison.enabled=true)"
 cm="$(yq 'select(.kind == "ConfigMap" and .metadata.name == "t-kubemoot-operator-liaison-prompts")' <<<"$out")"
 [ -n "$cm" ] || fail "no prompts ConfigMap for the liaison"
-[ "$(yq '.data | keys | join(",")' <<<"$cm")" = "liaison-tools.md" ] || fail "the ConfigMap does not hold exactly liaison-tools.md"
-file="$(yq '.data["liaison-tools.md"]' <<<"$cm")"
+[ "$(yq '.data | keys | join(",")' <<<"$cm")" = "liaison-hints.md" ] || fail "the ConfigMap does not hold exactly liaison-hints.md"
+file="$(yq '.data["liaison-hints.md"]' <<<"$cm")"
 grep -q "section: hint-pending" <<<"$file" || fail "the file lost its sections"
 
 deploy="$(yq 'select(.kind == "Deployment" and .metadata.name == "t-kubemoot-operator-liaison")' <<<"$out")"
@@ -22,5 +22,5 @@ deploy="$(yq 'select(.kind == "Deployment" and .metadata.name == "t-kubemoot-ope
 
 # The base prompt layer stays out of the liaison's files and the liaison's files out of the base layer.
 modules="$(yq 'select(.kind == "PromptModule") | .spec.file' <<<"$out")"
-grep -q "liaison-tools" <<<"$modules" && fail "liaison-tools.md became a PromptModule"
+grep -q "liaison-hints" <<<"$modules" && fail "liaison-hints.md became a PromptModule"
 echo "ok: liaison prompt files render tests"
