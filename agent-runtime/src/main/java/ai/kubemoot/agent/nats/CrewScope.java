@@ -46,7 +46,6 @@ public record CrewScope(String namespace, String crew) {
 
     private static final String DISCUSS = "kubemoot.discuss.";
     private static final String REQUEST = "kubemoot.request.";
-    private static final String RECRUIT = "kubemoot.recruit.";
     private static final String LIFECYCLE = "kubemoot.lifecycle.";
     private static final String COORDINATOR = "kubemoot.coordinator.";
     private static final String ARTIFACTS = "kubemoot.artifacts.";
@@ -222,14 +221,6 @@ public record CrewScope(String namespace, String crew) {
      */
     public String requestSubject() {
         return REQUEST + namespace + DOT + requireCrew() + ".q";
-    }
-
-    /**
-     * The subject a coordinator publishes its requests for help to: {@code kubemoot.recruit.<ns>.<crew>.q}. The
-     * recruit stream captures {@code kubemoot.recruit.<ns>.<crew>.>}, a wildcard, and the operator takes from it.
-     */
-    public String recruitSubject() {
-        return RECRUIT + namespace + DOT + requireCrew() + ".q";
     }
 
     /** Durable consumer on the request stream: {@code request-<ns>-<crew>}. */
