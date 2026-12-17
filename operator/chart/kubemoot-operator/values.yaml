@@ -978,7 +978,7 @@ kubemootConfig:
     discussionGateway: discussion-gateway:0.0.0
     fitnessRunner: fitness-runner:0.0.0
     workspaceAccess: workspace-access:0.0.0
-    doclingServe: quay.io/docling-project/docling-serve-cpu:latest
+    doclingServe: quay.io/docling-project/docling-serve-cpu:v1.43.0@sha256:1e16b2a58b0c54aece1b2fbed1f6fa6c9934d6b35222fd4678dd4f92aaecb731
   # The installation's default embedding model, an EmbeddingModel the chart creates in this
   # release's namespace. Every RAGSource the operator makes on its own (tool indexes, crew resume
   # indexes) names it through defaults.embeddingModel, in any namespace; a model of that name in

@@ -67,5 +67,18 @@
       ],
       "groupName": "nats chart and server"
     }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Third-party images the operator chart's values name as a bare string (not an image key), pinned as tag@digest, such as images.doclingServe",
+      "managerFilePatterns": [
+        "/^operator/chart/kubemoot-operator/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "(?<depName>(?:quay\\.io|docker\\.io|ghcr\\.io)/[a-z0-9._/-]+):(?<currentValue>v?[0-9][^@\\s]*)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
   ]
 }
