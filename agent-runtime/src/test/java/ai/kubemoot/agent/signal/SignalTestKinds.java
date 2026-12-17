@@ -1,10 +1,10 @@
 package ai.kubemoot.agent.signal;
 
-/** The consent-3 kinds as the operator hands them to an agent, for the signal tests. */
+/** The panel kinds as the operator hands them to an agent, for the signal tests. */
 public final class SignalTestKinds {
 
-    /** KUBEMOOT_DISCUSS_SIGNALS for consent-3: every kind the runtime has logic for. */
-    public static final String CONSENT_3 = """
+    /** KUBEMOOT_DISCUSS_SIGNALS for panel: every kind the runtime has logic for. */
+    public static final String PANEL = """
             [{"name":"agree","meaning":"your finding stands","terminal":true,"addressed":false},
              {"name":"concern","meaning":"a finding is wrong or unverified","terminal":true,"addressed":false},
              {"name":"question","meaning":"ask the agent that made a finding to recheck it","terminal":false,"addressed":true},
@@ -13,8 +13,8 @@ public final class SignalTestKinds {
              {"name":"no_data","meaning":"the tools returned nothing usable","terminal":true,"addressed":false},
              {"name":"block","meaning":"a finding contradicts your results","terminal":true,"addressed":false}]""";
 
-    /** consent-3 as shipped: a concern names the agent it doubts and starts that agent's recheck. */
-    public static final String CONSENT_3_CONCERN_RECHECK = CONSENT_3.replace(
+    /** the panel archetype as shipped: a concern names the agent it doubts and starts that agent's recheck. */
+    public static final String PANEL_CONCERN_RECHECK = PANEL.replace(
             "{\"name\":\"concern\",\"meaning\":\"a finding is wrong or unverified\",\"terminal\":true,\"addressed\":false}",
             "{\"name\":\"concern\",\"meaning\":\"a finding is wrong or unverified\",\"terminal\":true,"
                     + "\"addressed\":true,\"startsRecheck\":true}");
@@ -22,13 +22,13 @@ public final class SignalTestKinds {
     private SignalTestKinds() {
     }
 
-    /** The consent-3 kinds with the addressed concern, parsed. */
-    public static DeclaredSignals consent3ConcernRecheck() {
-        return DeclaredSignals.parse(CONSENT_3_CONCERN_RECHECK);
+    /** The panel kinds with the addressed concern, parsed. */
+    public static DeclaredSignals panelConcernRecheck() {
+        return DeclaredSignals.parse(PANEL_CONCERN_RECHECK);
     }
 
-    /** The consent-3 kinds, parsed. */
-    public static DeclaredSignals consent3() {
-        return DeclaredSignals.parse(CONSENT_3);
+    /** The panel kinds, parsed. */
+    public static DeclaredSignals panel() {
+        return DeclaredSignals.parse(PANEL);
     }
 }

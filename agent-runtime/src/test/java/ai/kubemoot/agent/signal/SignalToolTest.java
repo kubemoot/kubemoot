@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SignalToolTest {
 
-    private final SignalTool tool = new SignalTool(SignalTestKinds.consent3());
+    private final SignalTool tool = new SignalTool(SignalTestKinds.panel());
 
     @Test
     void theSchemaIsGeneratedFromTheArchetype() {
@@ -113,7 +113,7 @@ class SignalToolTest {
 
     @Test
     void anAddressedConcernMayNameTheAgentItDoubtsAndStaysANoteWithout() {
-        var named = new SignalTool(SignalTestKinds.consent3ConcernRecheck());
+        var named = new SignalTool(SignalTestKinds.panelConcernRecheck());
         var withTo = named.accept("{\"kind\":\"concern\",\"to\":\"k8s-nodes\",\"statement\":\"100 nodes?\"}");
         assertTrue(withTo.recorded());
         assertEquals("k8s-nodes", withTo.call().to());
@@ -129,7 +129,7 @@ class SignalToolTest {
 
     @Test
     void theConcernsToTextSaysARecheckOnlyWhenTheKindStartsOne() {
-        var starts = new SignalTool(SignalTestKinds.consent3ConcernRecheck()).spec().parameters().properties().get("to");
+        var starts = new SignalTool(SignalTestKinds.panelConcernRecheck()).spec().parameters().properties().get("to");
         assertTrue(starts.description().contains("it is asked to recheck it"), starts.description());
         var note = new SignalTool(DeclaredSignals.parse(
                 "[{\"name\":\"concern\",\"meaning\":\"x\",\"addressed\":true}]")).spec().parameters().properties().get("to");

@@ -15,7 +15,7 @@ class DeclaredSignalsTest {
 
     @Test
     void theOperatorsListBecomesTheKindsInDeclarationOrder() {
-        var signals = SignalTestKinds.consent3();
+        var signals = SignalTestKinds.panel();
         assertEquals(List.of("agree", "concern", "question", "stand_aside", "tool_gap", "no_data", "block"),
                 signals.all().stream().map(DeclaredSignal::name).toList());
         var question = signals.find("question");
@@ -60,9 +60,9 @@ class DeclaredSignalsTest {
 
     @Test
     void startsRecheckIsOptionalAndOffByDefault() {
-        assertFalse(SignalTestKinds.consent3().startsRecheck("concern"), "today's behavior is the default");
-        assertFalse(SignalTestKinds.consent3().startsRecheck("vote"));
-        var shipped = SignalTestKinds.consent3ConcernRecheck();
+        assertFalse(SignalTestKinds.panel().startsRecheck("concern"), "today's behavior is the default");
+        assertFalse(SignalTestKinds.panel().startsRecheck("vote"));
+        var shipped = SignalTestKinds.panelConcernRecheck();
         assertTrue(shipped.startsRecheck("concern"));
         assertTrue(shipped.find("concern").addressed());
         assertFalse(shipped.startsRecheck("agree"));
