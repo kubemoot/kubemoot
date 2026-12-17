@@ -51,12 +51,12 @@ func recruitTemplate(tools ...string) *kubemootv1alpha1.Agent {
 
 func seatReq() FormationRequest {
 	return FormationRequest{Scope: kubemootv1alpha1.RecruitScopeAgent, Crew: recruitTable, ThreadID: recruitThread,
-		RequestID: recruitReq, Templates: []string{poolTemplate}, MaxPerDiscussion: 1}
+		RequestID: recruitReq, Templates: []string{poolTemplate}, MaxPerDiscussion: poolPtr(int32(1))}
 }
 
 func subcrewReq() FormationRequest {
 	return FormationRequest{Scope: kubemootv1alpha1.RecruitScopeCrew, Crew: recruitTable, ThreadID: recruitThread,
-		RequestID: recruitReq, Definition: poolDefinition, MaxPerDiscussion: 1,
+		RequestID: recruitReq, Definition: poolDefinition, MaxPerDiscussion: poolPtr(int32(1)),
 		AllowedScope: kubemootv1alpha1.ArchetypeRecruitBoth}
 }
 
@@ -107,8 +107,13 @@ func seatCases() []recruitCase {
 			recruitTemplate(recruitTool, "execute_code")}, ReasonToolsBeyondCrew},
 		{"the thread's allowance is used", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentReady)), ReasonOverMaxPerDiscussion},
 		{"a refused request leaves the allowance", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentRefused)), ReasonAdmitted},
+		{"a request still waiting to be judged leaves the allowance", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentPending)), ReasonAdmitted},
+		{"a request waiting for approval leaves the allowance", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentNeedsApproval)), ReasonAdmitted},
+		{"an approved request uses the allowance", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentApproved)), ReasonOverMaxPerDiscussion},
 		{"the request itself is not counted", poolMoot(nil), seatReq(), seatObjects(recruitment(recruitThread, recruitReq, kubemootv1alpha1.RecruitmentPending)), ReasonAdmitted},
-		{"an allowance of zero honors none", poolMoot(nil), withReq(func(r *FormationRequest) { r.MaxPerDiscussion = 0 }), seatObjects(), ReasonOverMaxPerDiscussion},
+		{"no allowance set means the Moot's quotas alone bound the thread", poolMoot(nil), withReq(func(r *FormationRequest) { r.MaxPerDiscussion = nil }),
+			seatObjects(recruitment(recruitThread, "req-00000002", kubemootv1alpha1.RecruitmentReady)), ReasonAdmitted},
+		{"an allowance of zero honors none", poolMoot(nil), withReq(func(r *FormationRequest) { r.MaxPerDiscussion = poolPtr(int32(0)) }), seatObjects(), ReasonOverMaxPerDiscussion},
 	}
 }
 

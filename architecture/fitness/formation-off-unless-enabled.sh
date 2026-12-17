@@ -54,11 +54,20 @@ if [ "${first}" != checkFormationEnabled ]; then
   arch_fail not-checked-first "the first entry of formationChecks in ${pool_path} is '${first}', not checkFormationEnabled"
 fi
 
-# formation-off-unless-enabled/check-not-run: AdmitFormation loops over the whole formationChecks list and never leaves or skips a check.
+# formation-off-unless-enabled/check-not-run: AdmitFormation, or the shared walk runAdmission it hands formationChecks to, runs every check it is given and never leaves or skips one.
+# walk_runs_all <text> <function> <list>: the function ranges over the list and never leaves or skips early.
+walk_runs_all() {
+  local body
+  body="$(func_body "${1}" "${2}")"
+  grep -qE "range[[:space:]]+${3}" <<<"${body}" || return 1
+  ! grep -qE '(^|[^A-Za-z_])(continue|break)([^A-Za-z_]|$)' <<<"${body}"
+}
 admit="$(func_body "${pool}" AdmitFormation)"
-if ! grep -qE 'range[[:space:]]+formationChecks' <<<"${admit}"; then
-  arch_fail check-not-run "AdmitFormation in ${pool_path} does not loop over formationChecks"
-elif grep -qE '(^|[^A-Za-z_])(continue|break)([^A-Za-z_]|$)' <<<"${admit}"; then
-  arch_fail check-not-run "AdmitFormation in ${pool_path} skips or leaves the loop over formationChecks early"
+if grep -qE 'runAdmission\([^)]*formationChecks[[:space:]]*\)' <<<"${admit}"; then
+  if ! walk_runs_all "${pool}" runAdmission checks; then
+    arch_fail check-not-run "runAdmission in ${pool_path} does not range over every check it is given, or skips or leaves the loop early"
+  fi
+elif ! walk_runs_all "${pool}" AdmitFormation formationChecks; then
+  arch_fail check-not-run "AdmitFormation in ${pool_path} does not loop over formationChecks, or skips or leaves the loop early"
 fi
 arch_done
