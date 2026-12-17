@@ -264,3 +264,15 @@ WHEN the tree holds no agent_types.go THEN [agent-lifecycle-create-delete-only/n
 
 NEVER [agent-acts-through-tools] Kubemoot code makes its own model call to decide whether to ask for help: the agent that asks decides with its own model, through the request_help tool
 NEVER [agent-acts-through-tools/help-decided-by-a-side-call] a production file of any component holds a prompt that tells a model to decide whether to ask for help or to name the help to ask for, such as a recruitment role or a planner prompt
+
+DEFINE COMPONENT agent-runtime-prompts
+DESCRIPTION The agent runtime holds protocol facts and answer formats, never the words that tell a model what to do: those are prompt files, in layers, that a prompt engineer reads and changes
+# A person who designs a Moot, a crew or an agent shapes behavior by editing markdown. An instruction left inside the runtime image cannot be read, layered, replaced or measured as a prompt, and a model reads it as if it had always been there. The runtime keeps what code matches on (message types, field names, markers, the words AGREE, CONCERN and BLOCK) and fills the placeholders of a file.
+# A missing file is an error state the Agent reports, never a hidden default: a default in code is the same prose again, out of sight.
+PATHS agent-runtime/src/main/java/ai/kubemoot/agent operator/chart/kubemoot-operator/prompts/kubemoot
+NEVER [agent-runtime-holds-no-prompt-prose] production code of the agent runtime holds instruction prose for a model: behavior text comes from the prompt files the operator writes from the base, Moot, crew and agent layers, and the code holds only protocol facts and answer formats
+NEVER [agent-runtime-holds-no-prompt-prose/adl-statement-in-code] a production line of the agent runtime holds a string that is an ADL statement for a model, one that opens with ASSERT, NEVER, ALWAYS or WHEN
+NEVER [agent-runtime-holds-no-prompt-prose/instruction-sentence-in-code] a production line of the agent runtime holds a string that is a sentence addressed to a model, such as a request to respond in JSON only, to reply with exactly one word, to call a tool again with a filter, or to answer from what it has
+NEVER [agent-runtime-holds-no-prompt-prose/missing-file-answered-with-text] production code of the agent runtime catches the error of a missing prompt file, so a turn goes on with built-in text or without the file
+ASSERT [agent-runtime-holds-no-prompt-prose/protocol-facts-allowed] a marker, a message type, a field name or the words AGREE, CONCERN and BLOCK held in code is a protocol fact and is not prose, and so are the labels of data a prompt file is given, such as Size, Q and A
+WHEN the tree holds no PromptFiles.java, the reader of the prompt files, THEN [agent-runtime-holds-no-prompt-prose/nothing-read] the rule fails with this case, because nothing was checked
