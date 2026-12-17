@@ -122,6 +122,9 @@ func threadOpen(crew *kubemootv1alpha1.Crew, thread string) bool {
 // checkPerDiscussion counts the thread's requests the operator has honored, so the limit does not rest on the
 // coordinator's own count.
 func checkPerDiscussion(ctx context.Context, v *poolView) *Decision {
+	if v.req.MaxPerDiscussion == nil {
+		return nil
+	}
 	list := &kubemootv1alpha1.RecruitmentList{}
 	if err := v.reader.List(ctx, list, client.InNamespace(v.moot.Status.Namespace)); err != nil {
 		return deferRefusal(ReasonOverMaxPerDiscussion, "the requests of thread %s could not be listed: %v", v.req.ThreadID, err)
@@ -133,15 +136,22 @@ func checkPerDiscussion(ctx context.Context, v *poolView) *Decision {
 			honored++
 		}
 	}
-	if honored >= v.req.MaxPerDiscussion {
-		return refuse(ReasonOverMaxPerDiscussion, "thread %s holds %d requests, limit %d", v.req.ThreadID, honored, v.req.MaxPerDiscussion)
+	if honored >= *v.req.MaxPerDiscussion {
+		return refuse(ReasonOverMaxPerDiscussion, "thread %s holds %d requests, limit %d", v.req.ThreadID, honored, *v.req.MaxPerDiscussion)
 	}
 	return nil
 }
 
-// countsAsHonored: a request that was refused or failed made nothing, so it does not use the thread's allowance.
+// countsAsHonored: only a request that passed admission uses the thread's allowance. A request that waits to be
+// judged (Pending, NeedsApproval) or was refused or failed made nothing yet, so two requests that arrive together
+// are judged one after the other and the second sees the first once it is Approved.
 func countsAsHonored(p kubemootv1alpha1.RecruitmentPhase) bool {
-	return p != kubemootv1alpha1.RecruitmentRefused && p != kubemootv1alpha1.RecruitmentFailed
+	switch p {
+	case kubemootv1alpha1.RecruitmentApproved, kubemootv1alpha1.RecruitmentSeating, kubemootv1alpha1.RecruitmentForming,
+		kubemootv1alpha1.RecruitmentReady, kubemootv1alpha1.RecruitmentRetired, kubemootv1alpha1.RecruitmentPromoted:
+		return true
+	}
+	return false
 }
 
 // checkScopeAllowed refuses a request for what the crew's archetype does not allow: a seat under scope crew, or

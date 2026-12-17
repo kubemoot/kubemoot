@@ -81,9 +81,9 @@ type FormationRequest struct {
 	RequestID string
 	// Templates are the template Agents a seat copies.
 	Templates []string
-	// MaxPerDiscussion is the archetype's limit on requests honored per thread, resolved by the caller (the
-	// default is 1); 0 honors none.
-	MaxPerDiscussion int32
+	// MaxPerDiscussion is the archetype's limit on requests honored per thread, resolved by the caller. Nil sets no
+	// limit beyond the Moot's quotas; 0 honors none.
+	MaxPerDiscussion *int32
 	// AllowedScope is what the archetype lets a request ask for: agent (a seat), crew (a sub-crew) or both,
 	// resolved by the caller (the default is agent).
 	AllowedScope kubemootv1alpha1.ArchetypeRecruitScope
@@ -140,19 +140,11 @@ var formationChecks = []formationCheck{
 // It reads the cluster and creates nothing. A request for help goes through AdmitRecruitment, which adds the
 // checks of its scope and runs the same ones.
 func AdmitFormation(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest) Decision {
-	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
-	for _, check := range formationChecks {
-		if refusal := check(ctx, v); refusal != nil {
-			refusal.Approval = v.policy.Approval
-			return *refusal
-		}
-	}
-	return approvalDecision(v.policy.Approval)
+	return runAdmission(ctx, c, moot, req, formationChecks)
 }
 
-// runAdmission is the same walk over the checks of a request for help (seatChecks, subcrewChecks): in order,
-// the first refusal answers, and the approval is decided last. AdmitFormation keeps its own loop over
-// formationChecks, which the rule formation-off-unless-enabled reads. and answers with the first refusal, or with the approval decision.
+// runAdmission is the one walk over a list of checks: in order, the first refusal answers, and the approval is
+// decided last. AdmitFormation walks formationChecks, and AdmitRecruitment walks seatChecks or subcrewChecks.
 func runAdmission(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot, req FormationRequest, checks []formationCheck) Decision {
 	v := &poolView{moot: moot, policy: moot.EffectiveCrews(), req: req, reader: c}
 	for _, check := range checks {
