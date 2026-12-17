@@ -3,6 +3,7 @@ package ai.kubemoot.agent.rag;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.mcp.McpClientService;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.client.McpClient;
@@ -83,7 +84,12 @@ public class RagClient {
     private record SourceOutcome(AgentProperties.RagSource source, List<RagResult> results, boolean answered) {}
 
     /** The context line for a question no chunk matched, said only when every source answered and one had a floor. */
-    static final String NO_MATCH_CONTEXT = "## Retrieved Context\n\nNo documentation matched the question.\n\n";
+    static String noMatchContext() {
+        return PromptFiles.section(CONTEXT_FILE, "rag-heading") + "\n\n" + PromptFiles.section(CONTEXT_FILE, "rag-none") + "\n\n";
+    }
+
+    /** The prompt file that holds the headings of the context. */
+    private static final String CONTEXT_FILE = "context-blocks.md";
 
     public record RagResult(String source, String content, double score, Map<String, Object> metadata) {}
 
@@ -95,7 +101,7 @@ public class RagClient {
         var outcomes = queryAll(query);
         var results = outcomes.stream().flatMap(outcome -> outcome.results().stream()).toList();
         if (!results.isEmpty()) return formatContext(results);
-        return noChunkMatched(outcomes) ? NO_MATCH_CONTEXT : "";
+        return noChunkMatched(outcomes) ? noMatchContext() : "";
     }
 
     private List<SourceOutcome> queryAll(String query) {
@@ -329,12 +335,12 @@ public class RagClient {
     /** The prompt section for the retrieved chunks: grouped by source, each chunk under a line naming its document. */
     static String formatContext(List<RagResult> results) {
         if (results.isEmpty()) return "";
-        var sb = new StringBuilder("## Retrieved Context\n\n");
+        var sb = new StringBuilder(PromptFiles.section(CONTEXT_FILE, "rag-heading")).append("\n\n");
         String currentSource = null;
         for (var result : results) {
             if (!result.source().equals(currentSource)) {
                 currentSource = result.source();
-                sb.append("### From: ").append(currentSource).append("\n\n");
+                sb.append(PromptFiles.render(CONTEXT_FILE, "rag-source", Map.of("source", currentSource))).append("\n\n");
             }
             String label = ChunkLabel.of(result.metadata());
             if (!label.isEmpty()) sb.append(label).append("\n");

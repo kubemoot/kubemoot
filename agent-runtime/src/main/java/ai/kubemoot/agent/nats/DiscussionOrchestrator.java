@@ -201,6 +201,9 @@ public class DiscussionOrchestrator {
 
     // Closes a quoted user-query value in a prompt builder: literal `"` then a blank line.
     private static final String SELECTION_FILE = "subcommittee-selection.md";
+
+    /** The prompt file that holds the headings and notes written around the context of a turn. */
+    static final String BLOCKS_FILE = "context-blocks.md";
     private static final String TRIAGE_FILE = "triage.md";
     private static final String CONTEXT_FILE = "conversation-context.md";
 
@@ -2482,7 +2485,7 @@ public class DiscussionOrchestrator {
         state.synthesisPromptTooLarge = false;
         state.advisoryModelUse.set(null);
         state.memberTasks.set(MemberTasks.NONE);
-        ReasoningResult reasoning = answerDirectlyEnabled ? runReasoningSelectBrief(state, NO_OTHER_AGENTS) : null;
+        ReasoningResult reasoning = answerDirectlyEnabled ? runReasoningSelectBrief(state, noOtherAgents()) : null;
         if (answerDirectlyIfChosen(state, reasoning)) {
             return;
         }
@@ -2508,7 +2511,9 @@ public class DiscussionOrchestrator {
     }
 
     /** The catalog of a crew with no member besides the coordinator: a statement of state, not an instruction. */
-    static final String NO_OTHER_AGENTS = "(none: you are the only member of this crew)";
+    static String noOtherAgents() {
+        return PromptFiles.section(SELECTION_FILE, "no-other-agents");
+    }
 
     /**
      * The EVALUATING-phase advisory generation, run on the llmExecutor. Picks the
@@ -3741,7 +3746,7 @@ public class DiscussionOrchestrator {
     }
 
     private static final String ONBOARD_DOC_HINT =
-            "You can optionally include a documentation URL: `onboard <domain> <docs-url>`";
+            "You can optionally include a documentation URL: `onboard <domain> <docs-url>`"; // person-facing
 
     /**
      * Three-tier gap detection: tool-gap vs tooler-gap vs no gap.
@@ -4568,8 +4573,7 @@ public class DiscussionOrchestrator {
         }
         sb.append("\n");
         if (ReviewConvening.BASIS_NONE.equals(state.reviewBasis)) {
-            sb.append("- Review: not convened; every finding agreed and no reviewer's declared domain is touched"
-                    + " by this answer, so nobody other than the agents named above checked it\n");
+            sb.append("- ").append(PromptFiles.section(BLOCKS_FILE, "review-not-convened")).append("\n");
         }
         appendQuestions(sb, state);
         sb.append("Original question: \"").append(state.userQuery).append("\"");
@@ -4588,28 +4592,27 @@ public class DiscussionOrchestrator {
                 appendReengagement(sb, q);
                 continue;
             }
-            sb.append("  - ").append(q.asker()).append(" asked ").append(q.target().isEmpty() ? "(no agent)" : q.target())
-                    .append(": ").append(truncate(q.text(), LOG_PREVIEW_CHARS)).append(" -> ")
-                    .append(q.isAnswered() ? "answered with a revised finding (" + q.answerSignal() + ")"
-                            : "not answered; recorded as " + q.asker() + "'s concern")
+            sb.append("  - ").append(PromptFiles.render(BLOCKS_FILE, q.isAnswered() ? "question-answered" : "question-open",
+                    Map.of("asker", q.asker(), "target", q.target().isEmpty() ? "(no agent)" : q.target(),
+                            "text", truncate(q.text(), LOG_PREVIEW_CHARS), "signal", String.valueOf(q.answerSignal()))))
                     .append("\n");
         }
     }
 
     /** One line for a concern that re-convened the owner of a domain it touches, and what the owner answered. */
     private static void appendReengagement(StringBuilder sb, RecheckState.Question q) {
-        sb.append("  - ").append(q.asker()).append("'s concern touched ").append(q.target())
-                .append("'s domain, which had not weighed in: ").append(truncate(q.text(), LOG_PREVIEW_CHARS))
-                .append(" -> ");
+        String section;
         if (!q.isAnswered()) {
-            sb.append(q.target()).append(" did not answer");
-        } else if (q.answer() == null || q.answer().isBlank()) {
-            sb.append(q.target()).append(" answered (").append(q.answerSignal()).append(") and gave no text");
+            section = "reengaged-unanswered";
         } else {
-            sb.append(q.target()).append(" answered (").append(q.answerSignal()).append("): ")
-                    .append(truncate(q.answer(), LOG_PREVIEW_CHARS));
+            section = q.answer() == null || q.answer().isBlank() ? "reengaged-no-text" : "reengaged-answered";
         }
-        sb.append("\n");
+        Map<String, String> asked = Map.of("asker", q.asker(), "target", q.target(),
+                "text", truncate(q.text(), LOG_PREVIEW_CHARS));
+        Map<String, String> answered = Map.of("target", q.target(), "signal", String.valueOf(q.answerSignal()),
+                "text", q.answer() == null ? "" : truncate(q.answer(), LOG_PREVIEW_CHARS));
+        sb.append("  - ").append(PromptFiles.render(BLOCKS_FILE, "reengaged", asked)).append(' ')
+                .append(PromptFiles.render(BLOCKS_FILE, section, answered)).append("\n");
     }
 
     /**

@@ -1,6 +1,7 @@
 package ai.kubemoot.agent.chat;
 
 import ai.kubemoot.agent.mcp.WorkspaceTools;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -176,9 +177,9 @@ final class ToolCallLedger {
      */
     private String blankBlock(boolean error) {
         if (!error) {
-            return CallManifest.EMPTY_RESULT_TEXT;
+            return CallManifest.emptyResultText();
         }
-        return store == null ? CallManifest.FAILED_NO_TEXT_TEXT : null;
+        return store == null ? CallManifest.failedNoTextText() : null;
     }
 
     /** The type of the stored bytes: a result cut at the size cap no longer holds what it was, so it is text. */
@@ -246,16 +247,23 @@ final class ToolCallLedger {
         long errors = calls.stream().filter(ToolCallRecord::error).count();
         String head = CallManifest.HEADER_PREFIX + "agent=" + agent + " calls=" + calls.size() + " errors=" + errors
                 + (store == null ? " stored=no" : " prefix=" + prefix) + "]\n";
-        String keyHint = prefix.isEmpty() ? "." : "; the key " + prefix + "*-<tool> reads every call of one tool as one table.";
-        String foot = store == null ? "" : "\n" + CallManifest.FOOTER_PREFIX + "; a result not shown above is only in its file, and "
-                + CallManifest.WORKING_NOTE + ". Read a key with "
-                + WorkspaceTools.QUERY + " (SQL; the columns are listed on the call line, and "
-                + WorkspaceTools.DESCRIBE + " lists every one), "
-                + WorkspaceTools.HEAD + ", " + WorkspaceTools.TAIL + ", " + WorkspaceTools.GREP + ", or "
-                + WorkspaceTools.CODE_TOOL + " over the file " + WorkspaceTools.MOUNT + "/<key>"
-                + keyHint;
+        String foot = store == null ? "" : "\n" + footer(prefix);
         int room = MAX_MANIFEST_CHARS - head.length() - foot.length();
         return head + lines(room) + foot;
+    }
+
+    /** The closing line that says where the results and the workings are, in the words of the prompt file. */
+    private static String footer(String prefix) {
+        String keyHint = prefix.isEmpty()
+                ? PromptFiles.section(CallManifest.FILE, "key-hint-none")
+                : PromptFiles.render(CallManifest.FILE, "key-hint", Map.of("prefix", prefix));
+        return PromptFiles.render(CallManifest.FILE, "footer", Map.ofEntries(
+                Map.entry("footer_prefix", CallManifest.footerPrefix()),
+                Map.entry("working_note", CallManifest.workingNote()),
+                Map.entry("query", WorkspaceTools.QUERY), Map.entry("describe", WorkspaceTools.DESCRIBE),
+                Map.entry("head", WorkspaceTools.HEAD), Map.entry("tail", WorkspaceTools.TAIL),
+                Map.entry("grep", WorkspaceTools.GREP), Map.entry("code", WorkspaceTools.CODE_TOOL),
+                Map.entry("mount", WorkspaceTools.MOUNT), Map.entry("key_hint", keyHint)));
     }
 
     /**
@@ -337,7 +345,7 @@ final class ToolCallLedger {
         if (!c.stored()) {
             return CallManifest.NOT_STORED_PREFIX + c.tool() + (withArgs ? " " + CallManifest.argsField(c.arguments()) : "")
                     + " error=" + c.error() + " - "
-                    + (c.storeOff() ? CallManifest.NOT_KEPT_NOTE : CallManifest.WRITE_FAILED_NOTE) + "]";
+                    + (c.storeOff() ? CallManifest.notKeptNote() : CallManifest.writeFailedNote()) + "]";
         }
         return storedLine(c, withArgs, columnLimit);
     }

@@ -74,6 +74,9 @@ public class ChatService {
 
     private static final String STATIC_FALLBACK = "static fallback"; // scheduler-outcome reason label
 
+    /** The prompt file that holds the headings and notes written around the context of a turn. */
+    private static final String BLOCKS_FILE = "context-blocks.md";
+
     private final ChatModel chatModel;
     private final RagClient ragClient;
     private final DiscussionOrchestrator discussionOrchestrator;
@@ -427,7 +430,7 @@ public class ChatService {
     private ChatResult directAnswer(ChatRequest request, String threadId) {
         log.info("Discussion timed out for coordinator {}, returning async notice", properties.agentName());
         return new ChatResult(request.conversationId(),
-            "The tooler agents are still working on your question but haven't finished yet. " +
+            "The tooler agents are still working on your question but haven't finished yet. " + // person-facing
             "This can happen when many agents are queued on shared accelerator capacity. " +
             "Please try asking again in a moment.",
             configuredModel(), threadId);
@@ -767,10 +770,9 @@ public class ChatService {
             return result;
         }
         var note = new StringBuilder("\n\nNote: ");
-        state.cutOffTools.forEach((tool, error) -> note.append("the tool '").append(tool)
-                .append("' was cut off for the rest of this turn after failing twice with the same error (")
-                .append(truncate(error, MAX_GATHER_ERROR_CHARS)).append("); "));
-        note.append("this finding rests on the calls that succeeded.");
+        state.cutOffTools.forEach((tool, error) -> note.append(PromptFiles.render(BLOCKS_FILE, "cut-off-tool",
+                Map.of("tool", tool, "error", truncate(error, MAX_GATHER_ERROR_CHARS)))).append("; "));
+        note.append(PromptFiles.section(BLOCKS_FILE, "cut-off-rest"));
         return new ToolLoopResult(result.text() + note, result.modelText(), false, result.inputTokens(),
                 result.outputTokens(), result.serverName(), result.pickReason());
     }
@@ -1456,7 +1458,7 @@ public class ChatService {
         var work = new StringBuilder();
         String text = state.lastModelText();
         if (!text.isEmpty()) {
-            work.append("Unfinished text from its latest reply (not a final answer):\n")
+            work.append(PromptFiles.section(BLOCKS_FILE, "unfinished")).append('\n')
                     .append(truncate(text, MAX_UNFINISHED_TEXT_CHARS));
         }
         if (state.ledger != null && state.ledger.holdsOutput()) {
@@ -2900,7 +2902,7 @@ public class ChatService {
         // threadId so prompt modules (e.g. scheduler-advisor) can reference it as
         // sourceThreadId for tools that need conversational continuity.
         if (discussionThreadId != null && !discussionThreadId.isEmpty()) {
-            sb.append("Discussion context: threadId=").append(discussionThreadId).append("\n\n");
+            sb.append(PromptFiles.render(BLOCKS_FILE, "thread-id", Map.of("thread", discussionThreadId))).append("\n\n");
         }
         return sb.toString();
     }

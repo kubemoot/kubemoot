@@ -1,0 +1,55 @@
+---
+name: context-blocks
+description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions and what an agent that ran short left behind"
+use: turn
+placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error"]
+marker: []
+---
+
+<!-- section: skills -->
+Skills context for this discussion:
+
+<!-- section: skill-heading -->
+--- Skill: ${name} ---
+
+<!-- section: rag-heading -->
+## Retrieved Context
+
+<!-- section: rag-none -->
+No documentation matched the question.
+
+<!-- section: rag-source -->
+### From: ${source}
+
+<!-- section: thread-id -->
+Discussion context: threadId=${thread}
+
+<!-- section: review-not-convened -->
+Review: not convened; every finding agreed and no reviewer's declared domain is touched by this answer, so nobody other than the agents named above checked it
+
+<!-- section: question-answered -->
+${asker} asked ${target}: ${text} -> answered with a revised finding (${signal})
+
+<!-- section: question-open -->
+${asker} asked ${target}: ${text} -> not answered; recorded as ${asker}'s concern
+
+<!-- section: reengaged -->
+${asker}'s concern touched ${target}'s domain, which had not weighed in: ${text} ->
+
+<!-- section: reengaged-unanswered -->
+${target} did not answer
+
+<!-- section: reengaged-no-text -->
+${target} answered (${signal}) and gave no text
+
+<!-- section: reengaged-answered -->
+${target} answered (${signal}): ${text}
+
+<!-- section: cut-off-tool -->
+the tool '${tool}' was cut off for the rest of this turn after failing twice with the same error (${error})
+
+<!-- section: cut-off-rest -->
+this finding rests on the calls that succeeded.
+
+<!-- section: unfinished -->
+Unfinished text from its latest reply (not a final answer):
