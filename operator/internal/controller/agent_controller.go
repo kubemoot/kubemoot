@@ -270,7 +270,10 @@ func (r *AgentReconciler) syncAgentConditions(ctx context.Context, agent *kubemo
 	if err := r.syncWorkspaceAccess(ctx, agent); err != nil {
 		return err
 	}
-	return r.syncDefaultModuleCondition(ctx, agent)
+	if err := r.syncDefaultModuleCondition(ctx, agent); err != nil {
+		return err
+	}
+	return r.syncBasePromptCondition(ctx, agent)
 }
 
 // phasePicks is the model choice a reconcile builds with. While no model is feasible the
@@ -629,11 +632,10 @@ func (r *AgentReconciler) matchingPolicies(ctx context.Context, agent *kubemootv
 // ensurePolicyConfigMap assembles system.txt from PromptModule refs and
 // writes a ConfigMap mounted at /etc/kubemoot/policy.
 func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, cmName string) error {
-	systemTxt, err := r.assembleSystemPrompt(ctx, agent)
+	data, err := r.assemblePolicyPrompts(ctx, agent)
 	if err != nil {
 		return err
 	}
-	data := map[string]string{keySystemTxt: systemTxt}
 	if binding := modelBindingData(mulling, triage); binding != "" {
 		data[keyModelBinding] = binding
 	}
@@ -666,19 +668,13 @@ func (r *AgentReconciler) ensurePolicyConfigMap(ctx context.Context, agent *kube
 	return r.Update(ctx, existing)
 }
 
-// assembleSystemPrompt resolves PromptModule references, adds Kubemoot's default module for an
-// onboarding or documentation agent that has no module of its own for the kind, sorts by Order,
-// and concatenates their content into a single system prompt string.
+// assembleSystemPrompt is system.txt: the system files of the agent's layers, joined.
 func (r *AgentReconciler) assembleSystemPrompt(ctx context.Context, agent *kubemootv1alpha1.Agent) (string, error) {
-	modules, err := loadPromptModules(ctx, r.Client, agent.Namespace, agent.Spec.PromptRefs)
+	prompts, err := r.assemblePolicyPrompts(ctx, agent)
 	if err != nil {
 		return "", err
 	}
-	internal, err := defaultInternalModules(ctx, r.Client, agent, modules)
-	if err != nil {
-		return "", err
-	}
-	return joinPromptModules(append(modules, internal.defaults...)), nil
+	return prompts[keySystemTxt], nil
 }
 
 // loadPromptModules resolves the named PromptModules in a namespace. A module that does not
@@ -698,24 +694,6 @@ func loadPromptModules(ctx context.Context, cli client.Client, namespace string,
 	return modules, nil
 }
 
-// joinPromptModules concatenates the modules' content by Order, then by name.
-func joinPromptModules(modules []kubemootv1alpha1.PromptModule) string {
-	sort.SliceStable(modules, func(i, j int) bool {
-		if modules[i].Spec.Order != modules[j].Spec.Order {
-			return modules[i].Spec.Order < modules[j].Spec.Order
-		}
-		return modules[i].Name < modules[j].Name
-	})
-	var sb strings.Builder
-	for i, m := range modules {
-		if i > 0 {
-			sb.WriteString("\n\n")
-		}
-		sb.WriteString(m.Spec.Content)
-	}
-	return sb.String()
-}
-
 // ensureDeployment creates or updates the agent's Deployment.
 func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv1alpha1.Agent, mulling, triage *modelPick, policyCMName string) error {
 	if _, held := runtimeClassHold(agent.Status.Conditions); held {
@@ -726,9 +704,9 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 	// PromptModule edit then changes the hash -> rolls the pod (agents cache the
 	// prompt at startup). Same assembly function as ensurePolicyConfigMap, so the
 	// hash always matches the written system.txt.
-	systemTxt, err := r.assembleSystemPrompt(ctx, agent)
+	prompts, err := r.assemblePolicyPrompts(ctx, agent)
 	if err != nil {
-		return fmt.Errorf("assembling system prompt for deployment hash: %w", err)
+		return fmt.Errorf("assembling prompts for deployment hash: %w", err)
 	}
 	existing := &appsv1.Deployment{}
 	err = r.Get(ctx, types.NamespacedName{Name: agent.Name, Namespace: agent.Namespace}, existing)
@@ -736,7 +714,7 @@ func (r *AgentReconciler) ensureDeployment(ctx context.Context, agent *kubemootv
 		return err
 	}
 	created := apierrors.IsNotFound(err)
-	desired, err := r.desiredDeployment(ctx, agent, existing, created, deploymentInputs{mulling: mulling, triage: triage, policyCMName: policyCMName, promptHash: hashString(systemTxt)})
+	desired, err := r.desiredDeployment(ctx, agent, existing, created, deploymentInputs{mulling: mulling, triage: triage, policyCMName: policyCMName, promptHash: promptHashOf(prompts)})
 	if err != nil {
 		return err
 	}

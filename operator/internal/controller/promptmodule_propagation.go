@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/promptlayers"
 )
 
 // enqueueAgentsOnPromptModuleChange returns an event handler that enqueues every
@@ -54,14 +55,18 @@ func mapPromptModuleToAgentRequests(ctx context.Context, cli client.Client, obj 
 		return defaultModuleRequests(ctx, cli, kind)
 	}
 	agents := &kubemootv1alpha1.AgentList{}
-	if err := cli.List(ctx, agents, client.InNamespace(pm.Namespace)); err != nil {
+	var listOpts []client.ListOption
+	if !isBaseLayerModule(pm) {
+		listOpts = append(listOpts, client.InNamespace(pm.Namespace))
+	}
+	if err := cli.List(ctx, agents, listOpts...); err != nil {
 		log.Error(err, "PromptModule propagation: list agents failed", "promptModule", pm.Name)
 		return nil
 	}
 	reqs := make([]reconcile.Request, 0)
 	for i := range agents.Items {
 		a := &agents.Items[i]
-		if !referencesPromptModule(a, pm.Name) {
+		if !usesPromptModule(a, pm) {
 			continue
 		}
 		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(a)})
@@ -71,6 +76,33 @@ func mapPromptModuleToAgentRequests(ctx context.Context, cli client.Client, obj 
 			"promptModule", pm.Name, "count", len(reqs))
 	}
 	return reqs
+}
+
+// isBaseLayerModule reports whether the module is in the base layer: labelled base, in the
+// operator's namespace. Every agent of the cluster reads it.
+func isBaseLayerModule(pm *kubemootv1alpha1.PromptModule) bool {
+	return pm.Labels[labelLayer] == string(promptlayers.LayerBase) && pm.Namespace == operatorNamespace()
+}
+
+// usesPromptModule reports whether a module is one the agent's prompt is built from: listed in
+// its promptRefs, in the base layer, a moot-layer module of its namespace, or an agent-layer
+// module that names it. The agent is in the module's namespace unless the module is base.
+func usesPromptModule(agent *kubemootv1alpha1.Agent, pm *kubemootv1alpha1.PromptModule) bool {
+	if isBaseLayerModule(pm) {
+		return true
+	}
+	if agent.Namespace != pm.Namespace {
+		return false
+	}
+	switch promptlayers.Layer(pm.Labels[labelLayer]) {
+	case promptlayers.LayerMoot:
+		return true
+	case promptlayers.LayerAgent:
+		if pm.Labels[labelAgent] == agent.Name {
+			return true
+		}
+	}
+	return referencesPromptModule(agent, pm.Name)
 }
 
 // referencesPromptModule reports whether the agent lists the named PromptModule
