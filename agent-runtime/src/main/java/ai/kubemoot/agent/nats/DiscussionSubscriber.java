@@ -457,7 +457,7 @@ public class DiscussionSubscriber {
             });
 
         } catch (Exception e) {
-            log.warn("Failed to handle JetStream discussion message: {}", LogContent.reason(e));
+            handleAdmissionError(subject, e, "JetStream discussion message");
             natsMsg.ack();
         }
     }
@@ -473,14 +473,23 @@ public class DiscussionSubscriber {
             }
             scheduler.submit(() -> tracedTurn(parent, subject, evaluation));
 
-        } catch (AdmissionFailure f) {
-            // The thread could not be put into words for this agent (a prompt file it needs is missing, say):
-            // the coordinator hears a failure signal and does not wait for an answer.
+        } catch (Exception e) {
+            handleAdmissionError(subject, e, "discussion message");
+        }
+    }
+
+    /**
+     * A message that could not be admitted. A thread that cannot be put into words for this agent (a prompt file
+     * it needs is missing, say) is published as a failure signal, so the coordinator does not wait for an answer
+     * that will never come; any other error is logged. Both the JetStream and the core handler end here.
+     */
+    private void handleAdmissionError(String subject, Exception e, String what) {
+        if (e instanceof AdmissionFailure f) {
             log.warn("Could not read thread {} for {}: {}", f.threadId, properties.agentName(), LogContent.reason(f.cause));
             publishExceptionAsFailure(subject, f.threadId, f.cause, "Reading the thread", 0L, Stopwatch.start(), NOT_PLACED);
-        } catch (Exception e) {
-            log.warn("Failed to handle discussion message: {}", LogContent.reason(e));
+            return;
         }
+        log.warn("Failed to handle {}: {}", what, LogContent.reason(e));
     }
 
     /** The failure to format the thread of a message this agent is to evaluate. */

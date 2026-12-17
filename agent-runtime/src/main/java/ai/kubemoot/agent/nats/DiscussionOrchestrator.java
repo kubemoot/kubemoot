@@ -1688,9 +1688,12 @@ public class DiscussionOrchestrator {
                 question.target(), LogContent.reason(e));
         // The log holds the question and then its failed answer, so a restarted coordinator rebuilds the
         // same concern; the target was never woken and nothing was sent to it.
+        // abandonQuestions ends every open question to this target, which is right: they were all written from
+        // the same files, so each one is missing the same words.
         if (events.get().questionAsked(state, question, null, 0L)) {
-            abandonQuestions(state, question.target(), "its words could not be read from the prompt files: "
-                    + LogContent.reason(e));
+            String reason = "the question could not be relayed because its words could not be read from the prompt files: "
+                    + LogContent.reason(e);
+            endQuestionsTo(state, question.target(), reason, reason);
         }
     }
 
@@ -1917,8 +1920,12 @@ public class DiscussionOrchestrator {
      * logged as a failed answer so a restarted coordinator rebuilds the same concern.
      */
     private void abandonQuestions(ThreadState state, String agent, String why) {
+        endQuestionsTo(state, agent, why, agent + " did not answer: " + why);
+    }
+
+    /** Ends every open question to {@code agent}: each asker's concern stands with {@code reason}. */
+    private void endQuestionsTo(ThreadState state, String agent, String why, String reason) {
         for (var question : state.recheck.abandonedBy(agent)) {
-            String reason = agent + " did not answer: " + why;
             if (!question.reengaged()) {
                 recordQuestionAsConcern(state, question, reason);
             }
