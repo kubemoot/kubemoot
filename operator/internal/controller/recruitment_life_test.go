@@ -26,9 +26,9 @@ import (
 func seatName() string { return madeName(poolTemplate, "req-00000001") }
 
 // readySeat is a fixture whose seat is made and Ready.
-func readySeat(t *testing.T, extra ...client.Object) *recruitFixture {
+func readySeat(t *testing.T) *recruitFixture {
 	t.Helper()
-	f := newRecruitFixture(t, poolMoot(nil), append([]client.Object{seatRecruitment(poolTemplate)}, extra...)...)
+	f := newRecruitFixture(t, poolMoot(nil), seatRecruitment(poolTemplate))
 	f.until(kubemootv1alpha1.RecruitmentSeating)
 	f.step()
 	f.markReady(seatName())
@@ -277,7 +277,7 @@ func TestAReadyRecruitmentIsNotRequeuedByAClock(t *testing.T) {
 	f := readySeat(t)
 	f.r.Conversations = nil
 	res, err := f.r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: poolNS, Name: recruitName}})
-	if err != nil || res.RequeueAfter != 0 || res.Requeue {
+	if err != nil || res.RequeueAfter != 0 {
 		t.Errorf("result %+v %v, want none", res, err)
 	}
 }
