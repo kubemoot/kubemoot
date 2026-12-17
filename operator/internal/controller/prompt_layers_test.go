@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -186,6 +189,56 @@ func TestPropagationFollowsTheLayer(t *testing.T) {
 		r := layerReconciler(t, mine.DeepCopy(), other.DeepCopy())
 		if got := len(mapPromptModuleToAgentRequests(context.Background(), r.Client, c.pm)); got != c.want {
 			t.Errorf("%s: %d requests, want %d", name, got, c.want)
+		}
+	}
+}
+
+// The files the runtime requires are the files the chart ships as the base layer.
+func TestRequiredBaseFilesAreTheChartFiles(t *testing.T) {
+	entries, err := os.ReadDir("../../chart/kubemoot-operator/prompts/kubemoot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shipped []string
+	for _, e := range entries {
+		shipped = append(shipped, e.Name())
+	}
+	want := slices.Clone(requiredBaseFiles)
+	slices.Sort(want)
+	slices.Sort(shipped)
+	if !slices.Equal(want, shipped) {
+		t.Fatalf("requiredBaseFiles = %v\nchart ships        = %v", want, shipped)
+	}
+}
+
+// Every shipped file reads: its frontmatter parses, it names its own file, and it declares each
+// placeholder its text uses, so the webhook can compare an override with it.
+func TestShippedBaseFilesDeclareWhatTheyUse(t *testing.T) {
+	const dir = "../../chart/kubemoot-operator/prompts/kubemoot/"
+	placeholder := regexp.MustCompile(`\$\{([A-Za-z][A-Za-z0-9_.]*)\}`)
+	for _, name := range requiredBaseFiles {
+		raw, err := os.ReadFile(dir + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		use := ""
+		if strings.HasSuffix(name, ".json") {
+			use = "schema"
+		}
+		f, err := promptlayers.Module{Name: name, File: name, Use: use, Content: string(raw)}.Resolve()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, m := range placeholder.FindAllStringSubmatch(f.Body, -1) {
+			if !slices.Contains(f.Meta.Placeholders, m[1]) {
+				t.Errorf("%s uses ${%s} and does not declare it", name, m[1])
+			}
+		}
+		for _, m := range f.Meta.Marker {
+			if !strings.Contains(f.Body, m) {
+				t.Errorf("%s declares the marker %q and does not contain it", name, m)
+			}
 		}
 	}
 }

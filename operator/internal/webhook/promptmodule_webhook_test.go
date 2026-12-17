@@ -47,7 +47,7 @@ func TestPromptModuleWebhookAccepts(t *testing.T) {
 	for name, m := range map[string]*aiv1alpha1.PromptModule{
 		"a legacy module":                pm("crew", "old", "", "", "", "any content"),
 		"a new file":                     pm("crew", "n", "persona.md", "", "crew", "words"),
-		"a compatible override":          pm("crew", "o", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nmine"),
+		"a compatible override":          pm("crew", "o", pmRatifyMD, "", "crew", "---\nuse: turn\nplaceholders: [asker]\nmarker: [\"[RATIFY]\"]\n---\nmine [RATIFY]"),
 		"a schema with more fields":      pm("crew", "s", pmSchemaFn, "schema", "crew", `{"required":["layers","technologies","extra"]}`),
 		"a base module of the same file": pm(pmBaseNS, "b2", pmRatifyMD, "", "base", "---\nuse: turn\n---\nanything"),
 	} {

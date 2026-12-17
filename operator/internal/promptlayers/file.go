@@ -33,8 +33,8 @@ type Use string
 // The uses a prompt file can declare.
 const (
 	UseSystem Use = "system" // joins the agent's system prompt
-	UseTurn   Use = "turn"  // the words of one turn the runtime builds, read by name
-	UseTool   Use = "tool"  // words about a tool or its results, read by name
+	UseTurn   Use = "turn"   // the words of one turn the runtime builds, read by name
+	UseTool   Use = "tool"   // words about a tool or its results, read by name
 	UseSchema Use = "schema" // a JSON Schema for an answer format, read by name
 )
 

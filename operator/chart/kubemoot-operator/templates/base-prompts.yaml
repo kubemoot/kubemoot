@@ -1,0 +1,31 @@
+{{- /*
+The base prompt layer: the behavior text Kubemoot's agents use to run a Moot (how a subcommittee is
+chosen, how a recheck is asked, what a ratifier is told), one markdown file or JSON Schema file
+for each behavior, under prompts/kubemoot/ in this chart. Each file becomes a PromptModule in
+this namespace, labelled kubemoot.ai/layer: base. The operator merges the layers into each
+agent's policy ConfigMap and the agent runtime reads each file by name; the runtime holds no
+instruction text of its own, so a missing base file is a condition on the Agent, never a default.
+
+A Moot, a crew or an agent replaces a file by shipping a PromptModule with the same spec.file in
+its own layer (see docs/concepts/prompt-layers.md). Markdown is rendered as it is: no template
+function runs on it, so ${placeholders} reach the runtime untouched.
+*/ -}}
+{{- range $path, $_ := .Files.Glob "prompts/kubemoot/*" }}
+{{- $file := base $path }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: {{ printf "kubemoot-base-%s" (regexReplaceAll "[^a-z0-9]+" (lower $file) "-") }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" $ | nindent 4 }}
+    kubemoot.ai/internal: "true"
+    kubemoot.ai/layer: base
+spec:
+  file: {{ $file | quote }}
+  {{- if hasSuffix ".json" $file }}
+  use: schema
+  {{- end }}
+  content: {{ $.Files.Get $path | toJson }}
+{{- end }}

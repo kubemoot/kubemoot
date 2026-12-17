@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // CheckOverride reports why file over cannot replace file base: the runtime fills the same
@@ -37,8 +38,22 @@ func CheckOverride(base, over File) error {
 		return fmt.Errorf("file %s must declare the markers of the base file: %v (it declares %v)",
 			base.Name, base.Meta.Marker, over.Meta.Marker)
 	}
+	if err := checkMarkersPresent(over); err != nil {
+		return err
+	}
 	if base.Use == UseSchema {
 		return checkSchemaRequired(base, over)
+	}
+	return nil
+}
+
+// checkMarkersPresent refuses a file that declares a marker its text does not hold: the runtime
+// would look for a string the model was never given.
+func checkMarkersPresent(f File) error {
+	for _, m := range f.Meta.Marker {
+		if !strings.Contains(f.Body, m) {
+			return fmt.Errorf("file %s declares the marker %q and its text does not contain it", f.Name, m)
+		}
 	}
 	return nil
 }
@@ -50,13 +65,20 @@ func sameSet(a, b []string) bool {
 	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
-// Required lists the required fields a JSON Schema document names at its top level.
+// Required lists the required fields a JSON Schema document names at its top level, and in the
+// items of an array schema.
 func Required(schema string) ([]string, error) {
 	var doc struct {
 		Required []string `json:"required"`
+		Items    *struct {
+			Required []string `json:"required"`
+		} `json:"items"`
 	}
 	if err := json.Unmarshal([]byte(schema), &doc); err != nil {
 		return nil, fmt.Errorf("not a JSON Schema document: %w", err)
+	}
+	if doc.Items != nil {
+		return append(doc.Required, doc.Items.Required...), nil
 	}
 	return doc.Required, nil
 }
