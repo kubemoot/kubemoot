@@ -1,0 +1,8 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: panel-participation
+  labels:
+    kubemoot.ai/layer: crew-archetype
+spec:
+  file: participation.md

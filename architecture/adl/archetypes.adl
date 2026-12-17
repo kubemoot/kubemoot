@@ -1,0 +1,25 @@
+# Archetypes: how a Moot coordinates its crews (a MootArchetype) and how a crew coordinates its agents (a CrewArchetype).
+# An archetype is a directory of markdown in the operator chart; the operator reads the meta and the files, and never an archetype's words.
+DEFINE COMPONENT archetype-reference
+DESCRIPTION An archetype is reached only through the two references, Moot.spec.archetype and Crew.spec.archetype, and one resolver in the operator turns them into the archetype that applies
+# Two ways to reach an archetype would drift apart: one resource would say a crew runs on panel while another code path ran it on the install default. The references carry the choice, the install default covers an unset one, and the Moot's allowedCrewArchetypes narrows what a crew may name; all of that is decided in one place, so nothing else needs to know how.
+# A CrewSchedulingPolicy used to name the archetype. The field is gone: a policy applies to a crew, and the crew names the archetype.
+DEFINE FILE resolver AS operator/internal/controller/archetype_resolve.go
+DEFINE FILE archetype readers AS operator/internal/controller/archetype_resolve.go operator/internal/controller/crewarchetype_controller.go operator/internal/controller/mootarchetype_controller.go operator/internal/webhook/promptmodule_webhook.go
+NEVER [archetype-reached-by-reference] code reaches an archetype by any way but the Moot's and the Crew's spec.archetype: the operator names the archetype a Moot or a Crew runs on in the resolver only, and no other resource, label or annotation carries an archetype name that code reads to decide which archetype applies
+NEVER [archetype-reached-by-reference/policy-names-archetype] production code or production configuration names an archetype reference of a CrewSchedulingPolicy: a field called archetypeRef or ArchetypeRef
+NEVER [archetype-reached-by-reference/fetched-outside-resolver] production code of the operator other than the archetype readers makes an empty CrewArchetype, MootArchetype or a list of them to fill from the cluster, so it chose the archetype's name itself instead of asking the resolver; the API types that register the kinds and a controller watch of them make nothing to fill, so they are not this
+ASSERT [archetype-reached-by-reference/references-allowed] reading spec.archetype of a Crew or of a Moot in the resolver is the reference itself, and the kubemoot.ai/archetype label of a PromptModule says which archetype a file belongs to, which is membership and not a reference, so neither is a read from another resource
+WHEN the tree holds no archetype_resolve.go, the resolver, THEN [archetype-reached-by-reference/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT archetype-markdown
+DESCRIPTION What an archetype says to the agents is markdown in its directory in the operator chart, rendered by one template, and never prose in Go or a template of its own
+# Behavior in markdown can be read, layered, replaced and measured as a prompt by a person who is not a Go programmer. Text inside the operator is a hidden default that no crew can override. The operator keeps the meta it enforces (phases, signals, limits) and the names of the files; the words are files.
+DEFINE FILE operator code AS operator/internal operator/cmd
+DEFINE FILE renderer AS operator/chart/kubemoot-operator/templates/archetypes.yaml
+NEVER [archetype-behavior-in-markdown] archetype behavior text lives anywhere but in the archetype's markdown files: the operator's Go code holds no statement for a model, and the chart renders archetype files from the archetypes directory with one template that holds no text of its own
+NEVER [archetype-behavior-in-markdown/adl-statement-in-go] a production line of the operator holds a string that is an ADL statement for a model, one that opens with ASSERT, NEVER, ALWAYS or WHEN followed by a space
+NEVER [archetype-behavior-in-markdown/archetype-layer-outside-renderer] a chart template other than the renderer, or the chart's values, names the layer of an archetype file, moot-archetype or crew-archetype, so a PromptModule of an archetype is made somewhere that is not the archetypes directory
+NEVER [archetype-behavior-in-markdown/renderer-holds-text] the renderer holds a literal block of content for a PromptModule: it sets spec.content from a file it reads with Files.Get and from nothing else
+ASSERT [archetype-behavior-in-markdown/messages-allowed] a condition or event message of the operator, and a string that names a protocol fact such as a label, a reason or an environment variable, is not an instruction for a model, even when it is a sentence
+WHEN the tree holds no renderer, the template archetypes.yaml of the operator chart, THEN [archetype-behavior-in-markdown/nothing-read] the rule fails with this case, because nothing was checked

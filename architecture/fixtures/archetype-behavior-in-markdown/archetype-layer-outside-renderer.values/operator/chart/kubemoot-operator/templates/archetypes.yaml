@@ -1,0 +1,10 @@
+{{- range $path, $_ := .Files.Glob "archetypes/crew/*/ARCHETYPE.md" }}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: {{ base (dir $path) }}-overview
+spec:
+  file: {{ base $path | quote }}
+  content: {{ $.Files.Get $path | toJson }}
+{{- end }}
