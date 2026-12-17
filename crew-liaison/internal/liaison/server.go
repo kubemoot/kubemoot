@@ -46,7 +46,7 @@ func NewMCPServer(svc *Service) *mcp.Server {
 	}, svc.AskCrew)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "request_help",
-		Description: "From inside a crew's discussion, bring in help from outside your crew: kind seat copies one to four " +
+		Description: "From inside a crew's discussion, bring in help from outside your crew: kind seat copies " +
 			"template agents to your crew's table, and kind subcrew forms an independent crew from a crew definition that " +
 			"knows nothing of your discussion. Name the templates or the definition your Moot offers, and say in one " +
 			"sentence what the help is for. The Moot's policy and, where it asks, a person decide the request; an unknown " +
