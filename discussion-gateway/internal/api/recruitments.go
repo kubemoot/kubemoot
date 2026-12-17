@@ -262,7 +262,8 @@ func recruitmentOf(obj *unstructured.Unstructured) Recruitment {
 	_, decided, _ := unstructured.NestedMap(obj.Object, "status", "decision")
 	agents, _, _ := unstructured.NestedStringSlice(obj.Object, "status", "agents")
 	return Recruitment{
-		Agents: agents, Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"), Scope: str("spec", "scope"),
+		Agents: agents, Name: obj.GetName(), Crew: str("spec", "crew"), ThreadID: str("spec", "threadId"),
+		Scope:   str("spec", "scope"),
 		Purpose: str("spec", "purpose"), Phase: str("status", "phase"), Reason: str("status", "reason"),
 		RequesterHash: str("spec", "requesterHash"), ApprovalMode: str("status", "approval", "mode"),
 		Moot: str("status", "approval", "moot"), SubCrew: str("status", "crew"), Decided: decided,

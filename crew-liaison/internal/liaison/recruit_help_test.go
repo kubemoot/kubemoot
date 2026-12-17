@@ -56,13 +56,31 @@ func TestRequestHelpForwardsTheTurnAndTheTokenAndAnswersWithTheFinalState(t *tes
 	ctx := withCredential(context.Background(), peerToken)
 	res, out := callRequestHelp(helpService(door), ctx, peerThread, RequestHelpInput{
 		Kind: "subcrew", Namespace: "ns", Definition: "second-look", Purpose: " check the answer "})
-	if res != nil || out.Outcome != "Ready" || out.Crew != "second-look-req-1" || out.Hint != hintHelpCrew {
+	if res != nil || out.Outcome != "Ready" {
 		t.Fatalf("result %+v %+v", res, out)
 	}
+	wantCrewAnswer(t, out)
+	wantDoorSaw(t, door)
+}
+
+func wantCrewAnswer(t *testing.T, out RequestHelpOutput) {
+	t.Helper()
+	if out.Crew != "second-look-req-1" || out.Hint != hintHelpCrew {
+		t.Fatalf("answer %+v", out)
+	}
+}
+
+func wantDoorSaw(t *testing.T, door *helpDoor) {
+	t.Helper()
+	if door.auth != "Bearer "+peerToken {
+		t.Fatalf("the door saw the credential %q", door.auth)
+	}
 	b := door.body
-	if door.auth != "Bearer "+peerToken || b.ThreadID != peerThread || b.ConversationID != peerConversation ||
-		b.Scope != "crew" || b.Definition != "second-look" || b.Purpose != "check the answer" {
-		t.Fatalf("the door saw %q %+v", door.auth, b)
+	if b.ThreadID != peerThread || b.ConversationID != peerConversation {
+		t.Fatalf("the door saw the turn %+v", b)
+	}
+	if b.Scope != "crew" || b.Definition != "second-look" || b.Purpose != "check the answer" {
+		t.Fatalf("the door saw the request %+v", b)
 	}
 }
 
