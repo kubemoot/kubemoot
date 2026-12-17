@@ -139,10 +139,10 @@ func (v *PromptModuleValidator) checkSignals(ctx context.Context, pm *aiv1alpha1
 	if len(file.Meta.Signals) == 0 {
 		return nil
 	}
-	var declared map[string]bool
+	var declared []string
 	switch file.Layer {
 	case promptlayers.LayerMootArchetype:
-		declared = map[string]bool{}
+		declared = nil
 	case promptlayers.LayerCrewArchetype:
 		found, names, err := v.crewArchetypeSignals(ctx, pm.Labels[labelArchetype])
 		if err != nil || !found {
@@ -152,16 +152,14 @@ func (v *PromptModuleValidator) checkSignals(ctx context.Context, pm *aiv1alpha1
 	default:
 		return nil
 	}
-	for _, name := range file.Meta.Signals {
-		if !declared[name] {
-			return fmt.Errorf("file %s names the signal %q, which archetype %q does not declare", file.Name, name, pm.Labels[labelArchetype])
-		}
+	if bad := promptlayers.UndeclaredSignals(file.Meta.Signals, declared); len(bad) > 0 {
+		return fmt.Errorf("file %s names the signal %q, which archetype %q does not declare", file.Name, bad[0], pm.Labels[labelArchetype])
 	}
 	return nil
 }
 
 // crewArchetypeSignals is the signal names a CrewArchetype declares; found is false when it is not installed.
-func (v *PromptModuleValidator) crewArchetypeSignals(ctx context.Context, name string) (bool, map[string]bool, error) {
+func (v *PromptModuleValidator) crewArchetypeSignals(ctx context.Context, name string) (bool, []string, error) {
 	if v.Base == nil {
 		return false, nil, errors.New("the PromptModule webhook has no reader for the archetypes")
 	}
@@ -172,9 +170,9 @@ func (v *PromptModuleValidator) crewArchetypeSignals(ctx context.Context, name s
 		}
 		return false, nil, fmt.Errorf("reading CrewArchetype %s: %w", name, err)
 	}
-	names := map[string]bool{}
+	names := make([]string, 0, len(arch.Spec.Signals))
 	for _, s := range arch.Spec.Signals {
-		names[s.Name] = true
+		names = append(names, s.Name)
 	}
 	return true, names, nil
 }

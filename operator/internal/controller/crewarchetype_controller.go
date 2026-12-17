@@ -14,6 +14,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,6 +49,7 @@ func (r *CrewArchetypeReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		declared[p.Name] = true
 	}
 	arch.Status.Files = crewArchetypeFiles(modules)
+	meta.SetStatusCondition(&arch.Status.Conditions, signalsCondition("CrewArchetype", arch.Name, declaredSignalNames(arch.Spec.Signals), modules, arch.Generation))
 	if msg, ok := validateStateMachine(arch.Spec.StateMachine, declared); !ok {
 		arch.Status.Valid = false
 		arch.Status.Message = msg

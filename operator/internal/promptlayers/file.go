@@ -22,6 +22,7 @@ package promptlayers
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -85,6 +86,19 @@ type Meta struct {
 	// Signals names the signals a behavior file of an archetype speaks of; the PromptModule webhook
 	// refuses a name its archetype does not declare.
 	Signals []string `json:"signals,omitempty"`
+}
+
+// UndeclaredSignals is the names in named that declared does not list, in the order named, each once. It is the
+// one comparison of an archetype file's frontmatter signals with the signals its archetype declares: the
+// PromptModule webhook and the archetype controllers both use it.
+func UndeclaredSignals(named, declared []string) []string {
+	var out []string
+	for _, n := range named {
+		if !slices.Contains(declared, n) && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // ParseFile splits a prompt file into its frontmatter and its body. A file that does not open

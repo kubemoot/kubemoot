@@ -2,6 +2,7 @@ package promptlayers
 
 import (
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -345,5 +346,23 @@ func TestParseFileReadsTheSignalsAFileNames(t *testing.T) {
 	meta, body, err := ParseFile("---\nsignals: [agree, block]\n---\nVote.")
 	if err != nil || body != "Vote." || len(meta.Signals) != 2 || meta.Signals[1] != "block" {
 		t.Fatalf("meta %+v body %q err %v", meta, body, err)
+	}
+}
+
+func TestUndeclaredSignals(t *testing.T) {
+	cases := map[string]struct {
+		named, declared, want []string
+	}{
+		"all declared":      {[]string{"A", "B"}, []string{"B", "A", "C"}, nil},
+		"one missing":       {[]string{"A", "X"}, []string{"A"}, []string{"X"}},
+		"none declared":     {[]string{"A"}, nil, []string{"A"}},
+		"named twice":       {[]string{"X", "X"}, []string{"A"}, []string{"X"}},
+		"order is as named": {[]string{"Z", "Y"}, nil, []string{"Z", "Y"}},
+		"names none":        {nil, []string{"A"}, nil},
+	}
+	for name, c := range cases {
+		if got := UndeclaredSignals(c.named, c.declared); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -43,6 +44,8 @@ func (r *MootArchetypeReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	base := arch.DeepCopy()
 	arch.Status.Valid = true
 	arch.Status.Files = archetypeFileList(modules)
+	// A MootArchetype declares no signals: its files name none.
+	meta.SetStatusCondition(&arch.Status.Conditions, signalsCondition("MootArchetype", arch.Name, nil, modules, arch.Generation))
 	arch.Status.Message = fmt.Sprintf("archetype %q has %d files", arch.Name, len(arch.Status.Files))
 	if equality.Semantic.DeepEqual(base.Status, arch.Status) {
 		return ctrl.Result{}, nil
