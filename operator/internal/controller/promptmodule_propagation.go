@@ -55,13 +55,12 @@ func mapPromptModuleToAgentRequests(ctx context.Context, cli client.Client, obj 
 		return defaultModuleRequests(ctx, cli, kind)
 	}
 	agents := &kubemootv1alpha1.AgentList{}
-	var listOpts []client.ListOption
-	if !isBaseLayerModule(pm) {
-		listOpts = append(listOpts, client.InNamespace(pm.Namespace))
-	}
-	if err := cli.List(ctx, agents, listOpts...); err != nil {
+	if err := cli.List(ctx, agents, agentListScope(pm)...); err != nil {
 		log.Error(err, "PromptModule propagation: list agents failed", "promptModule", pm.Name)
 		return nil
+	}
+	if isArchetypeLayerModule(pm) && pm.Labels[labelArchetype] != "" {
+		return agentsOnArchetype(ctx, cli, agents.Items, pm.Labels[labelLayer], pm.Labels[labelArchetype])
 	}
 	reqs := make([]reconcile.Request, 0)
 	for i := range agents.Items {
@@ -78,10 +77,33 @@ func mapPromptModuleToAgentRequests(ctx context.Context, cli client.Client, obj 
 	return reqs
 }
 
+// agentListScope is where the agents a module can reach are listed: every namespace for a base or archetype
+// file, which the operator's namespace holds for the whole cluster, else the module's own.
+func agentListScope(pm *kubemootv1alpha1.PromptModule) []client.ListOption {
+	if isBaseLayerModule(pm) || isArchetypeLayerModule(pm) {
+		return nil
+	}
+	return []client.ListOption{client.InNamespace(pm.Namespace)}
+}
+
+// isArchetypeLayerModule reports whether the module is a file of an archetype: labelled moot-archetype or
+// crew-archetype, in the operator's namespace, where the chart renders them. One with no archetype label
+// names no archetype to match, so it reaches every agent like a base module.
+func isArchetypeLayerModule(pm *kubemootv1alpha1.PromptModule) bool {
+	layer := promptlayers.Layer(pm.Labels[labelLayer])
+	return (layer == promptlayers.LayerMootArchetype || layer == promptlayers.LayerCrewArchetype) && pm.Namespace == operatorNamespace()
+}
+
 // isBaseLayerModule reports whether the module is in the base layer: labelled base, in the
 // operator's namespace. Every agent of the cluster reads it.
 func isBaseLayerModule(pm *kubemootv1alpha1.PromptModule) bool {
-	return pm.Labels[labelLayer] == string(promptlayers.LayerBase) && pm.Namespace == operatorNamespace()
+	if pm.Namespace != operatorNamespace() {
+		return false
+	}
+	if isArchetypeLayerModule(pm) {
+		return pm.Labels[labelArchetype] == ""
+	}
+	return pm.Labels[labelLayer] == string(promptlayers.LayerBase)
 }
 
 // usesPromptModule reports whether a module is one the agent's prompt is built from: listed in

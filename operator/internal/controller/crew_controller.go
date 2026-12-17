@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -144,8 +145,9 @@ func (r *CrewReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 
 	r.setDiscussionEndpoint(crew, moot)
 
-	r.reconcileCrewSettings(crew, moot)
-	r.reconcileArchetype(ctx, crew, moot)
+	if err := r.reconcileSettingsAndArchetype(ctx, crew, moot); err != nil {
+		return ctrl.Result{}, err
+	}
 	r.reconcileContext(crew, agents.Items)
 	result, err := r.withContextRefresh(crew, func() (ctrl.Result, error) {
 		return r.updateAssessedStatus(ctx, crew, assessCrew(agents.Items, coordinatorName))
@@ -200,13 +202,22 @@ func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot
 	reconcileRestriction(crew, moot)
 }
 
+// reconcileSettingsAndArchetype records what the crew's settings and its Moot say, then the archetype it runs on.
+func (r *CrewReconciler) reconcileSettingsAndArchetype(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) error {
+	r.reconcileCrewSettings(crew, moot)
+	return r.reconcileArchetype(ctx, crew, moot)
+}
+
 // reconcileArchetype records the ArchetypeResolved condition: which CrewArchetype the crew runs on, and,
 // when it names none, a recommendation to name one.
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=crewarchetypes,verbs=get;list;watch
-func (r *CrewReconciler) reconcileArchetype(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) {
-	choice := chooseCrewArchetype(crew, moot)
-	found := crewArchetypeInstalled(ctx, r.Client, choice.Name)
-	setArchetypeCondition(&crew.Status.Conditions, crew.Generation, archetypeCondition(choice, found, "CrewArchetype"))
+func (r *CrewReconciler) reconcileArchetype(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) error {
+	arch, choice, err := crewArchetypeWith(ctx, r.Client, crew, moot)
+	if err != nil {
+		return fmt.Errorf("reading CrewArchetype %s: %w", choice.Name, err)
+	}
+	setArchetypeCondition(&crew.Status.Conditions, crew.Generation, archetypeCondition(choice, arch != nil, "CrewArchetype"))
+	return nil
 }
 
 // reconcileNamespaceLabel records the Crew on its namespace, for the network policy baseline and
@@ -433,6 +444,9 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// The namespace's Moot decides what a crew's status says of its door and rules.
 		Watches(&kubemootv1alpha1.Moot{}, enqueueCrewsOfMoot(mgr.GetClient()),
 			builder.WithPredicates(mootRulesOrNamespaceChanged)).
+		// The CrewArchetype a crew runs on being installed or removed changes its ArchetypeResolved condition.
+		Watches(&kubemootv1alpha1.CrewArchetype{}, enqueueCrewsOnCrewArchetypeChange(mgr.GetClient()),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// Re-reconcile every Crew when KubemootConfig changes, so a rotated image pull secret
 		// list reaches each crew namespace.
 		Watches(

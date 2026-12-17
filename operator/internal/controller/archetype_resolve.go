@@ -115,40 +115,70 @@ func chooseCrewArchetype(crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moo
 	return archetypeChoice{Name: named}
 }
 
-// crewOfAgent is the Crew an Agent belongs to, found through its kubemoot.ai/crew label, or nil when the
-// agent names none or the Crew cannot be read.
-func crewOfAgent(ctx context.Context, c client.Reader, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.Crew {
+// crewOfAgent is the Crew an Agent belongs to, found through its kubemoot.ai/crew label: nil with no error when the
+// agent names none or the Crew does not exist, and the error when the read fails.
+func crewOfAgent(ctx context.Context, c client.Reader, agent *kubemootv1alpha1.Agent) (*kubemootv1alpha1.Crew, error) {
 	name := agent.Labels[labelCrew]
 	if name == "" {
-		return nil
+		return nil, nil
 	}
 	crew := &kubemootv1alpha1.Crew{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: agent.Namespace, Name: name}, crew); err != nil {
-		return nil
+		return nil, client.IgnoreNotFound(err)
 	}
-	return crew
+	return crew, nil
 }
 
-// crewArchetypeFor is the CrewArchetype a crew of a namespace runs on, with the choice that led to it. The
-// archetype is nil when it is not installed. The crew may be nil.
-func crewArchetypeFor(ctx context.Context, c client.Reader, namespace string, crew *kubemootv1alpha1.Crew) (*kubemootv1alpha1.CrewArchetype, archetypeChoice) {
-	moot, _ := mootOf(ctx, c, namespace)
+// getArchetype reads the cluster-scoped archetype of the given name into obj. It reports false, with no error, when
+// the archetype is not installed; any other failure is returned, so a transient read never reads as "not installed".
+func getArchetype(ctx context.Context, c client.Reader, name string, obj client.Object) (bool, error) {
+	err := c.Get(ctx, types.NamespacedName{Name: name}, obj)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// crewArchetypeWith is the CrewArchetype a crew runs on in a known Moot, with the choice that led to it. The
+// archetype is nil when it is not installed. The crew and the Moot may be nil.
+func crewArchetypeWith(ctx context.Context, c client.Reader, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) (*kubemootv1alpha1.CrewArchetype, archetypeChoice, error) {
 	choice := chooseCrewArchetype(crew, moot)
 	arch := &kubemootv1alpha1.CrewArchetype{}
-	if err := c.Get(ctx, types.NamespacedName{Name: choice.Name}, arch); err != nil {
-		return nil, choice
+	found, err := getArchetype(ctx, c, choice.Name, arch)
+	if err != nil || !found {
+		return nil, choice, err
 	}
-	return arch, choice
+	return arch, choice, nil
 }
 
-// mootArchetypeFor is the MootArchetype of a namespace's Moot, nil when it is not installed.
-func mootArchetypeFor(ctx context.Context, c client.Reader, namespace string) *kubemootv1alpha1.MootArchetype {
-	moot, _ := mootOf(ctx, c, namespace)
-	arch := &kubemootv1alpha1.MootArchetype{}
-	if err := c.Get(ctx, types.NamespacedName{Name: chooseMootArchetype(moot).Name}, arch); err != nil {
-		return nil
+// crewArchetypeFor is crewArchetypeWith for the Moot that owns the namespace. A failed read of the Moot is returned.
+func crewArchetypeFor(ctx context.Context, c client.Reader, namespace string, crew *kubemootv1alpha1.Crew) (*kubemootv1alpha1.CrewArchetype, archetypeChoice, error) {
+	moot, err := mootOf(ctx, c, namespace)
+	if err != nil {
+		return nil, archetypeChoice{}, fmt.Errorf("reading the Moot of namespace %s: %w", namespace, err)
 	}
-	return arch
+	return crewArchetypeWith(ctx, c, crew, moot)
+}
+
+// mootArchetypeWith is the MootArchetype of a known Moot, nil when it is not installed.
+func mootArchetypeWith(ctx context.Context, c client.Reader, moot *kubemootv1alpha1.Moot) (*kubemootv1alpha1.MootArchetype, archetypeChoice, error) {
+	choice := chooseMootArchetype(moot)
+	arch := &kubemootv1alpha1.MootArchetype{}
+	found, err := getArchetype(ctx, c, choice.Name, arch)
+	if err != nil || !found {
+		return nil, choice, err
+	}
+	return arch, choice, nil
+}
+
+// mootArchetypeFor is mootArchetypeWith for the Moot that owns the namespace. A failed read of the Moot is returned.
+func mootArchetypeFor(ctx context.Context, c client.Reader, namespace string) (*kubemootv1alpha1.MootArchetype, error) {
+	moot, err := mootOf(ctx, c, namespace)
+	if err != nil {
+		return nil, fmt.Errorf("reading the Moot of namespace %s: %w", namespace, err)
+	}
+	arch, _, err := mootArchetypeWith(ctx, c, moot)
+	return arch, err
 }
 
 // archetypeCondition builds the ArchetypeResolved condition of a resource for a choice.
@@ -173,17 +203,4 @@ func archetypeCondition(choice archetypeChoice, found bool, kind string) metav1.
 func setArchetypeCondition(conds *[]metav1.Condition, generation int64, c metav1.Condition) {
 	c.ObservedGeneration = generation
 	meta.SetStatusCondition(conds, c)
-}
-
-// crewArchetypeInstalled reports whether the named CrewArchetype exists; a read that fails other than not found
-// counts as installed, so a transient error never reports the archetype missing.
-func crewArchetypeInstalled(ctx context.Context, c client.Reader, name string) bool {
-	err := c.Get(ctx, types.NamespacedName{Name: name}, &kubemootv1alpha1.CrewArchetype{})
-	return err == nil || !apierrors.IsNotFound(err)
-}
-
-// mootArchetypeInstalled is crewArchetypeInstalled for a MootArchetype.
-func mootArchetypeInstalled(ctx context.Context, c client.Reader, name string) bool {
-	err := c.Get(ctx, types.NamespacedName{Name: name}, &kubemootv1alpha1.MootArchetype{})
-	return err == nil || !apierrors.IsNotFound(err)
 }

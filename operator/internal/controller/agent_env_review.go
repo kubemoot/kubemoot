@@ -48,8 +48,23 @@ func (r *AgentReconciler) coordinatorReviewEnvVars(ctx context.Context, agent *k
 // agent with no Crew takes the default). The coordinator's review and ratify settings, the
 // signals and the recheck all come from it.
 func (r *AgentReconciler) crewArchetype(ctx context.Context, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.CrewArchetype {
-	archetype, _ := crewArchetypeFor(ctx, r.Client, agent.Namespace, crewOfAgent(ctx, r.Client, agent))
+	archetype, err := r.resolveCrewArchetype(ctx, agent)
+	if err != nil {
+		// The env builders return no error; assemblePolicyPrompts reads the same Moot and Crew in the same
+		// reconcile and fails it on the same error, so the reconcile is requeued there.
+		logf.FromContext(ctx).Error(err, "could not resolve the agent's CrewArchetype", "agent", agent.Name)
+	}
 	return archetype
+}
+
+// resolveCrewArchetype is crewArchetype with the error of a failed read returned.
+func (r *AgentReconciler) resolveCrewArchetype(ctx context.Context, agent *kubemootv1alpha1.Agent) (*kubemootv1alpha1.CrewArchetype, error) {
+	crew, err := crewOfAgent(ctx, r.Client, agent)
+	if err != nil {
+		return nil, err
+	}
+	archetype, _, err := crewArchetypeFor(ctx, r.Client, agent.Namespace, crew)
+	return archetype, err
 }
 
 // enqueueAgentsOnArchetypeChange re-reconciles every agent when a CrewArchetype
