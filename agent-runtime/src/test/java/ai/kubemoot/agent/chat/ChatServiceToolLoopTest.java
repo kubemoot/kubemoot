@@ -1240,6 +1240,9 @@ class ChatServiceToolLoopTest {
         assertTrue(result.text().startsWith("book-a covers it"), result.text());
         assertTrue(result.text().contains("the tool 'ask' was cut off"), result.text());
         assertTrue(result.text().contains("no such tool"), result.text());
+        assertTrue(result.text().contains("\n\nNote: the tool 'ask' was cut off for the rest of this turn after failing"
+                + " twice with the same error ("), result.text());
+        assertTrue(result.text().endsWith("); this finding rests on the calls that succeeded."), result.text());
         verify(ask, times(2)).execute(any(), any());
         verify(search, times(1)).execute(any(), any());
     }

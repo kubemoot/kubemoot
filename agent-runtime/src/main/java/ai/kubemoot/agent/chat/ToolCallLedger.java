@@ -257,7 +257,7 @@ final class ToolCallLedger {
         String keyHint = prefix.isEmpty()
                 ? PromptFiles.section(CallManifest.FILE, "key-hint-none")
                 : PromptFiles.render(CallManifest.FILE, "key-hint", Map.of("prefix", prefix));
-        return PromptFiles.render(CallManifest.FILE, "footer", Map.ofEntries(
+        return PromptFiles.renderHolding(CallManifest.FILE, "footer", "${footer_prefix}", Map.ofEntries(
                 Map.entry("footer_prefix", CallManifest.footerPrefix()),
                 Map.entry("working_note", CallManifest.workingNote()),
                 Map.entry("query", WorkspaceTools.QUERY), Map.entry("describe", WorkspaceTools.DESCRIBE),

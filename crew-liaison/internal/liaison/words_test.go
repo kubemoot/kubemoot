@@ -1,6 +1,8 @@
 package liaison
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,5 +41,18 @@ func TestWordsWithoutTheirFileOrSectionAreAnErrorNeverADefault(t *testing.T) {
 	svc := NewService(nil, nil, nil, 1)
 	if svc.PromptsError() == nil {
 		t.Fatal("a service without its prompt files must report it, so the door stops at start")
+	}
+}
+
+func TestTheSectionReportedMissingIsAlwaysTheFirstOneInReadingOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, hintsFile), []byte("<!-- section: hint-peer-accepted -->\nx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		_, err := LoadWords(promptfiles.New(dir))
+		if err == nil || !strings.Contains(err.Error(), `"hint-pending"`) {
+			t.Fatalf("the first section in reading order is the one reported: %v", err)
+		}
 	}
 }

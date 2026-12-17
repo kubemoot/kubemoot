@@ -79,4 +79,57 @@ class PromptFilesTest {
         write("e.md", "");
         assertEquals("", PromptFiles.text("e.md"));
     }
+
+    private static final Path SHARED = Path.of("..", "operator", "pkg", "promptfiles", "testdata", "shared");
+
+    /** The cases the Go promptfiles test reads from the same files, so the two readers cannot drift apart. */
+    @Test
+    void theSharedFixtureGivesTheAnswersTheGoReaderGives() throws IOException {
+        PromptFiles.useDirectory(SHARED);
+        int ran = 0;
+        for (String line : Files.readAllLines(SHARED.resolve("cases.txt"))) {
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            String[] parts = line.split("\\|", -1);
+            String want = parts[parts.length - 1].replace("\\n", "\n");
+            String got = "section".equals(parts[0])
+                    ? PromptFiles.section("sample.md", parts[1])
+                    : PromptFiles.render("sample.md", parts[1], values(parts[2]));
+            assertEquals(want, got, line);
+            ran++;
+        }
+        assertTrue(ran > 0, "the shared fixture holds cases");
+    }
+
+    private static Map<String, String> values(String spec) {
+        Map<String, String> out = new java.util.HashMap<>();
+        for (String pair : spec.split(",")) {
+            int at = pair.indexOf('=');
+            if (at > 0) {
+                out.put(pair.substring(0, at), pair.substring(at + 1));
+            }
+        }
+        return out;
+    }
+
+    @Test
+    void aSectionThatLacksAWantedTokenIsAnError() throws IOException {
+        write("m.md", "<!-- section: s -->\nno token\n");
+        var e = assertThrows(PromptFileException.class, () -> PromptFiles.sectionHolding("m.md", "s", "${marker}"));
+        assertTrue(e.getMessage().contains("${marker}"), e.getMessage());
+        write("n.md", "<!-- section: s -->\nhas ${marker}\n");
+        assertEquals("has x", PromptFiles.renderHolding("n.md", "s", "${marker}", Map.of("marker", "x")));
+    }
+
+    @Test
+    void parsedSectionsAreKeptPerFileAndForgottenWhenTheDirectoryChanges() throws IOException {
+        write("c.md", "<!-- section: s -->\none\n");
+        assertEquals("one", PromptFiles.section("c.md", "s"));
+        write("c.md", "<!-- section: s -->\ntwo\n");
+        assertEquals("one", PromptFiles.section("c.md", "s"), "a file is read once: a change rolls the pod");
+
+        PromptFiles.useDirectory(dir);
+        assertEquals("two", PromptFiles.section("c.md", "s"));
+    }
 }

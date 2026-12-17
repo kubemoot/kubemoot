@@ -2,7 +2,7 @@
 name: call-manifest
 description: "What the file descriptions an agent's contribution carries say in words: where the results are, what a call line holds, what an empty or missing result means"
 use: tool
-placeholders: ["footer_prefix", "working_note", "query", "describe", "head", "tail", "grep", "code", "mount", "key_hint", "prefix", "code_tool", "suffix", "count"]
+placeholders: ["footer_prefix", "working_note", "query", "describe", "head", "tail", "grep", "code", "mount", "key_hint", "prefix", "code_tool", "suffix", "count", "at", "whole", "key"]
 marker: ["The results are stored under these keys"]
 ---
 
@@ -38,6 +38,15 @@ the agent called none of its tools, so this finding rests on what the model alre
 
 <!-- section: omitted -->
 ${count} more calls under the prefix
+
+<!-- section: review-omitted-one -->
+1 more call not shown here: read them under their keys
+
+<!-- section: review-omitted -->
+${count} more calls not shown here: read them under their keys
+
+<!-- section: review-cut -->
+cut at ${at} of ${whole} chars; full text under ${key}
 
 <!-- section: omitted-unstored -->
 ${count} more calls not listed; this agent stores no results, so theirs are not available

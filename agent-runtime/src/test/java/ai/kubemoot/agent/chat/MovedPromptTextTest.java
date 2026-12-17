@@ -116,4 +116,49 @@ class MovedPromptTextTest {
         assertThrows(PromptFileException.class, CallManifest::footerPrefix);
         assertThrows(PromptFileException.class, () -> CallManifest.omittedLine(1));
     }
+
+    private static final String OLD_FOOTER = "The results are stored under these keys; a result not shown above is only in its file,"
+            + " and each call's full arguments (the program of execute_code, the query, the parameters) are stored under"
+            + " its key followed by .call (the call= key), read like any result. Read a key with workspace_query"
+            + " (SQL; the columns are listed on the call line, and workspace_describe lists every one), workspace_head,"
+            + " workspace_tail, workspace_grep, or execute_code over the file /kubemoot/workspace/<key>";
+
+    @Test
+    void theManifestFooterKeepsItsWordsWithAndWithoutAKeyPrefix() {
+        var stored = new ToolCallLedger(new ChatServiceCallFilesTest.FakeStore(), "th", "agent-x");
+        stored.recordCall(new ToolCallLedger.Call("pods_list", "id", "{}", java.time.Instant.EPOCH, 1), "[]", false, 1_000_000);
+        var unreserved = new ChatServiceCallFilesTest.FakeStore();
+        unreserved.failReserve = true;
+        var none = new ToolCallLedger(unreserved, "th", "agent-x");
+        none.recordCall(new ToolCallLedger.Call("pods_list", "id", "{}", java.time.Instant.EPOCH, 1), "[]", false, 1_000_000);
+
+        assertTrue(stored.manifest().endsWith("\n" + OLD_FOOTER
+                + "; the key agent-x/*-<tool> reads every call of one tool as one table."), stored.manifest());
+        assertTrue(none.manifest().endsWith("\n" + OLD_FOOTER + "."), none.manifest());
+    }
+
+    @Test
+    void aMarkerSectionWithoutItsPlaceholderOrMarkerIsAnErrorWhenRead(@TempDir Path dir) throws Exception {
+        PromptFiles.useDirectory(dir);
+        Files.writeString(dir.resolve("tool-result-standin.md"), "<!-- section: marker -->\nm\n\n<!-- section: header -->\n[${tool}] gone\n");
+        Files.writeString(dir.resolve("tool-result-limits.md"),
+                "<!-- section: marker -->\nm\n\n<!-- section: compacted -->\n${tool} ${tokens} gone\n");
+        Files.writeString(dir.resolve("call-manifest.md"), "<!-- section: footer-prefix -->\np\n\n<!-- section: footer -->\nno prefix here\n"
+                + "\n<!-- section: omitted -->\nmore calls\n\n<!-- section: key-hint -->\n;${prefix}\n\n<!-- section: working-note -->\nw\n");
+
+        var header = assertThrows(PromptFileException.class, () -> ToolResultStandIn.of("t", "x", false));
+        assertTrue(header.getMessage().contains("${marker}"), header.getMessage());
+        var compacted = assertThrows(PromptFileException.class, () -> ToolResultCompaction.note("t", 5));
+        assertTrue(compacted.getMessage().contains("${marker}"), compacted.getMessage());
+        var footer = assertThrows(PromptFileException.class, () -> footerOf());
+        assertTrue(footer.getMessage().contains("${footer_prefix}"), footer.getMessage());
+        var count = assertThrows(PromptFileException.class, CallManifest::omittedLinePattern);
+        assertTrue(count.getMessage().contains("${count}"), count.getMessage());
+    }
+
+    private static String footerOf() {
+        var ledger = new ToolCallLedger(new ChatServiceCallFilesTest.FakeStore(), "th", "agent-x");
+        ledger.recordCall(new ToolCallLedger.Call("t", "id", "{}", java.time.Instant.EPOCH, 1), "[]", false, 1_000_000);
+        return ledger.manifest();
+    }
 }

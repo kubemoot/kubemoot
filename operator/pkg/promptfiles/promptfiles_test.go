@@ -69,3 +69,48 @@ func TestAFileNameCannotLeaveTheDirectory(t *testing.T) {
 		t.Fatal("a path is cut to its file name, so a file outside the directory is not found")
 	}
 }
+
+// TestTheSharedFixtureGivesTheAnswersTheJavaReaderGives holds the cases the Java PromptFiles test
+// reads from the same files, so the two readers cannot drift apart.
+func TestTheSharedFixtureGivesTheAnswersTheJavaReaderGives(t *testing.T) {
+	d := New(filepath.Join("testdata", "shared"))
+	raw, err := os.ReadFile(filepath.Join("testdata", "shared", "cases.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(line, "|")
+		ran++
+		var got string
+		var err error
+		switch parts[0] {
+		case "section":
+			got, err = d.Section("sample.md", parts[1])
+		case "render":
+			got, err = d.Render("sample.md", parts[1], values(parts[2]))
+		default:
+			t.Fatalf("unknown case kind in %q", line)
+		}
+		want := strings.ReplaceAll(parts[len(parts)-1], `\n`, "\n")
+		if err != nil || got != want {
+			t.Errorf("%s: got %q, %v; want %q", line, got, err, want)
+		}
+	}
+	if ran == 0 {
+		t.Fatal("the shared fixture holds no cases")
+	}
+}
+
+func values(spec string) map[string]string {
+	out := map[string]string{}
+	for _, pair := range strings.Split(spec, ",") {
+		if k, v, ok := strings.Cut(pair, "="); ok {
+			out[k] = v
+		}
+	}
+	return out
+}

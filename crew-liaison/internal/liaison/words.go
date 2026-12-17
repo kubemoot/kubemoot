@@ -24,17 +24,20 @@ type Words struct {
 	HintPending, HintPeerAccepted, HintPeerRefused string
 }
 
+// hintSections are the sections of the hints file, in the order they are read, so the section
+// reported missing is always the first one in this list.
+var hintSections = []string{"hint-pending", "hint-peer-accepted", "hint-peer-refused"}
+
 // LoadWords reads every section of the hints file from dir; the first one missing is the error.
 func LoadWords(dir promptfiles.Dir) (Words, error) {
 	var w Words
-	for section, into := range map[string]*string{
-		"hint-pending": &w.HintPending, "hint-peer-accepted": &w.HintPeerAccepted, "hint-peer-refused": &w.HintPeerRefused,
-	} {
+	into := []*string{&w.HintPending, &w.HintPeerAccepted, &w.HintPeerRefused}
+	for i, section := range hintSections {
 		text, err := dir.Section(hintsFile, section)
 		if err != nil {
 			return Words{}, err
 		}
-		*into = text
+		*into[i] = text
 	}
 	return w, nil
 }
