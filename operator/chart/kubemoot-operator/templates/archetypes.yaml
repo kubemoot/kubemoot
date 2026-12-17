@@ -21,7 +21,11 @@ A CrewArchetype reads one install value, archetypes.<name>.review.when, which se
 {{- range $path, $_ := $.Files.Glob (printf "archetypes/%s/*/ARCHETYPE.md" $kind) }}
 {{- $dir := dir $path }}
 {{- $name := base $dir }}
-{{- $parts := regexSplit "\n---\n" (trimPrefix "---\n" ($.Files.Get $path)) 2 }}
+{{- /* The frontmatter is the text between the fence on the first line and the first fence line after it: a --- rule in the body is body. CRLF line ends read as LF. */ -}}
+{{- $raw := replace "\r\n" "\n" ($.Files.Get $path) }}
+{{- if not (hasPrefix "---\n" $raw) }}{{ fail (printf "%s must open with a --- frontmatter fence on its first line" $path) }}{{ end }}
+{{- $parts := regexSplit "\n---(\n|$)" (trimPrefix "---\n" $raw) 2 }}
+{{- if lt (len $parts) 2 }}{{ fail (printf "%s: the frontmatter never closes with a --- line" $path) }}{{ end }}
 {{- $meta := index $parts 0 | fromYaml }}
 {{- $overview := index $parts 1 }}
 {{- if eq $kind "crew" }}

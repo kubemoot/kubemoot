@@ -92,4 +92,52 @@ hook="$(yq -N 'select(.kind == "ValidatingWebhookConfiguration") | .webhooks[] |
 [ -n "$hook" ] || fail "the PromptModule webhook did not render"
 case "$(yq '.matchConditions[0].expression' <<<"$hook")" in *"'kubemoot.ai/internal'"*"object.metadata.labels"*) ;; *) fail "the PromptModule webhook must skip kubemoot.ai/internal=true with a matchConditions expression";; esac
 [ "$(yq '.objectSelector // "none"' <<<"$hook")" = "none" ] || fail "no webhook that sees chart-created objects may use an objectSelector: it also matches the old object on UPDATE"
+# Every behavior file names only signals its archetype declares. The PromptModule webhook skips what the chart
+# renders (kubemoot.ai/internal=true), so this render-time check stands where the webhook does not reach; the
+# operator also reports UndeclaredSignal on the archetype's status for an archetype chart installed elsewhere.
+# check_signals RENDERED prints one line per file that names a signal its archetype does not declare.
+check_signals() {
+  local rendered="$1" row layer arch file content declared named sig
+  while IFS= read -r row; do
+    layer="$(jq -r '.layer' <<<"$row")"; arch="$(jq -r '.archetype' <<<"$row")"
+    file="$(jq -r '.file' <<<"$row")"; content="$(jq -r '.content' <<<"$row")"
+    named="$(printf '%s\n' "$content" | awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} NR>1 {print}' | yq -o=json -I=0 '.signals // []' | jq -r '.[]' 2>/dev/null || true)"
+    [ -n "$named" ] || continue
+    if [ "$layer" = "moot-archetype" ]; then declared=""; else
+      declared="$(yq -N -o=json -I=0 "select(.kind == \"CrewArchetype\" and .metadata.name == \"$arch\") | [.spec.signals[].name]" <<<"$rendered" | sed '/^$/d' | jq -r '.[]' 2>/dev/null || true)"
+    fi
+    while IFS= read -r sig; do
+      grep -qxF -- "$sig" <<<"$declared" || echo "$layer $arch $file names the undeclared signal $sig"
+    done <<<"$named"
+  done < <(yq -N -o=json -I=0 'select(.kind == "PromptModule" and (.metadata.labels["kubemoot.ai/layer"] == "moot-archetype" or .metadata.labels["kubemoot.ai/layer"] == "crew-archetype")) | {"layer": .metadata.labels["kubemoot.ai/layer"], "archetype": .metadata.labels["kubemoot.ai/archetype"], "file": .spec.file, "content": .spec.content}' <<<"$rendered")
+}
+[ -z "$(check_signals "$out")" ] || fail "an archetype file names a signal its archetype does not declare: $(check_signals "$out")"
+
+# the frontmatter split reads only the fence at the top: a --- rule in the body is body, and CRLF line ends work
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+cp -r "$chart" "$work/chart"
+mkdir -p "$work/chart/archetypes/crew/choir/roles/lead"
+printf -- '---\r\ndescription: a choir\r\nsignals:\r\n  - name: harmony\r\n    meaning: the voices agree\r\n---\r\nFirst part.\r\n\r\n---\r\n\r\nAfter a horizontal rule.\r\n' > "$work/chart/archetypes/crew/choir/ARCHETYPE.md"
+printf -- '---\nsignals: [harmony]\n---\nsing\n' > "$work/chart/archetypes/crew/choir/sing.md"
+printf -- '---\nsignals: [harmony]\n---\nlead\n' > "$work/chart/archetypes/crew/choir/roles/lead/lead.md"
+out_choir="$(helm template kubemoot-operator "$work/chart" --namespace kubemoot)"
+[ "$(yq -N -o=json -I=0 'select(.kind == "CrewArchetype" and .metadata.name == "choir") | .spec.description' <<<"$out_choir")" = '"a choir"' ] \
+  || fail "a CRLF ARCHETYPE.md must read its frontmatter"
+overview="$(yq -N -o=json -I=0 'select(.kind == "PromptModule" and .spec.file == "crew-archetype-choir.md") | .spec.content' <<<"$out_choir")"
+case "$overview" in *'First part.'*'---'*'After a horizontal rule.'*) ;; *) fail "a --- rule in the overview body must stay in the body: $overview";; esac
+[ -z "$(check_signals "$out_choir")" ] || fail "a declared signal was flagged: $(check_signals "$out_choir")"
+
+# negative cases: the check must fail on an undeclared signal, in a crew archetype and in a moot archetype
+printf -- '---\nsignals: [harmony, discord]\n---\nsing\n' > "$work/chart/archetypes/crew/choir/sing.md"
+out_bad="$(helm template kubemoot-operator "$work/chart" --namespace kubemoot)"
+case "$(check_signals "$out_bad")" in *"crew-archetype choir sing.md names the undeclared signal discord"*) ;; *) fail "an undeclared signal in a crew archetype file must be caught";; esac
+mkdir -p "$work/chart/archetypes/moot/town"
+printf -- '---\ndescription: a town\n---\nbody\n' > "$work/chart/archetypes/moot/town/ARCHETYPE.md"
+printf -- '---\nsignals: [harmony]\n---\nask\n' > "$work/chart/archetypes/moot/town/asking.md"
+out_bad="$(helm template kubemoot-operator "$work/chart" --namespace kubemoot)"
+case "$(check_signals "$out_bad")" in *"moot-archetype town asking.md names the undeclared signal harmony"*) ;; *) fail "a signal in a moot archetype file must be caught: a MootArchetype declares none";; esac
+# a file with no frontmatter fence at the top is refused at render time
+printf 'no fence\n' > "$work/chart/archetypes/crew/choir/ARCHETYPE.md"
+if helm template kubemoot-operator "$work/chart" --namespace kubemoot >/dev/null 2>&1; then fail "an ARCHETYPE.md with no frontmatter must not render"; fi
+
 echo "PASS: commons and panel render from their markdown directories; panel ships ratification off, its signals, roles, one recheck round and the generalists-first review; the defaults reach the operator; the CRDs are in crds/; the webhook skips internal objects by matchConditions"
