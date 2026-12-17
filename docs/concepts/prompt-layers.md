@@ -140,6 +140,18 @@ The operator chart ships them under `prompts/kubemoot/`. Helm renders each into 
 
 What the runtime matches stays in code and is not prose: message types, field names, the markers a file declares, and the words `AGREE`, `CONCERN`, `BLOCK`, `REMEMBER:` and `REMEMBER_PERSON:`. Notices a person reads, and the descriptions of MCP tools, stay with the code that sends them.
 
+## Upgrade notes
+
+The operator hashes every file of an agent's prompt into the pod's prompt hash. The first operator upgrade that ships the base layer therefore rolls every agent once, because each agent's policy ConfigMap gains the base files. While base modules land (a chart upgrade applies its PromptModules one by one) an agent can roll a few more times, once for each reconcile that sees a different set of files. The roll is a rolling update of the agent's Deployment; there is no debounce timer, because the operator's transitions follow state and not elapsed time.
+
+A module with no `spec.file` is a legacy module: it joins the system prompt under the key `legacy/<module>.md`, which no base file can have, so a module named `ratify` never replaces `ratify.md`.
+
+A module with a malformed file or frontmatter, or one that replaces a base file and changes what the runtime depends on in it, is left out of the merge. The Agent shows the condition `PromptOverrideRejected` naming the module and the reason, and the other modules still merge.
+
+## Follow-up after the fitness run
+
+`advisory.md` keeps the dash it was moved with ("multiple layers - this is normal" in its source). After the fitness run that measures the base layer, change that dash to a colon, so the move itself stays a measurement of nothing but the move.
+
 ## See also
 
 - [`PromptModule` reference](../../reference/promptmodule/)
