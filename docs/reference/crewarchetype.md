@@ -301,7 +301,7 @@ Quote `"on"` as a YAML key so it is not read as a boolean.
 | `valid` | `true` when the spec validates. |
 | `message` | The result: a summary when valid, the first violation when not. |
 | `files` | The behavior files the archetype resolved from its `PromptModule` resources: first the files that name no role, then each role with its files. |
-| `conditions` | Standard Kubernetes conditions. |
+| `conditions` | `SignalsDeclared` is `False` with reason `UndeclaredSignal` when a behavior file names a signal in its `signals` frontmatter that this archetype does not declare; the message names the file and the signal. |
 
 `kubectl get crewarchetypes` (or `kubectl get crewarch`) lists each archetype with its phase names,
 role names and validity. `kubectl kmoot archetype list` lists both archetype kinds.

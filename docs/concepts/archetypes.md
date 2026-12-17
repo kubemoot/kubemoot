@@ -115,7 +115,7 @@ The defaults ride in the operator chart, so every operator release carries them.
 2. Install it as one more release (with Flux, one more `HelmRelease` beside the operator's). Versions come from git tags only.
 3. Name it from a Moot or Crew with `spec.archetype`.
 
-The operator needs the `CrewArchetype` CRD for any of this. Helm never upgrades the CRDs in a chart's `crds/` directory, so apply them with Flux (`upgrade.crds: CreateReplace`) or, for plain Helm, `helm show crds <chart> | kubectl apply --server-side -f -` before `helm upgrade` ([Installation](../../introduction/installation/#install-the-operator)).
+The operator needs the `CrewArchetype` CRD for any of this. A plain `helm upgrade` does not update CRDs, because Helm never upgrades the `crds/` directory of a chart: apply them first with `helm show crds <chart> | kubectl apply --server-side -f -`, then upgrade ([Installation](../../introduction/installation/#install-the-operator)). A Flux `HelmRelease` with `upgrade.crds: CreateReplace` applies them itself and needs nothing more.
 
 `kubectl kmoot archetype list` shows every installed archetype of both kinds: name, kind, description, roles, signals and files.
 
@@ -133,3 +133,7 @@ An archetype holds how agents work together. A crew keeps what makes it that cre
 - [Prompt Layers](../prompt-layers/)
 - [MootArchetype](../../reference/mootarchetype/) and [CrewArchetype](../../reference/crewarchetype/)
 - [Consensus Model](../consensus-model/)
+
+## What the operator checks
+
+The operator reads every archetype resource and its files and reports on the resource's status. The `SignalsDeclared` condition is `False` with reason `UndeclaredSignal` when a behavior file lists, in its `signals` frontmatter, a signal its archetype does not declare; the message names each file and signal. A MootArchetype declares no signals, so a signal named in one of its files is undeclared. The PromptModule webhook refuses such a file when it is applied by hand, but it skips the files a chart renders, so this condition is how an archetype chart installed on any cluster is checked. The `ArchetypeResolved` condition on a Crew or a Moot follows the archetype it runs on: it changes when that archetype is installed, removed or edited. A change to an archetype's file re-renders the prompt of every agent that runs on that archetype.
