@@ -7,7 +7,6 @@
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import type { Model } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<Model>('model');
 	const model = $derived(detail.resource);
 	const loading = $derived(detail.loading);

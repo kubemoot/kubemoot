@@ -92,15 +92,20 @@ describe('DetailLoader refreshes', () => {
 });
 
 class FakeSource {
-	static last: FakeSource;
+	static readonly instances: FakeSource[] = [];
+	static get last(): FakeSource {
+		return FakeSource.instances[FakeSource.instances.length - 1];
+	}
 	onmessage: ((e: { data: string }) => void) | null = null;
 	listeners: Record<string, (() => void)[]> = {};
 	closed = false;
 	constructor(public url: string) {
-		FakeSource.last = this;
+		FakeSource.instances.push(this);
 	}
 	addEventListener(type: string, fn: () => void) {
-		(this.listeners[type] ??= []).push(fn);
+		const held = this.listeners[type] ?? [];
+		held.push(fn);
+		this.listeners[type] = held;
 	}
 	fire(type: string) {
 		for (const fn of this.listeners[type] ?? []) fn();

@@ -7,7 +7,6 @@
 	import { Section, InfoRow } from '#lib/components/common/index.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<CrewFitnessSuite>('fitness suite');
 	const suite = $derived(detail.resource);
 	const loading = $derived(detail.loading);

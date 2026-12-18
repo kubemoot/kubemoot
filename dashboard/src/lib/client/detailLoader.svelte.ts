@@ -95,14 +95,8 @@ export class DetailLoader<T extends Versioned = Versioned> {
 
 	#onEvent(raw: string, name: string, namespace: string, key: string): void {
 		if (this.#followed !== key) return;
-		let ev: WatchEvent;
-		try {
-			ev = JSON.parse(raw);
-		} catch {
-			return; // a heartbeat or a malformed line
-		}
-		const meta = ev.object?.metadata;
-		if (meta?.name !== name || (namespace && meta.namespace && meta.namespace !== namespace)) return;
+		const ev = parseEvent(raw);
+		if (!ev?.object || !isObject(ev.object, name, namespace)) return;
 		if (ev.type === 'DELETED') {
 			this.error = `The ${this.#what} was deleted`;
 		} else if (ev.type === 'ADDED' || ev.type === 'MODIFIED') {
@@ -110,4 +104,19 @@ export class DetailLoader<T extends Versioned = Versioned> {
 			this.error = null;
 		}
 	}
+}
+
+function parseEvent(raw: string): WatchEvent | null {
+	try {
+		return JSON.parse(raw);
+	} catch {
+		return null; // a heartbeat or a malformed line
+	}
+}
+
+/** Whether a watch event's object is the one the page shows (a cluster-scoped object has no namespace). */
+function isObject(object: Versioned, name: string, namespace: string): boolean {
+	const meta = object.metadata;
+	if (meta?.name !== name) return false;
+	return !namespace || !meta.namespace || meta.namespace === namespace;
 }

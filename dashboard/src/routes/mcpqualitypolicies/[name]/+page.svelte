@@ -7,7 +7,6 @@
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import type { MCPQualityPolicy } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<MCPQualityPolicy>('MCP quality policy');
 	const policy = $derived(detail.resource);
 	const loading = $derived(detail.loading);

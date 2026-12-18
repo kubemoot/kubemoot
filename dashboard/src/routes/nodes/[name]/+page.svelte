@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { onMount } from 'svelte';
+	import { sameVersion } from '#lib/client/detailLoader.svelte.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { refreshTrigger } from '#lib/stores/index.js';
@@ -38,7 +39,7 @@
 			const res = await fetch(resolve('/api/nodes/[name]', { name }));
 			const body = await res.json();
 			if (!res.ok) throw new Error(body.error ?? 'Node not found');
-			if (node?.metadata.resourceVersion === undefined || node.metadata.resourceVersion !== body.node?.metadata?.resourceVersion) node = body.node;
+			if (!sameVersion(node, body.node)) node = body.node;
 			metrics = body.metrics;
 			pods = body.pods;
 		} catch (e) {
