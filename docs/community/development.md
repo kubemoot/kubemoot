@@ -438,6 +438,14 @@ opens with `There is` or `There are`. A finding at level warning (passive voice,
 tense, first person plural, sentence length and the like) does not block. To see both before
 you push, run `scripts/check-style.sh docs README.md` from a `kubemoot-docs` checkout.
 
+Before a docs publish the steward can also ask the docs review crew to read the pages that
+changed since the last final docs release. The crew is a Kubemoot crew that reports passages
+reading as machine-generated, quotes each one and offers a plain rewrite. Its review is
+advisory: it runs from the Staging workflow of kubemoot-docs only when someone asks for it,
+it is part of no verdict, and it never edits a page or comments on a pull request. The word
+rules stay in Vale, so a page is checked mechanically where it is written and read by the
+crew afterwards.
+
 ## Naming
 
 | Item | Convention | Example |

@@ -1,0 +1,59 @@
+# The documentation's prose checks: the docs review crew is advisory and holds no secret, every Vale rule has its fixtures,
+# and the crew never repeats the Vale word lists. The evidence lives in kubemoot-docs (the Staging workflow and the style)
+# and in crews (the chart), so each rule is CHECKED IN there and traced from here, as memory-kmoot-commands is.
+DEFINE COMPONENT docs-prose-review
+DESCRIPTION The docs review job of the Staging workflow of kubemoot-docs is advisory: its crew reads the pages changed since the last final docs release, and nothing it says reaches a verdict, a check, a pull request or an annotation
+# A blocking prose metric teaches writers to write for the metric. The crew reads texture, never truth, and its findings are a summary for the steward before a docs publish.
+DEFINE FILE staging workflow AS the Staging workflow of kubemoot-docs, whose docs-review job asks the crew
+DEFINE FILE record job AS the job of the Staging workflow that records the verdict on the commit
+ASSERT [docs-prose-review-is-advisory] the docs-review job of the Staging workflow is not among the needs of the record job, its findings are read by no other job and no check, no step of it fails the run on what the crew says, and it posts nothing to a pull request, a commit status or an annotation
+CHECKED IN kubemoot-docs
+NEVER [docs-prose-review-is-advisory/job-in-record-needs] the record job lists the docs-review job among its needs, so a run of the review reaches the verdict
+NEVER [docs-prose-review-is-advisory/step-exits-non-zero] a step of the docs-review job ends the run with a non-zero exit, apart from the guard that stops a run with no preview address, so a finding can fail the run
+NEVER [docs-prose-review-is-advisory/output-read-elsewhere] another job reads the docs-review job's result or outputs, or downloads its findings artifact, so a check can read the findings
+NEVER [docs-prose-review-is-advisory/findings-posted] the docs-review job writes an annotation, a pull request comment or review, or a commit status, or holds a permission beyond reading contents, so the findings can reach a pull request or fail a check
+WHEN the Staging workflow has no docs-review job THEN [docs-prose-review-is-advisory/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT docs-review-identity
+DESCRIPTION The docs review job holds no stored secret: it asks the crew as the runner pod's own ServiceAccount, which the Moot's door checks with a TokenReview and RBAC
+# No API key, no stored token and no long-lived credential: the OpenSSF readiness note does not change.
+DEFINE FILE staging workflow AS the Staging workflow of kubemoot-docs, whose docs-review job asks the crew
+DEFINE FILE door client AS the script of kubemoot-docs that asks the crew through the Moot's door
+NEVER [docs-review-holds-no-secret] the docs-review job of the Staging workflow holds a stored token, API key or other secret, so identity is the runner's own ServiceAccount token read when the review runs
+CHECKED IN kubemoot-docs
+NEVER [docs-review-holds-no-secret/secrets-reference-in-job] the docs-review job references the secrets context, by a dot or a bracket
+NEVER [docs-review-holds-no-secret/stored-credential-in-job] the docs-review job, or one of its steps, passes an environment variable or a step input whose name says it holds a token, a key, a password, a secret or a credential, apart from the checkout's persist-credentials setting
+NEVER [docs-review-holds-no-secret/own-service-account-token] the door client does not read the pod's own ServiceAccount token file by default, so the caller's identity comes from somewhere else
+WHEN the Staging workflow has no docs-review job THEN [docs-review-holds-no-secret/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT docs-review-crew-identity
+DESCRIPTION The docs review crew's chart holds no Secret, token or key: the crew calls no tool and no service that needs one
+DEFINE FILE crew chart AS the docs-review-crew chart of the crews repository, its templates and values
+NEVER [docs-review-crew-holds-no-secret] the docs-review-crew chart renders a Secret or names a token, an API key or a credential in its values or templates
+CHECKED IN crews
+NEVER [docs-review-crew-holds-no-secret/secret-in-chart] a template of the chart renders a Secret, or a value names a Secret for the crew to mount
+NEVER [docs-review-crew-holds-no-secret/credential-in-values] the chart's values or templates carry a token, an API key or a password
+WHEN the chart has no template THEN [docs-review-crew-holds-no-secret/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT docs-prose-rules
+DESCRIPTION Every rule of the Vale style Kubemoot in kubemoot-docs has a failing and a passing fixture, and the style's test runs them all
+# A rule with no fixture cannot be shown to fire, or to leave a Kubemoot term alone. The style's own test loops over the rule files, so a new rule without fixtures fails the check that adds it.
+DEFINE FILE style rules AS the rule files of the Kubemoot style in kubemoot-docs
+DEFINE FILE style fixtures AS the fixture pages of kubemoot-docs, one directory per rule holding fail.md and pass.md
+DEFINE FILE style test AS the test script of the style check in kubemoot-docs
+ASSERT [prose-rules-have-fixtures] every rule file of the Kubemoot style has a non-empty failing fixture and a non-empty passing fixture, and the style test loops over every rule file
+CHECKED IN kubemoot-docs
+NEVER [prose-rules-have-fixtures/no-failing-fixture] a rule file of the style has no failing fixture, or an empty one
+NEVER [prose-rules-have-fixtures/no-passing-fixture] a rule file of the style has no passing fixture, or an empty one
+NEVER [prose-rules-have-fixtures/test-skips-rules] the style test no longer loops over every rule file of the style, so a rule can go unchecked
+WHEN the style holds no rule file THEN [prose-rules-have-fixtures/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT docs-rules-one-source
+DESCRIPTION The word lists that decide what reads as generated live once, in the Vale style of kubemoot-docs, and the review crew's prompts and skills never repeat them
+# The crew works from qualities a reader notices, not from a word list, so the two never drift apart.
+DEFINE FILE crew prompts AS the prompt modules, agent prompts and skills of the docs-review-crew chart of the crews repository
+NEVER [docs-rules-one-source] the docs-review-crew chart repeats the Vale word lists of kubemoot-docs in a prompt module, an agent prompt or a skill
+CHECKED IN crews
+NEVER [docs-rules-one-source/vocabulary-list] a prompt module, an agent prompt or a skill of the chart lists the words of the AI vocabulary rule, such as a run of three or more of them in one line
+NEVER [docs-rules-one-source/phrase-list] a prompt module, an agent prompt or a skill of the chart lists the phrases of the antithesis, closer or filler rules instead of describing what a reader notices
+WHEN the chart holds no prompt module, agent prompt or skill THEN [docs-rules-one-source/nothing-read] the rule fails with this case, because nothing was checked
