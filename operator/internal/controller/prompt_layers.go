@@ -155,18 +155,19 @@ func (r *AgentReconciler) archetypeLayerModules(ctx context.Context, agent *kube
 	if err != nil {
 		return nil, err
 	}
-	var out []kubemootv1alpha1.PromptModule
-	if mootArch != nil {
-		if out, err = archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, mootChoice.Name); err != nil {
-			return nil, err
-		}
-	}
 	crew, err := crewOfAgent(ctx, r.Client, agent)
 	if err != nil {
 		return nil, err
 	}
 	crewFiles, err := r.crewArchetypeFiles(ctx, crew, moot, agent.Spec.DiscussRole)
-	return append(out, crewFiles...), err
+	if err != nil {
+		return nil, err
+	}
+	if mootArch == nil {
+		return crewFiles, nil
+	}
+	mootFiles, err := archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, mootChoice.Name)
+	return append(mootFiles, crewFiles...), err
 }
 
 // crewArchetypeFiles is the files of the crew's CrewArchetype that name no role or the given role; none when the
