@@ -3,13 +3,20 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { resourceNamespace } from '#lib/stores/index.js';
+	import { NO_VALUE } from '#lib/resource-status.js';
 	import { plainPreview } from '#lib/chat-view.js';
-	import { candidateOf, LAYER_LABELS, splitFrontmatter } from '#lib/prompt-layers.js';
+	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase } from '#lib/prompt-layers.js';
+	import { oneOf, StickyChoice } from '#lib/sticky-choice.svelte.js';
+	import { splitFrontmatter } from '#lib/prompt-frontmatter.js';
 	import type { PromptModule } from '#lib/types/kubemoot.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 
 	const live = new LiveList<PromptModule>('promptmodules');
+	// The layer shown stays as the viewer left it; the default is every layer.
+	const ALL = 'all';
+	const layerFilter = new StickyChoice<string>('prompt-layer', ALL, oneOf([ALL, ...LAYERS]));
 	onMount(() => {
+		layerFilter.restore();
 		live.start($resourceNamespace);
 		return () => live.stop();
 	});
@@ -21,38 +28,62 @@
 	const err = $derived(live.error);
 	const busy = $derived(live.loading);
 
+	// Most general layer first, then the order the operator merges by, then the name.
 	const sortedModules = $derived(
-		[...live.items].sort((a, b) => {
-			const ao = a.spec?.order ?? 999;
-			const bo = b.spec?.order ?? 999;
-			if (ao !== bo) return ao - bo;
-			return a.metadata.name.localeCompare(b.metadata.name);
-		})
+		[...live.items]
+			.filter((m) => layerFilter.value === ALL || candidateOf(m).layer === layerFilter.value)
+			.sort((a, b) => {
+				const al = LAYERS.indexOf(candidateOf(a).layer);
+				const bl = LAYERS.indexOf(candidateOf(b).layer);
+				if (al !== bl) return al - bl;
+				const ao = a.spec?.order ?? 999;
+				const bo = b.spec?.order ?? 999;
+				if (ao !== bo) return ao - bo;
+				return a.metadata.name.localeCompare(b.metadata.name);
+			})
 	);
+
+	// The words for a list with nothing in it: which layer and which namespaces were looked at.
+	const emptyText = $derived.by(() => {
+		const layer = layerFilter.value === ALL ? '' : ` in the ${LAYER_LABELS[layerFilter.value as keyof typeof LAYER_LABELS].toLowerCase()} layer`;
+		const where = $resourceNamespace === '' ? ' in any namespace' : ` in namespace ${$resourceNamespace}`;
+		return `No prompt modules found${layer}${where}.`;
+	});
 
 	function contentLength(m: PromptModule): number {
 		return m.spec?.content?.length ?? 0;
 	}
 
-	function firstLine(m: PromptModule): string {
-		const { meta, body } = splitFrontmatter(m.spec?.content ?? '');
-		// A file's own frontmatter describes it; a legacy module has none, so its ADL text speaks for it.
-		if (meta.description) return meta.description;
-		const c = body;
-		const lines = c.split('\n').filter((l) => l.trim().length > 0);
-		// Pull the DESCRIPTION line if present - it's the natural one-liner.
+	/** The one line an ADL text offers about itself: its DESCRIPTION, else its DEFINE DOMAIN, else its first line. */
+	function adlLine(body: string): string {
+		const lines = body.split('\n').filter((l) => l.trim().length > 0);
 		const desc = lines.find((l) => l.trim().startsWith('DESCRIPTION '));
 		if (desc) return desc.trim().slice('DESCRIPTION '.length);
-		// Otherwise the DEFINE DOMAIN line, or the first non-empty line.
 		const domain = lines.find((l) => l.trim().startsWith('DEFINE DOMAIN '));
-		if (domain) return domain.trim();
-		return lines[0]?.slice(0, 120) ?? '';
+		return domain ? domain.trim() : (lines[0]?.slice(0, 120) ?? '');
+	}
+
+	function firstLine(m: PromptModule): string {
+		const { meta, body } = splitFrontmatter(m.spec?.content ?? '');
+		// A file's own frontmatter describes it; a JSON schema has none; a legacy module's ADL text speaks for it.
+		if (meta.description) return meta.description;
+		if (m.spec?.file?.endsWith('.json')) return 'A JSON schema the runtime checks an answer against';
+		return adlLine(body);
 	}
 </script>
 
 <div class="page-header">
 	<PageTitle route="/promptmodules" />
 	<span class="count">{sortedModules.length}</span>
+	<label class="filter">
+		Layer
+		<select value={layerFilter.value} onchange={(e) => layerFilter.set(e.currentTarget.value)}>
+			<option value={ALL}>All layers</option>
+			{#each LAYERS as layer (layer)}
+				<option value={layer}>{LAYER_LABELS[layer]}</option>
+			{/each}
+		</select>
+	</label>
 </div>
 
 {#if err && sortedModules.length > 0}
@@ -64,7 +95,7 @@
 {:else if err && sortedModules.length === 0}
 	<p class="status-msg error">{err}</p>
 {:else if sortedModules.length === 0}
-	<p class="status-msg">No prompt modules found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.</p>
+	<p class="status-msg">{emptyText}</p>
 {:else}
 	<table class="modules-table">
 		<thead>
@@ -72,7 +103,7 @@
 				<th class="col-order">Order</th>
 				<th>Name</th>
 				<th>File</th>
-				<th>Use</th>
+				<th class="col-use">Use</th>
 				<th>Layer</th>
 				<th>Description</th>
 				<th class="col-namespace">Namespace</th>
@@ -82,17 +113,17 @@
 		<tbody>
 			{#each sortedModules as m (m.metadata.namespace + '/' + m.metadata.name)}
 				<tr>
-					<td class="col-order mono">{m.spec?.order ?? '-'}</td>
+					<td class="col-order mono">{m.spec?.order ?? NO_VALUE}</td>
 					<td>
 						<a
 							class="mono name-link"
 							href="{resolve('/promptmodules/[name]', { name: m.metadata.name })}?namespace={m.metadata.namespace}"
 						>{m.metadata.name}</a>
 					</td>
-					<td class="mono muted">{m.spec?.file ?? 'legacy'}</td>
-					<td class="mono muted">{candidateOf(m).use}</td>
-					<td class="muted">{LAYER_LABELS[candidateOf(m).layer]}</td>
-					<td class="desc">{plainPreview(firstLine(m))}</td>
+					<td class="mono muted">{m.spec?.file ?? '(no file)'}</td>
+					<td class="col-use mono muted">{candidateOf(m).use}</td>
+					<td class="muted">{layerPhrase(candidateOf(m).layer, candidateOf(m).archetype, candidateOf(m).role)}</td>
+					<td><div class="desc">{plainPreview(firstLine(m))}</div></td>
 					<td class="col-namespace mono muted">{m.metadata.namespace}</td>
 					<td class="col-size mono muted">{contentLength(m).toLocaleString()} chars</td>
 				</tr>
@@ -118,7 +149,6 @@
 
 	.status-msg { color: var(--color-text-muted); padding: 2rem; text-align: center; }
 	.status-msg.error { color: var(--color-error); }
-	.status-msg code { color: var(--color-cyan); font-family: var(--font-mono); }
 
 	.error-banner {
 		font-size: 0.8rem;
@@ -173,7 +203,16 @@
 	.col-namespace { width: 12rem; }
 	.col-size { width: 7rem; white-space: nowrap; }
 
+	.col-use { width: 4.5rem; }
+	.filter { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: auto; font-size: 0.8rem; color: var(--color-text-muted); }
+	.filter select { font: inherit; padding: 0.25rem 0.5rem; border: 1px solid var(--color-border); border-radius: 0.375rem; background: var(--color-bg-secondary); color: var(--color-text); }
+
 	.desc {
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 		font-size: 0.8rem;
 		color: var(--color-text);
 		line-height: 1.4;

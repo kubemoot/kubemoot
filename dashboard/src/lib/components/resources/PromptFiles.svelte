@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { LAYER_LABELS, LAYER_OWNERS, USE_MEANINGS, type PromptFileView, type PromptGroup, type PromptView } from '#lib/prompt-layers.js';
+	import { byPrecedence, filterGroups, LAYER_LABELS, LAYER_OWNERS, promptSummary, USE_MEANINGS, type PromptFileView, type PromptGroup, type PromptView } from '#lib/prompt-layers.js';
+	import { onMount } from 'svelte';
+	import { isFlag, isText, StickyChoice } from '#lib/sticky-choice.svelte.js';
 	import InfoPopover from '../common/InfoPopover.svelte';
-	import Markdown from '../common/Markdown.svelte';
+	import PromptText from './PromptText.svelte';
 
 	interface Props {
 		view: PromptView;
@@ -14,6 +16,17 @@
 	let { view, systemPrompt, configMapName }: Props = $props();
 
 	let showAssembled = $state(false);
+
+	// What a viewer filters by stays as they left it; the defaults show everything.
+	const replacedOnly = new StickyChoice('prompt-replaced-only', false, isFlag);
+	const nameFilter = new StickyChoice('prompt-file-name', '', isText);
+	onMount(() => {
+		replacedOnly.restore();
+		nameFilter.restore();
+	});
+
+	const shown = $derived(filterGroups(byPrecedence(view.groups), { replacedOnly: replacedOnly.value, name: nameFilter.value }));
+	const summary = $derived(promptSummary(view));
 
 	const heading = (g: PromptGroup) => (g.role ? `${LAYER_LABELS[g.layer]}, role ${g.role}` : LAYER_LABELS[g.layer]);
 
@@ -56,13 +69,29 @@
 	{:else if view.groups.length === 0}
 		<p class="empty">The agent's ConfigMap records no prompt files, so there is nothing to group by layer.</p>
 	{:else}
-		{#each view.groups as group (`${group.layer}/${group.role ?? ''}`)}
-			<section class="group">
-				<h3 class="group-title">
+		<p class="summary">{summary}</p>
+		<div class="filters">
+			<label class="check"><input type="checkbox" checked={replacedOnly.value} onchange={(e) => replacedOnly.set(e.currentTarget.checked)} /> Replaced only</label>
+			<input
+				class="name-filter"
+				type="search"
+				aria-label="Filter files by name"
+				placeholder="Filter by file name"
+				value={nameFilter.value}
+				oninput={(e) => nameFilter.set(e.currentTarget.value)}
+			/>
+		</div>
+		{#if shown.length === 0}<p class="empty">No file matches the filter.</p>{/if}
+		{#each shown as group (`${group.layer}/${group.role ?? ''}`)}
+			<details class="group" open={group.layer !== 'base'}>
+				<summary class="group-title">
 					{heading(group)}
 					<span class="count">{group.files.length}</span>
-					<InfoPopover label="About the {heading(group)} layer" lines={[LAYER_OWNERS[group.layer]]} />
-				</h3>
+					<!-- The help icon must not fold the group it sits in. -->
+					<span role="presentation" onclick={(e) => e.preventDefault()}>
+						<InfoPopover label="About the {heading(group)} layer" lines={[LAYER_OWNERS[group.layer]]} />
+					</span>
+				</summary>
 				{#each group.files as file (file.file)}
 					{@const replaced = replacedLine(file)}
 					<details class="file">
@@ -70,6 +99,7 @@
 							<span class="file-name">{file.label}</span>
 							<span class="use use-{file.use}">{file.use}</span>
 							{#if file.legacy}<span class="use">legacy module</span>{/if}
+							{#if file.replaced[0]}<span class="use replaces">replaces {file.replaced[0].module}</span>{/if}
 						</summary>
 						<div class="file-body">
 							<p class="meta">
@@ -81,15 +111,13 @@
 							{#if file.marker.length > 0}<p class="meta">Markers the runtime matches: <code>{file.marker.join(', ')}</code></p>{/if}
 							{#if file.text === null}
 								<p class="empty">The text of this file could not be read.</p>
-							{:else if file.format === 'json'}
-								<pre class="assembled file-json">{file.text}</pre>
 							{:else}
-								<Markdown source={file.text} />
+								<PromptText text={file.text} json={file.format === 'json'} />
 							{/if}
 						</div>
 					</details>
 				{/each}
-			</section>
+			</details>
 		{/each}
 	{/if}
 </div>
@@ -110,10 +138,17 @@
 	.seg.on { background: var(--color-bg-tertiary); border-color: var(--color-primary); }
 	.problem { margin: 0; font-size: 0.8rem; color: var(--color-warning, #f59e0b); }
 	.source, .empty { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); }
-	.group-title { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0 0.4rem; font-size: 0.85rem; font-weight: 600; }
+	.summary { margin: 0; font-size: 0.85rem; font-weight: 500; }
+	.filters { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+	.check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; cursor: pointer; }
+	.name-filter { font: inherit; font-size: 0.8rem; padding: 0.3rem 0.6rem; border: 1px solid var(--color-border); border-radius: 0.375rem; background: var(--color-bg-secondary); color: var(--color-text); min-width: 14rem; }
+	.group { margin-bottom: 0.4rem; }
+	.group > :global(.file) { margin-left: 0.5rem; }
+	.group-title { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0 0.4rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+	.replaces { color: var(--color-primary); border-color: var(--color-primary); }
 	.count { font-size: 0.7rem; color: var(--color-text-muted); background: var(--color-bg-tertiary); padding: 0.05rem 0.5rem; border-radius: 999px; }
 	.file { border: 1px solid var(--color-border); border-radius: 0.375rem; margin-bottom: 0.4rem; background: var(--color-bg-secondary); }
-	summary { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem; cursor: pointer; }
+	.file > summary { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.75rem; cursor: pointer; }
 	.file-name { font-family: var(--font-mono); font-size: 0.8rem; }
 	.use { font-size: 0.7rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--color-bg-tertiary); color: var(--color-text-muted); border: 1px solid var(--color-border); }
 	.file-body { padding: 0.25rem 0.9rem 0.8rem; border-top: 1px solid var(--color-border); }

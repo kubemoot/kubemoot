@@ -63,10 +63,10 @@ describe.each(KINDS)('the %s list page', (plural, kind) => {
 		expect(name.closest('a')?.getAttribute('href')).toMatch(new RegExp(`^/${plural}/demo`));
 	});
 
-	it('says plainly when there is none', async () => {
+	it('says plainly when there is none, and in a line when one appears', async () => {
 		serve({});
 		await open(plural, 'list', `/${plural}`);
-		await waitFor(() => expect(document.body.textContent).toMatch(/No .* found/));
+		await waitFor(() => expect(document.body.textContent).toMatch(/No .* found.* (appears|installs)/));
 	});
 
 	it('says the refusal when the person may not list it, never an empty list', async () => {
@@ -214,7 +214,9 @@ describe('the MootArchetype page', () => {
 	it('shows the description, recruit limits and files, and the Moots that run on it', async () => {
 		await open('mootarchetypes', 'detail', '/mootarchetypes/demo');
 		await screen.findByText('How crews of a Moot work together.');
-		expect(screen.getByText('both')).toBeTruthy();
+		expect(screen.getByText('Crews may recruit')).toBeTruthy();
+		expect(screen.getByText('agents or sub-crews')).toBeTruthy();
+		expect(screen.getByText('Recruits per thread (max)')).toBeTruthy();
 		const files = [...document.querySelectorAll('.files li')].map((e) => e.textContent);
 		expect(files).toEqual(['a.md', 'b.md']);
 		const link = await screen.findByRole('link', { name: 'pilot' });
@@ -226,5 +228,65 @@ describe('the MootArchetype page', () => {
 		serve({ '/api/kubemoot/mootarchetypes/demo': object('MootArchetype', {}, {}) });
 		await open('mootarchetypes', 'detail', '/mootarchetypes/demo');
 		await screen.findByText(/limits no requests/);
+	});
+});
+
+describe('the empty states say when an object appears', () => {
+	it('names the cause of a recruitment and of a bus access', async () => {
+		serve({});
+		const { unmount } = await open('recruitments', 'list', '/recruitments');
+		await waitFor(() => expect(document.body.textContent).toContain('A recruitment appears when a crew asks the Moot for an agent or a sub-crew.'));
+		unmount();
+		await open('busaccesses', 'list', '/busaccesses');
+		await waitFor(() => expect(document.body.textContent).toContain('A bus access appears when a BusAccess grants'));
+	});
+});
+
+describe('a badge that is not good gives its reason', () => {
+	it('shows the validation error of a scheduling policy on its card and under its title', async () => {
+		const policy = object('CrewSchedulingPolicy', { crewRef: 'main' }, { validationError: 'crew main not found' });
+		serve({ '/api/kubemoot/crewschedulingpolicies': { items: [policy] }, '/api/kubemoot/crewschedulingpolicies/demo': policy });
+		const { unmount } = await open('crewschedulingpolicies', 'list', '/crewschedulingpolicies');
+		expect(await screen.findByText('crew main not found')).toBeTruthy();
+		unmount();
+		const { container } = await open('crewschedulingpolicies', 'detail', '/crewschedulingpolicies/demo?namespace=kubemoot');
+		await waitFor(() => expect(container.querySelector('.reason')?.textContent).toBe('crew main not found'));
+	});
+
+	it('says what is not reported on a skill that reports nothing', async () => {
+		serve({ '/api/kubemoot/skills': { items: [object('Skill')] } });
+		await open('skills', 'list', '/skills');
+		expect(await screen.findByText('Readiness not reported')).toBeTruthy();
+	});
+
+	it('shows no reason beside a good badge', async () => {
+		const ok = object('Skill', {}, { ready: true, message: 'fine' });
+		serve({ '/api/kubemoot/skills': { items: [ok] } });
+		await open('skills', 'list', '/skills');
+		await screen.findByText('demo');
+		expect(screen.queryByText('fine')).toBeNull();
+	});
+});
+
+describe('the list cards of the archetypes and recruitments', () => {
+	it('lists the role names of a crew archetype', async () => {
+		serve({ '/api/kubemoot/crewarchetypes': { items: [object('CrewArchetype', { roles: [{ name: 'coordinator' }, { name: 'tooler' }], phases: [{}], signals: [] }, { valid: true })] } });
+		await open('crewarchetypes', 'list', '/crewarchetypes');
+		expect(await screen.findByText('coordinator, tooler')).toBeTruthy();
+	});
+
+	it('shows the behavior files and the validity message of a Moot archetype', async () => {
+		serve({ '/api/kubemoot/mootarchetypes': { items: [object('MootArchetype', { recruit: { scope: 'agent', maxPerDiscussion: 1 } }, { valid: true, files: ['a.md', 'b.md'], message: 'archetype "demo" has 2 files' })] } });
+		await open('mootarchetypes', 'list', '/mootarchetypes');
+		expect(await screen.findByText('archetype "demo" has 2 files')).toBeTruthy();
+		expect(screen.getByText('Behavior files')).toBeTruthy();
+		expect(screen.getByText('Crews may recruit')).toBeTruthy();
+	});
+
+	it('carries the phase and the reason of a recruitment', async () => {
+		serve({ '/api/kubemoot/recruitments': { items: [object('Recruitment', { crew: 'main' }, { phase: 'Retired', reason: 'ThreadSettled' })] } });
+		await open('recruitments', 'list', '/recruitments');
+		expect(await screen.findByText('ThreadSettled')).toBeTruthy();
+		expect(screen.getByText('Reason')).toBeTruthy();
 	});
 });
