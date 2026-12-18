@@ -112,6 +112,43 @@ describe('the tiles', () => {
 	});
 });
 
+describe('model servers and models on servers that are offline', () => {
+	const WHY = 'node offline';
+	const offline = (name: string, models: object[] = []) => server(name, { ready: false, phase: 'Unavailable', message: WHY, models });
+	const ready = (name: string, models: object[] = []) => server(name, { ...rdy, models });
+	const tilesFor = (servers: object[]) => {
+		const o = buildOverview(data({ modelServers: servers as never }), NOW);
+		return { servers: tile(o, 'modelservers'), models: tile(o, 'models'), attention: o.attention };
+	};
+
+	it.each([
+		['all ready', [ready('a'), ready('b')], '2/2', 'All healthy'],
+		['some offline', [ready('a'), offline('b'), offline('c')], '1/3', '2 offline: node offline'],
+		['all offline', [offline('a'), offline('b')], '0/2', '2 offline: node offline'],
+		['none declared', [], '0', 'None yet']
+	])('counts servers when %s', (_name, servers, figure, line) => {
+		const { servers: s, attention } = tilesFor(servers);
+		expect(s).toMatchObject({ figure, line });
+		expect(attention).toEqual([]);
+	});
+
+	it('leaves the reason out when the offline servers give different ones', () => {
+		const other = server('c', { ready: false, phase: 'Unavailable', message: 'no ready endpoints' });
+		expect(tilesFor([offline('a'), other]).servers.line).toBe('2 offline');
+	});
+
+	it('does not count a model only offline servers list as available, and names no problem', () => {
+		const { models, attention } = tilesFor([ready('cpu', [{ name: 'embed' }]), offline('rig0', [{ name: 'chat' }, { name: 'chat2' }])]);
+		expect(models).toMatchObject({ figure: '1/3', line: '2 offline: node offline' });
+		expect(attention).toEqual([]);
+	});
+
+	it('counts a model an offline server lists once when a ready server also serves it', () => {
+		const { models } = tilesFor([ready('cpu', [{ name: 'shared' }]), offline('rig0', [{ name: 'shared' }])]);
+		expect(models).toMatchObject({ figure: '1/1', line: 'All healthy' });
+	});
+});
+
 describe('the Nodes and Accelerators tiles', () => {
 	const metrics = (cpu: string, memory: string) => ({ available: true as const, data: { n1: { cpu, memory }, n2: { cpu, memory } } });
 
