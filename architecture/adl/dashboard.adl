@@ -1,0 +1,21 @@
+# The dashboard shows what Kubemoot declares. Every kind of custom resource has a place a person can read it, so a kind added
+# to the operator is never invisible to the people who run it. Reading is all the dashboard does: it acts as the signed-in person.
+# The cases read the sources production-code and production-config of adl/sources.adl, and the dashboard page test directly, because the library has no reader for tests.
+# CrewForge (vscode-crewforge) keeps the same promise for its own views, with its own unit test in its own repository.
+DEFINE COMPONENT every-kind-has-a-view
+DESCRIPTION Every custom resource kind the operator defines has a list page and a detail page in the dashboard, and no list of kinds goes without one
+# Without the rule a new kind ships with the operator and nobody can see it in the dashboard until someone notices: eight kinds went unseen that way, among them the archetypes, which hold the words and settings every crew runs on.
+# A kind that has to be left out is Jonathan's decision, recorded by changing this rule, never a line in a test or a comment in a page.
+DEFINE FILE crd definitions AS operator/config/crd/bases
+DEFINE SCOPE dashboard routes AS dashboard/src/routes
+DEFINE FILE page test AS dashboard/src/routes/resource-view-pages.test.ts
+DEFINE MAP renamed routes AS the kinds whose route directory is not their plural: moots are under moot, mcpserverreports under mcpreports, and kubemootconfigs under config
+NEVER [every-kind-has-a-view] a custom resource kind defined in the operator's CRD definitions has no page in the dashboard: no list page and no detail page under the dashboard routes, found at the kind's plural, or the name the map of renamed routes gives, as a directory holding a +page.svelte and a directory named name in square brackets holding another
+NEVER [every-kind-has-a-view/no-page] a kind has neither a list page nor a detail page
+NEVER [every-kind-has-a-view/no-list-page] a kind has a detail page and no list page
+NEVER [every-kind-has-a-view/no-detail-page] a kind has a list page and no detail page
+NEVER [every-kind-has-a-view/exemption-list] the dashboard page test holds a list of kinds that go without a page, a constant named for kinds with no page, so a kind can be left out by adding its name
+WHEN the tree holds no CRD definition THEN [every-kind-has-a-view/nothing-read] the rule fails with this case, because nothing was checked
+ASSERT [every-kind-has-a-view/singleton-one-page] the KubemootConfig is one object for the cluster, so its one page under config counts as both its list page and its detail page
+ASSERT [every-kind-has-a-view/cluster-scoped-needs-pages] a kind that is not namespaced needs the same two pages as one that is, so its scope exempts it from nothing
+ASSERT [every-kind-has-a-view/renamed-routes] a kind found under the route the map of renamed routes gives, such as the MCP server report under mcpreports, has its pages, and is not missing for lack of a directory named for its plural
