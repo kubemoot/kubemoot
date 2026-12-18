@@ -1,0 +1,17 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: {{ $crew }}
+spec:
+  schedulingPolicyRef: {{ $crew }}-scheduling
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: CrewSchedulingPolicy
+metadata:
+  name: {{ $crew }}-scheduling
+spec:
+  crewRef: {{ $crew }}
+  qualityBias:
+    default: "0.5"
+  rules:
+    - phase: mulling
