@@ -39,9 +39,9 @@ func TestPromptModuleEnqueueScopesToReferencingAgents(t *testing.T) {
 		t.Fatalf("add scheme: %v", err)
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
-		mkAgentWithPrompts("k8s-advisor", "analyst-review-protocol", "discussion-protocol"),
+		mkAgentWithPrompts("k8s-advisor", "analyst-review-protocol", "crew-conventions"),
 		mkAgentWithPrompts("proxmox-advisor", "analyst-review-protocol"),
-		mkAgentWithPrompts(testRoleCoordinator, "synthesis-prompt"),
+		mkAgentWithPrompts(testRoleCoordinator, "coordinator-agent"),
 	).Build()
 
 	got := mapPromptModuleToAgentRequests(context.Background(), cli, &kubemootv1alpha1.PromptModule{

@@ -90,7 +90,7 @@ type AgentReconciler struct {
 	MemoryStore StoreOf[StoreEndpoint]
 }
 
-// Phase names — the consent-3 archetype's phases. CrewSchedulingPolicy
+// Phase names: the phases of the panel CrewArchetype. CrewSchedulingPolicy
 // rule.phase strings are matched against these.
 const (
 	phaseMulling = "mulling"

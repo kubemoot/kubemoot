@@ -11,17 +11,17 @@ ASSERT keywords: WHEN/THEN, ALWAYS/NEVER, ASSERT, DESCRIPTION, DEFINE DOMAIN/DEF
 ASSERT prompts are scannable, versionable (kubectl diff), deployable without recompilation
 
 DEFINE COMPONENT prompt-architecture
-DESCRIPTION PromptModule composition and ordering
+DESCRIPTION PromptModule files, layers and ordering
 
 ASSERT all prompt text lives in PromptModules - never inline spec.prompt.system
-ALWAYS reference PromptModules via spec.prompt.promptRefs
-WHEN defining shared modules THEN use discussion-protocol (order 10), response-style (order 20)
-WHEN defining per-agent modules THEN use {agent-name}-system (order 30)
-WHEN defining coordinator modules THEN use advisory-prompt (5), coordinator-decision-logic (45), synthesis-prompt (50)
+ALWAYS reference a crew's PromptModules via spec.promptRefs: the crew's module and the agent's own
+ASSERT a crew's prompts are markdown files, one PromptModule each with spec.file and a kubemoot.ai/layer label: prompts/crew/CREW.md for the crew, prompts/agents/<agent>/AGENT.md per agent, spec.order from prompts/order.yaml
+ASSERT how the discussion runs (signals, turn, settling, synthesis) comes from the CrewArchetype and the base layer; a crew writes only what is its own and replaces an archetype or base file by shipping the same file name in its layer
+ASSERT docs/concepts/prompt-layers.md and docs/concepts/archetypes.md hold the merge rules
 
 # Discussion System
 
-DEFINE COMPONENT discussion-protocol
+DEFINE COMPONENT discussion-flow
 DESCRIPTION Consensus-based multi-agent discussions via NATS JetStream
 
 ASSERT agents never communicate directly - all messages flow through NATS subjects
