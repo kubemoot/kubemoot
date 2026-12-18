@@ -103,10 +103,59 @@ const layeredPrompt = (over: Record<string, unknown> = {}) => ({
 	...over
 });
 
+/** Picks a view of the prompt (As sent is the default). */
+async function chooseView(id: 'sent' | 'layer' | 'assembled') {
+	await fireEvent.change(await screen.findByLabelText('Prompt view'), { target: { value: id } });
+}
+
+describe('the prompt views of the agent page', () => {
+	it('offers the three views, opens on As sent, and opens its system group first', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		const select = await screen.findByLabelText<HTMLSelectElement>('Prompt view');
+		expect([...select.options].map((o) => o.textContent)).toEqual(['As sent', 'By layer', 'Assembled system prompt']);
+		expect(select.value).toBe('sent');
+		await waitFor(() => expect(container.querySelectorAll('details.sent-group').length).toBe(3));
+		const titles = [...container.querySelectorAll('.sent-group > summary')].map((e) => e.firstChild?.textContent?.trim());
+		expect(titles).toEqual(['Every call: the system prompt', 'One per turn: the runtime uses the file for the kind of turn it builds', 'With an answer (schema)']);
+		const open = [...container.querySelectorAll<HTMLDetailsElement>('details.sent-group')].map((d) => d.open);
+		expect(open).toEqual([true, false, false]);
+		expect(container.querySelector('.totals')?.textContent).toMatch(/^A call carries about \d+/);
+		expect(container.querySelector('.sent-group .number')?.textContent).toBe('1.');
+	});
+
+	it('shows a token estimate on every file and group, and remembers the chosen view', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('details.sent-group').length).toBe(3));
+		expect([...container.querySelectorAll('.file .tokens')].every((e) => /^about [\d,]+ tokens$/.test(e.textContent ?? ''))).toBe(true);
+		expect(container.querySelectorAll('.group-title .tokens')).toHaveLength(3);
+		await chooseView('layer');
+		expect(localStorage.getItem('kubemoot-dashboard-choice-prompt-view')).toBe('"layer"');
+	});
+
+	it('filters by use in the As sent view and the By layer view, and the name filter works in both', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('details.sent-group').length).toBe(3));
+		const use = screen.getByLabelText('Use');
+		await fireEvent.change(use, { target: { value: 'turn' } });
+		expect([...container.querySelectorAll('.sent-group .file-name')].map((e) => e.textContent).sort((a, b) => a.localeCompare(b))).toEqual(['ratify.md', 'recheck.md']);
+		await chooseView('layer');
+		expect([...container.querySelectorAll('.file-name')].map((e) => e.textContent).sort((a, b) => a.localeCompare(b))).toEqual(['ratify.md', 'recheck.md']);
+		await fireEvent.change(use, { target: { value: 'all' } });
+		await fireEvent.input(screen.getByLabelText('Filter files by name'), { target: { value: 'SCHEMA' } });
+		expect([...container.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['answer.schema.json']);
+		await chooseView('sent');
+		expect([...container.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['answer.schema.json']);
+	});
+});
+
 describe('the prompt of the agent page', () => {
 	it('groups the files by layer, the layer that wins first, each file marked with its use and its module', async () => {
 		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
 		const { container } = render(Page);
+		await chooseView('layer');
 		await waitFor(() => expect(container.querySelectorAll('.group').length).toBe(3));
 		const layerOrder = [...container.querySelectorAll('.group-title')].map((e) => e.firstChild?.textContent?.trim());
 		expect(layerOrder).toEqual(['Crew', 'Crew archetype, role coordinator', 'Base']);
@@ -140,10 +189,9 @@ describe('the prompt of the agent page', () => {
 	it('keeps the assembled system prompt reachable as another view', async () => {
 		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
 		const { container } = render(Page);
-		await screen.findByRole('button', { name: 'Assembled system prompt' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Assembled system prompt' }));
+		await chooseView('assembled');
 		expect(container.querySelector('pre.system-text')?.textContent).toBe('Say when you do not know.\n\nBe brief.');
-		await fireEvent.click(screen.getByRole('button', { name: 'Files by layer' }));
+		await chooseView('layer');
 		expect(container.querySelector('pre.system-text')).toBeNull();
 	});
 
@@ -177,6 +225,7 @@ describe('the prompt of the agent page', () => {
 	it('opens every layer but the base, which stays folded with its count', async () => {
 		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
 		const { container } = render(Page);
+		await chooseView('layer');
 		await waitFor(() => expect(container.querySelectorAll('details.group').length).toBe(3));
 		const open = [...container.querySelectorAll<HTMLDetailsElement>('details.group')].map((d) => [d.querySelector('.group-title')?.firstChild?.textContent?.trim(), d.open]);
 		expect(open).toEqual([['Crew', true], ['Crew archetype, role coordinator', true], ['Base', false]]);
@@ -186,6 +235,7 @@ describe('the prompt of the agent page', () => {
 	it('says in one line what the prompt is made of', async () => {
 		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
 		const { container } = render(Page);
+		await chooseView('layer');
 		await waitFor(() => expect(container.querySelector('.summary')?.textContent).toBe('4 files: 2 base, 1 crew archetype (coordinator), 1 crew, 1 replaced'));
 	});
 

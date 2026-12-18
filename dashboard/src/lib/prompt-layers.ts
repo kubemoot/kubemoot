@@ -362,13 +362,20 @@ export interface FileFilter {
 	replacedOnly: boolean;
 	/** Only the files whose name contains this text, case ignored. */
 	name: string;
+	/** Only the files of this use; left out or 'all' keeps every use. */
+	use?: PromptUse | 'all';
+}
+
+/** Whether a file passes the filter: replaced when asked, named as asked, of the use asked. */
+export function keepsFile(f: PromptFileView, filter: FileFilter): boolean {
+	const needle = filter.name.trim().toLowerCase();
+	const byUse = filter.use === undefined || filter.use === 'all' || f.use === filter.use;
+	return byUse && (!filter.replacedOnly || f.replaced.length > 0) && (needle === '' || f.label.toLowerCase().includes(needle));
 }
 
 /** The groups with only the files the filter keeps; a group with none is left out. */
 export function filterGroups(groups: readonly PromptGroup[], filter: FileFilter): PromptGroup[] {
-	const needle = filter.name.trim().toLowerCase();
-	const keeps = (f: PromptFileView) => (!filter.replacedOnly || f.replaced.length > 0) && (needle === '' || f.label.toLowerCase().includes(needle));
-	return groups.map((g) => ({ ...g, files: g.files.filter(keeps) })).filter((g) => g.files.length > 0);
+	return groups.map((g) => ({ ...g, files: g.files.filter((f) => keepsFile(f, filter)) })).filter((g) => g.files.length > 0);
 }
 
 /** A layer named for a person, with its archetype and role when it has them: "Crew archetype panel, role coordinator". */
