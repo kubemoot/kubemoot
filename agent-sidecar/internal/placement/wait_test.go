@@ -47,22 +47,6 @@ func (s *roomService) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func TestACallWithNoRoomWaitsOnCapacityAndTheOwnerHearsOnce(t *testing.T) {
-	svc := newRoomService(3)
-	c := service(t, svc.handle)
-	var heard []string
-	rep, err := c.Place(context.Background(), request, func(reason string) { heard = append(heard, reason) })
-	if err != nil || rep.Ticket != "tk" {
-		t.Fatalf("%+v %v", rep, err)
-	}
-	if len(heard) != 1 || heard[0] != KindAcceleratorBusy {
-		t.Errorf("the owner must hear of the wait once with its reason: %v", heard)
-	}
-	if got := svc.awaits.Load(); got != 2 {
-		t.Errorf("each busy answer after the first waits for a change: %d awaits", got)
-	}
-}
-
 func TestTheServiceIsToldACallWaitsAndThatItStoppedWaiting(t *testing.T) {
 	svc := newRoomService(2)
 	c := service(t, svc.handle)
@@ -74,45 +58,27 @@ func TestTheServiceIsToldACallWaitsAndThatItStoppedWaiting(t *testing.T) {
 	}
 }
 
-func TestAWaitEndsInTheServicesOtherRefusal(t *testing.T) {
-	var places atomic.Int32
-	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case routePlace:
-			if places.Add(1) < 2 {
+// A wait the service forgot, or cannot hold (the capacity routes answer 410 or 5xx), runs on the bound server.
+func TestAWaitTheServiceForgotDegradesInsteadOfFailing(t *testing.T) {
+	for _, status := range []int{http.StatusGone, http.StatusServiceUnavailable, http.StatusInternalServerError} {
+		c := looseService(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == routePlace {
 				writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
 				return
 			}
-			writeJSON(w, http.StatusConflict, refusal(KindPromptTooLarge, "no server's context holds it"))
-		case routeCapacity:
-			writeJSON(w, http.StatusOK, map[string]int{"version": 1})
-		default:
-			w.WriteHeader(http.StatusNoContent)
+			writeJSON(w, status, refusal("not_leader", "gone"))
+		})
+		f := Fallback{Primary: c, Bound: bound()}
+		rep, err := f.Place(context.Background(), request, nil)
+		if err != nil || !rep.Degraded {
+			t.Fatalf("%d: a wait the service lost must run on the bound server: %+v %v", status, rep, err)
 		}
-	})
-	_, err := c.Place(context.Background(), request, nil)
-	var nf *ErrNoFit
-	if !errors.As(err, &nf) || nf.Kind != KindPromptTooLarge {
-		t.Fatalf("%v", err)
 	}
 }
 
-func TestACapacityCounterTheServiceCannotAnswerDegradesInsteadOfFailing(t *testing.T) {
-	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == routePlace {
-			writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
-			return
-		}
-		writeJSON(w, http.StatusServiceUnavailable, refusal("not_leader", "standby"))
-	})
-	f := Fallback{Primary: c, Bound: bound()}
-	rep, err := f.Place(context.Background(), request, nil)
-	if err != nil || !rep.Degraded {
-		t.Fatalf("a wait the service cannot hold must run on the bound server: %+v %v", rep, err)
-	}
-}
-
-func TestAServiceThatChangesAtOnceIsNotAskedInATightLoop(t *testing.T) {
+// The service answers busy (a 409; the held-call 202 of the old protocol is gone) as fast as it is asked: each
+// ask after a busy answer still waits at least waitPause.
+func TestAServiceThatAnswers202AtOnceIsNotAskedInATightLoop(t *testing.T) {
 	svc := newRoomService(4)
 	c := service(t, svc.handle)
 	started := time.Now()

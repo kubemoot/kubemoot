@@ -133,7 +133,8 @@ func (c *Client) awaitChange(ctx context.Context, seen int64) (int64, error) {
 
 func decodeVersion(method, route string, rep reply) (int64, error) {
 	if rep.status != http.StatusOK {
-		return 0, statusError(method, route, rep)
+		// a wait the service forgot (410) or cannot hold is unavailable, so the call can run degraded
+		return 0, &ErrUnavailable{Err: callError(method, route, rep.status, rep.body)}
 	}
 	var v capacityBody
 	if err := json.Unmarshal(rep.body, &v); err != nil {
