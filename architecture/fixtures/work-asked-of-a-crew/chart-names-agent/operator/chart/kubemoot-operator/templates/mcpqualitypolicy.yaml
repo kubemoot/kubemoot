@@ -1,0 +1,9 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPQualityPolicy
+metadata:
+  name: default-quality-policy
+spec:
+  considering:
+    enabled: true
+    agentRef: mcp-quality-evaluator
+    fallbackAction: deny
