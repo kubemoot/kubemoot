@@ -182,7 +182,7 @@ DEFINE FILE placement service resource AS placement-service/src/main/java/ai/kub
 DEFINE DIRECTORY sidecar placement client AS agent-sidecar/internal/placement
 DEFINE FILE runtime placement clients AS agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/RemoteCallPlanner.java agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/RemoteCapacitySignal.java
 NEVER [placement-client-calls-served-routes] a client of the placement service calls a route the service does not serve, or serves with another method, so the call fails on every use and is only noticed in a log
-NEVER [placement-client-calls-served-routes/unserved-route] the sidecar's placement client or the agent runtime's placement clients name a route under /placement/v1 that the contract file does not list, such as a wait route with an id in its path, or a plans route
+NEVER [placement-client-calls-served-routes/unserved-route] the sidecar's placement client or the agent runtime's placement clients name a route under /placement/v1 that the contract file does not list, whether at a call or only in a declared route constant, since a declared route is one a later change calls, such as a wait route with an id in its path, or a plans route
 NEVER [placement-client-calls-served-routes/method-not-served] a client sends a route the contract lists with a method the contract does not list for that route, such as GET /place
 NEVER [placement-client-calls-served-routes/contract-lacks-service-route] PlacementResource serves a route and method, by a path and a GET, POST or DELETE annotation, that the contract file does not list
 NEVER [placement-client-calls-served-routes/contract-lists-unserved-route] the contract file lists a route and method that PlacementResource does not serve
