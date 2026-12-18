@@ -361,6 +361,14 @@ The **Moot** page lists the [Moots](../../reference/moot/) whose namespace you m
 
 The list is read with your own token. A namespace with crews whose Moot the list does not show is a card that says so, and when the list itself is refused or fails every namespace says so too; none goes missing. In the top bar the same namespaces are the **Moot** selector.
 
+### When something fails
+
+Every error the dashboard shows has two small buttons beside it. **Copy report** puts a plain-text report on the clipboard (a text box to copy by hand appears when the browser refuses the clipboard). **Open an issue** opens a new GitHub issue with the same report in its body; you read and edit it first, and nothing is sent unless you submit it.
+
+The report holds the error message, what the dashboard was doing (the method and route path of the call, such as `GET /api/kubemoot/crews`), the HTTP status when the server answered, a likely reason, the dashboard page path, the time, your browser's user agent, and the Kubemoot, dashboard and operator versions the System info popover shows. It never holds a query value (names of people or namespaces), your session cookie, a token, or any response body beyond the error message itself.
+
+When the dashboard server cannot be reached at all, for example because a `kubectl port-forward` dropped when the dashboard was redeployed, one banner at the top says "Connection to the dashboard server lost" with the same buttons, in place of an error on every panel. It clears itself when a request to the dashboard succeeds again; reconnect the port-forward and the pages recover.
+
 ### The Moot and crew selectors
 
 The top bar has two linked selectors, **Moot** then **Crew**. The Moot list holds each namespace you may read, named by its Moot (and by its namespace too, when the pattern made them differ: `pilot (moot-pilot)`); choosing one narrows the Crew list to that namespace's crews and chooses the first. Neither level has an "All": one crew is chosen at a time, and viewing every crew of a Moot at once is not offered yet. The choice is in the page address (`?moot=<namespace>&crew=<crew>`, the namespace, which is what a crew is addressed by), which wins on a first visit, and is remembered per viewer in this browser (localStorage). A choice that no longer exists (a crew removed, a namespace you lost the right to read) gives way to the first that does. A person who may read no Moot sees "No Moot you may read".

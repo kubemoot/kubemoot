@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
@@ -92,7 +93,7 @@
 					<line x1="12" y1="8" x2="12" y2="12" />
 					<line x1="12" y1="16" x2="12.01" y2="16" />
 				</svg>
-				<span>{live.error}</span>
+				<ErrorReport message={live.error} status={live.errorContext?.status} method={live.errorContext?.method} path={live.errorContext?.path} />
 			</div>
 		{:else if live.items.length === 0}
 			<div class="center-message">

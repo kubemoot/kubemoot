@@ -16,7 +16,7 @@
 	});
 </script>
 
-<ResourceList route="/ragsources" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/ragsources" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as source (source.metadata.namespace + '/' + source.metadata.name)}
 			<RAGSourceCard {source} showNamespace={$resourceNamespace === ''} />

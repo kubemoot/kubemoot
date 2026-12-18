@@ -1,4 +1,5 @@
 import { resolve } from '$app/paths';
+import type { ErrorContext } from '#lib/client/refresh-state.js';
 
 /** The CRD list endpoints under /api/kubemoot that a LiveList can read and watch. */
 export type LivePlural =
@@ -46,6 +47,8 @@ export class LiveList<T extends K8sObj> {
 	items = $state<T[]>([]);
 	loading = $state(true);
 	error = $state<string | null>(null);
+	/** The call behind `error`, for the error report. */
+	errorContext = $state<ErrorContext | null>(null);
 
 	readonly #plural: LivePlural;
 	#es: EventSource | null = null;
@@ -67,7 +70,10 @@ export class LiveList<T extends K8sObj> {
 		if (!silent) this.loading = true;
 		try {
 			const listPath = resolve(`/api/kubemoot/${this.#plural}`);
+			const context: ErrorContext = { method: 'GET', path: listPath };
+			this.errorContext = context;
 			const res = await fetch(`${listPath}?namespace=${this.#ns}`);
+			context.status = res.status;
 			const data = await res.json();
 			if (!res.ok) {
 				// A refusal (403: not permitted, 401: sign in again) is said plainly in the view, never shown as an empty list.
@@ -77,6 +83,7 @@ export class LiveList<T extends K8sObj> {
 			}
 			this.items = ((data.items as T[]) || []).slice().sort(this.#cmp);
 			this.error = null;
+			this.errorContext = null;
 		} catch (e) {
 			if (!silent) this.error = e instanceof Error ? e.message : 'Failed to load';
 		} finally {

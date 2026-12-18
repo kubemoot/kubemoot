@@ -18,3 +18,11 @@ export function errorOnFailure(hasData: boolean, failure: unknown, fallback: str
 	if (hasData) return null;
 	return failure instanceof Error ? failure.message : fallback;
 }
+
+/** What a failed request leaves for the error report: the call, the status when the server answered. */
+export interface ErrorContext {
+	method: string;
+	/** The route path of the call; the query is dropped from any report. */
+	path: string;
+	status?: number;
+}

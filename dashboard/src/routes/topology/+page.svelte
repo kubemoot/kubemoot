@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -85,7 +86,7 @@
 			Loading topology...
 		</div>
 	{:else if error}
-		<div class="error-message">{error}</div>
+		<div class="error-message"><ErrorReport message={error} /></div>
 	{:else if nodes.length === 0}
 		<div class="empty">No agents found. Deploy agents to see the topology graph.</div>
 	{:else}

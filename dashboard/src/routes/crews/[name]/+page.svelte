@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { ResourceView, PageTitle } from '#lib/components/common/index.js';
 	import CrewActions from '#lib/components/crews/CrewActions.svelte';
 	import AgentContextCell from '#lib/components/crews/AgentContextCell.svelte';
@@ -158,7 +159,7 @@
 {#if loading}
 	<p class="status-msg">Loading...</p>
 {:else if error}
-	<p class="status-msg error">{error}</p>
+	<p class="status-msg error"><ErrorReport message={error} /></p>
 {:else if crew}
 	<ResourceView resource={crew}>
 		<div class="detail-grid">

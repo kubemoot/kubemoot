@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { ResourceView, PageTitle } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { resolve } from '$app/paths';
@@ -55,7 +56,7 @@
 {#if loading}
 	<p class="status-msg">Loading...</p>
 {:else if error}
-	<p class="status-msg error">{error}</p>
+	<p class="status-msg error"><ErrorReport message={error} /></p>
 {:else if test}
 	<ResourceView resource={test}>
 		{@const s = test.status}

@@ -17,7 +17,7 @@
 	});
 </script>
 
-<ResourceList route="/embeddingmodels" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/embeddingmodels" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as model (model.metadata.namespace + '/' + model.metadata.name)}
 			<EmbeddingModelCard {model} showNamespace={$resourceNamespace === ''} />

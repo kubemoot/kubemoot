@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PAGE_DEFINITIONS, menuLabel, pageDefinition } from './page-definitions.js';
+import { PAGE_DEFINITIONS, menuLabel, pageDefinition, type PageRoute } from './page-definitions.js';
 
 const routesDir = join(process.cwd(), 'src', 'routes');
 
@@ -70,9 +70,10 @@ describe('page definitions', () => {
 			const last = words.pop() ?? '';
 			return [...words, plural(last)].join(' ');
 		};
-		const pairs = Object.keys(PAGE_DEFINITIONS)
-			.filter((route) => `${route}/[name]` in PAGE_DEFINITIONS)
-			.map((route) => ({ route, list: pageDefinition(route), detail: pageDefinition(`${route}/[name]`) }));
+		const detailOf = (route: string) => `${route}/[name]` as PageRoute;
+		const pairs = (Object.keys(PAGE_DEFINITIONS) as PageRoute[])
+			.filter((route) => detailOf(route) in PAGE_DEFINITIONS)
+			.map((route) => ({ route, list: pageDefinition(route), detail: pageDefinition(detailOf(route)) }));
 
 		it('finds the list and detail pairs', () => {
 			expect(pairs.length).toBeGreaterThan(20);

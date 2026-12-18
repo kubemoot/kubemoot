@@ -4,15 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { onDestroy } from 'svelte';
 	import { releaseLabel, versionLabel } from '#lib/dashboard-version.js';
-
-	interface SystemInfo {
-		/** The Kubemoot release from the KubemootConfig status, or "" when not reported. */
-		release: string;
-		operatorVersion: string;
-		operatorImage: string;
-		/** ISO-8601 timestamp of the running operator pod's startTime, or "". */
-		operatorStartedAt: string;
-	}
+	import { componentVersionsBlock, startedAtAbsolute as startedAtText, uptimeLabel as uptimeText, type SystemInfo } from '#lib/system-info.js';
 
 	let { dashboardVersion = '...' }: { dashboardVersion?: string } = $props();
 
@@ -69,52 +61,16 @@
 		if (tickHandle) clearInterval(tickHandle);
 	});
 
-	/**
-	 * Format the uptime as the largest reasonable two-unit string:
-	 * "3h 42m", "2d 5h", "45s" (under a minute), "1m 12s" (under 5 min).
-	 * Keeps the popover line short while still letting the user notice
-	 * a fresh restart (small numbers) vs. a long-running operator.
-	 */
-	const uptimeLabel = $derived.by(() => {
-		if (!info?.operatorStartedAt) return null;
-		const startedMs = new Date(info.operatorStartedAt).getTime();
-		if (Number.isNaN(startedMs)) return null;
-		const seconds = Math.max(0, Math.floor((now - startedMs) / 1000));
-		if (seconds < 60) return `${seconds}s`;
-		const minutes = Math.floor(seconds / 60);
-		if (minutes < 5) return `${minutes}m ${seconds % 60}s`;
-		if (minutes < 60) return `${minutes}m`;
-		const hours = Math.floor(minutes / 60);
-		if (hours < 24) return `${hours}h ${minutes % 60}m`;
-		const days = Math.floor(hours / 24);
-		return `${days}d ${hours % 24}h`;
-	});
-
-	const startedAtAbsolute = $derived.by(() => {
-		if (!info?.operatorStartedAt) return '';
-		try {
-			return new Date(info.operatorStartedAt).toLocaleString();
-		} catch {
-			return info.operatorStartedAt;
-		}
-	});
+	const uptimeLabel = $derived(uptimeText(info?.operatorStartedAt, now));
+	const startedAtAbsolute = $derived(startedAtText(info?.operatorStartedAt));
 
 	// Copy the component versions + uptime as a plain block for pasting into a
 	// support request, so the user doesn't have to transcribe them by hand.
 	let copied = $state(false);
-	const parenthetical = (text: string | undefined) => (text ? ` (${text})` : '');
 
 	async function copyInfo() {
-		const operatorLine = info
-			? `Operator:  v${info.operatorVersion}${parenthetical(info.operatorImage)}`
-			: 'Operator:  unknown';
-		const startedNote = startedAtAbsolute ? 'started ' + startedAtAbsolute : undefined;
-		const uptimeLine = uptimeLabel
-			? `Uptime:    ${uptimeLabel}${parenthetical(startedNote)}`
-			: 'Uptime:    unknown';
-		const releaseText = info ? releaseLabel(info.release) : 'unknown';
-		const lines = ['Kubemoot components', `Kubemoot:  ${releaseText}`, `Dashboard: ${versionLabel(dashboardVersion)}`, operatorLine, uptimeLine];
-		await navigator.clipboard.writeText(lines.join('\n'));
+		const text = componentVersionsBlock(info, dashboardVersion, now);
+		await navigator.clipboard.writeText(text);
 		copied = true;
 		setTimeout(() => { copied = false; }, 2000);
 	}

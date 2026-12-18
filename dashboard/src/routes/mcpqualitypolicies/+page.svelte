@@ -16,7 +16,7 @@
 	});
 </script>
 
-<ResourceList route="/mcpqualitypolicies" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/mcpqualitypolicies" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as policy (policy.metadata.namespace + '/' + policy.metadata.name)}
 			<MCPQualityPolicyCard {policy} showNamespace={$resourceNamespace === ''} />

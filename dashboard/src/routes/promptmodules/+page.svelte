@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -93,7 +94,7 @@
 {#if busy && sortedModules.length === 0}
 	<p class="status-msg">Loading prompt modules...</p>
 {:else if err && sortedModules.length === 0}
-	<p class="status-msg error">{err}</p>
+	<p class="status-msg error"><ErrorReport message={err} /></p>
 {:else if sortedModules.length === 0}
 	<p class="status-msg">{emptyText}</p>
 {:else}

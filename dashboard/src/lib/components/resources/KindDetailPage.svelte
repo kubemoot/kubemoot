@@ -46,7 +46,7 @@
 	const reason = $derived(detail.resource ? badgeReason(view, detail.resource) : null);
 </script>
 
-<DetailPanel {route} title={name} loading={detail.loading} error={detail.error} resource={detail.resource}>
+<DetailPanel {route} title={name} loading={detail.loading} error={detail.error} errorContext={detail.errorContext} resource={detail.resource}>
 	{#snippet header()}
 		<div class="header-content">
 			<div class="title-section">

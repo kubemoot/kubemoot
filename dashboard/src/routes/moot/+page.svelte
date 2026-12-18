@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	// The Moot of each namespace the signed-in person may read: its door address, its crews and
 	// its conditions. Each Moot is read with the person's own token by the dashboard server, so a
 	// Moot they may not read says so instead of going missing.
@@ -42,7 +43,7 @@
 {#if loading}
 	<p class="status-msg">Loading Moots...</p>
 {:else if error}
-	<p class="status-msg error" role="alert">{error}</p>
+	<p class="status-msg error" role="alert"><ErrorReport message={error} /></p>
 {:else if rows.length === 0}
 	<p class="status-msg">No namespace with crews that your account may read.</p>
 {:else}

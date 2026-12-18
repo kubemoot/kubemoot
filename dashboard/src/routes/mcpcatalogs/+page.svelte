@@ -17,7 +17,7 @@
 	});
 </script>
 
-<ResourceList route="/mcpcatalogs" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/mcpcatalogs" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as catalog (catalog.metadata.namespace + '/' + catalog.metadata.name)}
 			<MCPCatalogCard {catalog} showNamespace={$resourceNamespace === ''} />
