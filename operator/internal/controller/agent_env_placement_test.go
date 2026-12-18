@@ -19,11 +19,10 @@ const (
 	testPlacementNS      = "crew-ns"
 )
 
-func placementPolicyCR(name, crew, placement string) *kubemootv1alpha1.CrewSchedulingPolicy {
+func placementPolicyCR(name, placement string) *kubemootv1alpha1.CrewSchedulingPolicy {
 	return &kubemootv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testPlacementNS},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef:         crew,
 			PlacementPolicy: placement,
 			Rules:           []kubemootv1alpha1.SchedulingRule{{Phase: phaseMulling}},
 		},
@@ -43,7 +42,7 @@ func placementEnv(t *testing.T, realm string, objs ...client.Object) string {
 		Defaults: kubemootv1alpha1.DefaultConfig{Scheduler: &kubemootv1alpha1.SchedulerConfig{PlacementPolicy: realm}},
 	}})
 	r := &AgentReconciler{
-		Client:      fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build(),
+		Client:      fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objs, crewNamingPolicy(testPlacementNS, testPlacementCrew, "p"))...).Build(),
 		Scheme:      scheme,
 		ConfigCache: cache,
 	}
@@ -73,21 +72,21 @@ func TestPlacementPolicyEnv_RealmDefaultApplies(t *testing.T) {
 }
 
 func TestPlacementPolicyEnv_CrewOverridesRealm(t *testing.T) {
-	got := placementEnv(t, testPlacementShadow, placementPolicyCR("p", testPlacementCrew, testPlacementLearned))
+	got := placementEnv(t, testPlacementShadow, placementPolicyCR("p", testPlacementLearned))
 	if got != testPlacementLearned {
 		t.Fatalf("crew override: got %q, want %q", got, testPlacementLearned)
 	}
 }
 
 func TestPlacementPolicyEnv_CrewWithoutPlacementInheritsRealm(t *testing.T) {
-	got := placementEnv(t, testPlacementShadow, placementPolicyCR("p", testPlacementCrew, ""))
+	got := placementEnv(t, testPlacementShadow, placementPolicyCR("p", ""))
 	if got != testPlacementShadow {
 		t.Fatalf("crew policy without placementPolicy: got %q, want realm %q", got, testPlacementShadow)
 	}
 }
 
-func TestPlacementPolicyEnv_OtherCrewsPolicyIgnored(t *testing.T) {
-	got := placementEnv(t, "", placementPolicyCR("p", "other-crew", testPlacementLearned))
+func TestPlacementPolicyEnv_AnUnnamedPolicyIsIgnored(t *testing.T) {
+	got := placementEnv(t, "", placementPolicyCR("not-named-by-demo", testPlacementLearned))
 	if got != defaultPlacementPolicy {
 		t.Fatalf("another crew's policy leaked: got %q", got)
 	}
@@ -102,16 +101,6 @@ func TestPlacementPolicyEnv_NoConfigCache(t *testing.T) {
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: testPlacementNS}}
 	if got := r.placementPolicyEnvVar(context.Background(), agent).Value; got != defaultPlacementPolicy {
 		t.Fatalf("got %q, want %q", got, defaultPlacementPolicy)
-	}
-}
-
-func TestPolicyAppliesTo(t *testing.T) {
-	p := placementPolicyCR("p", testPlacementCrew, "")
-	if !policyAppliesTo(p, testPlacementCrew) || !policyAppliesTo(p, "") || policyAppliesTo(p, "other") {
-		t.Fatal("crewRef matching is wrong")
-	}
-	if !policyAppliesTo(placementPolicyCR("q", "", ""), "any") {
-		t.Fatal("a policy without crewRef applies to every crew")
 	}
 }
 

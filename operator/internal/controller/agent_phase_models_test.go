@@ -39,6 +39,11 @@ func phaseModelsReconciler(t *testing.T, extra ...client.Object) *AgentReconcile
 		Status:     kubemootv1alpha1.ModelServerStatus{Ready: true},
 	}
 	objs := append([]client.Object{&model, prov}, extra...)
+	for _, o := range extra {
+		if p, ok := o.(*kubemootv1alpha1.CrewSchedulingPolicy); ok {
+			objs = append(objs, crewNamingPolicy(p.Namespace, candCrew, p.Name))
+		}
+	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	return &AgentReconciler{Client: cli, Scheme: scheme, ConfigCache: NewConfigCache()}
 }
@@ -55,7 +60,6 @@ func TestPickPhaseModels_TriageFallsBackToMulling(t *testing.T) {
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "phase-pol", Namespace: "ns"},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef: candCrew,
 			Rules: []kubemootv1alpha1.SchedulingRule{
 				{Phase: phaseMulling},
 				{Phase: phaseTriage, Require: &metav1.LabelSelector{MatchLabels: map[string]string{"tier": "absent"}}},

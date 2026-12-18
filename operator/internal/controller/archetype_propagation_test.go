@@ -149,20 +149,20 @@ func TestCrewsAndMootsFollowTheArchetypeTheyRunOn(t *testing.T) {
 	}
 }
 
-func TestPoliciesFollowTheirCrewTheMootAndTheArchetype(t *testing.T) {
+func TestPoliciesFollowTheirNamespaceCrewsTheMootAndTheArchetype(t *testing.T) {
 	cli := propagationCluster(t)
 	ctx := context.Background()
-	mk := func(name, ns, crew string) client.Object {
-		return &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: crew}}
+	mk := func(name, ns string) client.Object {
+		return &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
 	}
-	for _, o := range []client.Object{mk("p-named", nsPanelCrew, "c1"), mk("p-other", nsPanelCrew, "elsewhere"), mk("p-empty", nsPanelCrew, ""), mk("p-ns2", nsOtherCrew, "c2")} {
+	for _, o := range []client.Object{mk("p-named", nsPanelCrew), mk("p-other", nsPanelCrew), mk("p-empty", nsPanelCrew), mk("p-ns2", nsOtherCrew)} {
 		if err := cli.Create(ctx, o); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got := namesOfRequests(policiesOfCrew(ctx, cli, propagationCrew(nsPanelCrew, "c1", "")))
-	if strings.Join(got, ",") != "p-empty,p-named" {
-		t.Errorf("policies of crew c1 = %v, want the one naming it and the one naming none", got)
+	if strings.Join(got, ",") != "p-empty,p-named,p-other" {
+		t.Errorf("policies of crew c1's namespace = %v, want every policy there (its choice of policy or archetype changes what each validates against)", got)
 	}
 	got = namesOfRequests(policiesOfMoot(ctx, cli, propagationMoot("m-panel", nsPanelCrew, "")))
 	if strings.Join(got, ",") != "p-empty,p-named,p-other" {

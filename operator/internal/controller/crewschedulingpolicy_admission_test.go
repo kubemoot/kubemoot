@@ -17,7 +17,7 @@ var _ = Describe("CrewSchedulingPolicy admission", func() {
 		rule.Phase = phaseMulling
 		return &aiv1alpha1.CrewSchedulingPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: metav1.NamespaceDefault},
-			Spec:       aiv1alpha1.CrewSchedulingPolicySpec{CrewRef: "c", Rules: []aiv1alpha1.SchedulingRule{rule}},
+			Spec:       aiv1alpha1.CrewSchedulingPolicySpec{Rules: []aiv1alpha1.SchedulingRule{rule}},
 		}
 	}
 	create := func(p *aiv1alpha1.CrewSchedulingPolicy) error {

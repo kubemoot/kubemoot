@@ -587,26 +587,29 @@ func TestScopeServersToWhatTheCrewCanSelect(t *testing.T) {
 	small.Labels = map[string]string{realmTier: realmSmall}
 	servers := []kubemootv1alpha1.ModelServer{*bareServer("gpu-a"), *bareServer("gpu-b"), *bareServer("gpu-c")}
 	policy := kubemootv1alpha1.CrewSchedulingPolicy{Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{
-		CrewRef: realmCrew,
 		Rules: []kubemootv1alpha1.SchedulingRule{{Phase: "mulling",
 			Require: &metav1.LabelSelector{MatchLabels: map[string]string{realmTier: realmLarge}}}},
 	}}
 	other := policy
-	other.Spec.CrewRef = realmOther
 	other.Spec.Rules = []kubemootv1alpha1.SchedulingRule{{Phase: "mulling", Require: &metav1.LabelSelector{MatchLabels: map[string]string{realmTier: realmSmall}}}}
 
-	gotS, gotM := scopeServers(servers, []kubemootv1alpha1.Model{big, small}, []kubemootv1alpha1.CrewSchedulingPolicy{policy, other}, realmCrew)
+	gotS, gotM := scopeServers(servers, []kubemootv1alpha1.Model{big, small}, &policy)
 	if len(gotS) != 1 || gotS[0].Name != "gpu-a" || len(gotM) != 1 || gotM[0].Name != realmBig {
 		t.Errorf("want only gpu-a and big, got %v %v", names(gotS), gotM)
 	}
+	// A policy for another crew does not scope this one: the crew's policy is the one resolved for it.
+	gotS, _ = scopeServers(servers, []kubemootv1alpha1.Model{big, small}, &other)
+	if len(gotS) != 1 || gotS[0].Name != "gpu-b" {
+		t.Errorf("the other policy selects only gpu-b, got %v", names(gotS))
+	}
 	// No policy for the crew: the whole cluster.
-	gotS, _ = scopeServers(servers, []kubemootv1alpha1.Model{big, small}, []kubemootv1alpha1.CrewSchedulingPolicy{other}, "no-policy-crew")
+	gotS, _ = scopeServers(servers, []kubemootv1alpha1.Model{big, small}, nil)
 	if len(gotS) != 3 {
 		t.Errorf("no policy: want all servers, got %v", names(gotS))
 	}
 	// A policy that selects no model: the whole cluster, not an empty realm.
 	policy.Spec.Rules[0].Require.MatchLabels = map[string]string{realmTier: realmNone}
-	gotS, _ = scopeServers(servers, []kubemootv1alpha1.Model{big, small}, []kubemootv1alpha1.CrewSchedulingPolicy{policy}, realmCrew)
+	gotS, _ = scopeServers(servers, []kubemootv1alpha1.Model{big, small}, &policy)
 	if len(gotS) != 3 {
 		t.Errorf("no match: want all servers, got %v", names(gotS))
 	}

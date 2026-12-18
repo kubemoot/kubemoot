@@ -18,7 +18,7 @@ const (
 
 func policyWith(rule aiv1alpha1.SchedulingRule) *aiv1alpha1.CrewSchedulingPolicy {
 	rule.Phase = "mulling"
-	return &aiv1alpha1.CrewSchedulingPolicy{Spec: aiv1alpha1.CrewSchedulingPolicySpec{CrewRef: "c", Rules: []aiv1alpha1.SchedulingRule{rule}}}
+	return &aiv1alpha1.CrewSchedulingPolicy{Spec: aiv1alpha1.CrewSchedulingPolicySpec{Rules: []aiv1alpha1.SchedulingRule{rule}}}
 }
 
 func req(op corev1.NodeSelectorOperator, values ...string) []corev1.NodeSelectorRequirement {

@@ -1167,6 +1167,11 @@ func (in *CrewArchetypeSpec) DeepCopyInto(out *CrewArchetypeSpec) {
 		*out = new(ArchetypeRatify)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.Scheduling != nil {
+		in, out := &in.Scheduling, &out.Scheduling
+		*out = new(CrewSchedulingPolicySpec)
+		(*in).DeepCopyInto(*out)
+	}
 	if in.StateMachine != nil {
 		in, out := &in.StateMachine, &out.StateMachine
 		*out = new(ArchetypeStateMachine)

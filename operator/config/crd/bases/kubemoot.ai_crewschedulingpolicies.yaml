@@ -17,9 +17,6 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.crewRef
-      name: Crew
-      type: string
     - jsonPath: .spec.rules[*].phase
       name: Rules
       type: integer
@@ -31,7 +28,8 @@ spec:
       openAPIV3Schema:
         description: |-
           CrewSchedulingPolicy expresses how the Kubemoot scheduler should bind each
-          discussion phase to a (Model, Server) for a given Crew. Pure Kubernetes
+          discussion phase to a (Model, Server) for the Crews that name it in
+          spec.schedulingPolicyRef. Pure Kubernetes
           affinity idiom: require/prefer with LabelSelector matching Model labels.
 
           See kubemoot/docs/scheduler-v2.md for the full design.
@@ -57,6 +55,9 @@ spec:
             description: |-
               CrewSchedulingPolicySpec defines the require/prefer rules the Kubemoot
               scheduler uses to match each discussion phase to a (Model, Server) binding.
+              The policy names no crew: a Crew names the policy it uses in spec.schedulingPolicyRef,
+              so any number of crews of the namespace can share one policy. A CrewArchetype carries
+              the same shape as the default of its crews (spec.scheduling).
 
               Modeled on Kubernetes Pod scheduling: `require` is hard (no match →
               Unschedulable), `prefer` is soft weighted hints. See kubemoot/docs/scheduler-v2.md.
@@ -75,9 +76,6 @@ spec:
                 maximum: 100
                 minimum: 0
                 type: integer
-              crewRef:
-                description: CrewRef is the name of the Crew this policy applies to.
-                type: string
               placementPolicy:
                 description: |-
                   PlacementPolicy overrides the realm default (KubemootConfig
@@ -409,7 +407,6 @@ spec:
                 - topologyKey
                 type: object
             required:
-            - crewRef
             - rules
             type: object
           status:

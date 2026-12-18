@@ -42,7 +42,6 @@ func pilotComputePolicy(triage aiv1alpha1.SchedulingRule) *aiv1alpha1.CrewSchedu
 	return &aiv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "pilot-scheduling", Namespace: selNS},
 		Spec: aiv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef:     selCrew,
 			QualityBias: map[string]string{candReasoning: fuzzBiasSeed},
 			Rules:       []aiv1alpha1.SchedulingRule{{Phase: phaseMulling, Require: toolCalling}, triage},
 		},

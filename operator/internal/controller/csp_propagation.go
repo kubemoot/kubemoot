@@ -11,7 +11,7 @@ You may obtain a copy of the License at
 // csp_propagation.go wires CrewSchedulingPolicy changes to the agents they
 // govern. Each agent's per-phase model binding (mulling / triage / synthesis)
 // is derived during Agent reconcile from the crew's CrewSchedulingPolicy
-// (agent_controller.findPolicyAndRule). Without a watch, editing a CSP rule —
+// (agent_controller.findPolicyAndRule, through resolveSchedulingPolicy). Without a watch, editing a CSP rule —
 // e.g. adding a `prefer` block to pin triage to latencyClass:low — would not
 // take effect until the next Agent change or the (multi-hour) informer resync.
 // This handler re-reconciles the crew's agents the moment the CSP changes.
@@ -20,6 +20,7 @@ package controller
 import (
 	"context"
 
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -29,23 +30,26 @@ import (
 )
 
 // enqueueAgentsOnCSPChange returns an event handler that enqueues every Agent
-// governed by a changed CrewSchedulingPolicy (same namespace, matching crewRef;
-// empty crewRef matches all). CSP edits are rare, so listing per event is cheap.
+// of the crews that name a changed CrewSchedulingPolicy in spec.schedulingPolicyRef (same
+// namespace). CSP edits are rare, so listing per event is cheap.
 func enqueueAgentsOnCSPChange(cli client.Client) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		return mapCSPToAgentRequests(ctx, cli, obj)
 	})
 }
 
-// mapCSPToAgentRequests lists the Agents a CrewSchedulingPolicy governs and
-// returns reconcile requests for them. Non-CSP objects → nil. crewRef ""
-// matches all agents in the CSP's namespace.
+// mapCSPToAgentRequests lists the Agents of the crews that name a CrewSchedulingPolicy
+// and returns reconcile requests for them. Non-CSP objects map to none.
 func mapCSPToAgentRequests(ctx context.Context, cli client.Client, obj client.Object) []reconcile.Request {
 	csp, ok := obj.(*kubemootv1alpha1.CrewSchedulingPolicy)
 	if !ok {
 		return nil
 	}
 	log := logf.FromContext(ctx)
+	crews := crewsNamingPolicy(ctx, cli, csp.Namespace, csp.Name)
+	if len(crews) == 0 {
+		return nil
+	}
 	agents := &kubemootv1alpha1.AgentList{}
 	if err := cli.List(ctx, agents, client.InNamespace(csp.Namespace)); err != nil {
 		log.Error(err, "CSP propagation: list agents failed", "csp", csp.Name)
@@ -54,14 +58,65 @@ func mapCSPToAgentRequests(ctx context.Context, cli client.Client, obj client.Ob
 	reqs := make([]reconcile.Request, 0, len(agents.Items))
 	for i := range agents.Items {
 		a := &agents.Items[i]
-		if csp.Spec.CrewRef != "" && a.Labels["kubemoot.ai/crew"] != csp.Spec.CrewRef {
-			continue
+		if crews[a.Labels[labelCrew]] {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(a)})
 		}
-		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(a)})
 	}
 	if len(reqs) > 0 {
 		log.Info("CrewSchedulingPolicy changed; enqueueing agent reconciles",
-			"csp", csp.Name, "crew", csp.Spec.CrewRef, "count", len(reqs))
+			"csp", csp.Name, "crews", len(crews), "count", len(reqs))
+	}
+	return reqs
+}
+
+// crewsNamingPolicy is the set of Crew names in the namespace whose spec.schedulingPolicyRef
+// is the policy, read through the field index. A failed read is logged and yields none.
+func crewsNamingPolicy(ctx context.Context, cli client.Reader, namespace, policy string) map[string]bool {
+	crews := &kubemootv1alpha1.CrewList{}
+	if err := cli.List(ctx, crews, client.InNamespace(namespace),
+		client.MatchingFields{crewSchedulingPolicyRefIndex: policy}); err != nil {
+		logf.FromContext(ctx).Error(err, "CSP propagation: list crews failed", "csp", policy)
+		return nil
+	}
+	out := make(map[string]bool, len(crews.Items))
+	for i := range crews.Items {
+		out[crews.Items[i].Name] = true
+	}
+	return out
+}
+
+// IndexCrewSchedulingPolicyRef registers the field index of Crews by spec.schedulingPolicyRef. The manager
+// registers it once, before the controllers that read it.
+func IndexCrewSchedulingPolicyRef(ctx context.Context, indexer client.FieldIndexer) error {
+	return indexer.IndexField(ctx, &kubemootv1alpha1.Crew{}, crewSchedulingPolicyRefIndex, crewPolicyRefValue)
+}
+
+// crewPolicyRefValue is the index value of a Crew: the policy it names, none when it names none.
+func crewPolicyRefValue(obj client.Object) []string {
+	crew, ok := obj.(*kubemootv1alpha1.Crew)
+	if !ok || crew.Spec.SchedulingPolicyRef == "" {
+		return nil
+	}
+	return []string{crew.Spec.SchedulingPolicyRef}
+}
+
+// enqueueCrewsOnCSPChange enqueues the Crews that name a changed or removed CrewSchedulingPolicy,
+// so their SchedulingPolicyResolved condition follows it.
+func enqueueCrewsOnCSPChange(cli client.Reader) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		return mapCSPToCrewRequests(ctx, cli, obj)
+	})
+}
+
+// mapCSPToCrewRequests is the mapping enqueueCrewsOnCSPChange applies; a non-policy maps to none.
+func mapCSPToCrewRequests(ctx context.Context, cli client.Reader, obj client.Object) []reconcile.Request {
+	if _, ok := obj.(*kubemootv1alpha1.CrewSchedulingPolicy); !ok {
+		return nil
+	}
+	names := crewsNamingPolicy(ctx, cli, obj.GetNamespace(), obj.GetName())
+	reqs := make([]reconcile.Request, 0, len(names))
+	for n := range names {
+		reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: n}})
 	}
 	return reqs
 }

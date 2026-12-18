@@ -79,8 +79,8 @@ func mootsOnMootArchetype(ctx context.Context, cli client.Reader, obj client.Obj
 	return reqs
 }
 
-// enqueuePoliciesOnCrewChange enqueues the CrewSchedulingPolicies that apply to a Crew: those that name it in
-// crewRef, and those with an empty crewRef, which are validated against the namespace's resolution.
+// enqueuePoliciesOnCrewChange enqueues the CrewSchedulingPolicies of a changed Crew's namespace: the crew's
+// choice of archetype or of policy changes what each of them is validated against.
 func enqueuePoliciesOnCrewChange(cli client.Reader) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		return policiesOfCrew(ctx, cli, obj)
@@ -89,9 +89,7 @@ func enqueuePoliciesOnCrewChange(cli client.Reader) handler.EventHandler {
 
 // policiesOfCrew is the mapping enqueuePoliciesOnCrewChange applies.
 func policiesOfCrew(ctx context.Context, cli client.Reader, obj client.Object) []reconcile.Request {
-	return policyRequests(ctx, cli, obj.GetNamespace(), func(p *kubemootv1alpha1.CrewSchedulingPolicy) bool {
-		return p.Spec.CrewRef == "" || p.Spec.CrewRef == obj.GetName()
-	})
+	return policyRequests(ctx, cli, obj.GetNamespace(), func(*kubemootv1alpha1.CrewSchedulingPolicy) bool { return true })
 }
 
 // enqueuePoliciesOnMootChange enqueues every CrewSchedulingPolicy of the namespace a changed Moot owns, since

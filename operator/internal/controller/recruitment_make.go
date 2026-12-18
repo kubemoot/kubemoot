@@ -106,9 +106,8 @@ func (r *RecruitmentReconciler) ensureSubcrew(ctx context.Context, rec *kubemoot
 	if err := r.ensureCrewObject(ctx, rec, def, name); err != nil {
 		return nil, err
 	}
-	if err := r.copyPolicies(ctx, rec, def.Name, name); err != nil {
-		return nil, err
-	}
+	// The sub-crew's spec is the definition's, so it names the definition's scheduling policy:
+	// no copy of the policy is made.
 	agents, err := crewAgents(ctx, r.Client, rec.Namespace, def.Name)
 	if err != nil {
 		return nil, err
@@ -156,31 +155,6 @@ func (r *RecruitmentReconciler) ensureCrewObject(ctx context.Context, rec *kubem
 		}
 	}
 	return r.createOwned(ctx, rec, c)
-}
-
-// copyPolicies copies each CrewSchedulingPolicy keyed to the definition, keyed to the sub-crew: a policy applies to
-// a crew by name, so without the copy the sub-crew would run on the defaults, not on its definition's model rules (the
-// archetype is part of the copied Crew spec). A policy that names no crew applies to every crew and needs no copy.
-func (r *RecruitmentReconciler) copyPolicies(ctx context.Context, rec *kubemootv1alpha1.Recruitment, definition, crew string) error {
-	list := &kubemootv1alpha1.CrewSchedulingPolicyList{}
-	if err := r.List(ctx, list, client.InNamespace(rec.Namespace)); err != nil {
-		return err
-	}
-	for i := range list.Items {
-		src := &list.Items[i]
-		if src.Spec.CrewRef != definition {
-			continue
-		}
-		cp := &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: madeName(src.Name, rec.Spec.RequestID),
-			Namespace: rec.Namespace, Labels: map[string]string{labelRecruitment: rec.Name, labelCrew: crew},
-			Annotations: map[string]string{annoCopiedFrom: src.Name}}}
-		src.Spec.DeepCopyInto(&cp.Spec)
-		cp.Spec.CrewRef = crew
-		if err := r.createOwned(ctx, rec, cp); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // madeAgents are the Agents the recruitment made, found by its label.

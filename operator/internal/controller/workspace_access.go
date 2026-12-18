@@ -325,7 +325,8 @@ func crewAgentWiringChanged() predicate.Predicate {
 			!apiequality.Semantic.DeepEqual(oldCrew.Spec.Workspace, newCrew.Spec.Workspace) ||
 			oldCrew.Spec.DefaultTimeZone != newCrew.Spec.DefaultTimeZone ||
 			!apiequality.Semantic.DeepEqual(oldCrew.Spec.Claims, newCrew.Spec.Claims) ||
-			!apiequality.Semantic.DeepEqual(oldCrew.Spec.Archetype, newCrew.Spec.Archetype)
+			!apiequality.Semantic.DeepEqual(oldCrew.Spec.Archetype, newCrew.Spec.Archetype) ||
+			oldCrew.Spec.SchedulingPolicyRef != newCrew.Spec.SchedulingPolicyRef
 	}}
 }
 

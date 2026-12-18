@@ -506,6 +506,15 @@ spec:
                       interval between runs.
                     type: string
                 type: object
+              schedulingPolicyRef:
+                description: |-
+                  SchedulingPolicyRef names the CrewSchedulingPolicy, in the crew's namespace, whose rules
+                  place the crew's model calls; any number of crews may name the same policy. Unset, the
+                  scheduling block of the crew's CrewArchetype applies, else the install's default (no
+                  per-phase rules). A name that matches no policy falls back the same way, and the
+                  SchedulingPolicyResolved condition says so.
+                maxLength: 253
+                type: string
               workspace:
                 description: |-
                   Workspace declares the default workspace access of the crew's agents. An Agent's own

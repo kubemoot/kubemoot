@@ -30,6 +30,7 @@ metadata:
     kubemoot.ai/display-name: "Kubemoot scheduling"
 spec:
   description: "Kubemoot's own scheduling crew: measures the cluster's model servers so the scheduler does not place calls blind."
+  schedulingPolicyRef: {{ $crew }}-scheduling
   archetype:
     name: {{ .Values.archetypes.defaultCrew | default "panel" | quote }}
   discussion:
@@ -86,7 +87,6 @@ metadata:
     {{- include "kubemoot-operator.labels" . | nindent 4 }}
     kubemoot.ai/crew: {{ $crew }}
 spec:
-  crewRef: {{ $crew }}
   # The crew's own work is short: plan probes, call tools, report. It ships no Models;
   # it selects from the cluster's catalog. Every phase requires a model that calls
   # tools. Size is no proxy for speed (the only small model on a cluster may run on a

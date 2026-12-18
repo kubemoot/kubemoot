@@ -309,6 +309,15 @@ type CrewSpec struct {
 	// +optional
 	Archetype *CrewArchetypeRef `json:"archetype,omitempty"`
 
+	// SchedulingPolicyRef names the CrewSchedulingPolicy, in the crew's namespace, whose rules
+	// place the crew's model calls; any number of crews may name the same policy. Unset, the
+	// scheduling block of the crew's CrewArchetype applies, else the install's default (no
+	// per-phase rules). A name that matches no policy falls back the same way, and the
+	// SchedulingPolicyResolved condition says so.
+	// +kubebuilder:validation:MaxLength=253
+	// +optional
+	SchedulingPolicyRef string `json:"schedulingPolicyRef,omitempty"`
+
 	// Purpose is why the crew exists, in a sentence. The operator sets it when it forms an
 	// ephemeral crew, and an ephemeral crew needs one. The ledger keeps only its digest.
 	// +kubebuilder:validation:MinLength=1

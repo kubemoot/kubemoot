@@ -17,7 +17,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -26,7 +25,7 @@ import (
 )
 
 // CrewSchedulingPolicyReconciler validates CrewSchedulingPolicy CRs against
-// the phase vocabulary of the CrewArchetype of the policy's crew and records validation
+// the phase vocabulary of the CrewArchetype of the crews that name the policy and records validation
 // state in .status. It does not perform scheduling — that lives in the
 // Agent reconciler.
 type CrewSchedulingPolicyReconciler struct {
@@ -50,39 +49,76 @@ func (r *CrewSchedulingPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 		return ctrl.Result{}, err
 	}
 
-	// A policy names its crew in crewRef. With no crew of that name (an empty crewRef, or a crew not made yet)
-	// it is validated against the CrewArchetype the namespace's Moot resolves for a crew that names none.
-	var crew *kubemootv1alpha1.Crew
-	if policy.Spec.CrewRef != "" {
-		found := &kubemootv1alpha1.Crew{}
-		err := r.Get(ctx, types.NamespacedName{Namespace: policy.Namespace, Name: policy.Spec.CrewRef}, found)
-		if err != nil && !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, err
-		}
-		if err == nil {
-			crew = found
-		}
-	}
-	archetype, choice, err := crewArchetypeFor(ctx, r.Client, policy.Namespace, crew)
+	// A policy names no crew. Its phases are validated against the CrewArchetype of each crew that
+	// names it; with no such crew, against the one the namespace's Moot resolves for a crew that names none.
+	archetypes, err := r.archetypesOfPolicyCrews(ctx, policy)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if archetype == nil {
-		// If the archetype isn't installed yet, leave the policy permissive.
+	var missing []string
+	var problems []string
+	for _, a := range archetypes {
+		if a.arch == nil {
+			missing = append(missing, a.name)
+			continue
+		}
+		if msg := policyPhaseValidationError(policy, a.arch, a.name); msg != "" {
+			problems = append(problems, msg)
+		}
+	}
+	if len(missing) > 0 {
+		// If an archetype isn't installed yet, leave the policy permissive.
 		// We can't validate phase strings without it.
-		policy.Status.ValidationError = fmt.Sprintf("CrewArchetype %q not found; accepting policy permissively until it exists", choice.Name)
+		policy.Status.ValidationError = fmt.Sprintf("CrewArchetype %q not found; accepting policy permissively until it exists", strings.Join(missing, ", "))
 		policy.Status.LastValidated = nowPtr()
 		r.applyCatalogConditions(ctx, policy)
 		return ctrl.Result{}, r.Status().Update(ctx, policy)
 	}
 
-	policy.Status.ValidationError = policyPhaseValidationError(policy, archetype, choice.Name)
+	policy.Status.ValidationError = strings.Join(problems, "; ")
 	policy.Status.LastValidated = nowPtr()
 	r.applyCatalogConditions(ctx, policy)
 	if err := r.Status().Update(ctx, policy); err != nil {
 		log.Error(err, "Failed to update CrewSchedulingPolicy status")
 	}
 	return ctrl.Result{}, nil
+}
+
+// policyArchetype is a CrewArchetype a policy is validated against; arch is nil when it is not installed.
+type policyArchetype struct {
+	name string
+	arch *kubemootv1alpha1.CrewArchetype
+}
+
+// archetypesOfPolicyCrews are the distinct CrewArchetypes, by name, of the crews that name the policy, or the
+// namespace's default one when no crew does.
+func (r *CrewSchedulingPolicyReconciler) archetypesOfPolicyCrews(ctx context.Context, policy *kubemootv1alpha1.CrewSchedulingPolicy) ([]policyArchetype, error) {
+	crews := &kubemootv1alpha1.CrewList{}
+	if err := r.List(ctx, crews, client.InNamespace(policy.Namespace),
+		client.MatchingFields{crewSchedulingPolicyRefIndex: policy.Name}); err != nil {
+		return nil, err
+	}
+	users := []*kubemootv1alpha1.Crew{nil}
+	if len(crews.Items) > 0 {
+		users = users[:0]
+		for i := range crews.Items {
+			users = append(users, &crews.Items[i])
+		}
+	}
+	seen := map[string]bool{}
+	var out []policyArchetype
+	for _, crew := range users {
+		arch, choice, err := crewArchetypeFor(ctx, r.Client, policy.Namespace, crew)
+		if err != nil {
+			return nil, err
+		}
+		if !seen[choice.Name] {
+			seen[choice.Name] = true
+			out = append(out, policyArchetype{name: choice.Name, arch: arch})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
+	return out, nil
 }
 
 // applyCatalogConditions records where the policy's crew gets its models. A Model

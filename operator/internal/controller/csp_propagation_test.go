@@ -31,15 +31,16 @@ func mkAgent(name, ns, crew string) *kubemootv1alpha1.Agent {
 	}
 }
 
-// TestCSPEnqueueScopesToCrew: a CSP change enqueues only its crew's agents (so
+// TestCSPEnqueueScopesToCrew: a CSP change enqueues only the agents of the crews that name it (so
 // an edited triage prefer block re-binds the right agents), a non-CSP object
-// enqueues nothing, and empty crewRef matches all agents in the namespace.
+// enqueues nothing, and a policy no crew names enqueues nothing.
 func TestCSPEnqueueScopesToCrew(t *testing.T) {
 	scheme := runtime.NewScheme()
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatalf("add scheme: %v", err)
 	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&kubemootv1alpha1.Crew{}, crewSchedulingPolicyRefIndex, crewPolicyRefValue).WithObjects(
+		crewNamingPolicy(testCrewNamespace, "x", "x-scheduling"), crewNamingPolicy(testCrewNamespace, "y", "y-scheduling"),
 		mkAgent(testRoleCoordinator, testCrewNamespace, "x"),
 		mkAgent(testK8sAgent, testCrewNamespace, "x"),
 		mkAgent("other", testCrewNamespace, "y"),
@@ -47,7 +48,6 @@ func TestCSPEnqueueScopesToCrew(t *testing.T) {
 
 	got := mapCSPToAgentRequests(context.Background(), cli, &kubemootv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "x-scheduling", Namespace: testCrewNamespace},
-		Spec:       kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: "x"},
 	})
 	names := make([]string, 0, len(got))
 	for _, r := range got {
@@ -63,12 +63,11 @@ func TestCSPEnqueueScopesToCrew(t *testing.T) {
 		t.Errorf("non-CSP object should enqueue nothing, got %v", reqs)
 	}
 
-	// Empty crewRef → all agents in the namespace.
-	all := mapCSPToAgentRequests(context.Background(), cli, &kubemootv1alpha1.CrewSchedulingPolicy{
-		ObjectMeta: metav1.ObjectMeta{Name: "all", Namespace: testCrewNamespace},
-		Spec:       kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: ""},
+	// A policy no crew names → no agents.
+	unused := mapCSPToAgentRequests(context.Background(), cli, &kubemootv1alpha1.CrewSchedulingPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "unused", Namespace: testCrewNamespace},
 	})
-	if len(all) != 3 {
-		t.Errorf("empty crewRef should enqueue all 3 agents, got %d", len(all))
+	if len(unused) != 0 {
+		t.Errorf("a policy no crew names should enqueue no agents, got %d", len(unused))
 	}
 }
