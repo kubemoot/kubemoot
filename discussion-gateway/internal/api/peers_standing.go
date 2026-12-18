@@ -103,6 +103,7 @@ func (s kvStanding) Get(ctx context.Context, conversation, crew string) (standin
 	}
 	var rec standingRecord
 	if json.Unmarshal(entry.Value(), &rec) != nil || rec.Conversation != conversation || rec.Crew != crew {
+		handlerLog.Info("Warning: a standing record could not be read and is removed", "crew", crew)
 		return standingRecord{}, false, s.Delete(ctx, conversation, crew)
 	}
 	return rec, true, nil
