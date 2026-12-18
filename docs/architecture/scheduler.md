@@ -499,9 +499,8 @@ spec:
     scheduler:
       placementPolicy: shadow     # algorithm | learned (default) | shadow
 ---
-# CrewSchedulingPolicy
+# CrewSchedulingPolicy, named by the crew's spec.schedulingPolicyRef
 spec:
-  crewRef: homelab-pilot
   placementPolicy: algorithm     # unset inherits the realm default
 ```
 
@@ -929,7 +928,15 @@ See [agent.md](../reference/agent.md) for the full Agent spec.
 
 ### CrewSchedulingPolicy - the affinity-class CRD
 
-Expresses require/prefer per discussion phase. Pure Kubernetes affinity idiom. Phases are an open string set whose vocabulary is defined by the `CrewArchetype` of the policy's `crewRef` crew (`Crew.spec.archetype`).
+Expresses require/prefer per discussion phase. Pure Kubernetes affinity idiom. Phases are an open string set whose vocabulary is defined by the `CrewArchetype` of the crews that use the policy (`Crew.spec.archetype`).
+
+The policy names no crew. A `Crew` names its policy in `spec.schedulingPolicyRef`, a name in the crew's namespace, so any number of crews can share one policy. The operator resolves a crew's policy in one place, in this order:
+
+1. the policy the crew names;
+2. else the `scheduling` block of the crew's `CrewArchetype` (the `panel` archetype ships the common default);
+3. else the install default: no per-phase rules, and the realm's placement policy.
+
+The scheduler, the fitness realm and every other reader take the answer from that one resolution. A named policy replaces the archetype's block whole: the two are not merged. The Crew's `SchedulingPolicyResolved` condition says which applied and why: `True` with reason `NamedPolicy`, `ArchetypeDefault` or `InstallDefault`, or `False` with reason `PolicyNotFound` when the name matches no policy in the namespace (the archetype default or the install default then applies, and the message says so). Editing a policy re-binds the agents of every crew that names it; editing an archetype's `scheduling` re-binds the agents of the crews on it.
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
@@ -938,7 +945,6 @@ metadata:
   name: homelab-pilot-default
   namespace: crew-homelab-pilot
 spec:
-  crewRef: homelab-pilot
   rules:
     - phase: mulling
       require:
@@ -1022,7 +1028,7 @@ The policy reports on its status where its crew gets its models:
 
 ### CrewArchetype - coordination model + phase vocabulary
 
-Cluster-scoped. Declares the scheduling phases (see the [reference](../../reference/crewarchetype/)) that `CrewSchedulingPolicy.spec.rules[*].phase` references. The operator chart installs `panel` (sociocracy 3.0), the one CrewArchetype that ships. A crew names its archetype with `Crew.spec.archetype`, and the install default applies without one. The operator validates `CrewSchedulingPolicy` phase names against the archetype of the policy's crew; the scheduler and the agent runtime use phases fixed in code, and the orchestration is fixed in code today (see the [Roadmap](../../introduction/roadmap/)).
+Cluster-scoped. Declares the scheduling phases (see the [reference](../../reference/crewarchetype/)) that `CrewSchedulingPolicy.spec.rules[*].phase` references. The operator chart installs `panel` (sociocracy 3.0), the one CrewArchetype that ships. A crew names its archetype with `Crew.spec.archetype`, and the install default applies without one. The operator validates `CrewSchedulingPolicy` phase names against the archetype of each crew that names the policy, and an archetype can carry a default scheduling policy in `spec.scheduling`; the scheduler and the agent runtime use phases fixed in code, and the orchestration is fixed in code today (see the [Roadmap](../../introduction/roadmap/)).
 
 ## Scheduling Algorithm
 

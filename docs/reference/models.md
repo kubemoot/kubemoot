@@ -895,6 +895,8 @@ spec:
 
 The crew's `CrewSchedulingPolicy` declares which models satisfy each discussion phase via Kubernetes-style label selectors:
 
+The crew names this policy with `spec.schedulingPolicyRef: homelab-pilot-default`.
+
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
 kind: CrewSchedulingPolicy
@@ -902,7 +904,6 @@ metadata:
   name: homelab-pilot-default
   namespace: crew-homelab-pilot
 spec:
-  crewRef: homelab-pilot
   rules:
     - phase: mulling
       require:

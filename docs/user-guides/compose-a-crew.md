@@ -439,9 +439,19 @@ server to another needs no change to the crew. The policy states what each phase
 tool calling as a hard need (`require`), and a size or reasoning as a wish (`prefer`, or
 `qualityBias`, which reads the model's size class):
 
+The crew names the policy in `spec.schedulingPolicyRef`; the policy names no crew, so one
+policy serves any number of the namespace's crews. A crew that names none uses its archetype's
+default (the `panel` archetype ships one).
+
 ```yaml
+# Crew
 spec:
-  crewRef: my-crew
+  schedulingPolicyRef: my-crew-scheduling
+---
+# CrewSchedulingPolicy
+metadata:
+  name: my-crew-scheduling
+spec:
   qualityBias: {reasoning: "0.7", tool-calling: "0.3", default: "0.4"}
   rules:
     - phase: mulling

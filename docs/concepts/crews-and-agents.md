@@ -28,12 +28,12 @@ working-memory policy.
 
 ### How a crew is grouped
 
-Every resource that belongs to a crew (`Agent`, `CrewSchedulingPolicy`, `MCPServer`,
+Every resource that belongs to a crew (`Agent`, `MCPServer`,
 `MCPGateway`, `RAGSource`, `PromptModule`, `Skill`) carries the label `kubemoot.ai/crew: <crew-name>`.
 A label is the Kubernetes-native grouping primitive: queryable with selectors, additive
 (an unlabeled resource keeps working), and already the mechanism an `MCPGateway` uses to
 find its tool servers (`mcpServerSelector` matching `kubemoot.ai/crew`). The dashboard
-builds its crew filter from the distinct label values.
+builds its crew filter from the distinct label values. A `CrewSchedulingPolicy` is the other way round: the crew names its policy in `spec.schedulingPolicyRef` and the policy names no crew, so one policy can serve many crews (a crew that names none uses its archetype's default).
 
 Shared infrastructure, such as a Kubernetes tool server, the vector store, or a model
 server, stays unlabeled and serves every crew, with no duplication per crew. Giving each

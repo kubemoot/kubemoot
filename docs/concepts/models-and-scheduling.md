@@ -244,7 +244,7 @@ vLLM server is placed without a memory total or a measured speed.
 ## How a model is chosen
 
 **The operator ranks candidates.** For each phase of an agent (mulling and triage),
-the operator matches the crew's `CrewSchedulingPolicy` against the labels of the models in the
+the operator matches the crew's scheduling policy (the one it names in `spec.schedulingPolicyRef`, else its archetype's default) against the labels of the models in the
 cluster catalog. A rule's `require` constraints decide which models are allowed at all. Its `prefer` weights,
 or the policy's `qualityBias` when the rule has no explicit preference (a `prefer` list or
 `preferFaster`), give each allowed
