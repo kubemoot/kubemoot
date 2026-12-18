@@ -15,6 +15,7 @@ on:
       - 'operator/pkg/claims/**'
       - 'operator/pkg/mesh/**'
       - 'operator/pkg/natsconn/**'
+      - 'operator/pkg/promptfiles/**'
       - 'operator/pkg/secretscreen/**'
       - 'operator/go.mod'
       - 'operator/go.sum'

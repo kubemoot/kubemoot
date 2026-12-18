@@ -15,6 +15,7 @@ on:
       - 'operator/pkg/bus/**'
       - 'operator/pkg/callerline/**'
       - 'operator/pkg/identity/**'
+      - 'operator/pkg/promptfiles/**'
       - 'operator/pkg/sse/**'
       - 'operator/pkg/natsconn/**'
       - 'operator/pkg/peerpolicy/**'
