@@ -1,14 +1,12 @@
 Kubemoot operator installed in the namespace {{ .Release.Namespace }}.
-{{- if .Release.IsUpgrade }}
 
-This was an upgrade, so apply the chart's CRDs first: Helm never upgrades the crds/
-directory of a chart, so new fields and kinds (the CrewArchetype and MootArchetype among them) are
-missing until you run
+
+To upgrade, apply the chart's CRDs first: Helm never upgrades the crds/ directory of a chart, so
+new fields and kinds (the CrewArchetype and MootArchetype among them) are missing until you run
 
   helm show crds <chart> | kubectl apply --server-side -f -
 
-then upgrade again. See https://kubemoot.org/docs/introduction/installation/#install-the-operator
-{{- end }}
+then upgrade. See https://kubemoot.org/docs/introduction/installation/#install-the-operator
 {{- if and .Values.dashboard.enabled (not .Values.discussionGateway.tls.enabled) (not .Values.dashboard.auth.gatewayUrl) }}
 
 The dashboard calls each crew's discussion gateway (its Moot's door, or the crew's own) over https by
