@@ -120,6 +120,19 @@ spec:
             # The placement service the Moot Mesh sidecars call for every model call.
             - name: PLACEMENT_SERVICE_URL
               value: {{ include "kubemoot-operator.placementServiceURL" . | quote }}
+            {{- with .Values.featureGates.rerank }}
+            {{- if .enabled }}
+            # Reranking feature gate (featureGates.rerank): operator configuration only.
+            - name: KUBEMOOT_RERANK_ENABLED
+              value: "true"
+            - name: KUBEMOOT_RERANK_MODEL
+              value: {{ .model | quote }}
+            - name: KUBEMOOT_RERANK_CANDIDATES
+              value: {{ .candidates | default 20 | quote }}
+            - name: KUBEMOOT_RERANK_RAG_SOURCES
+              value: {{ join "," .ragSources | quote }}
+            {{- end }}
+            {{- end }}
             {{- if and .Values.schedulingCrew.enabled .Values.modelServers }}
             # The crew the operator asks to judge calibration drift (scheduling-crew.yaml).
             - name: KUBEMOOT_SCHEDULING_CREW

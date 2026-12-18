@@ -288,31 +288,6 @@ six-hour `activeDeadlineSeconds`), so the wait is too.
 An EmbeddingModel with no store to keep its fingerprint in has an identity and no fingerprint
 (`Fingerprinted` is `False`, reason `NoVectorStore`); its indexes are then guarded by the identity alone.
 
-## Reranking
-
-A RAGSource may have its candidates ordered by a cross-encoder before the best are returned:
-
-```yaml
-spec:
-  rerank:
-    modelRef: bge-reranker   # a RerankModel
-    candidates: 20           # fetched from the vector store for the reranker to order
-```
-
-A [RerankModel](../models/#rerankmodel) is served through a ModelServer, like an EmbeddingModel, and is looked up
-the same way: in the RAGSource's own namespace, then the operator's namespace, nothing else, so a RAGSource never
-uses another tenant's reranker (a model in its own namespace that is not ready does not fall through to the
-operator's). The Go query
-service fetches `candidates` passages (or the query's `top_k` if that is more), sends them to the reranker and
-returns the best `top_k` in the reranker's order. The passage's `score` is then the reranker's score, and the vector
-search's stays beside it as `vector_score`; `threshold` applies to the vector search. A reranker that fails answers
-the query `502`, like an embedding server that fails.
-
-Only the Go query service reranks. With the Python engine (kept for one more release) the RAGSource is served in
-vector order and says so in the `RerankUnsupported` condition. A RAGSource whose RerankModel is not found or not
-ready is served in vector order too, and `RerankReady` says why and, when it is not found, names both namespaces. Choosing a default reranker and measuring what it
-gains are not part of this feature.
-
 ## RAGSources the operator makes
 
 The operator makes a RAGSource for three things: the tool index of an MCPServer (`<server>-tools`), the tool index of
@@ -354,8 +329,8 @@ spec:
       tool: wiki_search          # optional: <name>_search
 ```
 
-Kubemoot does not index, embed, chunk or rerank for it and runs no query service: the engine owns its content and
-its embeddings, so `source`, `embeddingModelRef`, `indexer`, `chunking`, `rerank` and `queryService` are not set
+Kubemoot does not index, embed or chunk for it and runs no query service: the engine owns its content and
+its embeddings, so `source`, `embeddingModelRef`, `indexer`, `chunking` and `queryService` are not set
 (the CRD refuses them), and the EmbeddingModel and fingerprint rules do not apply. The operator checks that the
 endpoint answers as an MCP server, lists the tool with a `query` input and answers one probe query with structured
 passages; until it does, the RAGSource is `Pending` and says what is missing. When it does, `status.queryEndpoint`
@@ -575,7 +550,7 @@ selectable with `queryService.engine: python` for one more release, then it is r
 | `status.queryEndpoint` | `http://<ragsource>-query.<namespace>:<port>` | `http://<namespace>-query.<namespace>:<port>/sources/<ragsource>` |
 | Memory | about 90 MiB a pod, so a crew with ten RAGSources runs about 900 MiB | a pod of a few tens of MiB per namespace, however many RAGSources it has |
 | Vector store | the installation's pgvector store | the same store |
-| Reranking, embedding fingerprint check | yes | no: the RAGSource says `RerankUnsupported` and its index is not checked against the model at query time |
+| Embedding fingerprint check | yes | no: its index is not checked against the model at query time |
 | The contract | `<source>_search` at `/sources/<name>/mcp` | `<source>_search` at `/mcp` |
 
 Everything an agent, the MCP gateway or the operator's own check calls is the same: the routes
@@ -588,7 +563,7 @@ agent whose RAGSource is not applied yet, a coordinator's resume search) builds 
 The operator writes a registry ConfigMap, `<namespace>-query-registry`, from every RAGSource of
 the namespace that has a query service: its name, the vector store's endpoint and the namespace's schema,
 the collection, vector size, credentials directory, default result count, the embedding endpoint and model of the
-index readers use, its fingerprint and its reranker. The Deployment mounts it as a directory, so a change reaches the running pods in
+index readers use, and its fingerprint. The Deployment mounts it as a directory, so a change reaches the running pods in
 about a minute with no restart, and the service swaps to the new registry in one step. A pod keeps
 the registry it has when a new one is invalid or a connection in it cannot be opened.
 

@@ -410,6 +410,21 @@ A model server type is one adapter, one registry line and one row in the conform
 4. **Pass the conformance test.** Add a row to `TestAdaptersConform` in `operator/internal/engine/conformance_test.go`, and extend the fake server in `operator/internal/engine/enginetest` if your engine has native endpoints. `go test ./internal/engine/...` must pass every check.
 5. **Update the docs.** Add the engine to [Model Server Adapters](../../architecture/model-server-adapters/) and to the engine table in [Kubemoot Scheduler](../../architecture/scheduler/#the-engine-adapter-seam), in the same pull request.
 
+## Feature gates
+
+A feature gate switches on behavior that is unmeasured and no part of the API. Gates are operator
+configuration only: chart values under `featureGates`, passed to the operator as environment, never
+a CRD field, and not described in user documentation.
+
+`featureGates.rerank` (off by default) has the Go query service reorder the candidates of a search
+with a cross-encoder. With it on, the operator resolves `featureGates.rerank.model` by name from the
+ready ModelServer catalogs, as it does for a chat model (the RAGSource's namespace, else the
+operator's), and applies it to the RAGSources listed in `featureGates.rerank.ragSources`
+(`namespace/name`). A reranker that is not served leaves the source in vector order and sets
+`RerankResolved=False` (reason `NotServed`) on it. With the gate off no reranking code runs and no
+condition is set. Reranking has not been measured; the code is in
+`operator/internal/controller/ragsource_rerank.go` and `query-service-go/internal/rerank`.
+
 ## Conventions
 
 A few project rules a reviewer looks for:

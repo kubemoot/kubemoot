@@ -30,7 +30,6 @@ export const KUBEMOOT_KINDS = {
 	crewarchetypes: { plural: 'crewarchetypes', kind: 'CrewArchetype', cluster: true },
 	notificationsinks: { plural: 'notificationsinks', kind: 'NotificationSink' },
 	recruitments: { plural: 'recruitments', kind: 'Recruitment' },
-	rerankmodels: { plural: 'rerankmodels', kind: 'RerankModel' },
 	skills: { plural: 'skills', kind: 'Skill' }
 } as const satisfies Record<string, KubemootKind>;
 

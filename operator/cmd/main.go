@@ -643,14 +643,12 @@ func runOperator() {
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,
 			ConfigCache: configCache,
 		}).SetupWithManager},
-		{"RerankModel", (&controller.RerankModelReconciler{
-			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
-		}).SetupWithManager},
 		{"RAGSource", (&controller.RAGSourceReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache,
 			HTTPClient:   &http.Client{Timeout: 10 * time.Second},
 			VectorStores: vectorStores, Fingerprints: vectorStores,
 			ExternalEngines: &retrievalcheck.Checker{HTTPClient: &http.Client{Timeout: 30 * time.Second}},
+			Rerank:          controller.RerankGateFromEnv(os.Getenv),
 		}).SetupWithManager},
 		{"VectorStoreCleanup", (&controller.VectorStoreCleanupReconciler{
 			Client: mgr.GetClient(), Stores: vectorStores,

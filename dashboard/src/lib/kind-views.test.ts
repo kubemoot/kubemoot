@@ -116,16 +116,6 @@ describe('the NotificationSink view', () => {
 	});
 });
 
-describe('the RerankModel view', () => {
-	it('shows the model, the bound server and the protocol', () => {
-		const view = KIND_VIEWS.rerankmodels;
-		const m = obj({ model: 'bge-reranker', serverRef: 'vllm-a', protocol: 'cohere' }, { ready: true, boundServer: 'vllm-b', endpoint: 'https://x' });
-		expect(labelled(view.card(m))).toEqual({ Model: 'bge-reranker', Server: 'vllm-b', Protocol: 'cohere' });
-		expect(view.state(m).status).toBe('success');
-		expect(view.state(obj({}, { ready: false })).label).toBe('Not ready');
-	});
-});
-
 describe('the BusAccess view', () => {
 	const view = KIND_VIEWS.busaccesses;
 	it('says what access was granted, why and when it ends, and names the credentials Secret only', () => {

@@ -47,7 +47,6 @@ const TERMS = {
 	skills: 'A skill is a named piece of know-how an agent can load, with the tools and sources it needs.',
 	crewschedulingpolicies: "A scheduling policy says which nodes and accelerators a crew's phases prefer.",
 	notificationsinks: 'A notification sink is a webhook that tells people when an agent raises something.',
-	rerankmodels: 'A rerank model reorders search results so the best passages come first.',
 	busaccesses: "A bus access is a recorded, time-limited grant to read or write a namespace's messages on the bus."
 };
 
@@ -386,19 +385,6 @@ export const PAGE_DEFINITIONS = {
 		scope: 'moot',
 		term: TERMS.notificationsinks,
 		purpose: "Read this webhook's target, filters and delivery counts."
-	},
-	'/rerankmodels': {
-		title: 'Rerank Models',
-		scope: 'namespace',
-		menu: 'Rerankers',
-		term: TERMS.rerankmodels,
-		purpose: 'See which rerank models exist and whether each is ready.'
-	},
-	'/rerankmodels/[name]': {
-		title: 'Rerank Model',
-		scope: 'namespace',
-		term: TERMS.rerankmodels,
-		purpose: "Read this model's spec and status, and its YAML."
 	},
 	'/busaccesses': {
 		title: 'Bus Accesses',

@@ -101,7 +101,6 @@ The vector store, the query services and the index builds export these. The name
 | `kubemoot_query_requests_total`, `kubemoot_query_success_total`, `kubemoot_query_errors_total` | counter | `ragsource` | query service | Queries received, answered and failed |
 | `kubemoot_embedding_time_ms_total` | counter | `ragsource` | query service | Time spent embedding questions. Divide its rate by the rate of answered queries for the average |
 | `kubemoot_search_time_ms_total` | counter | `ragsource` | query service | Time spent searching the vector store |
-| `kubemoot_query_rerank_time_ms_total`, `kubemoot_query_rerank_errors_total` | counter | `ragsource` | Go query service | Time the reranker took, and reranks that failed. Only a source with `spec.rerank` reports them |
 | `kubemoot_query_fingerprint_match` | gauge | `ragsource` | Go query service | 1 while the source's embedding model embeds as it did when its index was built, 0 while it does not (the source is then not ready). Absent while unchecked |
 | `kubemoot_query_fingerprint_mismatch_total` | counter | `ragsource` | Go query service | Checks that found the model changed |
 | `kubemoot_rag_index_builds_total` | counter | `ragsource_namespace`, `ragsource`, `outcome` | operator | Index builds by how they ended: `success`, `failed`, or `discarded` (the model changed while the build ran) |
@@ -124,7 +123,7 @@ Kubemoot ships four dashboards, in a `Kubemoot` folder by default:
 
 - **Kubemoot Overview**: model calls and their duration, agents evaluating, RAG query rates and timings, memory and CPU.
 - **Kubemoot Discussions**: discussion threads, signals, phases, and tokens.
-- **Kubemoot Retrieval**: the vector store (health, connections, the size of the database and of every namespace's schema), query rate, errors, search, embedding and rerank time per RAGSource, index build duration and outcome, rebuilds started and why, and the embedding fingerprint (mismatches and where they were found, and which sources are held back). See [Retrieval metrics](#retrieval-metrics).
+- **Kubemoot Retrieval**: the vector store (health, connections, the size of the database and of every namespace's schema), query rate, errors, search, embedding time per RAGSource, index build duration and outcome, rebuilds started and why, and the embedding fingerprint (mismatches and where they were found, and which sources are held back). See [Retrieval metrics](#retrieval-metrics).
 - **Kubemoot Scheduler**: where agents' model calls run (by server, model, and kind), cold starts, waits for capacity, generation speed, the placement policy (how far each policy's predicted completion time was from the measured one, and, in shadow mode, how often the learned policy agrees), and each server's calibration, speeds, and drift.
 
 They are agnostic of any one cluster: every panel picks its Prometheus through a

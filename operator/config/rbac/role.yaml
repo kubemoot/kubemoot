@@ -152,7 +152,6 @@ rules:
   - mootarchetypes
   - notificationsinks
   - ragsources
-  - rerankmodels
   - skills
   verbs:
   - create
@@ -212,7 +211,6 @@ rules:
   - notificationsinks/status
   - ragsources/status
   - recruitments/status
-  - rerankmodels/status
   - skills/status
   verbs:
   - get

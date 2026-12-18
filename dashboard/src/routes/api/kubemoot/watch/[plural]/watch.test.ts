@@ -28,7 +28,7 @@ describe('GET /api/kubemoot/watch/{plural}', () => {
 		expect(mocks.guardNamespaceOrAll).not.toHaveBeenCalled();
 	});
 
-	it.each(['skills', 'recruitments', 'notificationsinks', 'crewschedulingpolicies', 'rerankmodels'])('watches %s in the namespace asked for, through the scope guard', async (plural) => {
+	it.each(['skills', 'recruitments', 'notificationsinks', 'crewschedulingpolicies'])('watches %s in the namespace asked for, through the scope guard', async (plural) => {
 		await call(plural, '?namespace=pilot');
 		expect(mocks.guardNamespaceOrAll).toHaveBeenCalled();
 		expect(mocks.crdWatchResponse).toHaveBeenCalledWith([plural], 'pilot', expect.any(Function));

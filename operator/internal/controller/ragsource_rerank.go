@@ -14,16 +14,22 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// ragsource_rerank.go wires a RAGSource's spec.rerank to the Go query service: the registry entry
-// carries where to reach the reranker and in which protocol, and two conditions say what is so. Only
-// the Go engine reranks; with the Python engine (kept for one more release) the RAGSource is served
-// without reranking and RerankUnsupported says so. A reranker that is not ready leaves the source
-// serving vector order, and RerankReady says so.
+// ragsource_rerank.go is the reranking feature gate: a cross-encoder orders the candidates of a
+// search before the best are returned. Reranking is unmeasured, so it is no part of the API: the
+// gate is set only in the operator's own configuration (chart value featureGates.rerank), off by
+// default, and names the served model and the RAGSources it applies to. With the gate off no code
+// here runs and no condition is set. With it on, the model is resolved by name from the ModelServer
+// catalogs the way a chat model is, and a reranker that is not served leaves the RAGSource serving
+// vector order, which RerankResolved says.
 package controller
 
 import (
 	"context"
 	"fmt"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,13 +42,58 @@ import (
 )
 
 const (
-	// conditionRerankReady is True when the source's reranker is ready and in the registry.
-	conditionRerankReady = "RerankReady"
-	// conditionRerankUnsupported is True when the query service the cluster runs cannot rerank.
-	conditionRerankUnsupported = "RerankUnsupported"
-	// defaultRerankCandidates is how many passages are fetched for the reranker when the spec says none.
+	// conditionRerankResolved is False when the reranker the gate names is not served, set only
+	// while the gate is on and applies to the RAGSource.
+	conditionRerankResolved = "RerankResolved"
+	// defaultRerankCandidates is how many passages are fetched for the reranker when the gate says none.
 	defaultRerankCandidates = 20
+
+	// The operator environment the chart's featureGates.rerank values arrive in.
+	EnvRerankEnabled    = "KUBEMOOT_RERANK_ENABLED"
+	EnvRerankModel      = "KUBEMOOT_RERANK_MODEL"
+	EnvRerankCandidates = "KUBEMOOT_RERANK_CANDIDATES"
+	EnvRerankRAGSources = "KUBEMOOT_RERANK_RAG_SOURCES"
+
+	// The rerank protocols the Go query service speaks: vLLM's /v1/rerank and Text Embeddings
+	// Inference's /rerank.
+	rerankProtocolVLLM = "vllm"
+	rerankProtocolTEI  = "tei"
+
+	rerankReasonNotServed = "NotServed"
+	rerankReasonPython    = "PythonEngine"
 )
+
+// RerankGate is the operator-wide reranking switch. The zero value is off.
+type RerankGate struct {
+	Enabled    bool
+	Model      string
+	Candidates int
+	// RAGSources are the "namespace/name" keys of the RAGSources the gate applies to.
+	RAGSources map[string]bool
+}
+
+// RerankGateFromEnv reads the gate from the operator's environment. Anything but "true" for the
+// enabled variable is off; a malformed candidates count falls back to the default.
+func RerankGateFromEnv(getenv func(string) string) RerankGate {
+	if getenv(EnvRerankEnabled) != "true" {
+		return RerankGate{}
+	}
+	gate := RerankGate{Enabled: true, Model: strings.TrimSpace(getenv(EnvRerankModel)), Candidates: defaultRerankCandidates, RAGSources: map[string]bool{}}
+	if n, err := strconv.Atoi(strings.TrimSpace(getenv(EnvRerankCandidates))); err == nil && n > 0 {
+		gate.Candidates = min(n, maxRegistryTopK)
+	}
+	for _, key := range strings.Split(getenv(EnvRerankRAGSources), ",") {
+		if key = strings.TrimSpace(key); key != "" {
+			gate.RAGSources[key] = true
+		}
+	}
+	return gate
+}
+
+// Applies reports whether the gate is on for the RAGSource: it names a model and lists the source.
+func (g RerankGate) Applies(namespace, name string) bool {
+	return g.Enabled && g.Model != "" && g.RAGSources[namespace+"/"+name]
+}
 
 // queryRegistryRerank says how a source's candidates are reranked.
 type queryRegistryRerank struct {
@@ -52,92 +103,110 @@ type queryRegistryRerank struct {
 	Candidates int    `json:"candidates"`
 }
 
-// findRerankModel finds the RerankModel called name in the asking namespace, else the operator's
-// (see lookupInOwnOrOperatorNamespace). It returns nil without an error when neither has one.
-func findRerankModel(ctx context.Context, c client.Reader, namespace, name string) (*kubemootv1alpha1.RerankModel, error) {
-	return lookupInOwnOrOperatorNamespace(ctx, c, namespace, name, func() *kubemootv1alpha1.RerankModel {
-		return &kubemootv1alpha1.RerankModel{}
-	})
+// resolveRerank finds the ready ModelServer that serves the gate's model: the asking namespace's
+// servers first, then the operator's, by name within each. It returns nil when none serves it.
+func (r *RAGSourceReconciler) resolveRerank(ctx context.Context, namespace string) (*queryRegistryRerank, error) {
+	for _, ns := range catalogNamespaces(namespace) {
+		var servers kubemootv1alpha1.ModelServerList
+		if err := r.List(ctx, &servers, client.InNamespace(ns)); err != nil {
+			return nil, fmt.Errorf("listing ModelServers: %w", err)
+		}
+		sort.Slice(servers.Items, func(i, j int) bool { return servers.Items[i].Name < servers.Items[j].Name })
+		for i := range servers.Items {
+			if rr := r.rerankOnServer(&servers.Items[i]); rr != nil {
+				return rr, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
-// registryRerank is the rerank part of the registry entry of a RAGSource: nil when it asks for none or
-// its reranker is not ready.
-func registryRerank(rs *kubemootv1alpha1.RAGSource, rm *kubemootv1alpha1.RerankModel) *queryRegistryRerank {
-	if rs.Spec.Rerank == nil || rm == nil || !rm.Status.Ready || rm.Status.Endpoint == "" {
+// rerankOnServer is the rerank entry for the gate's model on one server, nil when the server is not
+// ready or does not serve it now.
+func (r *RAGSourceReconciler) rerankOnServer(s *kubemootv1alpha1.ModelServer) *queryRegistryRerank {
+	model := r.Rerank.Model
+	if !s.Status.Ready || !s.OffersModel(model) || !servesNow(s, model) {
 		return nil
 	}
-	candidates := int(rs.Spec.Rerank.Candidates)
-	if candidates <= 0 {
-		candidates = defaultRerankCandidates
+	endpoint := s.EndpointFor(model)
+	if endpoint == "" {
+		return nil
 	}
-	return &queryRegistryRerank{
-		Endpoint: rm.Status.Endpoint, Model: rm.Spec.Model, Protocol: string(rm.Status.Protocol), Candidates: min(candidates, maxRegistryTopK),
+	protocol := rerankProtocolTEI
+	if s.Spec.Type == kubemootv1alpha1.ServerTypeVLLM {
+		protocol = rerankProtocolVLLM
 	}
+	return &queryRegistryRerank{Endpoint: endpoint, Model: model, Protocol: protocol, Candidates: r.Rerank.Candidates}
 }
 
-// setRerankConditions records whether the RAGSource's reranking works, on the status the reconcile
-// writes.
+// servesNow is true when the server's catalog lists the model as present.
+func servesNow(s *kubemootv1alpha1.ModelServer, model string) bool {
+	for _, e := range s.Status.Models {
+		if e.Name == model && e.Present {
+			return true
+		}
+	}
+	return false
+}
+
+// registryRerank is the rerank part of the registry entry of a RAGSource: nil when the gate is off
+// for it or its reranker is not served.
+func (r *RAGSourceReconciler) registryRerank(ctx context.Context, rs *kubemootv1alpha1.RAGSource) *queryRegistryRerank {
+	if !r.Rerank.Applies(rs.Namespace, rs.Name) {
+		return nil
+	}
+	rr, _ := r.resolveRerank(ctx, rs.Namespace)
+	return rr
+}
+
+// setRerankConditions records whether the gate's reranker is served, on the status the reconcile
+// writes. Off, or not applying to this source, it leaves no condition.
 func (r *RAGSourceReconciler) setRerankConditions(ctx context.Context, rs *kubemootv1alpha1.RAGSource) {
-	if rs.Spec.Rerank == nil {
-		meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankReady)
-		meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankUnsupported)
+	if !r.Rerank.Applies(rs.Namespace, rs.Name) {
+		meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankResolved)
 		return
 	}
 	if r.queryEngine() != kubemootv1alpha1.QueryServiceEngineGo {
-		meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankReady)
-		setRerankCondition(rs, conditionRerankUnsupported, metav1.ConditionTrue, "PythonEngine",
-			"The Python query service does not rerank: this RAGSource is served in vector order. Set spec.queryService.engine to go in the KubemootConfig to rerank")
+		setRerankCondition(rs, metav1.ConditionFalse, rerankReasonPython,
+			"The Python query service does not rerank: this RAGSource is served in vector order")
 		return
 	}
-	meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankUnsupported)
-	rm, err := findRerankModel(ctx, r.Client, rs.Namespace, rs.Spec.Rerank.ModelRef)
-	status, reason, message := rerankState(rs, rm, err)
-	setRerankCondition(rs, conditionRerankReady, status, reason, message)
-}
-
-// rerankState says whether the reranker of a source is usable.
-func rerankState(rs *kubemootv1alpha1.RAGSource, rm *kubemootv1alpha1.RerankModel, err error) (metav1.ConditionStatus, string, string) {
-	name := rs.Spec.Rerank.ModelRef
+	rr, err := r.resolveRerank(ctx, rs.Namespace)
 	switch {
 	case err != nil:
-		return metav1.ConditionFalse, phaseError, fmt.Sprintf("RerankModel '%s' cannot be read: %v; searches are served in vector order", name, err)
-	case rm == nil:
-		return metav1.ConditionFalse, "NotFound", fmt.Sprintf("RerankModel '%s' not found in namespace '%s' or in the operator's namespace '%s'; searches are served in vector order", name, rs.Namespace, operatorNamespace())
-	case !rm.Status.Ready:
-		return metav1.ConditionFalse, "NotReady", fmt.Sprintf("RerankModel '%s' is not ready (%s); searches are served in vector order", name, rm.Status.Message)
+		setRerankCondition(rs, metav1.ConditionFalse, phaseError, fmt.Sprintf("The rerank model cannot be looked up: %v; searches are served in vector order", err))
+	case rr == nil:
+		setRerankCondition(rs, metav1.ConditionFalse, rerankReasonNotServed,
+			fmt.Sprintf("No ready ModelServer serves the rerank model %s; searches are served in vector order", r.Rerank.Model))
+	default:
+		setRerankCondition(rs, metav1.ConditionTrue, "Served", fmt.Sprintf("Searches are reranked by %s", rr.Model))
 	}
-	return metav1.ConditionTrue, "Ready", fmt.Sprintf("Searches are reranked by %s", rm.Spec.Model)
 }
 
-func setRerankCondition(rs *kubemootv1alpha1.RAGSource, kind string, status metav1.ConditionStatus, reason, message string) {
+func setRerankCondition(rs *kubemootv1alpha1.RAGSource, status metav1.ConditionStatus, reason, message string) {
 	meta.SetStatusCondition(&rs.Status.Conditions, metav1.Condition{
-		Type: kind, Status: status, Reason: reason, Message: message, ObservedGeneration: rs.Generation,
+		Type: conditionRerankResolved, Status: status, Reason: reason, Message: message, ObservedGeneration: rs.Generation,
 	})
 }
 
-// ragSourcesOfRerankModel maps a RerankModel to the RAGSources that rerank with it.
-func (r *RAGSourceReconciler) ragSourcesOfRerankModel(ctx context.Context, obj client.Object) []reconcile.Request {
-	var list kubemootv1alpha1.RAGSourceList
-	if err := r.List(ctx, &list); err != nil {
-		return nil
-	}
-	var reqs []reconcile.Request
-	for i := range list.Items {
-		if rr := list.Items[i].Spec.Rerank; rr != nil && rr.ModelRef == obj.GetName() {
-			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])})
+// ragSourcesOfRerankServer maps a ModelServer change to the RAGSources the gate applies to.
+func (r *RAGSourceReconciler) ragSourcesOfRerankServer(_ context.Context, _ client.Object) []reconcile.Request {
+	reqs := make([]reconcile.Request, 0, len(r.Rerank.RAGSources))
+	for key := range r.Rerank.RAGSources {
+		if ns, name, ok := strings.Cut(key, "/"); ok {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKey{Namespace: ns, Name: name}})
 		}
 	}
 	return reqs
 }
 
-// rerankModelPredicate passes a RerankModel update that changes whether it is ready or where it is served.
-func rerankModelPredicate() predicate.Predicate {
+// rerankServerPredicate passes a ModelServer update that changes whether it is ready or what it serves.
+func rerankServerPredicate() predicate.Predicate {
 	return predicate.Funcs{
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			o, ok1 := e.ObjectOld.(*kubemootv1alpha1.RerankModel)
-			n, ok2 := e.ObjectNew.(*kubemootv1alpha1.RerankModel)
-			return !ok1 || !ok2 || o.Status.Ready != n.Status.Ready || o.Status.Endpoint != n.Status.Endpoint ||
-				o.Status.Protocol != n.Status.Protocol || o.Spec.Model != n.Spec.Model
+			o, ok1 := e.ObjectOld.(*kubemootv1alpha1.ModelServer)
+			n, ok2 := e.ObjectNew.(*kubemootv1alpha1.ModelServer)
+			return !ok1 || !ok2 || embeddingRelevantChange(o, n) || !reflect.DeepEqual(o.Status.Models, n.Status.Models)
 		},
 	}
 }

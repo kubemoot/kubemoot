@@ -42,7 +42,6 @@
 		{ route: '/models', href: resolve('/models'), label: menuLabel('/models'), icon: 'box', section: 'Models' },
 		{ route: '/modelservers', href: resolve('/modelservers'), label: menuLabel('/modelservers'), icon: 'cloud' },
 		{ route: '/embeddingmodels', href: resolve('/embeddingmodels'), label: menuLabel('/embeddingmodels'), icon: 'layers' },
-		{ route: '/rerankmodels', href: resolve('/rerankmodels'), label: menuLabel('/rerankmodels'), icon: 'filter' },
 		{ route: '/crewschedulingpolicies', href: resolve('/crewschedulingpolicies'), label: menuLabel('/crewschedulingpolicies'), icon: 'git-merge' },
 		{ route: '/mcpservers', href: resolve('/mcpservers'), label: menuLabel('/mcpservers'), icon: 'terminal', section: 'Tools' },
 		{ route: '/mcpgateways', href: resolve('/mcpgateways'), label: menuLabel('/mcpgateways'), icon: 'git-merge' },

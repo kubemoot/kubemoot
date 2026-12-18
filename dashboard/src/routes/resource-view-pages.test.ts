@@ -32,7 +32,6 @@ const PAGES: Record<string, { route: string; kind: string }> = {
 	promptmodules: { route: '/promptmodules/demo', kind: 'PromptModule' },
 	ragsources: { route: '/ragsources/demo', kind: 'RAGSource' },
 	recruitments: { route: '/recruitments/demo', kind: 'Recruitment' },
-	rerankmodels: { route: '/rerankmodels/demo', kind: 'RerankModel' },
 	skills: { route: '/skills/demo', kind: 'Skill' }
 };
 const SINGLETON_PAGES = { config: 'KubemootConfig' };

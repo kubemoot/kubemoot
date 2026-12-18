@@ -11,7 +11,6 @@ export type LivePlural =
 	| 'mootarchetypes'
 	| 'notificationsinks'
 	| 'recruitments'
-	| 'rerankmodels'
 	| 'skills'
 	| 'crewfitnesssuites'
 	| 'crews'
