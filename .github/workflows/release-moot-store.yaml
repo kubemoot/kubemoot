@@ -19,6 +19,7 @@ on:
       - 'operator/pkg/natsconn/**'
       - 'operator/pkg/peerpolicy/**'
       - 'operator/pkg/netguard/**'
+      - 'operator/pkg/promptfiles/**'
       - 'operator/pkg/secretscreen/**'
       - 'operator/go.mod'
       - 'operator/go.sum'

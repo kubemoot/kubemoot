@@ -26,6 +26,7 @@ on:
       - 'operator/pkg/filereload/**'
       - 'operator/pkg/catransport/**'
       - 'operator/pkg/netguard/**'
+      - 'operator/pkg/promptfiles/**'
       - 'operator/go.mod'
       - 'operator/go.sum'
       - '.github/scripts/retag-image.sh'
