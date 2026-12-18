@@ -332,6 +332,24 @@ The placement service runs two replicas by default (`placementService.replicaCou
 
 The service needs three Kubernetes permissions for this, in a Role in the install namespace: `patch` and `get` on `pods` (set and remove the label; the client reads the Pod before it patches) and `list` on `pods` (find a stale label). A Deployment's Pod names are generated, so the Role cannot name them ahead of time. It reads its own name and namespace from the downward API (`POD_NAME`, `POD_NAMESPACE`). Where the cluster serves `ValidatingAdmissionPolicy`, the chart also installs a policy and binding that narrow the service's ServiceAccount: it may update only Pods labelled `app.kubernetes.io/component=placement-service`, change only the `kubemoot.ai/placement-role` label (set to `leader`, or removed), and nothing in a Pod's spec or annotations.
 
+### The placement API and its contract
+
+The placement service serves one JSON API under `/placement/v1`. The file `placement-core/contract/placement-v1.openapi.json` (OpenAPI 3.1) lists every route, its request body, its statuses and its answer bodies. The service (`PlacementResource`) is the truth and the file follows it; every client tests against the file, and the ADL rule `placement-client-calls-served-routes` keeps a client from calling a route the file lacks.
+
+| Route | Purpose | Answers |
+|---|---|---|
+| `POST /place` | place one call | `200` where it runs and the claimed ticket; `409` a refusal (`kubemoot_no_fit` while every accelerator is busy, `model-too-large`, `no-server-has-model`, `prompt-too-large`, or `budget_exhausted`); `400`; `503 not_leader` |
+| `POST /release` | give a ticket back with the call's token counts and duration | `204` |
+| `POST /threads/{threadId}/plan` | plan the first call when the coordinator selects an agent | `202`; `409 budget_exhausted` |
+| `POST /threads/{threadId}/take` | hand the plan to the first call | `200`, or `204` when no plan is held |
+| `DELETE /threads/{threadId}` | release the plan when the thread ends | `204` |
+| `POST /threads/{threadId}/call-started`, `POST /waits` | add a started or a waiting call to the shared demand view | `204` |
+| `GET /capacity`, `POST /capacity/await` | the change counter; the await stays open until it differs from `seen` | `200` |
+| `POST /outcomes`, `POST /failures`, `POST /residency` | what happened after a call | `204` |
+| `GET /servers`, `GET /tickets` | the server-state documents and the tickets held now | `200` |
+
+A call that finds no room is answered `409 kubemoot_no_fit`; the service does not hold it. The caller reads `GET /capacity`, places again, and waits on `POST /capacity/await` until the counter changes, then places again, so a freed accelerator wakes the waiter at once and a lost wake-up costs one slice of the await, never a stuck call. While it waits it tells the service through `POST /waits`. The agent runtime and the agent sidecar both follow this path. A failed placement call is logged at Warn with its route and status.
+
 ### Bounded retries and failure attribution
 
 Two follow-on protections were essential once selection moved to call-time:

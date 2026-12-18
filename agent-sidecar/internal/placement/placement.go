@@ -37,7 +37,9 @@ func CanonicalKind(kind string) string {
 	return kind
 }
 
-// Request asks where one model call runs. Models are the acceptable models, preferred first.
+// Request asks where one model call runs. Models are the acceptable models, preferred first. Alias and
+// MaxOutputTokens are the sidecar's own and are not sent: the service's request (see wire.go) names the
+// agent, the thread, the phase, the models and the prompt size.
 type Request struct {
 	Namespace string `json:"namespace,omitempty"`
 	Crew      string `json:"crew"`
@@ -45,14 +47,14 @@ type Request struct {
 	// ThreadID lets the service hand back the plan it made when the agent was selected.
 	ThreadID        string   `json:"threadId,omitempty"`
 	Phase           string   `json:"phase,omitempty"`
-	Alias           string   `json:"alias,omitempty"`
+	Alias           string   `json:"-"`
 	Models          []string `json:"models"`
 	PromptTokens    int64    `json:"promptTokens,omitempty"`
-	MaxOutputTokens int64    `json:"maxOutputTokens,omitempty"`
+	MaxOutputTokens int64    `json:"-"`
 	MayUnload       bool     `json:"mayUnload"`
-	// Wait asks the service to hold the call until capacity frees instead of answering no-fit at
-	// once. The caller's disconnect ends the wait.
-	Wait bool `json:"wait,omitempty"`
+	// Wait is set by the client: a call that finds no room is held until capacity changes. The caller's
+	// disconnect ends the wait.
+	Wait bool `json:"-"`
 }
 
 // Reply is where the call runs. Ticket is given back with Release when the call ends.
@@ -113,7 +115,11 @@ type PlanRequest struct {
 
 // ErrNoFit means no server has room for the call; Kind (one of the Kind constants, or empty
 // when the service gave none) says why.
-type ErrNoFit struct{ Kind, Reason string }
+type ErrNoFit struct {
+	Kind, Reason string
+	// busy is set when the service says every accelerator is busy: the call fits once capacity changes.
+	busy bool
+}
 
 func (e *ErrNoFit) Error() string { return "kubemoot_no_fit: " + e.Reason }
 

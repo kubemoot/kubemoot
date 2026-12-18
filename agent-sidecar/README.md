@@ -37,16 +37,19 @@ against the bus contract's JSON Schema files, including a check that it carries 
 
 ## The placement service API the sidecar codes against
 
-The sidecar is the client; the service is built separately. Everything outside `place` and `release` is
-additive and a service may answer 404 to it (the sidecar then does without).
+The sidecar is the client; the service is built separately. The routes, bodies and statuses are the contract
+`placement-core/contract/placement-v1.openapi.json`, which this module's tests hold the client to (see
+[the scheduler design](../docs/architecture/scheduler.md#the-placement-api-and-its-contract)). Everything outside
+`place` and `release` is additive and a failure of it is logged at Warn with the route and the status.
 
 | Call | Request | Answers |
 |---|---|---|
-| `POST /placement/v1/place` | `namespace, crew, agent, threadId, phase, alias, models[] (preferred first), promptTokens, maxOutputTokens, mayUnload, wait` | `200 {server, endpoint, model, reason, ticket, queued, coldLoad, evicted[]}`; `409 {code: kubemoot_no_fit, reason, kind}` with `kind` one of `model-too-large`, `accelerator-busy`, `prompt-too-large` (a `reason` equal to one of them is read as the kind); `409 {code: budget_exhausted, dimension, used, limit, resetsAt}` when the Moot's budget is used, which the model door answers as `429` and never retries; `202 {waitId, reason}` when the call is held for capacity; 5xx is "unavailable" |
-| `GET /placement/v1/wait/{waitId}` | none; the caller's disconnect ends the wait | `200` placement, `409` no fit, `202` still waiting (the client asks again) |
-| `POST /placement/v1/release` | `ticket, namespace, ok, promptTokens, completionTokens, durationMs` | `2xx`; the usage counts against the Moot's budget |
-| `POST /placement/v1/outcomes` | `namespace, ok, promptTokens, completionTokens, durationMs`, no server | `2xx`; sent after a call that held no ticket (the bound server), so it still counts against the budget; a lost report is counted in `kubemoot_sidecar_usage_reports_lost_total` |
-| `POST /placement/v1/plans` | `namespace, crew, agent, threadId, phase, models[], mayUnload` | `2xx`; sent when the coordinator selects the agent, so a model can load early |
+| `POST /placement/v1/place` | `namespace, crew, agent, threadId, phase, models[{name}] (preferred first), promptTokens, mayUnload` | `200 {server, endpoint, model, queued, coldLoad, evicted[], ticket{ticketId}, decision{reason}}`; `409 {code, reason}` where `code` is `kubemoot_no_fit` (every accelerator is busy: the client holds the call) or `model-too-large`, `no-server-has-model`, `prompt-too-large` (a `kind` or a `reason` equal to one of them is read as the kind); `409 {code: budget_exhausted, dimension, used, limit, resetsAt}` when the Moot's budget is used, which the model door answers as `429` and never retries; 5xx is "unavailable" |
+| `GET /placement/v1/capacity`, `POST /placement/v1/capacity/await` | `{seen}` | `200 {version, changed}`; the client waits here for a call that found no room and asks again on each change; the caller's disconnect ends the wait |
+| `POST /placement/v1/waits` | `namespace, crew, agent, model, active` | `204`; tells the service a call waits for the model, or no longer does |
+| `POST /placement/v1/release` | `ticket, namespace, ok, promptTokens, completionTokens, durationMs` | `204`; the usage counts against the Moot's budget |
+| `POST /placement/v1/outcomes` | `namespace, ok, promptTokens, completionTokens, durationMs`, no server | `204`; sent after a call that held no ticket (the bound server), so it still counts against the budget; a lost report is counted in `kubemoot_sidecar_usage_reports_lost_total` |
+| `POST /placement/v1/threads/{threadId}/plan` | `namespace, crew, agent, phase, models[{name}], mayUnload` | `202`; sent when the coordinator selects the agent, so a model can load early |
 
 Traceparent is sent on every call. When the service is unreachable or fails, the call runs on the server the
 operator bound for the alias (`models.aliases.<alias>.fallback` in the contract), the turn publishes `waiting`
@@ -57,7 +60,7 @@ never overridden.
 
 | # | Spike finding | In this module |
 |---|---|---|
-| 1 | Placement is not a stateless call | The client sends the thread and alias, follows a held call (202 then wait) and cancels it when the caller leaves, sends `plans` at selection, and reads typed no-fit kinds into capacity stand-asides |
+| 1 | Placement is not a stateless call | The client sends the thread, holds a call that found no room on the service's capacity counter and ends the wait when the caller leaves, sends the thread's `plan` at selection, and reads typed no-fit kinds into capacity stand-asides |
 | 2 | The 5 ms budget is not met by today's ticket protocol | Not in the sidecar: the single-writer ticket table lives in the placement service. The sidecar adds no KV work per call. The quiet-node latency measurement is still open |
 | 3 | JetStream redelivery against the turn deadline | Built: the sidecar binds the operator's durable consumer by name (`bus.consumer`), reports `InProgress` every `bus.progressAckSeconds` (default 30 s, a quarter of the 120 s AckWait) for as long as the turn lives, including turns queued behind `concurrency`, and acknowledges only after the terminal signal is published; a publish failure asks for the message again. A test with an AckWait of 3 s and a 5 s turn shows no redelivery, and its control without progress acks shows one |
 | 4 | The tools door must be stateless | Built and tested against a stateless `tools/list` |
