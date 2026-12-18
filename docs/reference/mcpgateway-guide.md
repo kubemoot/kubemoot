@@ -688,6 +688,10 @@ When the crew does not answer, the policy's `fallbackAction` applies and the pol
 
 The condition is written when it changes, so a crew that stays down writes it once.
 
+#### Discovery through a crew
+
+`spec.metaTools.discovery` asks a crew the same way, but the gateway asks, not the operator. With `enabled: true` and a `crewRef`, the operator renders the address of the crew's Moot door and the crew's name into the gateway's configuration (and turns the meta-tools on, since discovery runs inside `search_tools`). When `search_tools` finds nothing, the gateway asks the crew through the door as its own ServiceAccount, and answers `searching`; the crew works on its own time and the search is retried. A door that refuses the gateway (401 or 403), cannot be reached or does not know the crew makes `search_tools` return `{"status": "unavailable", "reason": "Refused" | "Unreachable" | "NoAnswer"}` at once; a crew that ends the question with no answer is reported the same way on the next empty search. The crew's installer admits the gateway by granting its ServiceAccount `get` on the Crew, the same rule as every other asker.
+
 ### MCPServerReport
 
 MCPServerReport tracks deployment and runtime experience for an MCP server. One report per server accumulates trial records, enabling Kubemoot to learn which servers work reliably and which to avoid.

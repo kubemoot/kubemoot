@@ -40,7 +40,7 @@ class ToolNamesFixtureTest {
         var want = new ArrayList<String>();
         doc.path("metaTools").forEach(n -> want.add(n.asText()));
         var service = new MetaToolsService(null, null, new kubemoot.ai.mcpgateway.config.McpGatewayProperties(),
-            new ObjectMapper(), org.springframework.web.reactive.function.client.WebClient.builder());
+            new ObjectMapper(), null);
         var got = new ArrayList<String>();
         service.getMetaTools().forEach(t -> got.add(t.name()));
         assertEquals(want, got);

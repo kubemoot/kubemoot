@@ -6,11 +6,11 @@ import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolSearchResult;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.reactive.function.client.WebClient;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,7 +34,15 @@ class MetaToolsServiceTest {
     private final McpGatewayProperties properties = new McpGatewayProperties();
 
     private MetaToolsService service(ToolSearchService searchService) {
-        return new MetaToolsService(searchService, manager, properties, MAPPER, WebClient.builder());
+        return service(searchService, null);
+    }
+
+    private MetaToolsService service(ToolSearchService searchService, CrewAsker asker) {
+        return new MetaToolsService(searchService, manager, properties, MAPPER, asker);
+    }
+
+    private CrewAsker.CrewAskException failure(CrewAsker.Reason reason) {
+        return new CrewAsker.CrewAskException(reason, "test");
     }
 
     private JsonNode run(MetaToolsService service, String tool, Map<String, Object> args) throws Exception {
@@ -97,16 +105,60 @@ class MetaToolsServiceTest {
         assertEquals(0, out.get("results").size());
     }
 
+    // Removes: anEmptySearchWithDiscoveryTellsTheAgentToRetry (replaced by anEmptySearchWithDiscoveryAsksTheCrewAndTellsTheAgentToRetry).
+    // Jonathan decided on 2026-12-18 that discovery is asked of a crew through its door, so the agent URL property is gone.
     @Test
-    void anEmptySearchWithDiscoveryTellsTheAgentToRetry() throws Exception {
+    void anEmptySearchWithDiscoveryAsksTheCrewAndTellsTheAgentToRetry() throws Exception {
         properties.getMetaTools().getDiscovery().setEnabled(true);
-        // Nothing listens here; the request is fire and forget and its failure is only logged.
-        properties.getMetaTools().getDiscovery().setAgentEndpoint("http://127.0.0.1:1");
         when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
-        JsonNode out = run(service(search), "search_tools", Map.of("query", "x"));
+        List<String> asked = new java.util.ArrayList<>();
+        CrewAsker crew = question -> {
+            asked.add(question);
+            return new CompletableFuture<>();
+        };
+        JsonNode out = run(service(search, crew), "search_tools", Map.of("query", "x"));
         assertEquals("searching", out.get("status").asText());
         assertEquals("x", out.get("query").asText());
         assertEquals(0, out.get("count").asInt());
+        assertEquals(1, asked.size());
+        assertTrue(asked.get(0).contains("x"));
+    }
+
+    @Test
+    void aDoorThatRefusesOrCannotBeReachedIsAPlainUnavailableResultNamingTheReason() throws Exception {
+        properties.getMetaTools().getDiscovery().setEnabled(true);
+        when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
+        for (CrewAsker.Reason reason : List.of(CrewAsker.Reason.REFUSED, CrewAsker.Reason.UNREACHABLE)) {
+            CrewAsker crew = question -> {
+                throw failure(reason);
+            };
+            JsonNode out = run(service(search, crew), "search_tools", Map.of("query", "x"));
+            assertEquals("unavailable", out.get("status").asText());
+            assertEquals(reason.label(), out.get("reason").asText());
+        }
+    }
+
+    @Test
+    void aCrewThatEndedWithNoAnswerIsReportedOnTheNextSearchAndThenAskedAgain() throws Exception {
+        properties.getMetaTools().getDiscovery().setEnabled(true);
+        when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
+        CompletableFuture<String> pending = new CompletableFuture<>();
+        MetaToolsService service = service(search, question -> pending);
+        assertEquals("searching", run(service, "search_tools", Map.of("query", "x")).get("status").asText());
+
+        pending.completeExceptionally(failure(CrewAsker.Reason.NO_ANSWER));
+        JsonNode out = run(service, "search_tools", Map.of("query", "x"));
+        assertEquals("unavailable", out.get("status").asText());
+        assertEquals("NoAnswer", out.get("reason").asText());
+        assertEquals("searching", run(service, "search_tools", Map.of("query", "x")).get("status").asText());
+    }
+
+    @Test
+    void discoveryWithoutACrewAskerLeavesAnEmptySearchEmpty() throws Exception {
+        properties.getMetaTools().getDiscovery().setEnabled(true);
+        when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
+        JsonNode out = run(service(search, null), "search_tools", Map.of("query", "x"));
+        assertEquals(0, out.get("results").size());
     }
 
     @Test

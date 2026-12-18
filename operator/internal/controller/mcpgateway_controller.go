@@ -307,6 +307,10 @@ func (r *MCPGatewayReconciler) buildDeployment(gateway *kubemootv1alpha1.MCPGate
 		labelComponent: componentMCPGateway,
 	}
 
+	if impl == kubemootv1alpha1.ImplementationKubemoot {
+		env = append(env, gatewayDiscoveryEnv(gateway)...)
+	}
+
 	// Auth configuration (ContextForge only for now)
 	if impl == kubemootv1alpha1.ImplementationContextForge {
 		env = append(env, buildGatewayAuthEnv(gateway)...)

@@ -8,7 +8,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
-import org.springframework.web.reactive.function.client.WebClient;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolSearchResult;
@@ -78,28 +77,24 @@ public class MetaToolsService {
     private final McpClientManager clientManager;
     private final McpGatewayProperties properties;
     private final ObjectMapper objectMapper;
-    private final WebClient discoveryClient;
+    private final CrewAsker crewAsker;
+    private final java.util.concurrent.atomic.AtomicReference<CrewAsker.CrewAskException> lastDiscoveryFailure =
+        new java.util.concurrent.atomic.AtomicReference<>();
 
     public MetaToolsService(
             @Autowired(required = false) ToolSearchService toolSearchService,
             McpClientManager clientManager,
             McpGatewayProperties properties,
             ObjectMapper objectMapper,
-            WebClient.Builder webClientBuilder) {
+            @Autowired(required = false) CrewAsker crewAsker) {
         this.toolSearchService = toolSearchService;
         this.clientManager = clientManager;
         this.properties = properties;
         this.objectMapper = objectMapper;
 
-        // Initialize discovery client if configured
-        var discovery = properties.getMetaTools().getDiscovery();
-        if (discovery.isEnabled() && discovery.getAgentEndpoint() != null) {
-            this.discoveryClient = webClientBuilder.baseUrl(discovery.getAgentEndpoint()).build();
-            log.info("MetaToolsService initialized with discovery agent: {}", discovery.getAgentEndpoint());
-        } else {
-            this.discoveryClient = null;
-            log.info("MetaToolsService initialized - discovery agent not configured");
-        }
+        this.crewAsker = properties.getMetaTools().getDiscovery().isEnabled() ? crewAsker : null;
+        log.info(this.crewAsker != null ? "MetaToolsService initialized with a discovery crew"
+            : "MetaToolsService initialized - discovery crew not configured");
     }
 
     /**
@@ -188,17 +183,10 @@ public class MetaToolsService {
             ? toolSearchService.searchTools(query, effectiveTopK)
             : toolSearchService.searchTools(query, effectiveTopK, scope);
 
-        // If no results and discovery is enabled, trigger the discovery agent
-        if (results.isEmpty() && discoveryClient != null) {
-            log.info("No tools found, triggering discovery agent");
+        // If no results and discovery is enabled, ask the discovery crew
+        if (results.isEmpty() && crewAsker != null) {
             LogContent.debug(log, "No tools found for '{}'", query);
-            triggerDiscoveryAgent(query);
-            return Map.of(
-                FIELD_STATUS, "searching",
-                FIELD_MESSAGE, "No tools found. Discovery agent is searching catalogs for matching MCP servers. Retry in 30-60 seconds.",
-                FIELD_QUERY, query,
-                "count", 0
-            );
+            return askDiscoveryCrew(query);
         }
 
         return Map.of(
@@ -213,25 +201,46 @@ public class MetaToolsService {
     }
 
     /**
-     * Triggers the mcp-catalog-discovery agent to find MCP servers for a capability.
-     * Fire-and-forget - the agent will create MCPServer CRs asynchronously.
+     * Asks the discovery crew, through its Moot's door, to find MCP servers for a capability. The crew answers
+     * on its own time and the search is retried. A question the door refuses, or cannot take, or that the crew
+     * earlier ended with no answer, comes back as a plain unavailable result naming the reason.
      */
-    private void triggerDiscoveryAgent(String query) {
-        discoveryClient.post()
-            .uri("/chat")
-            .bodyValue(Map.of(
-                FIELD_MESSAGE, "Find MCP servers that provide tools for: " + query,
-                "context", Map.of(
-                    "capability", query,
-                    "namespace", "default"  // Discovery agent operates in default namespace; MCPServer CRs are cluster-scoped
-                )
-            ))
-            .retrieve()
-            .bodyToMono(String.class)
-            .doOnSuccess(response -> log.info("Discovery agent triggered ({})", LogContent.size(response)))
-            .doOnError(error -> log.error("Failed to trigger discovery agent: {}: {}", error.getClass().getSimpleName(),
-                LogContent.reason(error)))
-            .subscribe();  // Fire and forget
+    private Object askDiscoveryCrew(String query) {
+        CrewAsker.CrewAskException earlier = lastDiscoveryFailure.getAndSet(null);
+        if (earlier != null) {
+            return unavailable(earlier, query);
+        }
+        try {
+            crewAsker.ask("Find MCP servers that provide tools for: " + query).whenComplete((answer, error) -> {
+                if (error == null) {
+                    log.info("Discovery crew answered ({})", LogContent.size(answer));
+                } else {
+                    Throwable cause = error.getCause() != null ? error.getCause() : error;
+                    CrewAsker.CrewAskException failure = cause instanceof CrewAsker.CrewAskException c ? c
+                        : new CrewAsker.CrewAskException(CrewAsker.Reason.NO_ANSWER, cause.getClass().getSimpleName());
+                    lastDiscoveryFailure.set(failure);
+                    log.warn("Discovery crew gave no answer: {}", failure.reason().label());
+                }
+            });
+        } catch (CrewAsker.CrewAskException e) {
+            return unavailable(e, query);
+        }
+        return Map.of(
+            FIELD_STATUS, "searching",
+            FIELD_MESSAGE, "No tools found. The discovery crew is searching catalogs for matching MCP servers. Retry in 30-60 seconds.",
+            FIELD_QUERY, query,
+            "count", 0
+        );
+    }
+
+    private static Map<String, Object> unavailable(CrewAsker.CrewAskException failure, String query) {
+        return Map.of(
+            FIELD_STATUS, "unavailable",
+            "reason", failure.reason().label(),
+            FIELD_MESSAGE, "Discovery is unavailable: " + failure.getMessage(),
+            FIELD_QUERY, query,
+            "count", 0
+        );
     }
 
     /**
