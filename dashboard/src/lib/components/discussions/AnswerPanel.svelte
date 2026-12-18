@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { marked } from 'marked';
+	import { Markdown } from '#lib/components/common/index.js';
 	import ThreadSummaryPanel from './ThreadSummaryPanel.svelte';
 	import type { AnswerState } from '#lib/conversation-answer.js';
 	import type { ThreadSummary } from '#lib/discussion-timing.js';
@@ -23,7 +23,7 @@
 			<h2>Answer</h2>
 			{#if elapsed}<span class="elapsed">{elapsed}</span>{/if}
 		</div>
-		<div class="answer-body markdown">{@html marked.parse(state.text)}</div>
+		<div class="answer-body markdown"><Markdown bare breaks source={state.text} /></div>
 		{#if state.note}<p class="sources-note" role="note">{state.note}</p>{/if}
 		{#if hasSummary && summary}
 			<details class="made">

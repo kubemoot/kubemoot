@@ -22,4 +22,9 @@ describe('AnswerPanel', () => {
 		render(AnswerPanel, { state: { kind: 'failed', reason: 'model timed out' } });
 		expect(screen.getByText(/failed: model timed out/)).toBeTruthy();
 	});
+	it('draws an answer that carries a script tag as text', () => {
+		const { container } = render(AnswerPanel, { state: { kind: 'answered', text: 'ok <script>alert(1)</script> [x](javascript:alert(1))', messageId: 'a' } });
+		expect(container.querySelector('.answer-body script, .answer-body a')).toBeNull();
+		expect(container.querySelector('.answer-body')?.textContent).toContain('<script>alert(1)</script>');
+	});
 });

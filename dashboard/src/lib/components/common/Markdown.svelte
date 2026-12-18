@@ -4,26 +4,38 @@
 	interface Props {
 		/** The markdown source. It is rendered with no raw HTML, no unsafe link and no image. */
 		source: string;
+		/** Each line break of the source is a line break on the page, as in a chat message. */
+		breaks?: boolean;
+		/** Only the inline marks, with no paragraph around them. */
+		inline?: boolean;
+		/** Draw no wrapper of its own: the page's own element around it styles the HTML. */
+		bare?: boolean;
 	}
 
-	let { source }: Props = $props();
+	let { source, breaks = false, inline = false, bare = false }: Props = $props();
 
 	// renderMarkdown writes safe HTML only (see markdown.ts), so inserting it is not an injection.
-	const html = $derived(renderMarkdown(source));
+	const html = $derived(renderMarkdown(source, { breaks, inline }));
 </script>
 
-<div class="markdown">
+{#if bare}
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 	{@html html}
-</div>
+{:else}
+	<div class="markdown">
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+		{@html html}
+	</div>
+{/if}
 
 <style>
 	.markdown {
 		font-size: 0.85rem;
 		line-height: 1.55;
 		color: var(--color-text);
-		overflow-wrap: anywhere;
+		overflow-wrap: break-word;
 	}
+	.markdown :global(code) { overflow-wrap: anywhere; }
 	.markdown :global(h1),
 	.markdown :global(h2),
 	.markdown :global(h3),

@@ -2,7 +2,6 @@
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { marked } from 'marked';
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import {
@@ -22,7 +21,7 @@
 	import { threadStartedAt } from '#lib/stores/discussions.js';
 	import { openRef, withOpen } from '#lib/conversation-url.js';
 		import { formatTimestamp } from '#lib/discussion-timing.js';
-	import { ConversationDownload, CopyIcon, HoverActions } from '#lib/components/common/index.js';
+	import { ConversationDownload, CopyIcon, HoverActions, Markdown } from '#lib/components/common/index.js';
 	import { copyText } from '#lib/clipboard.js';
 	import { rowActions } from '#lib/row-actions.js';
 	import { mootQuery } from '#lib/moot-open.js';
@@ -48,7 +47,6 @@
 	} from '#lib/conversation-filter.js';
 	import { createListFilter } from '#lib/list-filter.svelte.js';
 
-	marked.setOptions({ breaks: true, gfm: true });
 
 	// The crew is the top-bar "Crew:" selector's, within the Moot chosen beside it.
 	const selectedScope = $derived<CrewScope | null>($chosenScope);
@@ -450,7 +448,7 @@
 							{#if turn.stopped}
 								<div class="stopped"><strong>Stopped</strong> <span>You stopped this turn; the crew did not answer.</span></div>
 							{:else if turn.from === 'crew'}
-								<div class="markdown">{@html marked.parse(turn.text)}</div>
+								<div class="markdown"><Markdown bare breaks source={turn.text} /></div>
 								{#if $showChatDetails && detailsLine(turn.details)}
 									<div class="answer-details">{detailsLine(turn.details)}</div>
 								{/if}
@@ -475,7 +473,7 @@
 						{#if live.answer.answer}<HoverActions actions={messageActions({ from: 'crew', text: live.answer.answer })} label="Message actions" />{/if}
 						<div class="bubble-head"><span class="who">{newScope ? crewLabel($crewDirectory, newScope.namespace, newScope.crew) : 'Crew'}</span></div>
 						{#if live.answer.answer}
-							<div class="markdown">{@html marked.parse(live.answer.answer)}</div>
+							<div class="markdown"><Markdown bare breaks source={live.answer.answer} /></div>
 						{:else if live.answer.stopped}
 							<div class="stopped"><strong>Stopped</strong> <span>You stopped this turn; the crew did not answer.</span></div>
 						{:else if live.answer.phase === 'error'}
