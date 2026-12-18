@@ -1,5 +1,6 @@
 import { getCustomObjectsApi } from './client.js';
 import { CLUSTER_SCOPED } from './cluster-scoped.js';
+import { KUBEMOOT_KINDS } from '#lib/kubemoot-kinds.js';
 import type {
 	ModelServer,
 	Model,
@@ -23,33 +24,8 @@ import type {
 export const GROUP = 'kubemoot.ai';
 export const VERSION = 'v1alpha1';
 
-// CRD resource definitions
-export const KUBEMOOT_CRDS = {
-	modelservers: { plural: 'modelservers', kind: 'ModelServer' },
-	models: { plural: 'models', kind: 'Model' },
-	embeddingmodels: { plural: 'embeddingmodels', kind: 'EmbeddingModel' },
-	mcpservers: { plural: 'mcpservers', kind: 'MCPServer' },
-	mcpgateways: { plural: 'mcpgateways', kind: 'MCPGateway' },
-	mcpqualitypolicies: { plural: 'mcpqualitypolicies', kind: 'MCPQualityPolicy' },
-	mcpcatalogs: { plural: 'mcpcatalogs', kind: 'MCPCatalog' },
-	ragsources: { plural: 'ragsources', kind: 'RAGSource' },
-	agents: { plural: 'agents', kind: 'Agent' },
-	mcpserverreports: { plural: 'mcpserverreports', kind: 'MCPServerReport' },
-	kubemootconfigs: { plural: 'kubemootconfigs', kind: 'KubemootConfig' },
-	crews: { plural: 'crews', kind: 'Crew' },
-	crewfitnesses: { plural: 'crewfitnesses', kind: 'CrewFitness' },
-	crewfitnesssuites: { plural: 'crewfitnesssuites', kind: 'CrewFitnessSuite' },
-	promptmodules: { plural: 'promptmodules', kind: 'PromptModule' },
-	busaccesses: { plural: 'busaccesses', kind: 'BusAccess' },
-	crewarchetypes: { plural: 'crewarchetypes', kind: 'CrewArchetype' },
-	crewschedulingpolicies: { plural: 'crewschedulingpolicies', kind: 'CrewSchedulingPolicy' },
-	mootarchetypes: { plural: 'mootarchetypes', kind: 'MootArchetype' },
-	notificationsinks: { plural: 'notificationsinks', kind: 'NotificationSink' },
-	recruitments: { plural: 'recruitments', kind: 'Recruitment' },
-	rerankmodels: { plural: 'rerankmodels', kind: 'RerankModel' },
-	skills: { plural: 'skills', kind: 'Skill' }
-} as const;
-
+/** The kinds, each with its plural and kind name; the table is shared with the browser, so it lives in $lib. */
+export const KUBEMOOT_CRDS = KUBEMOOT_KINDS;
 
 type CRDName = keyof typeof KUBEMOOT_CRDS;
 

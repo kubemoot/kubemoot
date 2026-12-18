@@ -104,7 +104,7 @@
 		font-weight: 600;
 		color: var(--color-text);
 		margin-top: 0.125rem;
-		word-break: break-word;
+		overflow-wrap: anywhere;
 	}
 
 	.body {

@@ -1,11 +1,14 @@
 <script lang="ts">
-	import { ResourceView, PageTitle, Markdown, InfoPopover } from '#lib/components/common/index.js';
+	import { ResourceView, PageTitle, InfoPopover } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
-	import { yesNo } from '#lib/resource-status.js';
+	import { NO_VALUE, yesNo } from '#lib/resource-status.js';
+	import { PromptText } from '#lib/components/resources/index.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
-	import { candidateOf, moduleUsers, splitFrontmatter, USE_MEANINGS, LAYER_LABELS, type LayerSource, type ModuleUser, type ParsedLayers } from '#lib/prompt-layers.js';
+	import { candidateOf, layerPhrase, USE_MEANINGS, LAYER_LABELS, type LayerSource, type ParsedLayers } from '#lib/prompt-layers.js';
+	import { splitFrontmatter } from '#lib/prompt-frontmatter.js';
+	import { moduleUsers, type ModuleUser } from '#lib/prompt-users.js';
 	import type { PromptModule, Agent } from '#lib/types/kubemoot.js';
 
 	// Agents whose layers.json is read to see which modules they use; a cluster has few, and each read is one small ConfigMap.
@@ -105,15 +108,31 @@
 		fetchModule();
 	});
 
-	const VIA_WORDS = { promptRefs: 'spec.promptRefs', layers: 'its layers' } as const;
-	const viaText = (u: ModuleUser) => u.via.map((v) => VIA_WORDS[v]).join(' and ');
+	// The rows of the file table; a row with no value is left out, so the table holds only what the module says.
+	const fileRows = $derived.by(() => {
+		if (!module || !info) return [];
+		const rows: { label: string; value: string; mono?: boolean }[] = [
+			{ label: 'File', value: module.spec?.file ?? 'None: a legacy module, a system file named for the module', mono: true },
+			{ label: 'Use', value: info.use },
+			{ label: 'Layer', value: LAYER_LABELS[info.layer] },
+			{ label: 'Archetype', value: info.archetype ?? '', mono: true },
+			{ label: 'Role', value: info.role ?? '', mono: true },
+			{ label: 'Agent', value: info.agent ?? '', mono: true },
+			{ label: 'Ready', value: yesNo(module.status?.ready) }
+		];
+		return rows.filter((r) => r.value !== '');
+	});
+
+	/** How an agent gets the module: the list it names it in, or the layer that carries it, with the archetype and role. */
+	const viaText = (u: ModuleUser) => u.via.map((v) => (v === 'promptRefs' ? 'spec.promptRefs' : layerText)).join(' and ');
+	const layerText = $derived(info ? layerPhrase(info.layer, info.archetype, info.role) : 'its layer');
 </script>
 
 <div class="detail-header">
 	<a href="{resolve('/promptmodules')}" class="back-link">&larr; Prompt Modules</a>
 	{#if module}
 		<PageTitle mono route="/promptmodules/[name]" title={module.metadata.name} />
-		<span class="order-badge">order {module.spec?.order ?? '-'}</span>
+		<span class="order-badge">order {module.spec?.order ?? NO_VALUE}</span>
 	{/if}
 </div>
 
@@ -126,7 +145,7 @@
 		<div class="meta-row">
 			<span><strong>Namespace:</strong> <code>{module.metadata.namespace}</code></span>
 			<span><strong>Size:</strong> {(module.spec?.content?.length ?? 0).toLocaleString()} chars</span>
-			<span><strong>Created:</strong> {module.metadata.creationTimestamp ? new Date(module.metadata.creationTimestamp).toLocaleString() : '-'}</span>
+			<span><strong>Created:</strong> {module.metadata.creationTimestamp ? new Date(module.metadata.creationTimestamp).toLocaleString() : NO_VALUE}</span>
 		</div>
 
 		<h2>
@@ -140,13 +159,9 @@
 			/>
 		</h2>
 		<table class="refs-table"><tbody>
-			<tr><th>File</th><td class="mono">{module.spec?.file ?? 'None: a legacy module, a system file named for the module'}</td></tr>
-			<tr><th>Use</th><td>{info.use}</td></tr>
-			<tr><th>Layer</th><td>{LAYER_LABELS[info.layer]}</td></tr>
-			<tr><th>Archetype</th><td class="mono">{info.archetype ?? '-'}</td></tr>
-			<tr><th>Role</th><td class="mono">{info.role ?? '-'}</td></tr>
-			<tr><th>Agent</th><td class="mono">{info.agent ?? '-'}</td></tr>
-			<tr><th>Ready</th><td>{yesNo(module.status?.ready)}</td></tr>
+			{#each fileRows as row (row.label)}
+				<tr><th>{row.label}</th><td class:mono={row.mono}>{row.value}</td></tr>
+			{/each}
 		</tbody></table>
 
 		<h2>Content</h2>
@@ -158,10 +173,8 @@
 			<p class="muted">This module has no content.</p>
 		{:else if showSource}
 			<pre class="adl-content">{module.spec.content}</pre>
-		{:else if module.spec?.file?.endsWith('.json')}
-			<pre class="adl-content">{parts.body}</pre>
 		{:else}
-			<div class="rendered"><Markdown source={parts.body} /></div>
+			<div class="rendered"><PromptText text={parts.body} json={module.spec?.file?.endsWith('.json') ?? false} /></div>
 		{/if}
 
 		<h2>Referenced By {users.length > 0 ? `(${users.length})` : ''}</h2>

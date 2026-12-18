@@ -34,20 +34,22 @@ describe('the Crew page and its archetype', () => {
 		const link = await screen.findByRole('link', { name: 'panel' });
 		expect(link.getAttribute('href')).toBe('/crewarchetypes/panel');
 		expect(screen.getAllByText('spec.archetype names panel').length).toBeGreaterThan(0);
-		expect(screen.getByText('Archetype named')).toBeTruthy();
+		expect(screen.getByText('named in spec.archetype')).toBeTruthy();
+		expect(screen.queryByText('Archetype named')).toBeNull();
 	});
 
 	it('says the Moot default applies when the crew names none, and shows the recommendation', async () => {
 		serve(crew({}, { archetype: 'panel', conditions: [cond('ArchetypeResolved', 'True', 'ArchetypeDefaulted', 'Name an archetype.')] }));
 		render(Page);
-		await screen.findByText(/None: the Moot's default applies/);
+		expect(await screen.findByText(/the Moot's default/)).toBeTruthy();
 		expect(screen.getAllByText('Name an archetype.').length).toBeGreaterThan(0);
 	});
 
 	it('shows a crew whose archetype is not installed as not resolved, with the reason', async () => {
 		serve(crew({ archetype: { name: 'gone' } }, { conditions: [cond('ArchetypeResolved', 'False', 'ArchetypeNotFound', 'gone is not installed')] }));
 		render(Page);
-		await screen.findByText('Not resolved yet');
+		expect(await screen.findByText(/Not resolved yet/)).toBeTruthy();
+		expect(screen.getByText('gone', { selector: '.mono' })).toBeTruthy();
 		expect(screen.getAllByText('gone is not installed').length).toBeGreaterThan(0);
 		expect(screen.queryByRole('link', { name: 'gone' })).toBeNull();
 	});
@@ -55,7 +57,30 @@ describe('the Crew page and its archetype', () => {
 	it('shows no resolution row for a crew the operator has not reached', async () => {
 		serve(crew({}, {}));
 		render(Page);
-		await waitFor(() => expect(screen.getByText('Not resolved yet')).toBeTruthy());
+		await waitFor(() => expect(screen.getByText(/Not resolved yet/)).toBeTruthy());
 		expect(screen.queryByText('Archetype resolved')).toBeNull();
+	});
+
+	it('says the archetype once, in the Status table', async () => {
+		serve(crew({ archetype: { name: 'panel' } }, { archetype: 'panel' }));
+		const { container } = render(Page);
+		await screen.findByRole('link', { name: 'panel' });
+		expect(container.querySelectorAll('a[href="/crewarchetypes/panel"]')).toHaveLength(1);
+		const rows = [...container.querySelectorAll('tr th')].map((th) => th.textContent);
+		expect(rows.filter((t) => t?.startsWith('Archetype'))).toEqual(['Archetype']);
+	});
+
+	it('lifts the cause of waiting for capacity into the header', async () => {
+		const why = 'coordinator c is unschedulable: no model meets the requirements of phase=mulling';
+		serve(crew({}, { phase: 'WaitingForCapacity', ready: true, conditions: [cond('CapacityAvailable', 'False', 'NoModelAvailable', why)] }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.detail-header .waiting-cause')?.textContent).toBe(why));
+	});
+
+	it('shows no cause in the header for a crew that can answer', async () => {
+		serve(crew({}, { conditions: [cond('CapacityAvailable', 'True', 'Ok', 'ready')] }));
+		const { container } = render(Page);
+		await screen.findByText('the crew');
+		expect(container.querySelector('.waiting-cause')).toBeNull();
 	});
 });

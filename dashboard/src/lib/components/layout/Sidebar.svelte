@@ -31,20 +31,20 @@
 		{ route: '/conversations', href: resolve('/conversations'), label: menuLabel('/conversations'), icon: 'message-circle', section: 'Messaging' },
 		{ route: '/discussions', href: resolve('/discussions'), label: menuLabel('/discussions'), icon: 'message-square' },
 		{ route: '/moot', href: resolve('/moot'), label: menuLabel('/moot'), icon: 'door' },
-		{ route: '/mootarchetypes', href: resolve('/mootarchetypes'), label: menuLabel('/mootarchetypes'), icon: 'layers' },
 		{ route: '/recruitments', href: resolve('/recruitments'), label: menuLabel('/recruitments'), icon: 'users' },
 		{ route: '/crews', href: resolve('/crews'), label: menuLabel('/crews'), icon: 'users', section: 'Crews' },
 		{ route: '/agents', href: resolve('/agents'), label: menuLabel('/agents'), icon: 'cpu' },
-		{ route: '/promptmodules', href: resolve('/promptmodules'), label: menuLabel('/promptmodules'), icon: 'align-left' },
-		{ route: '/crewarchetypes', href: resolve('/crewarchetypes'), label: menuLabel('/crewarchetypes'), icon: 'layers' },
-		{ route: '/skills', href: resolve('/skills'), label: menuLabel('/skills'), icon: 'book' },
-		{ route: '/crewschedulingpolicies', href: resolve('/crewschedulingpolicies'), label: menuLabel('/crewschedulingpolicies'), icon: 'git-merge' },
 		{ route: '/crew-memory', href: resolve('/crew-memory'), label: menuLabel('/crew-memory'), icon: 'database' },
 		{ route: '/fitness', href: resolve('/fitness'), label: menuLabel('/fitness'), icon: 'activity' },
+		{ route: '/crewschedulingpolicies', href: resolve('/crewschedulingpolicies'), label: menuLabel('/crewschedulingpolicies'), icon: 'git-merge' },
+		{ route: '/promptmodules', href: resolve('/promptmodules'), label: menuLabel('/promptmodules'), icon: 'align-left', section: 'Definitions' },
+		{ route: '/skills', href: resolve('/skills'), label: menuLabel('/skills'), icon: 'book' },
+		{ route: '/crewarchetypes', href: resolve('/crewarchetypes'), label: menuLabel('/crewarchetypes'), icon: 'blocks' },
+		{ route: '/mootarchetypes', href: resolve('/mootarchetypes'), label: menuLabel('/mootarchetypes'), icon: 'layers' },
 		{ route: '/models', href: resolve('/models'), label: menuLabel('/models'), icon: 'box', section: 'Models' },
 		{ route: '/modelservers', href: resolve('/modelservers'), label: menuLabel('/modelservers'), icon: 'cloud' },
 		{ route: '/embeddingmodels', href: resolve('/embeddingmodels'), label: menuLabel('/embeddingmodels'), icon: 'layers' },
-		{ route: '/rerankmodels', href: resolve('/rerankmodels'), label: menuLabel('/rerankmodels'), icon: 'layers' },
+		{ route: '/rerankmodels', href: resolve('/rerankmodels'), label: menuLabel('/rerankmodels'), icon: 'filter' },
 		{ route: '/mcpservers', href: resolve('/mcpservers'), label: menuLabel('/mcpservers'), icon: 'terminal', section: 'Tools' },
 		{ route: '/mcpgateways', href: resolve('/mcpgateways'), label: menuLabel('/mcpgateways'), icon: 'git-merge' },
 		{ route: '/mcpcatalogs', href: resolve('/mcpcatalogs'), label: menuLabel('/mcpcatalogs'), icon: 'book' },
@@ -54,7 +54,7 @@
 		{ route: '/config', href: resolve('/config'), label: menuLabel('/config'), icon: 'settings', section: 'System' },
 		{ route: '/nats', href: resolve('/nats'), label: menuLabel('/nats'), icon: 'database' },
 		{ route: '/notificationsinks', href: resolve('/notificationsinks'), label: menuLabel('/notificationsinks'), icon: 'message-square' },
-		{ route: '/busaccesses', href: resolve('/busaccesses'), label: menuLabel('/busaccesses'), icon: 'shield' }
+		{ route: '/busaccesses', href: resolve('/busaccesses'), label: menuLabel('/busaccesses'), icon: 'key' }
 	];
 
 	const isActive = (href: string, currentPath: string) =>
@@ -110,6 +110,12 @@
 								<ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
 							{:else if item.icon === 'cpu'}
 								<rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /><line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" /><line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" /><line x1="20" y1="9" x2="23" y2="9" /><line x1="20" y1="14" x2="23" y2="14" /><line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
+							{:else if item.icon === 'blocks'}
+								<rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="8.5" y="14" width="7" height="7" />
+							{:else if item.icon === 'filter'}
+								<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+							{:else if item.icon === 'key'}
+								<circle cx="7.5" cy="15.5" r="4.5" /><line x1="10.7" y1="12.3" x2="21" y2="2" /><line x1="17" y1="6" x2="20" y2="9" />
 							{:else if item.icon === 'shield'}
 								<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
 							{:else if item.icon === 'book'}

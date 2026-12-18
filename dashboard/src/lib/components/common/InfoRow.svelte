@@ -47,11 +47,14 @@
 		color: var(--color-text);
 		font-size: 0.85rem;
 		text-align: right;
-		word-break: break-all;
+		/* Prose breaks between words; only a long token (an id, a path) breaks inside itself. */
+		overflow-wrap: break-word;
+		min-width: 0;
 		max-width: 60%;
 	}
 
 	.value.mono {
+		overflow-wrap: anywhere;
 		font-family: var(--font-mono);
 		font-size: 0.8rem;
 	}

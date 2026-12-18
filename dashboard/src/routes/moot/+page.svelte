@@ -100,7 +100,7 @@
 	.ns { margin: 0; font-family: var(--font-mono); font-size: 1.05rem; color: var(--color-primary); overflow-wrap: anywhere; }
 	dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; font-size: 0.85rem; }
 	dt { color: var(--color-text-muted); }
-	dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+	dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
 	.mono { font-family: var(--font-mono); font-size: 0.8rem; }
 	.conditions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; }
 	.condition { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; align-items: baseline; }

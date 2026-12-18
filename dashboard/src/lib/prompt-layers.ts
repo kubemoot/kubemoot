@@ -4,6 +4,7 @@
 // a lower layer each one replaced. It holds no I/O: the prompt route and the pages hand it what they read.
 
 import type { PromptModule, PromptUse } from '#lib/types/kubemoot.js';
+import { splitFrontmatter, type FileMeta } from '#lib/prompt-frontmatter.js';
 
 /** The layers, most general first: a later layer replaces a file of an earlier one. */
 export const LAYERS = ['base', 'moot-archetype', 'moot', 'crew-archetype', 'crew', 'agent'] as const;
@@ -185,55 +186,6 @@ export function trimCandidates(modules: readonly PromptModule[], sources: readon
 	});
 }
 
-/** The frontmatter keys a prompt file declares that the page shows. */
-export interface FileMeta {
-	name?: string;
-	description?: string;
-	use?: string;
-	placeholders: string[];
-	marker: string[];
-}
-
-const FENCE = '---';
-
-function unquote(value: string): string {
-	const t = value.trim();
-	const quoted = t.length >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")));
-	return quoted ? t.slice(1, -1) : t;
-}
-
-function listOf(value: string): string[] {
-	const t = value.trim();
-	if (!t.startsWith('[') || !t.endsWith(']')) return t === '' ? [] : [unquote(t)];
-	return t
-		.slice(1, -1)
-		.split(',')
-		.map(unquote)
-		.filter((item) => item !== '');
-}
-
-function applyMeta(meta: FileMeta, key: string, value: string): void {
-	if (key === 'name' || key === 'description' || key === 'use') meta[key] = unquote(value);
-	else if (key === 'placeholders' || key === 'marker') meta[key] = listOf(value);
-}
-
-/**
- * A prompt file's frontmatter and its text. A file with no frontmatter, or whose frontmatter opens and
- * never closes, is all text. Only the keys the page shows are read; the operator does the real parsing.
- */
-export function splitFrontmatter(content: string): { meta: FileMeta; body: string } {
-	const meta: FileMeta = { placeholders: [], marker: [] };
-	const lines = content.split('\n');
-	if (lines[0]?.trim() !== FENCE) return { meta, body: content };
-	const close = lines.findIndex((line, i) => i > 0 && line.trim() === FENCE);
-	if (close < 0) return { meta, body: content };
-	for (const line of lines.slice(1, close)) {
-		const colon = line.indexOf(':');
-		if (colon > 0) applyMeta(meta, line.slice(0, colon).trim(), line.slice(colon + 1));
-	}
-	return { meta, body: lines.slice(close + 1).join('\n').replace(/^\n+/, '') };
-}
-
 /** How a file's text is shown: markdown rendered, JSON as code. */
 export type TextFormat = 'markdown' | 'json';
 
@@ -386,58 +338,41 @@ export function buildPromptView(prompt: PromptData): PromptView {
 	return { groups: ordered, fileCount: files.length, problems };
 }
 
-/** The agents (by the key the map uses) whose layers.json names the module in the layer, for a PromptModule's "Referenced by". */
-export function layerMembers(moduleName: string, layer: Layer, layers: ReadonlyMap<string, readonly LayerSource[]>): string[] {
-	return [...layers]
-		.filter(([, sources]) => sources.some((s) => s.module === moduleName && s.layer === layer))
-		.map(([agent]) => agent)
-		.sort((a, b) => a.localeCompare(b));
+// Moot is a name, so it keeps its capital inside a sentence.
+const lowered = (text: string) => (text.startsWith('Moot') ? text : text.charAt(0).toLowerCase() + text.slice(1));
+
+/** The groups as a person reads them, the layer that wins first: the agent's own files above the base's. */
+export function byPrecedence(groups: readonly PromptGroup[]): PromptGroup[] {
+	return [...groups].reverse();
 }
 
-/** The layer a PromptModule is in: its label, else the crew layer. */
-export function layerOfModule(m: PromptModule): Layer {
-	return candidateOf(m).layer;
+/** One line that says what the prompt is made of: "33 files: 28 base, 3 crew archetype (coordinator), 2 replaced". */
+export function promptSummary(view: PromptView): string {
+	if (view.fileCount === 0) return 'No files';
+	const noun = view.fileCount === 1 ? 'file' : 'files';
+	const role = (g: PromptGroup) => (g.role ? ` (${g.role})` : '');
+	const parts = view.groups.map((g) => `${g.files.length} ${lowered(LAYER_LABELS[g.layer])}${role(g)}`);
+	const replaced = view.groups.reduce((n, g) => n + g.files.filter((f) => f.replaced.length > 0).length, 0);
+	if (replaced > 0) parts.push(`${replaced} replaced`);
+	return `${view.fileCount} ${noun}: ${parts.join(', ')}`;
 }
 
-/** An agent that uses a module, and how: it lists it in spec.promptRefs, its layers.json names it, or both. */
-export interface ModuleUser {
-	/** namespace/name */
-	key: string;
+export interface FileFilter {
+	/** Only the files that took the place of a file of a lower layer. */
+	replacedOnly: boolean;
+	/** Only the files whose name contains this text, case ignored. */
 	name: string;
-	namespace: string;
-	via: ('promptRefs' | 'layers')[];
 }
 
-interface AgentLike {
-	metadata: { name: string; namespace?: string };
-	spec?: unknown;
+/** The groups with only the files the filter keeps; a group with none is left out. */
+export function filterGroups(groups: readonly PromptGroup[], filter: FileFilter): PromptGroup[] {
+	const needle = filter.name.trim().toLowerCase();
+	const keeps = (f: PromptFileView) => (!filter.replacedOnly || f.replaced.length > 0) && (needle === '' || f.label.toLowerCase().includes(needle));
+	return groups.map((g) => ({ ...g, files: g.files.filter(keeps) })).filter((g) => g.files.length > 0);
 }
 
-/** The names an agent lists in spec.promptRefs (the field's two places in the CRD's history). */
-export function promptRefsOf(agent: AgentLike): string[] {
-	const spec = (agent.spec ?? {}) as { prompt?: { promptRefs?: string[] }; promptRefs?: string[] };
-	return spec.prompt?.promptRefs ?? spec.promptRefs ?? [];
-}
-
-/**
- * The agents that use a PromptModule: those whose spec.promptRefs lists it, and those whose layers.json
- * (by key namespace/name) names it in its layer. An agent that does both is listed once, with both reasons.
- */
-export function moduleUsers(
-	moduleName: string,
-	layer: Layer,
-	agents: readonly AgentLike[],
-	layers: ReadonlyMap<string, readonly LayerSource[]>
-): ModuleUser[] {
-	const inLayers = new Set(layerMembers(moduleName, layer, layers));
-	const users: ModuleUser[] = [];
-	for (const agent of agents) {
-		const namespace = agent.metadata.namespace ?? '';
-		const key = `${namespace}/${agent.metadata.name}`;
-		const via: ModuleUser['via'] = [];
-		if (promptRefsOf(agent).includes(moduleName)) via.push('promptRefs');
-		if (inLayers.has(key)) via.push('layers');
-		if (via.length > 0) users.push({ key, name: agent.metadata.name, namespace, via });
-	}
-	return users.sort((a, b) => a.key.localeCompare(b.key));
+/** A layer named for a person, with its archetype and role when it has them: "Crew archetype panel, role coordinator". */
+export function layerPhrase(layer: Layer, archetype?: string, role?: string): string {
+	const named = archetype ? `${LAYER_LABELS[layer]} ${archetype}` : LAYER_LABELS[layer];
+	return role ? `${named}, role ${role}` : named;
 }

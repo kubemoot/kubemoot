@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeclaredObject } from '#lib/types/kubemoot.js';
 import { NO_VALUE } from '#lib/resource-status.js';
-import { conditionState, conversationEndedText, factText, KIND_VIEWS, phaseState, plainUrl } from './kind-views.js';
+import { recruitScopeText, reasonOf, badgeReason, conditionState, conversationEndedText, factText, KIND_VIEWS, phaseState, plainUrl } from './kind-views.js';
 
 const obj = (spec: Record<string, unknown> = {}, status: DeclaredObject['status'] = {}): DeclaredObject => ({
 	apiVersion: 'kubemoot.ai/v1alpha1',
@@ -10,7 +10,7 @@ const obj = (spec: Record<string, unknown> = {}, status: DeclaredObject['status'
 	spec,
 	status
 });
-const cond = (type: string, status: 'True' | 'False' | 'Unknown') => ({ type, status, reason: '', message: '', lastTransitionTime: '' });
+const cond = (type: string, status: 'True' | 'False' | 'Unknown', message = '') => ({ type, status, reason: '', message, lastTransitionTime: '' });
 const labelled = (facts: { label: string; value: unknown }[]) => Object.fromEntries(facts.map((f) => [f.label, f.value]));
 
 describe('conditionState', () => {
@@ -39,7 +39,7 @@ describe('phaseState', () => {
 	});
 
 	it('is unknown with no phase', () => {
-		expect(phaseState(undefined)).toEqual({ status: 'unknown', label: 'Not reported' });
+		expect(phaseState(undefined)).toEqual({ status: 'unknown', label: 'Phase not reported' });
 	});
 });
 
@@ -181,12 +181,38 @@ describe('the archetype list views', () => {
 		expect(crew.state(obj({}, { valid: true })).label).toBe('Valid');
 		expect(crew.state(obj({}, { valid: false })).status).toBe('error');
 		expect(crew.state(obj()).status).toBe('unknown');
-		expect(labelled(crew.card(obj({ roles: [{}, {}], phases: [{}], signals: [] })))).toMatchObject({ Roles: 2, Phases: 1, Signals: 0 });
+		expect(labelled(crew.card(obj({ roles: [{}, {}], phases: [{}], signals: [] })))).toMatchObject({ Phases: 1, Signals: 0 });
+		expect(crew.state(obj()).label).toBe('Validity not reported');
+		expect(labelled(crew.card(obj({ roles: [{ name: 'coordinator' }, { name: 'tooler' }] })))).toMatchObject({ Roles: 'coordinator, tooler' });
 	});
 
-	it('shows the recruit scope and limit of a Moot archetype, with their defaults', () => {
+	it('shows what crews may recruit, how many per thread, the behavior files and the validity message', () => {
 		const moot = KIND_VIEWS.mootarchetypes;
-		expect(labelled(moot.card(obj({ recruit: { scope: 'both', maxPerDiscussion: 2 } })))).toMatchObject({ 'May ask for': 'both', 'Most requests': '2' });
-		expect(labelled(moot.card(obj({})))).toMatchObject({ 'May ask for': 'agent', 'Most requests': '1' });
+		const card = labelled(moot.card(obj({ recruit: { scope: 'both', maxPerDiscussion: 2 } }, { files: ['a.md', 'b.md'], message: 'archetype "commons" has 2 files' })));
+		expect(card).toMatchObject({ 'Crews may recruit': 'agents or sub-crews', 'Recruits per thread (max)': '2', 'Behavior files': 2, Validity: 'archetype "commons" has 2 files' });
+		expect(labelled(moot.card(obj({})))).toMatchObject({ 'Crews may recruit': 'agents', 'Recruits per thread (max)': '1', 'Behavior files': 0 });
+		expect(recruitScopeText('crew')).toBe('sub-crews');
+	});
+
+});
+
+describe('reasonOf and badgeReason', () => {
+	it('gives the message of the first False condition, else the status message, validation error or last error', () => {
+		expect(reasonOf(obj({}, { conditions: [cond('Ready', 'True', 'fine'), cond('Valid', 'False', 'bad rule')], message: 'other' }))).toBe('bad rule');
+		expect(reasonOf(obj({}, { message: 'waiting' }))).toBe('waiting');
+		expect(reasonOf(obj({}, { validationError: 'no crew' }))).toBe('no crew');
+		expect(reasonOf(obj({}, { lastError: 'timeout' }))).toBe('timeout');
+		expect(reasonOf(obj())).toBeNull();
+	});
+
+	it('shows a reason only beside a badge that is not good', () => {
+		const sched = KIND_VIEWS.crewschedulingpolicies;
+		expect(badgeReason(sched, obj({}, { validationError: 'no crew' }))).toBe('no crew');
+		expect(badgeReason(sched, obj({}, { conditions: [cond('Valid', 'True')], message: 'ok' }))).toBeNull();
+	});
+
+	it('names what is not reported on a badge with no state', () => {
+		expect(KIND_VIEWS.skills.state(obj()).label).toBe('Readiness not reported');
+		expect(KIND_VIEWS.crewschedulingpolicies.state(obj()).label).toBe('Validity not reported');
 	});
 });

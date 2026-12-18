@@ -132,6 +132,13 @@
 
 	const status = $derived(readinessStatus(agent?.status));
 
+	// Why the agent is not ready, in the operator's words: its status message, else the Ready condition's.
+	const notReadyReason = $derived.by(() => {
+		if (!agent || agent.status?.ready) return null;
+		const conditions = (agent.status as { conditions?: { type: string; message?: string }[] } | undefined)?.conditions ?? [];
+		return agent.status?.message || conditions.find((c) => c.type === 'Ready')?.message || null;
+	});
+
 	const statusLabel = $derived(splitCamelCase(agent?.status?.phase || 'Unknown'));
 
 	// MCP servers: prefer spec refs, fall back to status (gateway agents)
@@ -156,6 +163,9 @@
 				<StatusBadge {status} label={statusLabel} />
 			{/if}
 		</div>
+		{#if notReadyReason}
+			<p class="not-ready-reason">{notReadyReason}</p>
+		{/if}
 	{/snippet}
 
 	{#snippet children()}
@@ -180,6 +190,14 @@
 							<InfoRow label="Channels" value={agent.spec.a2a.subscribeChannels.join(', ')} />
 						{/if}
 					{/if}
+				</Section>
+
+				<Section title="Status">
+					<InfoRow label="Ready" value={agent.status?.ready ? 'Yes' : 'No'} />
+					<InfoRow label="Phase" value={statusLabel} />
+					<InfoRow label="Endpoint" value={agent.status?.endpoint} mono />
+					<InfoRow label="Replicas" value={replicas ? `${replicas.ready}/${replicas.desired}` : NO_VALUE} />
+					<InfoRow label="Message" value={agent.status?.message} />
 				</Section>
 
 				<Section title="Prompt ({promptView ? promptView.fileCount : 0} file{promptView?.fileCount === 1 ? '' : 's'})">
@@ -307,13 +325,6 @@
 					</Section>
 				{/if}
 
-				<Section title="Status">
-					<InfoRow label="Ready" value={agent.status?.ready ? 'Yes' : 'No'} />
-					<InfoRow label="Phase" value={statusLabel} />
-					<InfoRow label="Endpoint" value={agent.status?.endpoint} mono />
-					<InfoRow label="Replicas" value={replicas ? `${replicas.ready}/${replicas.desired}` : NO_VALUE} />
-					<InfoRow label="Message" value={agent.status?.message} />
-				</Section>
 
 				{#if heartbeat}
 				{@const hbAge = secondsSince(heartbeat.timestamp)}
@@ -379,6 +390,7 @@
 		gap: 0.25rem;
 	}
 
+	.not-ready-reason { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--color-text-muted); }
 	.kind {
 		font-size: 0.75rem;
 		font-weight: 500;

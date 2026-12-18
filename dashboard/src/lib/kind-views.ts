@@ -19,6 +19,11 @@ export interface KindState {
 	label: string;
 }
 
+/** Words for a badge that has no state to show: what is not reported, so a person knows what to look for. */
+function notReported(what: string): string {
+	return `${what} not reported`;
+}
+
 /** Text a kind keeps for agents (a skill's content), shown rendered under its own heading. */
 export interface KindText {
 	title: string;
@@ -35,8 +40,6 @@ export interface KindView {
 	status(r: DeclaredObject): Fact[];
 	text?(r: DeclaredObject): KindText | null;
 }
-
-const NOT_REPORTED = 'Not reported';
 
 type Bag = Record<string, unknown>;
 
@@ -61,10 +64,25 @@ function count(value: unknown): number {
 }
 
 /** The state a list of conditions gives: any False is an error, all True is ready, none recorded is unknown. */
-export function conditionState(conditions: readonly Condition[] | undefined, ready = 'Ready'): KindState {
-	if (!conditions || conditions.length === 0) return { status: 'unknown', label: NOT_REPORTED };
+export function conditionState(conditions: readonly Condition[] | undefined, ready = 'Ready', what = 'Readiness'): KindState {
+	if (!conditions || conditions.length === 0) return { status: 'unknown', label: notReported(what) };
 	if (conditions.some((c) => c.status === 'False')) return { status: 'error', label: 'Not ready' };
 	return conditions.every((c) => c.status === 'True') ? { status: 'success', label: ready } : { status: 'pending', label: 'Pending' };
+}
+
+/**
+ * Why an object is not in a good state, in the operator's words: the message of the first condition that is
+ * False, else the status message, the validation error or the last error. Null when it says nothing.
+ */
+export function reasonOf(r: DeclaredObject): string | null {
+	const failed = (r.status?.conditions ?? []).find((c) => c.status === 'False' && c.message);
+	return failed?.message ?? str(r.status?.message) ?? str(r.status?.validationError) ?? str(r.status?.lastError);
+}
+
+/** The reason to show beside a badge: only a badge that is not good or unknown has one. */
+export function badgeReason(view: KindView, r: DeclaredObject): string | null {
+	const { status } = view.state(r);
+	return status === 'error' || status === 'pending' ? reasonOf(r) : null;
 }
 
 /** Ready when status.ready, else the conditions say. */
@@ -98,7 +116,7 @@ const PHASE_STATUS: Record<string, BadgeStatus> = {
 
 /** A phase word as a badge: the settled good ones success, the failures error, final and idle ones unknown, the rest pending. */
 export function phaseState(phase: string | undefined): KindState {
-	if (!phase) return { status: 'unknown', label: NOT_REPORTED };
+	if (!phase) return { status: 'unknown', label: notReported('Phase') };
 	return { status: PHASE_STATUS[phase] ?? 'pending', label: phase };
 }
 
@@ -205,7 +223,7 @@ const busAccess: KindView = {
 
 const schedulingPolicy: KindView = {
 	label: 'Scheduling policy',
-	state: (r) => (str(r.status?.validationError) ? { status: 'error', label: 'Invalid' } : conditionState(r.status?.conditions, 'Valid')),
+	state: (r) => (str(r.status?.validationError) ? { status: 'error', label: 'Invalid' } : conditionState(r.status?.conditions, 'Valid', 'Validity')),
 	card: (r) => [
 		{ label: 'Crew', value: str(r.spec?.crewRef) },
 		{ label: 'Rules', value: count(r.spec?.rules) },
@@ -235,10 +253,13 @@ const recruitmentView: KindView = {
 	state: (r) => phaseState(str(bag(r.status).phase) ?? undefined),
 	card: (r) => {
 		const spec = bag(r.spec);
+		const status = bag(r.status);
 		return [
+			{ label: 'Phase', value: str(status.phase) },
+			{ label: 'Reason', value: str(status.reason) },
 			{ label: 'Crew', value: str(spec.crew) },
 			{ label: 'Scope', value: str(spec.scope) },
-			{ label: 'Conversation ended', value: yesNo(bag(r.status).conversationEnded === true) }
+			{ label: 'Conversation ended', value: yesNo(status.conversationEnded === true) }
 		];
 	},
 	spec: (r) => {
@@ -274,7 +295,7 @@ const NONE = (): Fact[] => [];
 /** An archetype is valid or it is not; its page has its own sections, so only the list reads these. */
 function archetypeState(r: DeclaredObject): KindState {
 	if (r.status?.valid === true) return { status: 'success', label: 'Valid' };
-	return r.status?.valid === false ? { status: 'error', label: 'Invalid' } : { status: 'unknown', label: NOT_REPORTED };
+	return r.status?.valid === false ? { status: 'error', label: 'Invalid' } : { status: 'unknown', label: notReported('Validity') };
 }
 
 const crewArchetype: KindView = {
@@ -282,13 +303,20 @@ const crewArchetype: KindView = {
 	state: archetypeState,
 	card: (r) => [
 		{ label: 'Description', value: str(r.spec?.description) },
-		{ label: 'Roles', value: count(r.spec?.roles) },
+		{ label: 'Roles', value: names(r.spec?.roles) },
 		{ label: 'Phases', value: count(r.spec?.phases) },
 		{ label: 'Signals', value: count(r.spec?.signals) }
 	],
 	spec: NONE,
 	status: NONE
 };
+
+/** What a request to the Moot may be for, in words: the archetype's recruit scope. */
+export function recruitScopeText(scope: string | null): string {
+	if (scope === 'crew') return 'sub-crews';
+	if (scope === 'both') return 'agents or sub-crews';
+	return 'agents';
+}
 
 const mootArchetype: KindView = {
 	label: 'Moot archetype',
@@ -297,8 +325,10 @@ const mootArchetype: KindView = {
 		const recruit = bag(r.spec?.recruit);
 		return [
 			{ label: 'Description', value: str(r.spec?.description) },
-			{ label: 'May ask for', value: str(recruit.scope) ?? 'agent' },
-			{ label: 'Most requests', value: str(recruit.maxPerDiscussion) ?? '1' }
+			{ label: 'Crews may recruit', value: recruitScopeText(str(recruit.scope)) },
+			{ label: 'Recruits per thread (max)', value: str(recruit.maxPerDiscussion) ?? '1' },
+			{ label: 'Behavior files', value: count(r.status?.files) },
+			{ label: 'Validity', value: str(r.status?.message) }
 		];
 	},
 	spec: NONE,
@@ -306,7 +336,7 @@ const mootArchetype: KindView = {
 };
 
 /** The kinds a page lists. The archetypes have their own detail components; the rest use the generic one. */
-export const KIND_VIEWS: Record<string, KindView> = {
+export const KIND_VIEWS = {
 	skills: skill,
 	notificationsinks: notificationSink,
 	rerankmodels: rerankModel,
@@ -315,7 +345,10 @@ export const KIND_VIEWS: Record<string, KindView> = {
 	recruitments: recruitmentView,
 	crewarchetypes: crewArchetype,
 	mootarchetypes: mootArchetype
-};
+} satisfies Record<string, KindView>;
+
+/** The plural of a kind that has a view. */
+export type KindPlural = keyof typeof KIND_VIEWS;
 
 /** A fact's value as text, with the mark for no value. */
 export function factText(fact: Fact): string {

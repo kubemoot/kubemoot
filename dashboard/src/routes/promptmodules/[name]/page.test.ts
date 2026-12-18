@@ -70,8 +70,9 @@ describe('the PromptModule page', () => {
 		const names = screen.getAllByRole('link').map((l) => l.textContent).filter((t) => ['a', 'b', 'c'].includes(t ?? ''));
 		expect(names).toEqual(['a', 'b']);
 		expect(screen.getByText('Referenced By (2)')).toBeTruthy();
-		expect(screen.getByText('spec.promptRefs and its layers')).toBeTruthy();
-		expect(screen.getByText('its layers')).toBeTruthy();
+		expect(screen.getByText('spec.promptRefs and Crew')).toBeTruthy();
+		// The Layer row of the file table and the Through cell of agent a.
+		expect(screen.getAllByText('Crew', { selector: 'td' })).toHaveLength(2);
 	});
 
 	it('does not count an agent whose layers name the module in another layer', async () => {
@@ -127,12 +128,52 @@ describe('the PromptModule page', () => {
 	it('shows a JSON schema as code, not markdown', async () => {
 		routes['/api/kubemoot/promptmodules/my-recheck'] = () => json(module({ file: 'a.schema.json', use: 'schema', content: '{"type":"object"}' }));
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelector('pre.adl-content')?.textContent).toBe('{"type":"object"}'));
+		await waitFor(() => expect(container.querySelector('pre.lines.file-json')?.textContent).toBe('{"type":"object"}'));
 	});
 
 	it('reads a legacy module with no file as a system file named for the module', async () => {
 		routes['/api/kubemoot/promptmodules/my-recheck'] = () => json(module({ file: undefined, use: undefined, content: 'DEFINE DOMAIN x' }));
 		render(Page);
 		expect(await screen.findByText(/a legacy module/)).toBeTruthy();
+	});
+
+	it('reads the layers of the first 60 agents only and says that the rest were not checked', async () => {
+		const many = Array.from({ length: 61 }, (_, n) => agent(`agent-${String(n).padStart(2, '0')}`));
+		routes['/api/kubemoot/agents'] = () => json({ items: many });
+		const read: string[] = [];
+		for (const a of many) {
+			routes[`/api/kubemoot/agents/${a.metadata.name}/prompt`] = () => {
+				read.push(a.metadata.name);
+				return json(layers(['crew', 'my-recheck']));
+			};
+		}
+		render(Page);
+		expect(await screen.findByText('Only the first 60 of 61 agents were checked for use through layers.')).toBeTruthy();
+		expect(read).toHaveLength(60);
+		expect(read).not.toContain('agent-60');
+	});
+
+	it('leaves out a row that has no value, so the table holds only what the module says', async () => {
+		const { container } = render(Page);
+		await screen.findByText('recheck.md');
+		const labels = [...container.querySelectorAll('.refs-table tr th')].map((th) => th.textContent);
+		expect(labels).toEqual(['File', 'Use', 'Layer', 'Ready']);
+	});
+
+	it('shows ADL as the lines it is, in the rendered view and in the source view', async () => {
+		const adl = 'DEFINE DOMAIN panel-advisory\nDESCRIPTION Advice\nASSERT one thing\nNEVER another';
+		routes['/api/kubemoot/promptmodules/my-recheck'] = () => json(module({ file: 'advisory.md', use: 'system', content: adl }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.rendered pre.lines')?.textContent).toBe(adl));
+		expect(container.querySelector('.rendered .markdown')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Source' }));
+		expect(container.querySelector('pre.adl-content')?.textContent).toBe(adl);
+	});
+
+	it('names the layer, archetype and role an agent gets the module through', async () => {
+		routes['/api/kubemoot/promptmodules/my-recheck'] = () => json(module({}, { 'kubemoot.ai/layer': 'crew-archetype', 'kubemoot.ai/archetype': 'panel', 'kubemoot.ai/role': 'coordinator' }));
+		routes['/api/kubemoot/agents/a/prompt'] = () => json({ layers: { sources: [{ file: 'recheck.md', layer: 'crew-archetype', module: 'my-recheck', use: 'turn', role: 'coordinator' }], problem: null } });
+		render(Page);
+		expect(await screen.findByText('Crew archetype panel, role coordinator', { selector: 'td' })).toBeTruthy();
 	});
 });

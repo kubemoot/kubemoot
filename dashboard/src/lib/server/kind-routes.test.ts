@@ -88,3 +88,21 @@ describe('getHandler', () => {
 		expect(res.status).toBe(404);
 	});
 });
+
+describe('a cluster-scoped kind is guarded by the caller\'s own Kubernetes rights', () => {
+	it('passes a 403 on the list of bus accesses through as a refusal, with the words a person reads', async () => {
+		mocks.listKind.mockRejectedValue(Object.assign(new Error('busaccesses.kubemoot.ai is forbidden'), { code: 403 }));
+		const res = await listHandler('busaccesses')({ url: url('/api/kubemoot/busaccesses') });
+		expect(res.status).toBe(403);
+		expect(JSON.stringify(await res.json())).toContain('permission');
+	});
+
+	it('passes a 403 on one bus access through as a refusal and a 401 as a sign-in that ended', async () => {
+		mocks.getKind.mockRejectedValue(Object.assign(new Error('forbidden'), { code: 403 }));
+		const denied = await getHandler('busaccesses')({ url: url('/api/kubemoot/busaccesses/x'), params: { name: 'x' } });
+		expect(denied.status).toBe(403);
+		mocks.getKind.mockRejectedValue(Object.assign(new Error('unauthorized'), { code: 401 }));
+		const out = await getHandler('busaccesses')({ url: url('/api/kubemoot/busaccesses/x'), params: { name: 'x' } });
+		expect(out.status).toBe(401);
+	});
+});
