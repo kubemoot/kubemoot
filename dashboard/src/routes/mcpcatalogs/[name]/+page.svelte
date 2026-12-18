@@ -70,8 +70,8 @@
 					{#if catalog.spec.qualityPolicyRef}
 						<InfoRow label="Quality Policy" value={catalog.spec.qualityPolicyRef} mono />
 					{/if}
-					{#if catalog.spec.agentRef}
-						<InfoRow label="Agent Ref" value={catalog.spec.agentRef} mono />
+					{#if catalog.spec.crewRef}
+						<InfoRow label="Crew" value={catalog.spec.crewRef.namespace ? `${catalog.spec.crewRef.namespace}/${catalog.spec.crewRef.name}` : catalog.spec.crewRef.name} mono />
 					{/if}
 				</Section>
 

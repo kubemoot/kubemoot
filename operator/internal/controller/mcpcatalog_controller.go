@@ -33,6 +33,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/crewask"
 	"github.com/kubemoot/kubemoot/operator/pkg/logcontent"
 )
 
@@ -41,6 +42,9 @@ type MCPCatalogReconciler struct {
 	client.Client
 	Scheme     *runtime.Scheme
 	HTTPClient *http.Client
+	// Crews asks the crews the catalog and its quality policy name, through their Moot's door.
+	// Nil asks through the door client under the operator's ServiceAccount.
+	Crews crewask.Asker
 }
 
 // OfficialRegistryServerWrapper represents a server entry from the official MCP registry
@@ -264,27 +268,12 @@ func (r *MCPCatalogReconciler) syncNpm(ctx context.Context, catalog *aiv1alpha1.
 	return r.updateStatus(ctx, catalog, "Pending", "npm sync not yet implemented", nil)
 }
 
-// syncWithAgent uses a ReAct agent to discover servers from non-standard catalogs
+// syncWithAgent asks a crew to discover servers from non-standard catalogs, through the crew's Moot door.
 func (r *MCPCatalogReconciler) syncWithAgent(ctx context.Context, catalog *aiv1alpha1.MCPCatalog) (ctrl.Result, error) {
 	log := logf.FromContext(ctx)
 
-	if catalog.Spec.AgentRef == "" {
-		return r.updateStatus(ctx, catalog, "Error", "AgentRef is required for agent catalog type", nil)
-	}
-
-	// Verify the referenced Agent exists and is ready
-	agent := &aiv1alpha1.Agent{}
-	if err := r.Get(ctx, client.ObjectKey{
-		Namespace: catalog.Namespace,
-		Name:      catalog.Spec.AgentRef,
-	}, agent); err != nil {
-		log.Error(err, "Failed to find referenced Agent", "agentRef", catalog.Spec.AgentRef)
-		return r.updateStatus(ctx, catalog, "Error", fmt.Sprintf("Agent not found: %s", catalog.Spec.AgentRef), nil)
-	}
-
-	if !agent.Status.Ready || agent.Status.Endpoint == "" {
-		log.Info("Agent not ready yet", "agent", catalog.Spec.AgentRef, "ready", agent.Status.Ready)
-		return r.updateStatus(ctx, catalog, "Pending", fmt.Sprintf("Waiting for agent %s to be ready", catalog.Spec.AgentRef), nil)
+	if catalog.Spec.CrewRef == nil {
+		return r.updateStatus(ctx, catalog, "Error", "crewRef is required for agent catalog type", nil)
 	}
 
 	// Build the discovery prompt
@@ -294,11 +283,12 @@ Search for servers matching these queries: %v
 
 Return the discovered servers as JSON.`, catalog.Spec.URL, catalog.Spec.Queries)
 
-	// Invoke the agent
-	response, err := r.invokeAgent(ctx, agent.Status.Endpoint, prompt)
+	// Ask the crew. A refusal, an unreachable door or no answer ends the sync with the reason as the
+	// phase, and the next pass retries.
+	response, err := askCrew(ctx, r.Crews, catalog.Spec.CrewRef, catalog.Namespace, prompt)
 	if err != nil {
-		log.Error(err, "Failed to invoke discovery agent")
-		return r.updateStatus(ctx, catalog, "Error", fmt.Sprintf("Agent invocation failed: %v", err), nil)
+		log.Error(err, "Failed to ask the discovery crew")
+		return r.updateStatus(ctx, catalog, crewask.ReasonOf(err), fmt.Sprintf("Asking crew %s failed: %v", catalog.Spec.CrewRef.Name, err), nil)
 	}
 
 	// Parse the agent's response
@@ -324,49 +314,12 @@ Return the discovered servers as JSON.`, catalog.Spec.URL, catalog.Spec.Queries)
 
 	return r.updateStatusWithServers(ctx, catalog, catalogStatusUpdate{
 		phase:      phaseReady,
-		message:    "Synced via discovery agent",
+		message:    "Synced via discovery crew",
 		servers:    discoveredServers,
 		discovered: len(discoveredServers) + blockedCount,
 		allowed:    allowedCount,
 		blocked:    blockedCount,
 	})
-}
-
-// invokeAgent sends a chat request to an Agent and returns the response
-func (r *MCPCatalogReconciler) invokeAgent(ctx context.Context, endpoint, message string) (string, error) {
-	reqBody := map[string]interface{}{
-		jsonKeyMessage: message,
-	}
-	bodyBytes, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint+"/chat", strings.NewReader(string(bodyBytes)))
-	if err != nil {
-		return "", fmt.Errorf("failed to create request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	httpClient := r.getHTTPClient()
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("failed to invoke agent: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("agent returned status %d", resp.StatusCode)
-	}
-
-	var respBody struct {
-		Response string `json:"response"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&respBody); err != nil {
-		return "", fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return respBody.Response, nil
 }
 
 // AgentDiscoveryResponse represents the structured response from the discovery agent
@@ -628,29 +581,9 @@ func (r *MCPCatalogReconciler) fetchGitHubMetrics(ctx context.Context, githubURL
 	return metrics
 }
 
-// invokeQualityEvaluator calls the Quality Evaluator Agent to assess a server
+// invokeQualityEvaluator asks the policy's crew to assess a server and records whether it answered
 func (r *MCPCatalogReconciler) invokeQualityEvaluator(ctx context.Context, policy *aiv1alpha1.MCPQualityPolicy, server aiv1alpha1.DiscoveredServer, metrics GitHubMetrics) (PolicyDecision, error) {
 	log := logf.FromContext(ctx)
-
-	// Find the Quality Evaluator Agent
-	agent := &aiv1alpha1.Agent{}
-	agentKey := client.ObjectKey{
-		Namespace: policy.Namespace,
-		Name:      policy.Spec.Considering.AgentRef,
-	}
-
-	// First try same namespace as policy
-	if err := r.Get(ctx, agentKey, agent); err != nil {
-		// Try kubemoot-system namespace (internal agents)
-		agentKey.Namespace = "kubemoot-system"
-		if err := r.Get(ctx, agentKey, agent); err != nil {
-			return PolicyDecision{}, fmt.Errorf("quality evaluator agent not found: %s", policy.Spec.Considering.AgentRef)
-		}
-	}
-
-	if !agent.Status.Ready || agent.Status.Endpoint == "" {
-		return PolicyDecision{}, fmt.Errorf("quality evaluator agent not ready")
-	}
 
 	// Build the evaluation request with server metadata and metrics
 	evalRequest := map[string]interface{}{
@@ -677,10 +610,10 @@ func (r *MCPCatalogReconciler) invokeQualityEvaluator(ctx context.Context, polic
 
 	prompt := fmt.Sprintf("Evaluate this MCP server for quality and trust:\n\n%s", string(requestJSON))
 
-	// Invoke the agent
-	response, err := r.invokeAgent(ctx, agent.Status.Endpoint, prompt)
+	response, err := r.askQualityCrew(ctx, policy, prompt)
+	recordEvaluatorReachable(ctx, r.Client, policy, err)
 	if err != nil {
-		return PolicyDecision{}, fmt.Errorf("failed to invoke agent: %w", err)
+		return PolicyDecision{}, fmt.Errorf("failed to ask the quality crew: %w", err)
 	}
 
 	// Parse the agent's response
@@ -691,6 +624,13 @@ func (r *MCPCatalogReconciler) invokeQualityEvaluator(ctx context.Context, polic
 	}
 
 	return decision, nil
+}
+
+// askQualityCrew asks the policy's crew a question within the policy's safety net.
+func (r *MCPCatalogReconciler) askQualityCrew(ctx context.Context, policy *aiv1alpha1.MCPQualityPolicy, prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, qualityAgentTimeout(policy.Spec.Considering))
+	defer cancel()
+	return askCrew(ctx, r.Crews, policy.Spec.Considering.CrewRef, policy.Namespace, prompt)
 }
 
 // parseQualityEvaluatorResponse parses the Quality Evaluator Agent's response

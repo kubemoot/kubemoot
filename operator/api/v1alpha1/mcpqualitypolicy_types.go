@@ -142,16 +142,18 @@ type MCPQualityPolicySpec struct {
 }
 
 // ConsideringConfig defines AI-based evaluation for MCPs not in allowing/blocking lists
-// Dogfoods the Kubemoot Agent for quality assessment
+// The operator asks a crew, never one of its agents
+// +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.crewRef)",message="crewRef is required while enabled is true"
 type ConsideringConfig struct {
 	// Enabled toggles AI-based evaluation (default: true)
 	// If disabled, MCPs not in allowing/blocking use FallbackAction
 	// +kubebuilder:default=true
 	Enabled bool `json:"enabled"`
 
-	// AgentRef references the quality evaluator Agent CR
-	// +kubebuilder:validation:Required
-	AgentRef string `json:"agentRef"`
+	// CrewRef names the crew the operator asks to judge each server, through the door of the
+	// crew's Moot. Required while enabled is true.
+	// +optional
+	CrewRef *AskedCrewRef `json:"crewRef,omitempty"`
 
 	// CriteriaFromConfigMap loads evaluation criteria from a ConfigMap
 	// +optional
@@ -166,12 +168,13 @@ type ConsideringConfig struct {
 	// +optional
 	ConfidenceThreshold string `json:"confidenceThreshold,omitempty"`
 
-	// TimeoutSeconds for AI evaluation
-	// +kubebuilder:default=30
+	// TimeoutSeconds is the safety net for one question to the crew. The crew's answer, not the
+	// clock, ends a question; this bounds one that never ends.
+	// +kubebuilder:default=300
 	// +optional
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 
-	// FallbackAction if AI unavailable, disabled, or below confidence threshold
+	// FallbackAction if the crew refuses, cannot be reached, gives no answer, disabled, or below confidence threshold
 	// +kubebuilder:validation:Enum=allow;deny
 	// +kubebuilder:default=deny
 	// +optional
@@ -180,7 +183,10 @@ type ConsideringConfig struct {
 
 // MCPQualityPolicyStatus defines the observed state of MCPQualityPolicy
 type MCPQualityPolicyStatus struct {
-	// Conditions represent the current state
+	// Conditions represent the current state. EvaluatorReachable is True with the reason
+	// Answered while the crew in considering.crewRef answers, and False with Refused (the door or
+	// the crew's rule refused the operator), Unreachable (no door or no crew) or NoAnswer (the
+	// crew ended the question without one); the fallback action applies while it is False.
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 

@@ -168,7 +168,6 @@ spec:
       reason: "Crypto-related MCPs not allowed"
   considering:
     enabled: false
-    agentRef: ""
     fallbackAction: deny
 EOF
 

@@ -505,9 +505,14 @@ export interface StringMatcher {
 	negate?: boolean;
 }
 
+export interface AskedCrewRef {
+	name: string;
+	namespace?: string;
+}
+
 export interface ConsideringConfig {
 	enabled: boolean;
-	agentRef: string;
+	crewRef?: AskedCrewRef;
 	fallbackAction?: 'allow' | 'deny';
 	confidenceThreshold?: string;
 	timeoutSeconds?: number;
@@ -542,7 +547,7 @@ export interface MCPCatalogSpec {
 	maxServers?: number;
 	queries?: string[];
 	qualityPolicyRef?: string;
-	agentRef?: string;
+	crewRef?: AskedCrewRef;
 	auth?: {
 		secretRef?: string;
 	};

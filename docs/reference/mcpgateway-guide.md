@@ -571,12 +571,14 @@ MCPCatalog defines an external MCP server registry to discover servers from. The
 |-------|------|---------|-------------|
 | `type` | enum | (required) | `official-registry`, `smithery`, `glama`, `docker`, `npm`, `agent` |
 | `url` | string | (required) | Catalog API endpoint or starting URL |
-| `agentRef` | string | | Agent CR for navigation (required for `type: agent`) |
+| `crewRef` | AskedCrewRef | | Crew the operator asks to discover servers (required for `type: agent`) |
 | `queries` | []string | | Capabilities to search for (empty = all) |
 | `syncInterval` | string | `24h` | Re-discovery interval |
 | `maxServers` | int | 100 | Max servers to discover |
 | `auth` | CatalogAuth | | Authentication for the catalog API |
 | `qualityPolicyRef` | string | | MCPQualityPolicy to evaluate discovered servers |
+
+For `type: agent` the operator asks the crew named in `crewRef` through its Moot's door, the way any other asker does, and the crew answers with the servers it found. See [Asking a crew](#asking-a-crew). A catalog that cannot be answered takes the reason as its phase (`Refused`, `Unreachable` or `NoAnswer`) and is retried on the next pass.
 
 **Status** tracks `serversDiscovered`, `serversAllowed`, `serversBlocked`, and per-server details including quality decisions.
 
@@ -613,7 +615,7 @@ Discovered Server
     ├── Tested (MCPServerReport)? ── successRate > threshold → Allow
     │                              ── verdict: "avoid" → Block
     │
-    └── Considering (AI eval) ──── agentRef evaluates via LLM
+    └── Considering (AI eval) ──── crewRef: the crew judges the server
                                    ── confidence > threshold → decision
                                    ── below threshold → fallbackAction
 ```
@@ -630,12 +632,12 @@ Discovered Server
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `true` | Enable AI evaluation |
-| `agentRef` | string | (required) | Quality evaluator Agent CR |
+| `crewRef` | AskedCrewRef | | Crew the operator asks to judge each server. Required while `enabled` is true |
 | `criteria` | string | | Inline evaluation criteria |
 | `criteriaFromConfigMap` | ConfigMapKeyRef | | Load criteria from ConfigMap |
 | `confidenceThreshold` | string | `0.7` | Min confidence to accept AI decision |
-| `timeoutSeconds` | int | 30 | AI evaluation timeout |
-| `fallbackAction` | enum | `deny` | Action when AI unavailable: `allow` or `deny` |
+| `timeoutSeconds` | int | 300 | Safety net for one question to the crew. The crew's answer ends a question, not the clock |
+| `fallbackAction` | enum | `deny` | Action when the crew refuses, cannot be reached, gives no answer or is below the confidence threshold: `allow` or `deny` |
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
@@ -661,10 +663,30 @@ spec:
     blockBroken: true
   considering:
     enabled: true
-    agentRef: quality-evaluator
+    crewRef:
+      name: homelab-pilot   # namespace defaults to the policy's
     confidenceThreshold: "0.7"
     fallbackAction: deny
 ```
+
+#### Asking a crew
+
+A policy and an agent catalog name a crew, never an agent. `crewRef` has a `name` and an optional `namespace` that defaults to the namespace of the object that holds it, and the namespace is the Moot whose door is asked. The operator asks `POST /api/v1/discussions/<crew>` on that Moot's `moot-door` Service as an ordinary asker, under its own identity: its ServiceAccount token, which the door verifies with a TokenReview and a SubjectAccessReview for `get` on the Crew. The operator's ClusterRole already holds `get` on Crews, and the operator needs no Secret access to ask. The conversation is incognito, so the crew writes nothing about the question to memory.
+
+The operator follows the question by the door's own state: it reads the conversation's stream until the crew closes its thread, and opens it again while the conversation's state says a turn is still running, queued or paused. The `timeoutSeconds` safety net bounds a question that never ends and is not how a normal question ends.
+
+The crew's own rule decides whether it answers. A door checks a Kubernetes token with its own check (`get` on the Crew), which a Moot's `askers` rule does not change, so the operator's ServiceAccount is admitted without an `askers` entry; the crew's installer admits it by granting `get` on the Crew, which the operator's ClusterRole already holds. A crew whose access rule refuses Kubernetes tokens, or a Moot that cannot be reached, leaves the question unanswered.
+
+When the crew does not answer, the policy's `fallbackAction` applies and the policy's `EvaluatorReachable` condition says why:
+
+| Reason | Status | Meaning |
+|--------|--------|---------|
+| `Answered` | True | The crew answered |
+| `Refused` | False | The door or the crew's rule answered 401 or 403 |
+| `Unreachable` | False | No door answered, or the door does not know the crew |
+| `NoAnswer` | False | The crew accepted the question and ended it without an answer |
+
+The condition is written when it changes, so a crew that stays down writes it once.
 
 ### MCPServerReport
 
