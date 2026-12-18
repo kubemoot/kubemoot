@@ -10,15 +10,17 @@
 		what: string;
 		/** The list could not be read; says why. */
 		problem?: string | null;
+		/** The sentence when the list is empty; the default is the archetype's. */
+		empty?: string;
 	}
 
-	let { items, what, problem = null }: Props = $props();
+	let { items, what, problem = null, empty = undefined }: Props = $props();
 </script>
 
 {#if problem}
 	<p class="note">{problem}</p>
 {:else if items.length === 0}
-	<p class="note">No {what} run on this archetype that you may see.</p>
+	<p class="note">{empty ?? `No ${what} run on this archetype that you may see.`}</p>
 {:else}
 	<ul class="used-by">
 		{#each items as item (item.href)}

@@ -244,13 +244,13 @@ describe('the empty states say when an object appears', () => {
 
 describe('a badge that is not good gives its reason', () => {
 	it('shows the validation error of a scheduling policy on its card and under its title', async () => {
-		const policy = object('CrewSchedulingPolicy', { crewRef: 'main' }, { validationError: 'crew main not found' });
+		const policy = object('CrewSchedulingPolicy', { rules: [] }, { validationError: 'phase(s) not in archetype "panel" vocabulary: debate' });
 		serve({ '/api/kubemoot/crewschedulingpolicies': { items: [policy] }, '/api/kubemoot/crewschedulingpolicies/demo': policy });
 		const { unmount } = await open('crewschedulingpolicies', 'list', '/crewschedulingpolicies');
-		expect(await screen.findByText('crew main not found')).toBeTruthy();
+		expect(await screen.findByText('phase(s) not in archetype "panel" vocabulary: debate')).toBeTruthy();
 		unmount();
 		const { container } = await open('crewschedulingpolicies', 'detail', '/crewschedulingpolicies/demo?namespace=kubemoot');
-		await waitFor(() => expect(container.querySelector('.reason')?.textContent).toBe('crew main not found'));
+		await waitFor(() => expect(container.querySelector('.reason')?.textContent).toBe('phase(s) not in archetype "panel" vocabulary: debate'));
 	});
 
 	it('says what is not reported on a skill that reports nothing', async () => {

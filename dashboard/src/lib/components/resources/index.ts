@@ -16,6 +16,7 @@ export { default as KindDescription } from './KindDescription.svelte';
 export { default as CrewArchetypeDescription } from './CrewArchetypeDescription.svelte';
 export { default as MootArchetypeDescription } from './MootArchetypeDescription.svelte';
 export { default as UsedBy } from './UsedBy.svelte';
+export { default as SchedulingPolicyDescription } from './SchedulingPolicyDescription.svelte';
 export { default as PromptFiles } from './PromptFiles.svelte';
 export { default as KindListPage } from './KindListPage.svelte';
 export { default as KindDetailPage } from './KindDetailPage.svelte';

@@ -77,6 +77,17 @@
 		{#each ratify as s (s.label)}<InfoRow label={s.label} value={s.value} />{:else}<p class="text">Not set: the draft is released without ratification.</p>{/each}
 	</Section>
 
+	<Section title="Default scheduling">
+		{#if spec.scheduling}
+			<InfoRow label="Phases with rules" value={(spec.scheduling.rules ?? []).map((r) => r.phase).join(', ')} mono />
+			<InfoRow label="Quality bias" value={Object.entries(spec.scheduling.qualityBias ?? {}).map(([k, v]) => `${k} ${v}`).join(', ')} />
+			<InfoRow label="Placement policy" value={spec.scheduling.placementPolicy} />
+			<p class="text">Crews on this archetype that name no scheduling policy use these rules.</p>
+		{:else}
+			<p class="text">The archetype carries no scheduling policy: a crew that names none uses the install default.</p>
+		{/if}
+	</Section>
+
 	<Section title="Behavior files">
 		{#each files as group (group.role ?? '')}
 			<h3>{group.role ? `Role ${group.role}` : 'Every role'}</h3>
