@@ -26,9 +26,12 @@ export function isSafeHref(href: string): boolean {
 	return scheme === null || SAFE_SCHEMES.has(scheme[1].toLowerCase());
 }
 
+// The one tag an agent may write: a line break, bare, as a table cell has no other way to hold two lines. Any attribute keeps it escaped.
+const LINE_BREAK = /^<br( ?\/)?>$/i;
+
 const renderer = {
 	html({ text }: Tokens.HTML | Tokens.Tag): string {
-		return escapeHtml(text);
+		return LINE_BREAK.test(text) ? '<br>' : escapeHtml(text);
 	},
 	link(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, { href, title, tokens }: Tokens.Link): string {
 		const text = this.parser.parseInline(tokens);

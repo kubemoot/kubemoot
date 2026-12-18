@@ -30,7 +30,7 @@
 		border-radius: 0.375rem;
 		padding: 0.75rem 1rem;
 		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		overflow-wrap: break-word;
 		max-height: 60vh;
 		overflow-y: auto;
 		margin: 0;
