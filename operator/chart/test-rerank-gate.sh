@@ -19,5 +19,8 @@ grep -q '^KUBEMOOT_RERANK_ENABLED=true$' <<<"$op" || fail "the gate is not passe
 grep -q '^KUBEMOOT_RERANK_MODEL=BAAI/bge-reranker-v2-m3$' <<<"$op" || fail "the model is not passed on"
 grep -q '^KUBEMOOT_RERANK_CANDIDATES=30$' <<<"$op" || fail "the candidates are not passed on"
 grep -q '^KUBEMOOT_RERANK_RAG_SOURCES=ns1/a,ns2/b$' <<<"$op" || fail "the RAGSource list is not passed on"
-render | grep -qi 'rerankmodel' && fail "the chart still mentions RerankModel"
+for flags in "" "--set featureGates.rerank.enabled=true --set featureGates.rerank.model=m" "--api-versions=rbac.authorization.k8s.io/v1 --include-crds"; do
+  # shellcheck disable=SC2086
+  render $flags | grep -qi 'rerankmodel' && fail "a render ($flags) still mentions RerankModel"
+done
 echo "ok"
