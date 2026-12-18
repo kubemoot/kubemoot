@@ -24,7 +24,7 @@ beforeEach(() => {
 		return Promise.resolve(new Response(JSON.stringify({ items }), { status: 200 }));
 	});
 	vi.stubGlobal('fetch', fetchMock);
-	vi.stubGlobal('EventSource', class { close() {} onmessage = null; });
+	vi.stubGlobal('EventSource', class { close() {} addEventListener() {} onmessage = null; });
 	writeText.mockReset().mockResolvedValue(undefined);
 	Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 });

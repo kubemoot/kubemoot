@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { describe, expect, it, vi } from 'vitest';
-import { connectionLost, watchConnection } from './connection.js';
+import { connectionLost, trackWatch, watchConnection } from './connection.js';
 
 function fakeWindow(behaviour: () => Promise<Response>) {
 	return { fetch: vi.fn(behaviour) as unknown as typeof fetch, location: { origin: 'http://localhost' } };
@@ -32,6 +32,8 @@ describe('watchConnection', () => {
 		watchConnection(other);
 		await expect(other.fetch('https://example.com/x')).rejects.toThrow();
 		expect(get(connectionLost)).toBeNull();
+		await expect(other.fetch('//example.com/x')).rejects.toThrow();
+		expect(get(connectionLost)).toBeNull();
 		await expect(other.fetch('http://localhost/api/y', { method: 'POST' })).rejects.toThrow();
 		expect(get(connectionLost)?.method).toBe('POST');
 	});
@@ -43,5 +45,28 @@ describe('watchConnection', () => {
 		expect(win.fetch).not.toBe(original);
 		undo();
 		expect(win.fetch).toBe(original);
+	});
+});
+
+describe('trackWatch', () => {
+	function fakeSource() {
+		const listeners: Record<string, () => void> = {};
+		const source = { readyState: 0, addEventListener: (type: string, fn: () => void) => { listeners[type] = fn; } };
+		return { source: source as unknown as EventSource, listeners, set: (state: number) => { source.readyState = state; } };
+	}
+
+	it('marks the connection lost while a dropped watch retries, and clears it on open', () => {
+		vi.stubGlobal('EventSource', { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
+		connectionLost.set(null);
+		const { source, listeners, set } = fakeSource();
+		trackWatch(source, '/api/kubemoot/watch/crews');
+		listeners.error();
+		expect(get(connectionLost)?.path).toBe('/api/kubemoot/watch/crews');
+		listeners.open();
+		expect(get(connectionLost)).toBeNull();
+		set(2);
+		listeners.error();
+		expect(get(connectionLost)).toBeNull();
+		vi.unstubAllGlobals();
 	});
 });

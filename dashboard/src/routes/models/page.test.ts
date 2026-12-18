@@ -15,7 +15,7 @@ function stubCluster() {
 		const inCatalog = url.includes('/api/kubemoot/models?namespace=kubemoot');
 		return new Response(JSON.stringify({ items: inCatalog ? [model] : [] }), { status: 200 });
 	}));
-	vi.stubGlobal('EventSource', class { close() {} onmessage = null; });
+	vi.stubGlobal('EventSource', class { close() {} addEventListener() {} onmessage = null; });
 	return asked;
 }
 

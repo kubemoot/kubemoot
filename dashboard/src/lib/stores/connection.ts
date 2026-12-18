@@ -19,7 +19,7 @@ function requestOf(input: RequestInfo | URL, init?: RequestInit): { method: stri
 
 /** Whether the address is the dashboard's own: a path, or an address on this page's origin. */
 function isOwn(url: string, origin: string): boolean {
-	return url.startsWith('/') || url.startsWith(origin + '/');
+	return (url.startsWith('/') && !url.startsWith('//')) || url.startsWith(origin + '/');
 }
 
 /**
@@ -45,4 +45,19 @@ export function watchConnection(target: { fetch: typeof fetch; location: { origi
 	return () => {
 		target.fetch = original;
 	};
+}
+
+/** EventSource.readyState while the browser retries a dropped stream. */
+const WATCH_CONNECTING = 0;
+
+/**
+ * Feeds a watch (an EventSource) into the same connection state as fetch: a drop that the browser is
+ * retrying marks the connection lost, and the next open clears it. A refusal that closes the stream
+ * (a status the server sent) is not a lost connection.
+ */
+export function trackWatch(source: EventSource, path: string): void {
+	source.addEventListener('error', () => {
+		if (source.readyState === WATCH_CONNECTING) connectionLost.set({ method: 'GET', path, message: 'Watch connection dropped' });
+	});
+	source.addEventListener('open', () => connectionLost.set(null));
 }

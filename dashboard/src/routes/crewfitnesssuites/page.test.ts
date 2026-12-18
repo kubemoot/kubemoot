@@ -25,7 +25,7 @@ const items = [
 beforeEach(() => {
 	setPageData({ user: { username: 'jonathan' } });
 	vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ items }), { status: 200 }))));
-	vi.stubGlobal('EventSource', class { close() {} onmessage = null; });
+	vi.stubGlobal('EventSource', class { close() {} addEventListener() {} onmessage = null; });
 });
 afterEach(() => vi.unstubAllGlobals());
 

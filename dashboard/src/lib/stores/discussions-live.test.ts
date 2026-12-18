@@ -16,6 +16,7 @@ class FakeSource {
 		feed.last = this;
 	}
 	close() {}
+	addEventListener() {}
 	send(envelope: object) {
 		this.onmessage?.({ data: JSON.stringify(envelope) });
 	}

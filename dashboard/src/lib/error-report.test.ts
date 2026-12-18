@@ -62,6 +62,15 @@ describe('issueUrl', () => {
 		expect(url.searchParams.get('body')).toBe('line one\nline two');
 	});
 
+	it('cuts on code points, never inside an emoji', () => {
+		for (let pad = 0; pad < 4; pad++) {
+			const url = issueUrl('x'.repeat(pad) + '\u{1F600}'.repeat(3), 'a'.repeat(pad) + '\u{1F600}'.repeat(3000));
+			expect(() => decodeURIComponent(url)).not.toThrow();
+		}
+		const title = new URL(issueUrl('\u{1F600}'.repeat(200), 'r')).searchParams.get('title') ?? '';
+		expect(Array.from(title).length).toBe(120);
+	});
+
 	it('stays under 6000 characters and says the report was cut', () => {
 		const url = issueUrl('big', 'x'.repeat(20000));
 		expect(url.length).toBeLessThan(6000);

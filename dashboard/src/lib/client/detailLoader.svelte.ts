@@ -1,4 +1,4 @@
-import { errorOnFailure, loadingOnStart, type ErrorContext } from '#lib/client/refresh-state.js';
+import { errorOnFailure, fetchRecorded, loadingOnStart, type ErrorContext } from '#lib/client/refresh-state.js';
 
 /**
  * Loads one resource for a detail page by the rules every page shares: the loading mark shows only while
@@ -24,11 +24,8 @@ export class DetailLoader<T> {
 	async load(url: string): Promise<void> {
 		this.loading = loadingOnStart(this.#loaded);
 		this.error = null;
-		const context: ErrorContext = { method: 'GET', path: url };
-		this.errorContext = context;
 		try {
-			const res = await fetch(url);
-			context.status = res.status;
+			const res = await fetchRecorded(url, url, (c) => (this.errorContext = c));
 			const data = await res.json();
 			if (!res.ok || data?.error) throw new Error(typeof data?.error === 'string' ? data.error : `The ${this.#what} was not found`);
 			this.resource = data as T;

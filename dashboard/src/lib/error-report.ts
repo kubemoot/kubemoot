@@ -47,9 +47,11 @@ const MAX_ISSUE_URL = 5900;
 
 /** The new-issue address with the report in the body; the person reads and edits it before submitting. */
 export function issueUrl(message: string, report: string): string {
-	const title = encodeURIComponent(`Dashboard error: ${message}`.slice(0, 120));
+	// Cut on code points: a cut inside a surrogate pair would make encodeURIComponent throw.
+	const title = encodeURIComponent(Array.from(`Dashboard error: ${message}`).slice(0, 120).join(''));
 	const build = (body: string) => `${ISSUE_URL}?title=${title}&body=${encodeURIComponent(body)}`;
-	let body = report;
-	while (body.length > 0 && build(body).length > MAX_ISSUE_URL) body = body.slice(0, Math.floor(body.length * 0.9));
+	let points = Array.from(report);
+	while (points.length > 0 && build(points.join('')).length > MAX_ISSUE_URL) points = points.slice(0, Math.floor(points.length * 0.9));
+	const body = points.join('');
 	return build(body === report ? body : `${body}\n[report cut short]`);
 }

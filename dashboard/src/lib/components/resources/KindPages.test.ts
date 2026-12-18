@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, setPageUrl } from '../../../../vitest-mocks/app-state.svelte.js';
-import { refresh } from '#lib/stores/index.js';
+import { crew, refresh } from '#lib/stores/index.js';
 import KindDetailPage from './KindDetailPage.svelte';
 import KindListPage from './KindListPage.svelte';
 
@@ -81,5 +81,28 @@ describe('KindListPage', () => {
 		render(KindListPage, { plural: 'skills', route: '/skills', noun: 'skills', appears: 'x.' });
 		const link = (await screen.findByText('demo')).closest('a');
 		expect(link?.getAttribute('href')).toBe('/skills/demo?namespace=team-a');
+	});
+});
+
+describe('KindListPage on a crew page', () => {
+	const recruitment = (name: string, owner: string) => ({ ...object('Recruitment', 'team-a'), metadata: { name, namespace: 'team-a' }, spec: { crew: owner } });
+
+	it('marks only the objects no crew owns as shared', async () => {
+		crew.set('alpha');
+		setPageUrl('/recruitments');
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [recruitment('mine', 'alpha'), recruitment('theirs', 'beta')] }))));
+		const view = render(KindListPage, { plural: 'recruitments', route: '/recruitments', noun: 'recruitments', appears: '' });
+		await waitFor(() => expect(screen.getByText('mine')).toBeTruthy());
+		expect(screen.queryByText('theirs')).toBeNull();
+		expect(view.container.textContent).not.toContain('shared');
+		crew.set('');
+	});
+
+	it('lists a skill under any crew, marked shared', async () => {
+		crew.set('alpha');
+		setPageUrl('/skills');
+		render(KindListPage, { plural: 'skills', route: '/skills', noun: 'skills', appears: '' });
+		await waitFor(() => expect(screen.getByText('shared')).toBeTruthy());
+		crew.set('');
 	});
 });
