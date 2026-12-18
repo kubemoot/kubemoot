@@ -15,6 +15,10 @@ type fakeWorld struct {
 	saved    []lineage.Record
 	stopped  []string
 	answered []answered
+	// taken says the callee's coordinator already took the call's question, so it cannot be removed; dropped
+	// counts the removals asked for.
+	taken   bool
+	dropped int
 }
 
 type answered struct{ outcome, content string }
@@ -31,6 +35,13 @@ func (f *fakeWorld) stopCallee(_ context.Context, rec lineage.Record) error {
 	defer f.mu.Unlock()
 	f.stopped = append(f.stopped, rec.CalleeThread)
 	return nil
+}
+
+func (f *fakeWorld) dropQueued(context.Context, lineage.Record) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dropped++
+	return !f.taken, nil
 }
 
 func (f *fakeWorld) answerCaller(_ context.Context, _ lineage.Record, outcome, content string) error {
@@ -264,5 +275,44 @@ func TestACalleeUnavailableDoesNotEndACallThatAlreadyHasAThreadOrAnEnd(t *testin
 	closed.onCalleeUnavailable(ctx, "gone")
 	if w2.last().Outcome != lineage.OutcomeCanceled || len(w2.answered) != 0 {
 		t.Fatalf("a canceled call answered: %+v", w2.answered)
+	}
+}
+
+// A caller that closes while the callee's question is queued takes the question out of the queue and the call ends
+// canceled; a question the callee's coordinator already took cannot be taken back, so the call waits for the
+// callee's thread to begin and stops it there.
+func TestACallerThatClosesRemovesTheQueuedQuestion(t *testing.T) {
+	ctx := context.Background()
+	c, w := newCall()
+	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
+	if w.dropped != 1 || !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled {
+		t.Fatalf("dropped %d, record %+v", w.dropped, w.last())
+	}
+}
+
+func TestAQuestionTheCalleeAlreadyTookIsStoppedAtTheJoin(t *testing.T) {
+	ctx := context.Background()
+	c, w := newCall()
+	w.taken = true
+	c.onCaller(ctx, msg(callerThr, msgThreadClose, nil, ""))
+	if isDone(c) || len(w.stopped) != 0 || !w.last().StopRequested {
+		t.Fatalf("done %v stopped %v record %+v", isDone(c), w.stopped, w.last())
+	}
+	c.onCallee(ctx, calleeStart(calleeThr, callReq))
+	if len(w.stopped) != 1 || w.stopped[0] != calleeThr {
+		t.Fatalf("the callee that began was not stopped: %v", w.stopped)
+	}
+	c.onCallee(ctx, msg(calleeThr, msgThreadClose, nil, ""))
+	if !isDone(c) || w.last().Outcome != lineage.OutcomeCanceled || len(w.answered) != 0 {
+		t.Fatalf("record %+v answers %+v", w.last(), w.answered)
+	}
+}
+
+func TestARestartedDoorRemovesTheQueuedQuestionOfACallWhoseCalleeNeverStarted(t *testing.T) {
+	w := &fakeWorld{}
+	c := newPeerCall(lineage.Record{RequestID: callReq, CallerThread: callerThr, StopRequested: true}, w)
+	c.resume(context.Background())
+	if w.dropped != 1 || !isDone(c) {
+		t.Fatalf("dropped %d done %v", w.dropped, isDone(c))
 	}
 }
