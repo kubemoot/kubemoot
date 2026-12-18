@@ -79,33 +79,40 @@ describe('the description of a module that has none of its own', () => {
 
 describe('the Prompts list under a chosen Moot and crew', () => {
 	const own = (name: string) => ({ ...module(name, 'crew', { file: `${name}.md`, use: 'turn', order: 1, content: 'x' }), metadata: { name, namespace: 'oguide', labels: { 'kubemoot.ai/layer': 'crew' } } });
-	const agent = { metadata: { name: 'guide', namespace: 'oguide', labels: { 'kubemoot.ai/crew': 'oguide' } }, spec: { prompt: { promptRefs: ['own-one'] } } };
 	const shared = [module('kubemoot-base-a', 'base', {}), module('kubemoot-base-unused', 'base', {})];
+	const A_ONLY = { agents: 1, unreadable: 0, received: [{ module: 'kubemoot-base-a', layer: 'base' }] };
+	const NONE = { agents: 1, unreadable: 0, received: [] };
 
-	function serve(layers: unknown, status = 200) {
+	/** The answers of /prompt-received in the order asked; each call waits for its own gate when `gates` is given. */
+	function serve(answers: unknown[], gates: Promise<void>[] = []) {
+		let asked = 0;
 		vi.stubGlobal(
 			'fetch',
 			vi.fn(async (input: string) => {
 				const url = String(input);
-				if (url.includes('/guide/prompt')) return new Response(JSON.stringify(status === 200 ? { layers } : { error: 'denied' }), { status });
-				if (url.includes('/agents?')) return new Response(JSON.stringify({ items: [agent] }), { status: 200 });
-				if (url.includes('/crews')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
-				const items = url.includes('namespace=kubemoot') ? shared : [own('own-one')];
-				return new Response(JSON.stringify({ items }), { status: 200 });
+				if (url.includes('/prompt-received')) {
+					const i = asked++;
+					await gates[i];
+					const answer = answers[Math.min(i, answers.length - 1)];
+					return answer === null ? new Response('{}', { status: 403 }) : new Response(JSON.stringify(answer), { status: 200 });
+				}
+				if (url.includes('/agents?') || url.includes('/crews?')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
+				return new Response(JSON.stringify({ items: url.includes('namespace=kubemoot') ? shared : [own('own-one')] }), { status: 200 });
 			})
 		);
 	}
 
-	async function choose() {
+	async function choose(crewName = 'oguide') {
 		const { activeScope, catalogAccess, crew, namespace } = await import('#lib/stores/index.js');
 		activeScope.set('crew');
 		namespace.set('oguide');
-		crew.set('oguide');
+		crew.set(crewName);
 		catalogAccess.set({ namespace: 'kubemoot', kinds: ['promptmodules'] });
+		return crew;
 	}
 
 	it('adds the shared modules the crew agents receive, marked shared, and not one no agent receives', async () => {
-		serve({ sources: [{ file: 'a.md', layer: 'base', module: 'kubemoot-base-a', use: 'system' }], problem: null });
+		serve([A_ONLY]);
 		await choose();
 		const { container } = render(Page);
 		await waitFor(() => expect(names(container)).toContain('kubemoot-base-a'));
@@ -113,12 +120,28 @@ describe('the Prompts list under a chosen Moot and crew', () => {
 		expect(names(container)).not.toContain('kubemoot-base-unused');
 		const row = [...container.querySelectorAll('tr')].find((r) => r.textContent?.includes('kubemoot-base-a'));
 		expect(row?.textContent).toContain('shared');
+		expect(container.querySelector('.read-note')).toBeNull();
 	});
 
-	it('falls back to the base modules when the agent layers cannot be read', async () => {
-		serve(null, 403);
+	it('falls back to the base modules and says so when the server read no layers', async () => {
+		serve([{ agents: 2, unreadable: 2, received: [] }]);
 		await choose();
 		const { container } = render(Page);
 		await waitFor(() => expect(names(container)).toContain('kubemoot-base-unused'));
+		expect(container.querySelector('.read-note')?.textContent).toBe("2 agents' prompt layers could not be read; shared modules shown by layer.");
+	});
+
+	it('drops an older answer that arrives after a newer one', async () => {
+		let release!: () => void;
+		const slow = new Promise<void>((r) => (release = r));
+		serve([A_ONLY, NONE], [slow, Promise.resolve()]);
+		const crew = await choose();
+		const { container } = render(Page);
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining('/prompt-received')));
+		crew.set('other');
+		await waitFor(() => expect(vi.mocked(globalThis.fetch).mock.calls.filter((c) => String(c[0] as string).includes('/prompt-received'))).toHaveLength(2));
+		release();
+		await new Promise((r) => setTimeout(r, 50));
+		expect(names(container)).not.toContain('kubemoot-base-a');
 	});
 });

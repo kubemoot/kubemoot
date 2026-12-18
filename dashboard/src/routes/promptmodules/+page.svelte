@@ -1,14 +1,14 @@
 <script lang="ts">
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { catalogAccess, crew as crewChoice, resourceNamespace } from '#lib/stores/index.js';
+	import { catalogAccess, crew as crewChoice, refreshTrigger, resourceNamespace } from '#lib/stores/index.js';
 	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import { NO_VALUE } from '#lib/resource-status.js';
 	import { plainPreview } from '#lib/chat-view.js';
-	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase, parseLayers } from '#lib/prompt-layers.js';
-	import { agentsOfCrew, receivedShared, type AgentLayers } from '#lib/prompt-received.js';
+	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase } from '#lib/prompt-layers.js';
+	import { receivedFromRead, unreadableNote, type ReceivedLayers } from '#lib/prompt-received.js';
 	import { oneOf, StickyChoice } from '#lib/sticky-choice.svelte.js';
 	import { splitFrontmatter } from '#lib/prompt-frontmatter.js';
 	import type { Agent, Crew, PromptModule } from '#lib/types/kubemoot.js';
@@ -23,24 +23,20 @@
 	const shared = new LiveList<PromptModule>('promptmodules');
 	const operatorNamespace = $derived($catalogAccess.namespace);
 	const wantShared = $derived($resourceNamespace !== '' && operatorNamespace !== '' && operatorNamespace !== $resourceNamespace);
-	let agentLayers = $state<AgentLayers[]>([]);
-	const agentsInView = $derived(agentsOfCrew(agents.items, $crewChoice));
-	const agentsKey = $derived(agentsInView.map((a) => `${a.metadata.namespace}/${a.metadata.name}`).sort((a, b) => a.localeCompare(b)).join(','));
-	const received = $derived(wantShared ? receivedShared(shared.items, agentLayers) : []);
+	let read = $state<ReceivedLayers | null>(null);
+	const received = $derived(wantShared ? receivedFromRead(shared.items, read) : []);
+	const readNote = $derived(wantShared ? unreadableNote(read) : null);
 	const narrowed = $derived([
 		...narrowToCrew('promptmodules', live.items, $crewChoice, { crews: crews.items, agents: agents.items }),
 		...received.map((item) => ({ item, shared: true }))
 	]);
 	const sharedKeys = $derived(new Set(narrowed.filter((n) => n.shared).map((n) => `${n.item.metadata.namespace}/${n.item.metadata.name}`)));
 
-	/** One agent's layers.json; null when the person may not read its ConfigMap. */
-	async function readLayers(agent: Agent): Promise<AgentLayers> {
+	/** What the agents in view receive, read by the server in one call; null when the call failed. */
+	async function readReceived(moot: string, crewName: string): Promise<ReceivedLayers | null> {
 		try {
-			const url = `${resolve('/api/kubemoot/agents/[name]/prompt', { name: agent.metadata.name })}?namespace=${agent.metadata.namespace ?? ''}&fields=layers`;
-			const res = await fetch(url);
-			if (!res.ok) return null;
-			const body = await res.json();
-			return body.layers ? (body.layers as ReturnType<typeof parseLayers>).sources : null;
+			const res = await fetch(`${resolve('/api/kubemoot/prompt-received')}?namespace=${encodeURIComponent(moot)}&crew=${encodeURIComponent(crewName)}`);
+			return res.ok ? ((await res.json()) as ReceivedLayers) : null;
 		} catch {
 			return null;
 		}
@@ -53,12 +49,23 @@
 		if (on) shared.start(operator);
 		return () => shared.stop();
 	});
+	// Read again on each refresh, so a changed policy ConfigMap shows. A reply that arrives after the choice
+	// has moved on is dropped, so an older answer never lands last.
+	let readSeq = 0;
 	$effect(() => {
-		agentsKey;
-		if (!wantShared) return;
-		const inView = untrack(() => agentsInView);
-		void Promise.all(inView.map(readLayers)).then((all) => (agentLayers = all));
+		$refreshTrigger;
+		const moot = $resourceNamespace;
+		const crewName = $crewChoice;
+		if (!wantShared) {
+			read = null;
+			return;
+		}
+		const mine = ++readSeq;
+		void readReceived(moot, crewName).then((answer) => {
+			if (mine === readSeq) read = answer;
+		});
 	});
+
 	// The layer shown stays as the viewer left it; the default is every layer.
 	const ALL = 'all';
 	const layerFilter = new StickyChoice<string>('prompt-layer', ALL, oneOf([ALL, ...LAYERS]));
@@ -142,6 +149,10 @@
 	</label>
 </div>
 
+{#if readNote}
+	<p class="read-note">{readNote}</p>
+{/if}
+
 {#if err && sortedModules.length > 0}
 	<p class="error-banner" title={err}>Could not refresh just now - showing last known data. ({err.length > 120 ? err.slice(0, 117) + '…' : err})</p>
 {/if}
@@ -204,6 +215,7 @@
 		color: var(--color-text-muted);
 	}
 
+	.read-note { margin: 0 0 0.5rem; font-size: 0.8rem; color: var(--color-text-muted); }
 	.status-msg { color: var(--color-text-muted); padding: 2rem; text-align: center; }
 	.status-msg.error { color: var(--color-error); }
 

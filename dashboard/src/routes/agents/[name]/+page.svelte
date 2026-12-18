@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
+	import { assignIfChanged, DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { NO_VALUE, readinessStatus } from '#lib/resource-status.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -72,7 +72,7 @@
 				return;
 			}
 			promptError = null;
-			if (JSON.stringify(prompt) !== JSON.stringify(data)) prompt = data;
+			prompt = assignIfChanged(prompt, data);
 		} catch (e) {
 			promptError = e instanceof Error ? e.message : 'Failed to load assembled prompt';
 		}
@@ -101,7 +101,7 @@
 				}
 			})
 		);
-		if (JSON.stringify([...toolMap]) !== JSON.stringify([...mcpServerTools])) mcpServerTools = toolMap;
+		mcpServerTools = assignIfChanged(mcpServerTools, toolMap);
 	}
 
 	$effect(() => detail.follow('agents', name, ns));
@@ -109,10 +109,14 @@
 		$refreshTrigger;
 		void detail.refresh(`${resolve('/api/kubemoot/agents/[name]', { name })}?namespace=${ns}`);
 	});
+	// What the page reads besides the Agent follows its generation (its spec changed) and the refresh trigger,
+	// not every watch event: a status-only change brings no new prompt, servers or replicas.
+	const generation = $derived((agent?.metadata as { generation?: number } | undefined)?.generation ?? agent?.metadata.resourceVersion);
+	const hasAgent = $derived(agent !== null);
 	$effect(() => {
 		$refreshTrigger;
-		const current = agent;
-		if (current) untrack(() => void loadExtras(current));
+		generation;
+		if (hasAgent) untrack(() => agent && void loadExtras(agent));
 	});
 
 	const status = $derived(readinessStatus(agent?.status));

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DetailLoader } from './detailLoader.svelte.js';
+import { assignIfChanged, DetailLoader } from './detailLoader.svelte.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -151,5 +151,24 @@ describe('DetailLoader follow', () => {
 		const d = new DetailLoader('skill');
 		d.follow('skills', 'x', 'ns')();
 		expect(d.watching).toBe(false);
+	});
+});
+
+describe('assignIfChanged and the kind of an event', () => {
+	it('keeps the held value when the new one is equal by value, a Map included', () => {
+		const held = { a: [1] };
+		expect(assignIfChanged(held, { a: [1] })).toBe(held);
+		const next = { a: [2] };
+		expect(assignIfChanged(held, next)).toBe(next);
+		const map = new Map([['k', [1]]]);
+		expect(assignIfChanged(map, new Map([['k', [1]]]))).toBe(map);
+	});
+
+	it('ignores an event of another kind that carries the same name', () => {
+		vi.stubGlobal('EventSource', FakeSource);
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		d.follow('skills', 'x', 'ns');
+		FakeSource.last.onmessage?.({ data: JSON.stringify({ kind: 'Model', type: 'MODIFIED', object: versioned('9') }) });
+		expect(d.resource).toBeNull();
 	});
 });

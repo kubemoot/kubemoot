@@ -1,5 +1,5 @@
-import { resolve } from '$app/paths';
-import { trackWatch } from '#lib/stores/connection.js';
+import { KUBEMOOT_KINDS } from '#lib/kubemoot-kinds.js';
+import { subscribeWatch } from '#lib/client/watch-registry.js';
 import { errorOnFailure, fetchRecorded, loadingOnStart, type ErrorContext } from '#lib/client/refresh-state.js';
 
 interface Versioned {
@@ -12,7 +12,14 @@ export function sameVersion(current: Versioned | null, next: Versioned | null): 
 	return held !== undefined && held === next?.metadata?.resourceVersion;
 }
 
+/** Returns `next` only when it differs from `current` by value, else `current`, so a refresh with the same data reassigns nothing. */
+export function assignIfChanged<T>(current: T, next: T): T {
+	const plain = (v: unknown) => (v instanceof Map ? [...v] : v);
+	return JSON.stringify(plain(current)) === JSON.stringify(plain(next)) ? current : next;
+}
+
 interface WatchEvent {
+	kind?: string;
 	type?: string;
 	object?: Versioned;
 }
@@ -78,25 +85,22 @@ export class DetailLoader<T extends Versioned = Versioned> {
 	 * false and `refresh` polls instead. `namespace` is empty for a kind that belongs to the cluster.
 	 */
 	follow(plural: string, name: string, namespace: string): () => void {
-		if (typeof EventSource === 'undefined') return () => {};
-		const path = resolve('/api/kubemoot/watch/[plural]', { plural });
 		const key = `${plural}/${namespace}/${name}`;
 		this.#followed = key;
-		const es = new EventSource(`${path}?namespace=${namespace}`);
-		trackWatch(es, path);
-		es.addEventListener('open', () => (this.watching = true));
-		es.addEventListener('error', () => (this.watching = false));
-		es.onmessage = (e) => this.#onEvent(e.data, name, namespace, key);
+		const stop = subscribeWatch(plural, namespace, {
+			message: (data) => this.#onEvent(data, plural, name, namespace, key),
+			status: (open) => (this.watching = open)
+		});
 		return () => {
-			es.close();
+			stop();
 			if (this.#followed === key) this.watching = false;
 		};
 	}
 
-	#onEvent(raw: string, name: string, namespace: string, key: string): void {
+	#onEvent(raw: string, plural: string, name: string, namespace: string, key: string): void {
 		if (this.#followed !== key) return;
 		const ev = parseEvent(raw);
-		if (!ev?.object || !isObject(ev.object, name, namespace)) return;
+		if (!ev?.object || !isKind(ev.kind, plural) || !isObject(ev.object, name, namespace)) return;
 		if (ev.type === 'DELETED') {
 			this.error = `The ${this.#what} was deleted`;
 		} else if (ev.type === 'ADDED' || ev.type === 'MODIFIED') {
@@ -119,4 +123,9 @@ function isObject(object: Versioned, name: string, namespace: string): boolean {
 	const meta = object.metadata;
 	if (meta?.name !== name) return false;
 	return !namespace || !meta.namespace || meta.namespace === namespace;
+}
+
+/** Whether an event is of the kind followed; the stream names the kind (`Skill`), the page the plural (`skills`). */
+function isKind(kind: string | undefined, plural: string): boolean {
+	return kind === undefined || kind.toLowerCase() === (KUBEMOOT_KINDS[plural as keyof typeof KUBEMOOT_KINDS]?.kind ?? kind).toLowerCase();
 }
