@@ -46,6 +46,8 @@ judge_log() {
 # The stub's canned chat answer and prompt token count (CHAT_ANSWER, CHAT_PROMPT_TOKENS in stub-mcp-server.py).
 CHAT_ANSWER="NATIVE_CHAT_OK"
 CHAT_PROMPT_TOKENS=42
+# The system property agent-runtime's PromptFiles reads its directory from (PromptFiles.DIRECTORY_PROPERTY).
+PROMPT_FILES_PROPERTY=agent.prompt-files-dir
 # The model is called twice, for the tool call and for the answer, and the answer sums their usage.
 CHAT_MODEL_CALLS=2
 WANT_INPUT_TOKENS=$((CHAT_PROMPT_TOKENS * CHAT_MODEL_CALLS))
@@ -140,8 +142,18 @@ main() {
   trap cleanup EXIT
   wait_stub "$stub"
 
-  local -a args=()
-  read -ra args <<<"${NATIVE_CHECK_BINARY_ARGS:-}"
+  # The base prompt files a pod reads from its policy directory, written the way the operator writes
+  # them: the chart's files with their frontmatter removed.
+  local policy="${work}/policy" f
+  mkdir -p "$policy"
+  for f in "${here}/../../operator/chart/kubemoot-operator/prompts/kubemoot/"*; do
+    awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { fm = 0; next } !fm' "$f" >"${policy}/$(basename "$f")"
+  done
+
+  local -a args=("-D${PROMPT_FILES_PROPERTY}=${policy}")
+  local -a extra=()
+  read -ra extra <<<"${NATIVE_CHECK_BINARY_ARGS:-}"
+  args+=("${extra[@]}")
   KUBEMOOT_MCP_SERVERS_0__NAME=check \
   KUBEMOOT_MCP_SERVERS_0__ENDPOINT="http://127.0.0.1:${STUB_PORT}" \
   KUBEMOOT_MODEL_ENDPOINT="http://127.0.0.1:${STUB_PORT}/v1" \
