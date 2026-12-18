@@ -29,7 +29,7 @@ kind: CrewArchetype
 metadata:
   name: panel
 spec:
-  description: "Sociocracy 3.0 consent decision-making."
+  description: "A coordinator picks which specialists take the turn, each answers from its tools and signals agree, concern, question or block."
   roles:
     - name: coordinator
       description: "Opens the turn by choosing who takes it, settles it and writes the answer the person reads."
