@@ -933,6 +933,7 @@ crd-field	Crew.status.agents.context.promptChars
 crd-field	Crew.status.agents.context.toolChars
 crd-field	Crew.status.agents.context.tools
 crd-field	Crew.status.agents.name
+crd-field	Crew.status.archetype
 crd-field	Crew.status.conditions
 crd-field	Crew.status.conditions.lastTransitionTime
 crd-field	Crew.status.conditions.message
@@ -2419,6 +2420,7 @@ crd-field	Moot.status
 crd-field	Moot.status.appliedNamespaceMetadata
 crd-field	Moot.status.appliedNamespaceMetadata.annotations
 crd-field	Moot.status.appliedNamespaceMetadata.labels
+crd-field	Moot.status.archetype
 crd-field	Moot.status.budget
 crd-field	Moot.status.budget.acceleratorSecondsUsed
 crd-field	Moot.status.budget.tokensUsed
