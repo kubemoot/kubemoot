@@ -34,6 +34,7 @@ beforeEach(() => {
 	);
 });
 
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the agent page', () => {
@@ -103,13 +104,13 @@ const layeredPrompt = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('the prompt of the agent page', () => {
-	it('groups the files by layer in merge order, each marked with its use and its module', async () => {
+	it('groups the files by layer, the layer that wins first, each file marked with its use and its module', async () => {
 		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
 		const { container } = render(Page);
 		await waitFor(() => expect(container.querySelectorAll('.group').length).toBe(3));
 		const layerOrder = [...container.querySelectorAll('.group-title')].map((e) => e.firstChild?.textContent?.trim());
-		expect(layerOrder).toEqual(['Base', 'Crew archetype, role coordinator', 'Crew']);
-		const base = container.querySelector('.group')!;
+		expect(layerOrder).toEqual(['Crew', 'Crew archetype, role coordinator', 'Base']);
+		const base = container.querySelectorAll('.group')[2];
 		expect([...base.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['careful-worker.md', 'answer.schema.json']);
 		const uses = [...container.querySelectorAll('.file .use')].map((e) => e.textContent);
 		expect(uses).toEqual(expect.arrayContaining(['system', 'turn', 'schema']));
@@ -171,5 +172,63 @@ describe('the prompt of the agent page', () => {
 		render(Page);
 		const chip = await screen.findByRole('link', { name: 'pilot-voice' });
 		expect(chip.getAttribute('href')).toBe('/promptmodules/pilot-voice?namespace=crew-a');
+	});
+
+	it('opens every layer but the base, which stays folded with its count', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('details.group').length).toBe(3));
+		const open = [...container.querySelectorAll<HTMLDetailsElement>('details.group')].map((d) => [d.querySelector('.group-title')?.firstChild?.textContent?.trim(), d.open]);
+		expect(open).toEqual([['Crew', true], ['Crew archetype, role coordinator', true], ['Base', false]]);
+		expect(container.querySelectorAll('details.group')[2].querySelector('.count')?.textContent).toBe('2');
+	});
+
+	it('says in one line what the prompt is made of', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.summary')?.textContent).toBe('4 files: 2 base, 1 crew archetype (coordinator), 1 crew, 1 replaced'));
+	});
+
+	it('marks a file that replaced another with the module it replaced', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.replaces')?.textContent).toBe('replaces kubemoot-base-recheck-md'));
+	});
+
+	it('keeps only the replaced files when asked, and remembers the choice', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		const box = await screen.findByLabelText<HTMLInputElement>('Replaced only');
+		await fireEvent.click(box);
+		expect([...container.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['recheck.md']);
+		expect(localStorage.getItem('kubemoot-dashboard-choice-prompt-replaced-only')).toBe('true');
+	});
+
+	it('filters the files by name and says when none matches', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		const input = await screen.findByLabelText<HTMLInputElement>('Filter files by name');
+		await fireEvent.input(input, { target: { value: 'SCHEMA' } });
+		expect([...container.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['answer.schema.json']);
+		await fireEvent.input(input, { target: { value: 'zzz' } });
+		expect(screen.getByText('No file matches the filter.')).toBeTruthy();
+	});
+
+	it('shows why an agent is not ready under its title, and the status above the prompt', async () => {
+		answers['/api/kubemoot/agents/meta?'] = () => json({ ...agent, status: { phase: 'Unschedulable', ready: false, message: 'no model meets the requirements of phase=mulling' } });
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.not-ready-reason')?.textContent).toBe('no model meets the requirements of phase=mulling'));
+		const titles = [...container.querySelectorAll('h3.title')].map((e) => e.textContent?.trim() ?? '');
+		const status = titles.findIndex((t) => t === 'Status');
+		const prompt = titles.findIndex((t) => t.startsWith('Prompt'));
+		expect(status).toBeGreaterThanOrEqual(0);
+		expect(status).toBeLessThan(prompt);
+	});
+
+	it('shows no reason for a ready agent', async () => {
+		const { container } = render(Page);
+		await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy());
+		expect(container.querySelector('.not-ready-reason')).toBeNull();
 	});
 });

@@ -4,6 +4,7 @@
 	import InfoRow from '../common/InfoRow.svelte';
 	import Section from '../common/Section.svelte';
 	import UsedBy from './UsedBy.svelte';
+	import { recruitScopeText } from '#lib/kind-views.js';
 
 	interface Props {
 		archetype: MootArchetype;
@@ -25,8 +26,8 @@
 
 	<Section title="Recruit">
 		{#if recruit}
-			<InfoRow label="May ask for" value={recruit.scope ?? 'agent'} />
-			<InfoRow label="Most requests in one thread" value={recruit.maxPerDiscussion ?? 1} />
+			<InfoRow label="Crews may recruit" value={recruitScopeText(recruit.scope ?? null)} />
+			<InfoRow label="Recruits per thread (max)" value={recruit.maxPerDiscussion ?? 1} />
 		{:else}
 			<p class="text">Not set: the archetype limits no requests, and only the Moot's own limits and quota bound a thread.</p>
 		{/if}

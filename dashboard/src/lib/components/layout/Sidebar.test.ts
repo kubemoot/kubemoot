@@ -69,16 +69,29 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 		return groups;
 	};
 
-	it('puts the Moot archetypes and Recruitments with the Moot, the Crew archetypes, Skills and Scheduling with the crews', () => {
+	it('keeps the Recruitments with the Moot, and the crews with their agents, memory, fitness and scheduling', () => {
 		const groups = sections();
-		expect(groups.Messaging).toEqual(expect.arrayContaining(['Moot', 'Moot archetypes', 'Recruitments']));
-		expect(groups.Crews).toEqual(expect.arrayContaining(['Crews', 'Agents', 'Prompts', 'Crew archetypes', 'Skills', 'Scheduling']));
+		expect(groups.Messaging).toEqual(expect.arrayContaining(['Moot', 'Recruitments']));
+		expect(groups.Messaging).not.toContain('Moot archetypes');
+		expect(groups.Crews).toEqual(expect.arrayContaining(['Crews', 'Agents', 'Scheduling']));
 	});
 
-	it('puts the Rerankers with the models, and the Notifications and Bus access with the system', () => {
+	it('puts the Prompts, Skills and both archetype kinds under Definitions', () => {
+		const groups = sections();
+		expect(groups.Definitions).toEqual(['Prompts', 'Skills', 'Crew archetypes', 'Moot archetypes']);
+	});
+
+	it('puts the Rerankers with the models, and the Notification sinks and Bus access with the system', () => {
 		const groups = sections();
 		expect(groups.Models).toContain('Rerankers');
-		expect(groups.System).toEqual(expect.arrayContaining(['Notifications', 'Bus access']));
+		expect(groups.System).toEqual(expect.arrayContaining(['Notification sinks', 'Bus access']));
+	});
+
+	it('draws the two archetype kinds with different icons', () => {
+		render(Sidebar, { version: '0.1.0' });
+		const icon = (label: string) => navLinks().find((a) => a.textContent?.trim() === label)?.querySelector('svg')?.innerHTML;
+		expect(icon('Crew archetypes')).toBeTruthy();
+		expect(icon('Crew archetypes')).not.toBe(icon('Moot archetypes'));
 	});
 
 	it('opens each new page from its menu item', () => {
@@ -91,7 +104,7 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 			Skills: '/skills',
 			Scheduling: '/crewschedulingpolicies',
 			Rerankers: '/rerankmodels',
-			Notifications: '/notificationsinks',
+			'Notification sinks': '/notificationsinks',
 			'Bus access': '/busaccesses'
 		});
 	});

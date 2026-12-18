@@ -17,3 +17,6 @@ export { default as CrewArchetypeDescription } from './CrewArchetypeDescription.
 export { default as MootArchetypeDescription } from './MootArchetypeDescription.svelte';
 export { default as UsedBy } from './UsedBy.svelte';
 export { default as PromptFiles } from './PromptFiles.svelte';
+export { default as KindListPage } from './KindListPage.svelte';
+export { default as KindDetailPage } from './KindDetailPage.svelte';
+export { default as PromptText } from './PromptText.svelte';

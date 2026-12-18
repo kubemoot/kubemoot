@@ -1,3 +1,5 @@
+import { NAMESPACE_MENU_PLURALS } from '#lib/kubemoot-kinds.js';
+
 // The namespace filter of the resource pages (MCP servers, Models, Model servers, Embedding
 // models, Prompt modules, RAG sources, MCP gateways, catalogs, quality policies, reports and
 // the fitness pages). The top bar's Moot and crew selector governs crews and conversations only;
@@ -101,26 +103,9 @@ export function menuNamespaces(choices: ResourceChoices, chosen: string): string
 	return names;
 }
 
-const RESOURCE_SECTIONS = new Set([
-	'mcpservers',
-	'models',
-	'modelservers',
-	'embeddingmodels',
-	'promptmodules',
-	'ragsources',
-	'mcpgateways',
-	'mcpcatalogs',
-	'mcpqualitypolicies',
-	'mcpreports',
-	'crewfitnesses',
-	'crewfitnesssuites',
-	'fitness',
-	'skills',
-	'recruitments',
-	'crewschedulingpolicies',
-	'notificationsinks',
-	'rerankmodels'
-]);
+// The route of a list page that is not named for a kind's plural, with the plurals of the kinds that show the menu.
+const ROUTES_WITHOUT_KIND = ['mcpreports', 'fitness'];
+const RESOURCE_SECTIONS = new Set<string>([...NAMESPACE_MENU_PLURALS, ...ROUTES_WITHOUT_KIND]);
 
 /** Whether a route is the list page of a namespaced resource kind, which has the namespace menu in place of the Moot selector. */
 export function showsNamespaceMenu(routeId: string | null): boolean {

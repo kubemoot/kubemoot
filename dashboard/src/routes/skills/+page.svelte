@@ -1,36 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { resolve } from '$app/paths';
-	import { resourceNamespace } from '#lib/stores/index.js';
-	import { ResourceList } from '#lib/components/layout/index.js';
-	import { KindCard } from '#lib/components/resources/index.js';
-	import { KIND_VIEWS } from '#lib/kind-views.js';
-	import type { DeclaredObject } from '#lib/types/kubemoot.js';
-	import { LiveList } from '#lib/client/liveList.svelte.js';
-
-	const view = KIND_VIEWS.skills;
-	const live = new LiveList<DeclaredObject>('skills');
-	onMount(() => {
-		live.start($resourceNamespace);
-		return () => live.stop();
-	});
-	$effect(() => {
-		live.setNamespace($resourceNamespace);
-	});
+	import { KindListPage } from '#lib/components/resources/index.js';
 </script>
 
-<ResourceList route="/skills" count={live.items.length} loading={live.loading} error={live.error}>
-	{#snippet children()}
-		{#each live.items as item (item.metadata.namespace + '/' + item.metadata.name)}
-			<KindCard resource={item} {view} href="{resolve('/skills/[name]', { name: item.metadata.name })}?namespace={item.metadata.namespace}" showNamespace={$resourceNamespace === ''} />
-		{/each}
-	{/snippet}
-
-	{#snippet empty()}
-		{#if $resourceNamespace === ''}
-			<p>No skills found in any namespace.</p>
-		{:else}
-			<p>No skills found in namespace <code>{$resourceNamespace}</code>.</p>
-		{/if}
-	{/snippet}
-</ResourceList>
+<KindListPage plural="skills" route="/skills" noun="skills" appears="A skill appears when a Skill is declared for a crew to use." />

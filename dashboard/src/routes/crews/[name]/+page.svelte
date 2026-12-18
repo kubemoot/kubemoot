@@ -45,6 +45,8 @@
 	const capacity = $derived(capacityCondition(crew?.status?.conditions));
 	const moot = $derived(mootLabel(mootCondition(crew?.status?.conditions)));
 	const archetype = $derived(crew ? crewArchetypeOf(crew) : null);
+	// Why the crew cannot answer yet, in the operator's words, shown under the title where the phase is.
+	const waitingCause = $derived(crew?.status?.phase === WAITING_FOR_CAPACITY ? (capacity?.message ?? crew.status?.message ?? null) : null);
 	let agents = $state<Agent[]>([]);
 	let resumeModel = $state<ResumeModel | null>(null);
 	let loaded = false;
@@ -147,6 +149,9 @@
 		<div class="header-actions">
 			<CrewActions {crew} {signedIn} ondeleted={() => void goto(resolve('/crews'))} />
 		</div>
+		{#if waitingCause}
+			<p class="waiting-cause">{waitingCause}</p>
+		{/if}
 	{/if}
 </div>
 
@@ -162,7 +167,6 @@
 				<table class="detail-table"><tbody>
 					<tr><th>Description</th><td>{crew.spec.description || '-'}</td></tr>
 					<tr><th>Discussion Enabled</th><td>{crew.spec.discussion?.enabled !== false ? 'Yes' : 'No'}</td></tr>
-					<tr><th>Archetype named</th><td class="mono">{archetype?.named ?? 'None: the Moot\'s default applies'}</td></tr>
 				</tbody></table>
 			</div>
 
@@ -185,16 +189,15 @@
 						<td>
 							{#if archetype?.name}
 								<a class="mono" href={resolve('/crewarchetypes/[name]', { name: archetype.name })}>{archetype.name}</a>
+								<span class="note">{archetype.named ? 'named in spec.archetype' : 'the Moot\'s default'}</span>
 							{:else}
-								Not resolved yet
+								Not resolved yet{#if archetype?.named}: spec.archetype names <span class="mono">{archetype.named}</span>{/if}
 							{/if}
+							{#if archetype?.message}<span class="note">{archetype.message}</span>{/if}
 						</td>
 					</tr>
-					{#if archetype?.message}
-						<tr><th>Archetype resolved</th><td>{archetype.message}</td></tr>
-					{/if}
 					<tr><th>Discussion Endpoint</th><td class="mono">{crew.status?.discussionEndpoint || '-'}</td></tr>
-					{#if crew.status?.message}
+					{#if crew.status?.message && crew.status.message !== waitingCause}
 						<tr><th>Message</th><td>{crew.status.message}</td></tr>
 					{/if}
 				</tbody></table>
@@ -293,10 +296,12 @@
 
 <style>
 	.detail-header {
-		display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem;
+		display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 1.5rem;
 	}
 	.header-actions { margin-left: auto; display: flex; }
 	.back-link { color: var(--color-text-muted); font-size: 0.85rem; }
+	.waiting-cause { flex-basis: 100%; margin: 0; font-size: 0.85rem; color: var(--color-text-muted); }
+	.note { display: block; font-size: 0.8rem; color: var(--color-text-muted); }
 	.technical-name { font-size: 0.85rem; font-family: var(--font-mono); color: var(--color-text-muted); }
 	.phase-badge {
 		font-size: 0.75rem; font-weight: 600; padding: 0.2rem 0.6rem;

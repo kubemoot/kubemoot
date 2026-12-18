@@ -315,7 +315,7 @@ export const PAGE_DEFINITIONS = {
 	},
 	'/notificationsinks': {
 		title: 'Notification Sinks',
-		menu: 'Notifications',
+		menu: 'Notification sinks',
 		term: TERMS.notificationsinks,
 		purpose: 'See each webhook, whether it is ready and how often it fired.'
 	},

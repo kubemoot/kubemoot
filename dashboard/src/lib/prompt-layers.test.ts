@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest';
 import type { PromptModule } from '#lib/types/kubemoot.js';
 import {
 	buildPromptView,
+	byPrecedence,
+	filterGroups,
+	layerPhrase,
+	promptSummary,
 	candidateOf,
-	layerMembers,
 	layerNamespace,
-	moduleUsers,
-	promptRefsOf,
-	layerOfModule,
 	parseLayers,
-	splitFrontmatter,
 	trimCandidates,
 	type LayerSource,
 	type PromptCandidate,
 	type PromptData
 } from './prompt-layers.js';
+import { layerOfModule } from './prompt-users.js';
 
 const RECHECK = 'recheck.md';
 const OPERATOR = 'kubemoot';
@@ -76,29 +76,6 @@ describe('parseLayers', () => {
 		const r = parseLayers(JSON.stringify({ 'a.md': { layer: 'base', module: 'm', use: 'odd' }, 'b.md': 5 }));
 		expect(r.sources[0].use).toBe('system');
 		expect(r.problem).toBe('1 entry of layers.json could not be read and is left out.');
-	});
-});
-
-describe('splitFrontmatter', () => {
-	it('reads the shown keys and returns the text after the fence', () => {
-		const { meta, body } = splitFrontmatter('---\nname: recheck\ndescription: "A line"\nuse: turn\nplaceholders: ["asker", \'who\']\nmarker: ["[X]"]\nother: ignored\n---\n\nText here');
-		expect(meta).toEqual({ name: 'recheck', description: 'A line', use: 'turn', placeholders: ['asker', 'who'], marker: ['[X]'] });
-		expect(body).toBe('Text here');
-	});
-
-	it('treats a file with no frontmatter as all text', () => {
-		expect(splitFrontmatter('Just text').body).toBe('Just text');
-	});
-
-	it('treats frontmatter that never closes as all text', () => {
-		const content = '---\nname: x\nno close';
-		expect(splitFrontmatter(content)).toEqual({ meta: { placeholders: [], marker: [] }, body: content });
-	});
-
-	it('reads a single unbracketed value as a one-item list and an empty one as none', () => {
-		const { meta } = splitFrontmatter('---\nmarker: [X]\nplaceholders:\n---\nbody');
-		expect(meta.marker).toEqual(['X']);
-		expect(meta.placeholders).toEqual([]);
 	});
 });
 
@@ -225,24 +202,6 @@ describe('layerNamespace', () => {
 	});
 });
 
-describe('layerMembers', () => {
-	const sources = (module: string, layer: LayerSource['layer']): LayerSource[] => [{ file: 'a.md', layer, module, use: 'turn' }];
-	const map = new Map<string, LayerSource[]>([
-		['pilot/b', sources('m', 'crew')],
-		['pilot/a', sources('m', 'crew')],
-		['pilot/c', sources('m', 'agent')],
-		['pilot/d', sources('other', 'crew')]
-	]);
-
-	it('lists the agents whose layers.json names the module in that layer, sorted', () => {
-		expect(layerMembers('m', 'crew', map)).toEqual(['pilot/a', 'pilot/b']);
-	});
-
-	it('lists none for a module nobody uses', () => {
-		expect(layerMembers('unused', 'crew', map)).toEqual([]);
-	});
-});
-
 describe('PromptCandidate typing', () => {
 	it('is what the route returns', () => {
 		const c: PromptCandidate = candidateOf(CREW_RECHECK);
@@ -250,30 +209,46 @@ describe('PromptCandidate typing', () => {
 	});
 });
 
-describe('moduleUsers', () => {
-	const agent = (name: string, spec: unknown = {}, namespace = CREW_NS) => ({ metadata: { name, namespace }, spec });
-	const layers = new Map<string, LayerSource[]>([
-		[`${CREW_NS}/b`, [{ file: 'a.md', layer: 'crew', module: 'm', use: 'turn' }]],
-		[`${CREW_NS}/c`, [{ file: 'a.md', layer: 'base', module: 'm', use: 'turn' }]]
-	]);
+describe('what a person reads at the top of the prompt', () => {
+	const sources = JSON.stringify({
+		'careful-worker.md': { layer: 'base', module: 'kubemoot-base-careful-worker-md', use: 'system' },
+		'answer.schema.json': { layer: 'base', module: 'kubemoot-base-answer', use: 'schema' },
+		[RECHECK]: { layer: 'crew', module: 'my-recheck', use: 'turn' },
+		'ratify.md': { layer: 'crew-archetype', module: 'panel-ratify-coord', use: 'turn', role: 'coordinator' }
+	});
+	const modules = [BASE_RECHECK, CREW_RECHECK, module('panel-ratify-coord', 'crew-archetype', { file: 'ratify.md', use: 'turn', content: 'x' }, { 'kubemoot.ai/role': 'coordinator' }), module('kubemoot-base-careful-worker-md', 'base', { file: 'careful-worker.md', use: 'system', content: 'x' }), module('kubemoot-base-answer', 'base', { file: 'answer.schema.json', use: 'schema', content: '{}' })];
+	const view = buildPromptView(prompt(sources, modules, { [RECHECK]: 'a', 'ratify.md': 'b', 'answer.schema.json': '{}' }));
 
-	it('lists an agent by promptRefs, by layers, or both once with both reasons', () => {
-		const users = moduleUsers('m', 'crew', [agent('a', { prompt: { promptRefs: ['m'] } }), agent('b'), agent('d', { promptRefs: ['m'] }), agent('e', { promptRefs: ['x'] })], layers);
-		expect(users.map((u) => [u.name, u.via])).toEqual([
-			['a', ['promptRefs']],
-			['b', ['layers']],
-			['d', ['promptRefs']]
-		]);
-		const both = moduleUsers('m', 'crew', [agent('b', { prompt: { promptRefs: ['m'] } })], layers);
-		expect(both[0].via).toEqual(['promptRefs', 'layers']);
+	it('puts the agent first and the base last', () => {
+		expect(byPrecedence(view.groups).map((g) => g.layer)).toEqual(['crew', 'crew-archetype', 'base']);
+		expect(view.groups.map((g) => g.layer)).toEqual(['base', 'crew-archetype', 'crew']);
 	});
 
-	it('counts a layer member only in the layer the module is in', () => {
-		expect(moduleUsers('m', 'base', [agent('b'), agent('c')], layers).map((u) => u.name)).toEqual(['c']);
+	it('counts the files by layer in one line, with the replaced ones last', () => {
+		expect(promptSummary(view)).toBe('4 files: 2 base, 1 crew archetype (coordinator), 1 crew, 1 replaced');
 	});
 
-	it('lists nobody for a module nothing uses, and reads an agent with no spec', () => {
-		expect(moduleUsers('zzz', 'crew', [agent('a', null)], layers)).toEqual([]);
-		expect(promptRefsOf({ metadata: { name: 'x' } })).toEqual([]);
+	it('keeps the capital of Moot in the line', () => {
+		const v = buildPromptView(prompt(JSON.stringify({ 'm.md': { layer: 'moot-archetype', module: 'mm', use: 'turn' } }), [module('mm', 'moot-archetype', { file: 'm.md', use: 'turn', content: 'x' })], { 'm.md': 'x' }));
+		expect(promptSummary(v)).toBe('1 file: 1 Moot archetype');
+	});
+
+	it('says no files, and uses the singular for one file', () => {
+		expect(promptSummary({ groups: [], fileCount: 0, problems: [] })).toBe('No files');
+		const one = buildPromptView(prompt(JSON.stringify({ [RECHECK]: { layer: 'crew', module: 'my-recheck', use: 'turn' } }), [CREW_RECHECK], { [RECHECK]: 'x' }));
+		expect(promptSummary(one)).toMatch(/^1 file: 1 crew/);
+	});
+
+	it('keeps the replaced files, or the files whose name has the text, and drops a group left empty', () => {
+		expect(filterGroups(view.groups, { replacedOnly: true, name: '' }).map((g) => g.files.map((f) => f.file))).toEqual([[RECHECK]]);
+		expect(filterGroups(view.groups, { replacedOnly: false, name: ' SCHEMA ' }).map((g) => g.files.map((f) => f.file))).toEqual([['answer.schema.json']]);
+		expect(filterGroups(view.groups, { replacedOnly: true, name: 'ratify' })).toEqual([]);
+		expect(filterGroups(view.groups, { replacedOnly: false, name: '' })).toHaveLength(3);
+	});
+
+	it('names a layer with its archetype and role', () => {
+		expect(layerPhrase('crew-archetype', 'panel', 'coordinator')).toBe('Crew archetype panel, role coordinator');
+		expect(layerPhrase('crew')).toBe('Crew');
+		expect(layerPhrase('crew-archetype', 'panel')).toBe('Crew archetype panel');
 	});
 });
