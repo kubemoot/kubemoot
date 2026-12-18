@@ -117,26 +117,7 @@ spec:
           args:
             - -c
             - |
-              set -u
-              for crd in $RETIRED_CRDS; do
-                if ! kubectl get crd "$crd" -o name >/dev/null 2>&1; then
-                  echo "$crd: already gone"; continue
-                fi
-                group="$(kubectl get crd "$crd" -o jsonpath='{.spec.group}')" || { echo "$crd: cannot read it, skipped"; continue; }
-                if [ "$group" != "kubemoot.ai" ]; then
-                  echo "$crd: group is '$group', not kubemoot.ai, skipped"; continue
-                fi
-                # A list that fails is never read as "no objects".
-                if ! objects="$(kubectl get "$crd" --all-namespaces -o name 2>/dev/null)"; then
-                  echo "$crd: its objects cannot be listed, skipped"; continue
-                fi
-                count="$(printf '%s' "$objects" | grep -c . || true)"
-                if [ "$count" != 0 ]; then
-                  echo "$crd: $count object(s) remain, so the retired CRD is kept; delete them, then 'kubectl delete crd $crd'"
-                  continue
-                fi
-                kubectl delete crd "$crd" --ignore-not-found && echo "$crd: retired and deleted"
-              done
+              {{- .Files.Get "scripts/retire-crds.sh" | nindent 14 }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
