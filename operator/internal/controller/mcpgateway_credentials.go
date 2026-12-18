@@ -160,6 +160,24 @@ func tokenDoor(ctx context.Context, c client.Reader, namespace string) (*door, e
 	return &d, nil
 }
 
+// gatewayAccountName is the ServiceAccount a gateway's pods run as: one per gateway, named for it,
+// so a crew that admits the gateway as an asker names that account and no other pod's. A gateway
+// that leases tokens runs as its credential broker account instead (applyCredentialBroker).
+func gatewayAccountName(gateway *kubemootv1alpha1.MCPGateway) string {
+	return gateway.Name
+}
+
+// ensureGatewayAccount creates the gateway's own ServiceAccount with the Deployment. It carries no
+// RBAC: what the account may do is granted by the owner of whatever it asks.
+func (r *MCPGatewayReconciler) ensureGatewayAccount(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {
+	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: gatewayAccountName(gateway), Namespace: gateway.Namespace}}
+	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, sa, func() error {
+		sa.Labels = mergeLabels(sa.Labels, map[string]string{labelManagedBy: managedByValue, labelInstance: gateway.Name})
+		return controllerutil.SetControllerReference(gateway, sa, r.Scheme)
+	})
+	return err
+}
+
 func (r *MCPGatewayReconciler) ensureBrokerAccount(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {
 	sa := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
 		Name: credentialBrokerAccountName(gateway.Name), Namespace: gateway.Namespace,

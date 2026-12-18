@@ -14,7 +14,12 @@ import kubemoot.ai.mcpgateway.model.ToolSearchResult;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Provides meta-tools for agent self-service tool discovery.
@@ -73,13 +78,17 @@ public class MetaToolsService {
         "required", List.of(FIELD_SERVERS)
     );
 
+    private static final int MAX_REMEMBERED_FAILURES = 1000;
+
     private final ToolSearchService toolSearchService;
     private final McpClientManager clientManager;
     private final McpGatewayProperties properties;
     private final ObjectMapper objectMapper;
     private final CrewAsker crewAsker;
-    private final java.util.concurrent.atomic.AtomicReference<CrewAsker.CrewAskException> lastDiscoveryFailure =
-        new java.util.concurrent.atomic.AtomicReference<>();
+    /** The question asked of the discovery crew for a query that has not answered yet, by normalized query. */
+    private final ConcurrentMap<String, CompletableFuture<String>> discoveriesInFlight = new ConcurrentHashMap<>();
+    /** Why the crew's last question for a query went unanswered, reported once at the next empty search of it. */
+    private final ConcurrentMap<String, CrewAsker.CrewAskException> discoveryFailures = new ConcurrentHashMap<>();
 
     public MetaToolsService(
             @Autowired(required = false) ToolSearchService toolSearchService,
@@ -206,24 +215,20 @@ public class MetaToolsService {
      * earlier ended with no answer, comes back as a plain unavailable result naming the reason.
      */
     private Object askDiscoveryCrew(String query) {
-        CrewAsker.CrewAskException earlier = lastDiscoveryFailure.getAndSet(null);
+        String key = normalized(query);
+        CrewAsker.CrewAskException earlier = discoveryFailures.remove(key);
         if (earlier != null) {
             return unavailable(earlier, query);
         }
-        try {
-            crewAsker.ask("Find MCP servers that provide tools for: " + query).whenComplete((answer, error) -> {
-                if (error == null) {
-                    log.info("Discovery crew answered ({})", LogContent.size(answer));
-                } else {
-                    Throwable cause = error.getCause() != null ? error.getCause() : error;
-                    CrewAsker.CrewAskException failure = cause instanceof CrewAsker.CrewAskException c ? c
-                        : new CrewAsker.CrewAskException(CrewAsker.Reason.NO_ANSWER, cause.getClass().getSimpleName());
-                    lastDiscoveryFailure.set(failure);
-                    log.warn("Discovery crew gave no answer: {}", failure.reason().label());
-                }
-            });
-        } catch (CrewAsker.CrewAskException e) {
-            return unavailable(e, query);
+        CompletableFuture<String> mine = new CompletableFuture<>();
+        if (discoveriesInFlight.putIfAbsent(key, mine) == null) {
+            try {
+                crewAsker.ask("Find MCP servers that provide tools for: " + query)
+                    .whenComplete((answer, error) -> finishDiscovery(key, mine, answer, error));
+            } catch (CrewAsker.CrewAskException e) {
+                discoveriesInFlight.remove(key, mine);
+                return unavailable(e, query);
+            }
         }
         return Map.of(
             FIELD_STATUS, "searching",
@@ -231,6 +236,29 @@ public class MetaToolsService {
             FIELD_QUERY, query,
             "count", 0
         );
+    }
+
+    private void finishDiscovery(String key, CompletableFuture<String> mine, String answer, Throwable error) {
+        if (error == null) {
+            log.info("Discovery crew answered ({})", LogContent.size(answer));
+            mine.complete(answer);
+        } else {
+            Throwable cause = error.getCause() != null ? error.getCause() : error;
+            CrewAsker.CrewAskException failure = cause instanceof CrewAsker.CrewAskException c ? c
+                : new CrewAsker.CrewAskException(CrewAsker.Reason.NO_ANSWER,
+                    cause instanceof TimeoutException ? "the safety net ended the wait" : cause.getClass().getSimpleName());
+            if (discoveryFailures.size() >= MAX_REMEMBERED_FAILURES) {
+                discoveryFailures.clear();
+            }
+            discoveryFailures.put(key, failure);
+            log.warn("Discovery crew gave no answer: {}", failure.reason().label());
+            mine.completeExceptionally(failure);
+        }
+        discoveriesInFlight.remove(key, mine);
+    }
+
+    private static String normalized(String query) {
+        return query == null ? "" : query.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     private static Map<String, Object> unavailable(CrewAsker.CrewAskException failure, String query) {

@@ -6,9 +6,13 @@ import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import jakarta.annotation.PreDestroy;
+
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -18,15 +22,26 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
  * Asks a crew through its Moot's door, as any other asker does: POST /api/v1/discussions/{crew}, then the
  * conversation's stream until the crew closes its thread. The gateway asks as its own ServiceAccount. The
- * wait follows the door's state; the safety net only bounds a question that never ends.
+ * wait follows the door's state; the safety net only bounds a question that never ends, and when it fires the
+ * reading stops, its stream closes and its task is cancelled.
+ *
+ * <p>The operator's Go client (operator/internal/crewask/door.go) speaks the same protocol and must stay in
+ * step with this one: both are tested against operator/internal/crewask/testdata/door-responses.json, so a
+ * change to how a door response becomes an answer or a reason changes that file and both suites.
  */
 @Component
 @ConditionalOnProperty(name = "mcp.gateway.meta-tools.discovery.enabled", havingValue = "true")
@@ -36,7 +51,10 @@ public class DoorCrewAsker implements CrewAsker {
     private static final String DISCUSSIONS = "/api/v1/discussions/";
     private static final String AUTHORIZATION = "Authorization";
     private static final String FIELD_TYPE = "type";
+    private static final String SAFETY_NET_ENDED = "the safety net ended the wait";
     private static final long RETRY_WAIT_MILLIS = 1000;
+    private static final long RETRY_WAIT_MAX_MILLIS = 16000;
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     private final String doorUrl;
     private final String crew;
@@ -44,6 +62,7 @@ public class DoorCrewAsker implements CrewAsker {
     private final Supplier<String> token;
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper mapper = new ObjectMapper();
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public DoorCrewAsker(McpGatewayProperties properties) {
         this(properties.getMetaTools().getDiscovery().getDoorUrl(),
@@ -59,11 +78,17 @@ public class DoorCrewAsker implements CrewAsker {
         this.token = token;
     }
 
+    /** Stops the readings still in flight; each closes its stream and ends. */
+    @PreDestroy
+    public void close() {
+        executor.shutdownNow();
+    }
+
     private static String serviceAccountToken() {
         try {
             return Files.readString(Path.of(TOKEN_FILE)).trim();
         } catch (IOException e) {
-            return "";
+            throw new UncheckedIOException(e);
         }
     }
 
@@ -72,25 +97,48 @@ public class DoorCrewAsker implements CrewAsker {
         if (doorUrl.isEmpty() || crew == null || crew.isBlank()) {
             throw new CrewAskException(Reason.UNREACHABLE, "no crew door is configured");
         }
+        String bearer = bearer();
         String base = doorUrl + DISCUSSIONS + URLEncoder.encode(crew, StandardCharsets.UTF_8);
-        JsonNode posted = post(base, question);
+        JsonNode posted = post(base, question, bearer);
         String conversation = posted.path("conversationId").asText("");
         if (conversation.isEmpty()) {
             throw new CrewAskException(Reason.NO_ANSWER, "the door returned no conversation");
         }
-        String since = posted.path("requestedAt").asText("");
-        String conversationUrl = base + "/" + URLEncoder.encode(conversation, StandardCharsets.UTF_8);
-        CompletableFuture<String> answer = CompletableFuture.supplyAsync(() -> follow(conversationUrl, since),
-            Executors.newVirtualThreadPerTaskExecutor());
-        return answer.orTimeout(safetyNet.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        Reading reading = new Reading(base + "/" + URLEncoder.encode(conversation, StandardCharsets.UTF_8),
+            posted.path("requestedAt").asText(""), bearer, Instant.now().plus(safetyNet));
+        CompletableFuture<String> answer = new CompletableFuture<>();
+        Future<?> task = executor.submit(() -> {
+            try {
+                answer.complete(reading.follow());
+            } catch (CompletionException e) {
+                answer.completeExceptionally(e.getCause());
+            } catch (RuntimeException e) {
+                answer.completeExceptionally(e);
+            }
+        });
+        answer.orTimeout(safetyNet.toMillis(), TimeUnit.MILLISECONDS)
+            .whenComplete((result, error) -> {
+                reading.cancel();
+                task.cancel(true);
+            });
+        return answer;
     }
 
-    private JsonNode post(String base, String question) throws CrewAskException {
+    private String bearer() throws CrewAskException {
+        try {
+            String value = token.get();
+            return value == null ? "" : value;
+        } catch (UncheckedIOException e) {
+            throw new CrewAskException(Reason.TOKEN_UNREADABLE, "the ServiceAccount token could not be read");
+        }
+    }
+
+    private JsonNode post(String base, String question, String bearer) throws CrewAskException {
         try {
             String body = mapper.writeValueAsString(Map.of("message", question, "incognito", true));
-            HttpResponse<String> response = send(HttpRequest.newBuilder(URI.create(base))
+            HttpResponse<String> response = http.send(request(base, bearer)
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)), HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
             checkStatus(response.statusCode());
             return mapper.readTree(response.body());
         } catch (IOException e) {
@@ -103,13 +151,12 @@ public class DoorCrewAsker implements CrewAsker {
         }
     }
 
-    private <T> HttpResponse<T> send(HttpRequest.Builder request, HttpResponse.BodyHandler<T> handler)
-            throws IOException, InterruptedException {
-        String bearer = token.get();
-        if (bearer != null && !bearer.isEmpty()) {
+    private static HttpRequest.Builder request(String url, String bearer) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT);
+        if (!bearer.isEmpty()) {
             request.header(AUTHORIZATION, "Bearer " + bearer);
         }
-        return http.send(request.build(), handler);
+        return request;
     }
 
     private static void checkStatus(int code) throws CrewAskException {
@@ -124,47 +171,113 @@ public class DoorCrewAsker implements CrewAsker {
         }
     }
 
-    /** Reads the stream until the thread closes; a stream that ends first is followed again while the turn runs. */
-    private String follow(String conversationUrl, String since) {
-        String answer = "";
-        try {
+    private record StreamReading(String answer, boolean done, String failure, String lastId) { }
+
+    /** One question's reading of its conversation: ends at the deadline or when cancelled. */
+    private final class Reading {
+        private final String conversationUrl;
+        private final String since;
+        private final String bearer;
+        private final Instant deadline;
+        private final AtomicReference<InputStream> open = new AtomicReference<>();
+        private volatile boolean cancelled;
+
+        Reading(String conversationUrl, String since, String bearer, Instant deadline) {
+            this.conversationUrl = conversationUrl;
+            this.since = since;
+            this.bearer = bearer;
+            this.deadline = deadline;
+        }
+
+        /** Stops the reading and closes the stream it holds open. */
+        void cancel() {
+            cancelled = true;
+            InputStream stream = open.getAndSet(null);
+            if (stream != null) {
+                try {
+                    stream.close();
+                } catch (IOException ignored) {
+                    // closing a stream that already failed has nothing left to report
+                }
+            }
+        }
+
+        private boolean over() {
+            return cancelled || Instant.now().isAfter(deadline);
+        }
+
+        /** Reads the stream until the thread closes; a stream that ends first is followed again while the turn runs. */
+        String follow() {
+            String answer;
+            try {
+                answer = readUntilClosed();
+            } catch (CrewAskException e) {
+                throw new CompletionException(e);
+            } catch (IOException e) {
+                throw new CompletionException(over()
+                    ? new CrewAskException(Reason.NO_ANSWER, SAFETY_NET_ENDED)
+                    : new CrewAskException(Reason.UNREACHABLE, String.valueOf(e.getMessage())));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new CompletionException(new CrewAskException(Reason.NO_ANSWER, SAFETY_NET_ENDED));
+            }
+            if (answer.isBlank()) {
+                throw new CompletionException(new CrewAskException(Reason.NO_ANSWER, "the thread closed with no answer"));
+            }
+            return answer;
+        }
+
+        private String readUntilClosed() throws IOException, InterruptedException, CrewAskException {
+            String answer = "";
+            String lastId = "";
+            long wait = RETRY_WAIT_MILLIS;
             while (true) {
-                StreamReading read = readStream(conversationUrl, since);
+                StreamReading read = readStream(lastId);
                 if (!read.answer().isEmpty()) {
                     answer = read.answer();
+                }
+                if (!read.lastId().isEmpty()) {
+                    lastId = read.lastId();
                 }
                 if (read.failure() != null) {
                     throw new CrewAskException(Reason.NO_ANSWER, read.failure());
                 }
-                if (read.done() || !stillWorking(conversationUrl)) {
-                    break;
+                if (read.done() || !stillWorking()) {
+                    return answer;
                 }
-                Thread.sleep(RETRY_WAIT_MILLIS);
+                if (over()) {
+                    throw new CrewAskException(Reason.NO_ANSWER, SAFETY_NET_ENDED);
+                }
+                Thread.sleep(wait);
+                wait = Math.min(wait * 2, RETRY_WAIT_MAX_MILLIS);
             }
-        } catch (CrewAskException e) {
-            throw new java.util.concurrent.CompletionException(e);
-        } catch (IOException e) {
-            throw new java.util.concurrent.CompletionException(new CrewAskException(Reason.UNREACHABLE, String.valueOf(e.getMessage())));
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new java.util.concurrent.CompletionException(new CrewAskException(Reason.NO_ANSWER, "interrupted"));
         }
-        if (answer.isBlank()) {
-            throw new java.util.concurrent.CompletionException(new CrewAskException(Reason.NO_ANSWER, "the thread closed with no answer"));
+
+        private StreamReading readStream(String lastId) throws IOException, InterruptedException, CrewAskException {
+            if (over()) {
+                throw new CrewAskException(Reason.NO_ANSWER, SAFETY_NET_ENDED);
+            }
+            String url = conversationUrl + "/stream?since=" + URLEncoder.encode(since, StandardCharsets.UTF_8)
+                + (lastId.isEmpty() ? "" : "&lastEventId=" + URLEncoder.encode(lastId, StandardCharsets.UTF_8));
+            HttpResponse<InputStream> response = http.send(request(url, bearer).build(), HttpResponse.BodyHandlers.ofInputStream());
+            open.set(response.body());
+            try (BufferedReader lines = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                checkStatus(response.statusCode());
+                return readEvents(lines);
+            } finally {
+                open.set(null);
+            }
         }
-        return answer;
-    }
 
-    private record StreamReading(String answer, boolean done, String failure) { }
-
-    private StreamReading readStream(String conversationUrl, String since) throws IOException, InterruptedException, CrewAskException {
-        String url = conversationUrl + "/stream?since=" + URLEncoder.encode(since, StandardCharsets.UTF_8);
-        HttpResponse<java.io.InputStream> response = send(HttpRequest.newBuilder(URI.create(url)), HttpResponse.BodyHandlers.ofInputStream());
-        checkStatus(response.statusCode());
-        String answer = "";
-        try (BufferedReader lines = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+        private StreamReading readEvents(BufferedReader lines) throws IOException {
+            String answer = "";
+            String lastId = "";
             String line;
-            while ((line = lines.readLine()) != null) {
+            while (!over() && (line = lines.readLine()) != null) {
+                if (line.startsWith("id:")) {
+                    lastId = line.substring("id:".length()).trim();
+                    continue;
+                }
                 if (!line.startsWith("data:")) {
                     continue;
                 }
@@ -173,14 +286,31 @@ public class DoorCrewAsker implements CrewAsker {
                 if ("synthesis".equals(type)) {
                     answer = event.path("content").asText("");
                 } else if ("done".equals(type)) {
-                    return new StreamReading(answer, true, null);
+                    return new StreamReading(answer, true, null, lastId);
                 } else if ("error".equals(type)) {
                     String error = event.path("error").asText("");
-                    return new StreamReading(answer, false, error.isEmpty() ? "the crew reported an error" : error);
+                    return new StreamReading(answer, false, error.isEmpty() ? "the crew reported an error" : error, lastId);
                 }
             }
+            return new StreamReading(answer, false, null, lastId);
         }
-        return new StreamReading(answer, false, null);
+
+        /** True while the conversation has a turn running, queued or paused; an unreadable state counts as finished. */
+        private boolean stillWorking() {
+            try {
+                HttpResponse<String> response = http.send(request(conversationUrl + "/state", bearer).build(), HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() >= 300) {
+                    return false;
+                }
+                String state = mapper.readTree(response.body()).path("state").asText("");
+                return "running".equals(state) || "queued".equals(state) || "paused".equals(state);
+            } catch (IOException e) {
+                return false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
     }
 
     private JsonNode parse(String json) {
@@ -188,23 +318,6 @@ public class DoorCrewAsker implements CrewAsker {
             return mapper.readTree(json);
         } catch (IOException e) {
             return mapper.createObjectNode();
-        }
-    }
-
-    /** True while the conversation has a turn running, queued or paused; an unreadable state counts as finished. */
-    private boolean stillWorking(String conversationUrl) {
-        try {
-            HttpResponse<String> response = send(HttpRequest.newBuilder(URI.create(conversationUrl + "/state")), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() >= 300) {
-                return false;
-            }
-            String state = mapper.readTree(response.body()).path("state").asText("");
-            return "running".equals(state) || "queued".equals(state) || "paused".equals(state);
-        } catch (IOException e) {
-            return false;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
         }
     }
 }

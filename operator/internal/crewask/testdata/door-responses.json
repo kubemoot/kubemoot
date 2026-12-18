@@ -1,0 +1,241 @@
+{
+  "conversation": "c-1",
+  "cases": [
+    {
+      "name": "answered",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"phase\"}",
+            "{\"type\":\"synthesis\",\"content\":\"the answer\"}",
+            "{\"type\":\"done\",\"outcome\":\"closed\"}"
+          ]
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "Answered",
+        "answer": "the answer"
+      }
+    },
+    {
+      "name": "unauthorized",
+      "post": {
+        "status": 401,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "Refused",
+        "answer": ""
+      }
+    },
+    {
+      "name": "forbidden",
+      "post": {
+        "status": 403,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "Refused",
+        "answer": ""
+      }
+    },
+    {
+      "name": "unknown crew",
+      "post": {
+        "status": 404,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "Unreachable",
+        "answer": ""
+      }
+    },
+    {
+      "name": "too many requests",
+      "post": {
+        "status": 429,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "Unreachable",
+        "answer": ""
+      }
+    },
+    {
+      "name": "door down",
+      "post": {
+        "status": 503,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "Unreachable",
+        "answer": ""
+      }
+    },
+    {
+      "name": "bad request",
+      "post": {
+        "status": 400,
+        "body": null
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
+      "name": "refused on the stream",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 403,
+          "body": null
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "Refused",
+        "answer": ""
+      }
+    },
+    {
+      "name": "no conversation",
+      "post": {
+        "status": 200,
+        "body": {}
+      },
+      "streams": [],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
+      "name": "error event",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"error\",\"error\":\"no model\"}"
+          ]
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
+      "name": "closed with no answer",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"done\",\"outcome\":\"closed\"}"
+          ]
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
+      "name": "ended and finished",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"phase\"}"
+          ]
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
+      "name": "ended while running then answered",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"phase\"}"
+          ]
+        },
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"synthesis\",\"content\":\"the answer\"}",
+            "{\"type\":\"done\",\"outcome\":\"closed\"}"
+          ]
+        }
+      ],
+      "state": "running",
+      "want": {
+        "reason": "Answered",
+        "answer": "the answer"
+      }
+    }
+  ]
+}
