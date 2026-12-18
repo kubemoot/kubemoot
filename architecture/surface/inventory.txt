@@ -2966,6 +2966,7 @@ dashboard-route	/api/kubemoot/moots/[name]	GET
 dashboard-route	/api/kubemoot/notificationsinks	GET
 dashboard-route	/api/kubemoot/notificationsinks/[name]	GET
 dashboard-route	/api/kubemoot/operator	GET
+dashboard-route	/api/kubemoot/prompt-received	GET
 dashboard-route	/api/kubemoot/promptmodules	GET
 dashboard-route	/api/kubemoot/promptmodules/[name]	GET
 dashboard-route	/api/kubemoot/ragsources	GET
