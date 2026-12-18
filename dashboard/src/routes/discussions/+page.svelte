@@ -349,7 +349,9 @@
 					{#if emptyBecauseOfFilter(filter, 'discussions')}
 						{emptyBecauseOfFilter(filter, 'discussions')}
 					{:else if selectedCrew}
-						No discussions yet in this Moot ({crewLabel($crewDirectory, $namespace, selectedCrew)} chosen).
+						No discussions yet in the {crewLabel($crewDirectory, $namespace, selectedCrew)} crew.
+					{:else if $namespace}
+						No discussions yet in the {$namespace} Moot.
 					{:else}
 						No discussions yet.
 					{/if}

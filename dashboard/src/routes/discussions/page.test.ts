@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleMessage, streamReady } from '#lib/stores/discussions.js';
+import { crew, namespace } from '#lib/stores/index.js';
 import { page as mockPage, setPageData, setPageUrl } from '../../../vitest-mocks/app-state.svelte.js';
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
 import Page from './+page.svelte';
@@ -204,5 +205,15 @@ describe('opening a thread from a link', () => {
 		await waitFor(() => expect(second.container.querySelector('.thread-query-full')?.textContent).toContain('A fitness thread?'));
 		await fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
 		expect(screen.queryByRole('menuitem', { name: 'View associated conversation' })).toBeNull();
+	});
+});
+
+describe('the empty list names the Moot inside the sentence', () => {
+	it('says the Moot in plain words, with no parenthesis', async () => {
+		namespace.set('oguide');
+		crew.set('');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent?.trim()).toBe('No discussions yet in the oguide Moot.'));
+		namespace.set('');
 	});
 });
