@@ -137,15 +137,46 @@ describe('model servers and models on servers that are offline', () => {
 		expect(tilesFor([offline('a'), other]).servers.line).toBe('2 offline');
 	});
 
-	it('does not count a model only offline servers list as available, and names no problem', () => {
-		const { models, attention } = tilesFor([ready('cpu', [{ name: 'embed' }]), offline('rig0', [{ name: 'chat' }, { name: 'chat2' }])]);
-		expect(models).toMatchObject({ figure: '1/3', line: '2 offline: node offline' });
-		expect(attention).toEqual([]);
+	const withModels = (name: string, status: object, models: object[] = [{ name: 'chat' }]) => server(name, { ...status, models });
+	const NOT_READY: [string, object][] = [
+		['Unavailable', { ready: false, phase: 'Unavailable' }],
+		['Failed', { ready: false, phase: 'Failed' }],
+		['Pending', { ready: false, phase: 'Pending' }],
+		['a missing status', {}]
+	];
+
+	it.each(NOT_READY)('does not count a model only a server with %s lists as served, and says so', (_name, status) => {
+		const { models } = tilesFor([ready('cpu', [{ name: 'embed' }]), withModels('rig0', status, [{ name: 'chat' }, { name: 'chat2' }])]);
+		expect(models).toMatchObject({ figure: '1/3', line: '2 not served' });
 	});
 
-	it('counts a model an offline server lists once when a ready server also serves it', () => {
-		const { models } = tilesFor([ready('cpu', [{ name: 'shared' }]), offline('rig0', [{ name: 'shared' }])]);
+	it('counts a model once when several not-Ready servers list it', () => {
+		const { models } = tilesFor([withModels('a', {}), withModels('b', { phase: 'Failed' })]);
+		expect(models).toMatchObject({ figure: '0/1', line: '1 not served' });
+	});
+
+	it('counts a model a Ready server also serves as served', () => {
+		const { models } = tilesFor([ready('cpu', [{ name: 'shared' }]), withModels('rig0', { phase: 'Failed' }, [{ name: 'shared' }])]);
 		expect(models).toMatchObject({ figure: '1/1', line: 'All healthy' });
+	});
+
+	it('counts nothing for a server that lists no models', () => {
+		expect(tilesFor([ready('cpu'), offline('rig0')]).models).toMatchObject({ figure: '0', line: 'None yet' });
+	});
+
+	it('raises a present:false entry on a Ready server, and ignores one on a server that is not Ready', () => {
+		const absent = [{ name: 'gone', present: false }];
+		const onReady = tilesFor([ready('cpu', absent)]);
+		expect(onReady.models).toMatchObject({ figure: '0/1', health: 'degraded' });
+		expect(onReady.attention).toHaveLength(1);
+		const onNotReady = tilesFor([withModels('rig0', { phase: 'Failed' }, absent)]);
+		expect(onNotReady.models.figure).toBe('0');
+	});
+
+	it('keeps servers of one name in two namespaces apart', () => {
+		const other = { ...ready('cpu', [{ name: 'chat' }]), metadata: meta('cpu', 'team-a') };
+		const down = { ...withModels('cpu', { phase: 'Failed' }), metadata: meta('cpu', 'kubemoot') };
+		expect(tilesFor([other, down]).models).toMatchObject({ figure: '1/1' });
 	});
 });
 
