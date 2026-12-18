@@ -154,13 +154,10 @@ verify_chart() {
   helm dependency build operator/chart/kubemoot-operator
   helm lint operator/chart/kubemoot-operator
   helm lint operator/chart/kubemoot-operator -f quickstart/operator-values.yaml
+  # Every chart render test runs: a new operator/chart/test-*.sh needs no list entry.
   local t
-  for t in dashboard-subchart image-entrypoints kubemootconfig-images modelservers scheduling-crew \
-    moot-archetypes nats-connection placement-service secret-use-grants go-resources gateway-tls \
-    install-ca liaison-signin connected-accounts liaison-state account-broker-tls \
-    liaison-rate-limits catalog-reader verify-rbac kubernetes-mcp-read vectorstore \
-    network-policies reports-apiservice moot-ownership observability dashboard-map tool-authz internal-prompt-modules notes-upgrade; do
-    operator/chart/test-"${t}".sh
+  for t in operator/chart/test-*.sh; do
+    "${t}"
   done
   vllm/charts/test-kubemoot-vllm.sh
   # SonarQube's Kubernetes rules (RBAC wildcards, container requests and limits) on the rendered charts.
