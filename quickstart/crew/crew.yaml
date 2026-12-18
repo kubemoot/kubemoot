@@ -1,6 +1,6 @@
 # The hello crew: a coordinator and one specialist, no tools, no RAG. Enough to hold
 # a real consensus discussion and show every moving part. Started from
-# `kubectl kmoot crew init hello --archetype kubernetes-reader --members 1`, then trimmed for a CPU-only cluster. The scaffold
+# `kubectl kmoot crew init hello --template kubernetes-reader --members 1`, then trimmed for a CPU-only cluster. The scaffold
 # templates live in the kmoot repo (internal/scaffold/templates.go); when they change,
 # re-diff these manifests against a fresh `kubectl kmoot crew init` so the two do not drift apart.
 #
