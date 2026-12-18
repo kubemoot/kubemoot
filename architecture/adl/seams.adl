@@ -171,3 +171,22 @@ ASSERT [mcp-gateway-uses-the-sdk/sdk-types] a class that uses the SDK's own requ
 ASSERT [mcp-gateway-uses-the-sdk/comments-not-read] a comment line that names the key, an envelope type or a method is not a use of it
 ASSERT [mcp-gateway-uses-the-sdk/tests-not-read] a test file that builds an envelope or names a method, to stand in for a server, is not production code
 ASSERT [mcp-gateway-uses-the-sdk/other-components-not-read] code outside the gateway, which has its own use of the SDK, is not read by this rule
+
+DEFINE COMPONENT placement-contract
+DESCRIPTION A client of the placement service calls only the routes the service serves, with the methods the service serves them, and the contract file lists exactly those routes
+# The agent sidecar called GET /placement/v1/wait/{id} and POST /placement/v1/plans while the service served /waits and /threads/{id}/plan: two clients of one API drifted apart, and the failure was logged at Debug.
+# The contract file is placement-v1.openapi.json, written from the routes of PlacementResource; the service's own tests and the clients' tests run against it, and this rule keeps the three from drifting in code that no test calls.
+# The cases read the source production-code of adl/sources.adl and the files named here. A route is a path under /placement/v1, written whole or as the API root joined to a path; a route with a parameter, such as the thread id, matches the contract path that has a parameter in that place.
+DEFINE FILE placement contract AS placement-core/contract/placement-v1.openapi.json
+DEFINE FILE placement service resource AS placement-service/src/main/java/ai/kubemoot/placement/PlacementResource.java
+DEFINE DIRECTORY sidecar placement client AS agent-sidecar/internal/placement
+DEFINE FILE runtime placement clients AS agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/RemoteCallPlanner.java agent-runtime/src/main/java/ai/kubemoot/agent/modelserver/RemoteCapacitySignal.java
+NEVER [placement-client-calls-served-routes] a client of the placement service calls a route the service does not serve, or serves with another method, so the call fails on every use and is only noticed in a log
+NEVER [placement-client-calls-served-routes/unserved-route] the sidecar's placement client or the agent runtime's placement clients name a route under /placement/v1 that the contract file does not list, such as a wait route with an id in its path, or a plans route
+NEVER [placement-client-calls-served-routes/method-not-served] a client sends a route the contract lists with a method the contract does not list for that route, such as GET /place
+NEVER [placement-client-calls-served-routes/contract-lacks-service-route] PlacementResource serves a route and method, by a path and a GET, POST or DELETE annotation, that the contract file does not list
+NEVER [placement-client-calls-served-routes/contract-lists-unserved-route] the contract file lists a route and method that PlacementResource does not serve
+WHEN the tree holds no contract file THEN [placement-client-calls-served-routes/nothing-read] the rule fails with this case, because nothing was checked
+ASSERT [placement-client-calls-served-routes/thread-id-in-path] a route built from the API root, the word threads, a thread id and the word plan is the contract's thread plan route, whose thread id is a path parameter, and is served
+ASSERT [placement-client-calls-served-routes/comments-not-read] a comment line that names a route the service does not serve is not a call of it
+ASSERT [placement-client-calls-served-routes/tests-not-read] a test file that names a route the service does not serve, to check that the contract refuses it, is not production code
