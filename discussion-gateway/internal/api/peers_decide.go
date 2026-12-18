@@ -67,7 +67,7 @@ func (h *Handler) checkCallee(
 	if refusal != nil {
 		return refusal
 	}
-	d.incognito = h.incognitoOf(d.rec.Conversation)
+	d.incognito = h.incognitoOf(ctx, d.rec.Conversation)
 	if refusal := h.personMayAsk(ctx, callee, caller); refusal != nil {
 		return refusal
 	}
@@ -151,16 +151,19 @@ func (h *Handler) personOf(
 	case !found:
 		return identity.Caller{}, refused(reasonNoOwner)
 	}
-	held, ok := h.peers.askers.get(conversation)
-	if !ok {
-		return identity.Caller{}, refused(reasonNoStanding)
+	held, refusal := h.standingOf(ctx, owner.ID, conversation)
+	if refusal != nil {
+		return identity.Caller{}, refusal
 	}
 	return identity.Caller{Principal: owner, Identity: &held.id}, nil
 }
 
 // incognitoOf is whether the conversation was asked incognito: the callee inherits it.
-func (h *Handler) incognitoOf(conversation string) bool {
-	held, _ := h.peers.askers.get(conversation)
+func (h *Handler) incognitoOf(ctx context.Context, conversation string) bool {
+	held, ok := h.peers.askers.get(conversation)
+	if !ok {
+		held, _ = h.loadStanding(ctx, conversation)
+	}
 	return held.incognito
 }
 

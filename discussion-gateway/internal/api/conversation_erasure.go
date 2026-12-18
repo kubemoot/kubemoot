@@ -73,6 +73,9 @@ func (e *eraser) erase(ctx context.Context, streamThreads []string) erasure {
 		if !e.otherCrewsHoldHistory(ctx) {
 			ownerKey := bus.ConversationOwnerKey(e.scope.Namespace, e.id)
 			e.purgeIfPresent(ctx, e.scope.OwnersBucket(), ownerKey, "owner", &e.report.Deleted.Owner)
+			var standing int64
+			e.purgeIfPresent(ctx, e.scope.OwnersBucket(),
+				kvStanding{namespace: e.scope.Namespace}.key(e.id), "standing", &standing)
 		}
 		var notes int64
 		e.purgeIfPresent(ctx, e.scope.ConversationsBucket(), bus.ConversationNeedsKey(e.scope.Namespace, e.scope.Crew, e.id),

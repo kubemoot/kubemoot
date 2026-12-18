@@ -37,7 +37,11 @@ The agent holds the token as a projected ServiceAccount token mounted for the au
 
 A peer call is a new thread in the caller's conversation, asked as the person who owns that conversation. The door applies the callee's asker rule to that person with the same check a direct ask meets. A person who may not ask the callee does not reach it through another crew.
 
-The door keeps the person's verified standing in memory while a conversation is live, for at most 4096 conversations at once: when the book is full, the conversation asked longest ago is forgotten, and a peer call into it is refused until the person asks again. A door that restarted has none, and a peer call into that conversation is refused the same way: the call fails closed.
+The door keeps the person's verified standing while a conversation has an open thread, so a peer call is made for the same person a direct ask would be. The standing is a record in the Moot's owner bucket, beside the owner and lineage records, and a memory of at most 4096 conversations in front of it. The record is written when the door admits the person's question and holds the principal hash the owner record already holds, the identity attributes the access checks read (issuer, subject, groups), whether the conversation is incognito, and when the token the person asked with expires. It never holds the token or a question. An incognito conversation keeps its standing and nothing else is written.
+
+The record ends with the conversation's threads: the door deletes it when the last thread of the conversation has closed, read from the close message and not from a timer, and when the conversation is deleted. A record whose thread is closed or missing is ignored and removed. When the token the person asked with has expired, the door checks the person's access again before the next call, and a person whose access was revoked is refused and their standing removed. A check that cannot be made refuses the call.
+
+A door that restarts reads the records again: a call in flight goes on from the standing the door kept, a conversation with no open thread is cleaned up, and a door with no records behaves as a door that was never given any: the call is refused until the person asks again.
 
 A conversation asked incognito is incognito on the callee: the door carries the flag onto the callee's request. The flag is carried only; what a crew does for an incognito conversation is the incognito feature's to say.
 
