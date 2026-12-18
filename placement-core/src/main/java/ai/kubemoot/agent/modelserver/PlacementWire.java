@@ -30,24 +30,56 @@ public final class PlacementWire {
      * or shadow); empty means the service default. {@code phase} names the call (mulling, triage).
      */
     public record PlaceRequest(AgentIdentity identity, String threadId, String phase, String policy,
-                               List<ModelNeed> models, long promptTokens, boolean mayUnload) {
+                               List<ModelNeed> models, long promptTokens, boolean mayUnload, long maxOutputTokens) {
+
+        /** A request that names no generation cap: the KV need of a model it leaves out counts the prompt only. */
+        public PlaceRequest(AgentIdentity identity, String threadId, String phase, String policy,
+                            List<ModelNeed> models, long promptTokens, boolean mayUnload) {
+            this(identity, threadId, phase, policy, models, promptTokens, mayUnload, 0L);
+        }
+
         public PlaceRequest {
             threadId = threadId == null ? "" : threadId;
             phase = phase == null ? "" : phase;
             policy = policy == null ? "" : policy;
             models = models == null ? List.of() : List.copyOf(models);
+            maxOutputTokens = Math.max(0L, maxOutputTokens);
         }
 
-        /** The request as the placement code takes it, against the servers in {@code states}. */
+        /**
+         * The request as the placement code takes it, against the servers in {@code states}. The service fills
+         * in what a caller leaves out: a model's footprint of zero is resolved from the servers' own state
+         * (and, for the preferred model, from the parameter count in its name), and a KV need of zero is
+         * estimated from the prompt and the generation cap, the way the agent runtime computes them.
+         */
         public CallPlanner.PlacementRequest toPlacementRequest(List<ServerState> states) {
             Map<String, ModelNeed> byName = new java.util.HashMap<>();
             models.forEach(m -> byName.putIfAbsent(m.name(), m));
             String preferred = models.get(0).name();
             List<String> alternatives = models.subList(1, models.size()).stream().map(ModelNeed::name).toList();
             return new CallPlanner.PlacementRequest(preferred, alternatives, states,
-                    m -> byName.containsKey(m) ? byName.get(m).footprintMiB() : 0L,
-                    m -> byName.containsKey(m) ? byName.get(m).kvMiB() : 0L,
+                    m -> footprintOf(states, preferred, m, byName.get(m)),
+                    m -> kvOf(m, byName.get(m)),
                     promptTokens, mayUnload);
+        }
+
+        private long footprintOf(List<ServerState> states, String preferred, String model, ModelNeed need) {
+            if (need != null && need.footprintMiB() > 0) {
+                return need.footprintMiB();
+            }
+            long reported = states.stream().mapToLong(p -> p.coldLoadFootprintMiB(model)).filter(f -> f > 0L)
+                    .max().orElse(0L);
+            if (reported == 0L && model.equals(preferred)) {
+                reported = KvCacheEstimator.estimateColdOccupancyMiB(model);
+            }
+            return EngineFits.placementFootprintMiB(states, model, reported);
+        }
+
+        private long kvOf(String model, ModelNeed need) {
+            if (need == null) {
+                return 0L;
+            }
+            return need.kvMiB() > 0 ? need.kvMiB() : KvCacheEstimator.estimateMiB(model, promptTokens, maxOutputTokens);
         }
 
         /** The request a caller builds from the placement code's own request. */
@@ -110,6 +142,7 @@ public final class PlacementWire {
         n.put("phase", r.phase());
         n.put(WireFields.POLICY, r.policy());
         n.put("promptTokens", r.promptTokens());
+        n.put("maxOutputTokens", r.maxOutputTokens());
         n.put("mayUnload", r.mayUnload());
         ArrayNode models = n.putArray("models");
         for (ModelNeed need : r.models()) {
@@ -139,7 +172,7 @@ public final class PlacementWire {
         }
         return new PlaceRequest(identityFrom(n), n.path("threadId").asText(""), n.path("phase").asText(""),
                 n.path(WireFields.POLICY).asText(""), needs, n.path("promptTokens").asLong(0L),
-                n.path("mayUnload").asBoolean(true));
+                n.path("mayUnload").asBoolean(true), n.path("maxOutputTokens").asLong(0L));
     }
 
     // ---- reply ----

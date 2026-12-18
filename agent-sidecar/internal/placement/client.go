@@ -28,8 +28,9 @@ func NewClient(base string) *Client {
 	}, "placement")}}
 }
 
-// waitPause is the least time between two asks about a held call, so a service that answers 202 at once
-// is not asked in a tight loop. The service holds the call; this is a floor, not a poll interval.
+// waitPause is the least time between two placement attempts of a held call. The wait itself ends on the
+// capacity counter changing; this floor is a safety net so a service that reports a change at once, or a
+// counter that moves on every call, is never asked in a tight loop. It is not a poll interval.
 var waitPause = 100 * time.Millisecond
 
 func pause(ctx context.Context) error {
@@ -54,7 +55,6 @@ type reply struct {
 // then waits on the service's capacity counter and asks again until the call is placed or refused for
 // another reason. A transport error or a 5xx is ErrUnavailable.
 func (c *Client) Place(ctx context.Context, r Request, onQueued func(string)) (Reply, error) {
-	r.Wait = true
 	rep, err := c.placeOnce(ctx, r)
 	if !isBusy(err) {
 		return rep, err

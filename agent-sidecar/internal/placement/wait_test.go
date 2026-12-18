@@ -11,11 +11,7 @@ import (
 )
 
 const (
-	routeWaitsPath    = "/placement/v1/waits"
-	routeCapacityPath = "/placement/v1/capacity"
-	routeAwaitPath    = "/placement/v1/capacity/await"
-	routePlacePath    = "/placement/v1/place"
-	reasonBusy        = "every accelerator that can hold m is busy"
+	reasonBusy = "every accelerator that can hold m is busy"
 )
 
 // roomService answers place with a busy 409 until room opens (after busyAnswers), then places; the capacity
@@ -33,17 +29,17 @@ func newRoomService(busyAnswers int32) *roomService {
 
 func (s *roomService) handle(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case routePlacePath:
+	case routePlace:
 		if s.places.Add(1) <= s.busyAnswers {
 			writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
 			return
 		}
 		writeJSON(w, http.StatusOK, placed(gpuOne, "m", "tk"))
-	case routeCapacityPath:
+	case routeCapacity:
 		writeJSON(w, http.StatusOK, map[string]int{"version": 1})
-	case routeAwaitPath:
+	case routeAwait:
 		writeJSON(w, http.StatusOK, map[string]any{"version": 2 + s.awaits.Add(1), "changed": true})
-	case routeWaitsPath:
+	case routeWaits:
 		var body waitBody
 		decodeBody(r, &body)
 		s.waits <- body.Active
@@ -82,13 +78,13 @@ func TestAWaitEndsInTheServicesOtherRefusal(t *testing.T) {
 	var places atomic.Int32
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case routePlacePath:
+		case routePlace:
 			if places.Add(1) < 2 {
 				writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
 				return
 			}
 			writeJSON(w, http.StatusConflict, refusal(KindPromptTooLarge, "no server's context holds it"))
-		case routeCapacityPath:
+		case routeCapacity:
 			writeJSON(w, http.StatusOK, map[string]int{"version": 1})
 		default:
 			w.WriteHeader(http.StatusNoContent)
@@ -103,7 +99,7 @@ func TestAWaitEndsInTheServicesOtherRefusal(t *testing.T) {
 
 func TestACapacityCounterTheServiceCannotAnswerDegradesInsteadOfFailing(t *testing.T) {
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == routePlacePath {
+		if r.URL.Path == routePlace {
 			writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
 			return
 		}
@@ -132,11 +128,11 @@ func TestTheCallersDisconnectEndsTheWait(t *testing.T) {
 	held := make(chan struct{})
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case routePlacePath:
+		case routePlace:
 			writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
-		case routeCapacityPath:
+		case routeCapacity:
 			writeJSON(w, http.StatusOK, map[string]int{"version": 1})
-		case routeAwaitPath:
+		case routeAwait:
 			close(held)
 			<-r.Context().Done() // the service holds the request until the caller leaves
 		default:

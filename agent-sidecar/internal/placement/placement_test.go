@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -60,7 +62,7 @@ var request = Request{Crew: "c", Agent: "a", ThreadID: "t", Alias: aliasDefault,
 func TestPlaceReturnsTheServicesPlacementAndSendsTheThread(t *testing.T) {
 	var got placeBody
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/placement/v1/place" || r.Method != http.MethodPost {
+		if r.URL.Path != routePlace || r.Method != http.MethodPost {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&got)
@@ -211,7 +213,7 @@ func TestPlanSendsThePlanToTheThreadsRoute(t *testing.T) {
 	if err := c.Plan(context.Background(), PlanRequest{Crew: "c", Agent: "a", ThreadID: "t 1", Models: []string{"m"}, MayUnload: true}); err != nil {
 		t.Fatal(err)
 	}
-	if path != "/placement/v1/threads/t%201/plan" && path != "/placement/v1/threads/t 1/plan" {
+	if want := fmt.Sprintf(routePlan, url.PathEscape("t 1")); path != want && path != fmt.Sprintf(routePlan, "t 1") {
 		t.Errorf("the thread is in the path: %q", path)
 	}
 	if planned.Crew != "c" || len(planned.Models) != 1 || planned.Models[0].Name != "m" || !planned.MayUnload {
@@ -286,7 +288,7 @@ func TestAFallbackNeverTurnsABudgetRefusalIntoABoundCall(t *testing.T) {
 func TestAReportSendsTheOutcomeWithoutAServer(t *testing.T) {
 	var got map[string]any
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/placement/v1/outcomes" || r.Method != http.MethodPost {
+		if r.URL.Path != routeOutcomes || r.Method != http.MethodPost {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&got)

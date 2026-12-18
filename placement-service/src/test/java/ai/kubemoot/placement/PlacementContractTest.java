@@ -1,5 +1,6 @@
 package ai.kubemoot.placement;
 
+import ai.kubemoot.agent.modelserver.PlacementWire;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -94,6 +95,16 @@ class PlacementContractTest {
             return "POST";
         }
         return m.isAnnotationPresent(DELETE.class) ? "DELETE" : null;
+    }
+
+    @Test
+    void theContractsRequestExampleIsARequestTheServiceReads() {
+        for (JsonNode example : contract.path("components").path("schemas").path("PlaceRequest").path("examples")) {
+            assertEquals(example.path("models").get(0).path("name").asText(),
+                    PlacementWire.requestFrom(example).models().get(0).name());
+            assertEquals(example.path("maxOutputTokens").asLong(), PlacementWire.requestFrom(example).maxOutputTokens());
+        }
+        assertTrue(contract.path("components").path("schemas").path("PlaceRequest").path("examples").size() > 0);
     }
 
     // ---- the statuses and bodies of each answer ----

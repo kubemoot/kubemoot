@@ -3,13 +3,14 @@ package placement
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"testing"
 	"time"
 )
 
-const planRouteForT = "/placement/v1/threads/t/plan"
+var planRouteForT = fmt.Sprintf(routePlan, "t")
 
 func planOf() PlanRequest {
 	return PlanRequest{Crew: "c", Agent: "a", ThreadID: "t", Models: []string{"m"}}

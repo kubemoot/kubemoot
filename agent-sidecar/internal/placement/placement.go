@@ -37,9 +37,9 @@ func CanonicalKind(kind string) string {
 	return kind
 }
 
-// Request asks where one model call runs. Models are the acceptable models, preferred first. Alias and
-// MaxOutputTokens are the sidecar's own and are not sent: the service's request (see wire.go) names the
-// agent, the thread, the phase, the models and the prompt size.
+// Request asks where one model call runs. Models are the acceptable models, preferred first. Alias is
+// the sidecar's own and is not sent. A call that finds no room is held by the client until capacity
+// changes, and the caller's disconnect ends the wait.
 type Request struct {
 	Namespace string `json:"namespace,omitempty"`
 	Crew      string `json:"crew"`
@@ -50,11 +50,8 @@ type Request struct {
 	Alias           string   `json:"-"`
 	Models          []string `json:"models"`
 	PromptTokens    int64    `json:"promptTokens,omitempty"`
-	MaxOutputTokens int64    `json:"-"`
+	MaxOutputTokens int64    `json:"maxOutputTokens,omitempty"`
 	MayUnload       bool     `json:"mayUnload"`
-	// Wait is set by the client: a call that finds no room is held until capacity changes. The caller's
-	// disconnect ends the wait.
-	Wait bool `json:"-"`
 }
 
 // Reply is where the call runs. Ticket is given back with Release when the call ends.

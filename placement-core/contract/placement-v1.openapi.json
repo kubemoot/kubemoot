@@ -595,10 +595,12 @@
             "minLength": 1
           },
           "footprintMiB": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Absent or 0: the service resolves it from its servers' state, and for the preferred model from the parameter count in its name."
           },
           "kvMiB": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Absent or 0: the service estimates it from promptTokens and maxOutputTokens."
           }
         }
       },
@@ -627,7 +629,8 @@
             "type": "string"
           },
           "promptTokens": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The prompt size; with maxOutputTokens it sizes the KV need of a model that states none."
           },
           "mayUnload": {
             "type": "boolean"
@@ -638,8 +641,28 @@
             "items": {
               "$ref": "#/components/schemas/ModelNeed"
             }
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "description": "The generation cap; with promptTokens it sizes the KV need of a model that states none."
           }
-        }
+        },
+        "examples": [
+          {
+            "namespace": "ns",
+            "crew": "c",
+            "agent": "a",
+            "threadId": "t",
+            "promptTokens": 500,
+            "maxOutputTokens": 256,
+            "mayUnload": true,
+            "models": [
+              {
+                "name": "qwen3:14b"
+              }
+            ]
+          }
+        ]
       },
       "PlanRequest": {
         "type": "object",
@@ -663,7 +686,8 @@
             "type": "string"
           },
           "promptTokens": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The prompt size; with maxOutputTokens it sizes the KV need of a model that states none."
           },
           "mayUnload": {
             "type": "boolean"
@@ -683,6 +707,10 @@
             "items": {
               "$ref": "#/components/schemas/ModelNeed"
             }
+          },
+          "maxOutputTokens": {
+            "type": "integer",
+            "description": "The generation cap; with promptTokens it sizes the KV need of a model that states none."
           }
         }
       },

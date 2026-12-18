@@ -174,7 +174,7 @@ ASSERT [mcp-gateway-uses-the-sdk/other-components-not-read] code outside the gat
 
 DEFINE COMPONENT placement-contract
 DESCRIPTION A client of the placement service calls only the routes the service serves, with the methods the service serves them, and the contract file lists exactly those routes
-# The agent sidecar called GET /placement/v1/wait/{id} and POST /placement/v1/plans while the service served /waits and /threads/{id}/plan: two clients of one API drifted apart, and the failure was logged at Debug.
+# Two clients of one API drift apart when each writes its own routes and bodies; a call to a route the service does not serve fails on every use and shows only in a log.
 # The contract file is placement-v1.openapi.json, written from the routes of PlacementResource; the service's own tests and the clients' tests run against it, and this rule keeps the three from drifting in code that no test calls.
 # The cases read the source production-code of adl/sources.adl and the files named here. A route is a path under /placement/v1, written whole or as the API root joined to a path; a route with a parameter, such as the thread id, matches the contract path that has a parameter in that place.
 DEFINE FILE placement contract AS placement-core/contract/placement-v1.openapi.json
