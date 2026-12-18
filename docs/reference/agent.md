@@ -89,9 +89,7 @@ Optional. Domain keywords that become part of this agent's **resume** (alongside
 Optional. The subject areas this agent works in, for example `[proxmox, hypervisor]`. The coordinator uses them to decide which Analysts review a discussion: an Analyst reviews when one of its domains is a domain of the question (the coordinator names them when it selects the subcommittee) or of a Tooler that gathered data. See [Who reviews](../../architecture/tooler-analyst-architecture/#who-reviews). Declare domains on every Tooler and Analyst of a crew; each value is compared as lower-case words (`Proxmox-VE` is `proxmox` and `ve`). An analyst that declares none is a generalist: in `domain` mode it reviews every discussion (the arithmetic analyst, for one). `discussKeywords` do not stand in for domains, because they are broad words for selection, not subject areas.
 
 ### `spec.promptRefs[]`
-Required. Ordered list of `PromptModule` names whose `content` is concatenated by `order` to form the agent's system prompt. The composed text is written to a ConfigMap and mounted at `/etc/kubemoot/policy/system.txt`. All prompt text MUST live in PromptModules; inline system prompts are not supported.
-
-See the [PromptModule](#promptmodule) section below for the order-range conventions.
+Required. The `PromptModule` names of the crew's prompt files that this agent reads: the crew's `CREW.md` module and the agent's own `AGENT.md` module, for example `[hello, hello-guide]`. The operator merges these with the base, archetype, Moot and agent layers into the agent's policy files ([System Prompt Composition](#system-prompt-composition)). All prompt text MUST live in PromptModules; inline system prompts are not supported. How to lay out the files: [Write a crew with CREW.md and AGENT.md](../../user-guides/write-a-crew-with-crew-and-agent-md/).
 
 ### `spec.triageSummary`
 Optional short description (≤200 chars) the coordinator's triage LLM call sees when selecting participants. Distinct from `spec.description` (for humans); this string is in the triage prompt and should be optimized for the LLM's pattern matching.
@@ -375,9 +373,8 @@ spec:
     - proxmox
     - general
   promptRefs:
-    - advisory-prompt
-    - coordinator-decision-logic
-    - synthesis-prompt
+    - homelab-pilot
+    - homelab-coordinator
   maxTokens: 4096
   deployment:
     replicas: 1
@@ -422,9 +419,8 @@ spec:
     - cronjob
     - namespace
   promptRefs:
-    - discussion-protocol
-    - response-style
-    - k8s-workloads-system
+    - homelab-pilot
+    - k8s-workloads
   enabledTools:
     - kubectl_get
     - kubectl_describe
@@ -463,9 +459,8 @@ spec:
   discussKeywords:
     - "*"   # opt into every thread
   promptRefs:
-    - discussion-protocol
-    - response-style
-    - web-search-system
+    - homelab-pilot
+    - web-search
   enabledTools:
     - web_search
     - fetch_url
@@ -800,15 +795,22 @@ Agent Pod                    MCPGateway Pod               MCPServer Pod
 
 ## System Prompt Composition
 
-System prompts are composed from `PromptModule` CRs referenced by `Agent.spec.promptRefs`. The operator assembles their `content` in `order` and writes the result to a ConfigMap mounted at `/etc/kubemoot/policy/system.txt`. The agent runtime reads `system.txt` at startup (`KUBEMOOT_SYSTEM_PROMPT_FILE` env var).
+An agent's prompt is files, merged by layer. The operator gathers the `PromptModule` files of the base layer, the archetype layers, the Moot, the crew (the modules in `Agent.spec.promptRefs`) and the agent, lets a file of a higher layer replace the file of the same name below it, and writes the result to the agent's policy ConfigMap, mounted at `/etc/kubemoot/policy`:
+
+| Key | Holds |
+|-----|-------|
+| `system.txt` | The files whose `use` is `system`, joined by layer (base first, agent last), then by `spec.order`, then by name. The runtime reads it at startup (`KUBEMOOT_SYSTEM_PROMPT_FILE`). |
+| one key per other file | Each `turn`, `tool` and `schema` file under its own file name, such as `recheck.md`. |
+| `layers.json` | For each file, the layer (and role) and the module it came from. |
 
 ```yaml
 spec:
   promptRefs:
-    - discussion-protocol    # order 10
-    - response-style         # order 20
-    - my-agent-system        # order 30
+    - hello            # CREW.md of the crew
+    - hello-guide      # AGENT.md of this agent
 ```
+
+The how-discussion-runs behavior (signals, the turn, settling, synthesis) comes from the crew's CrewArchetype, so a crew holds only its own text. `kubectl kmoot prompt show AGENT --layers` prints the result and names the layer of each file. See [Prompt Layers](../../concepts/prompt-layers/), [Archetypes](../../concepts/archetypes/) and [Write a crew with CREW.md and AGENT.md](../../user-guides/write-a-crew-with-crew-and-agent-md/).
 
 ---
 
@@ -847,7 +849,7 @@ direct chat requests, it simply doesn't participate in discussions.
 
 ## PromptModule
 
-PromptModule is a CRD for reusable prompt fragments composed into agent system prompts via `Agent.spec.promptRefs`. Multiple agents can reference the same module. When a module changes, the operator re-reconciles all agents that reference it.
+PromptModule is a CRD for one prompt file of a layer. Agents list the modules of their crew in `Agent.spec.promptRefs`; modules labelled for a layer (base, archetype, Moot, agent) reach the agents of that layer without a reference. Multiple agents can reference the same module. When a module changes, the operator re-reconciles all agents that use it. The full field and label reference is [PromptModule](../promptmodule/).
 
 **Short name:** `pm`
 
@@ -855,8 +857,9 @@ PromptModule is a CRD for reusable prompt fragments composed into agent system p
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `content` | string | (required) | The prompt text (ADL format recommended) |
-| `order` | int32 | 100 | Ordering when composed (lower = earlier in system prompt) |
+| `content` | string | (required) | The file text (ADL format recommended), with its frontmatter |
+| `file` | string | none | The file the module provides, such as `CREW.md`, `AGENT.md` or `recheck.md` |
+| `order` | int32 | 100 | Where a `system` file sits among the files of its layer (lower = earlier) |
 
 ### Placeholders in content
 
@@ -869,15 +872,9 @@ The text `${agent.tools}` in `content` is replaced by the agent runtime with the
 | `ready` | bool | Module is valid and available |
 | `referencedBy` | []string | Agent names using this module |
 
-### Order Conventions
+### Order
 
-| Order Range | Purpose | Examples |
-|-------------|---------|----------|
-| 1-9 | Coordinator advisory | `advisory-prompt` (5) |
-| 10-19 | Shared protocol | `discussion-protocol` (10) |
-| 20-29 | Shared style | `response-style` (20) |
-| 30-39 | Per-agent identity | `k8s-workloads-system` (30) |
-| 40-59 | Coordinator logic | `coordinator-decision-logic` (45), `synthesis-prompt` (50) |
+`spec.order` places a `system` file among the files of one layer. A crew keeps the numbers in `prompts/order.yaml`: the crew's `CREW.md` first, then each agent's `AGENT.md` (the crew's own chart uses 10 for `CREW.md`, 30 for specialists and 50 for the coordinator). The order never moves a file between layers: a layer's files always sit before the next layer's.
 
 ### Modules Kubemoot ships
 
@@ -907,15 +904,25 @@ A line whose value is not known is left out.
 apiVersion: kubemoot.ai/v1alpha1
 kind: PromptModule
 metadata:
-  name: discussion-protocol
+  name: k8s-workloads
+  labels:
+    kubemoot.ai/crew: homelab-pilot
+    kubemoot.ai/layer: agent
+    kubemoot.ai/agent: k8s-workloads
 spec:
-  order: 10
+  file: AGENT.md
+  order: 30
   content: |
-    DEFINE COMPONENT discussion-protocol
-    DESCRIPTION Rules for participating in multi-agent discussions
+    ---
+    name: k8s-workloads
+    description: "The Kubernetes workload specialist: pods, deployments, jobs"
+    use: system
+    ---
 
-    WHEN the question is NOT in your domain THEN respond NOTHING_TO_ADD immediately
-    WHEN the question IS in your domain THEN USE YOUR TOOLS to gather real data
+    DEFINE DOMAIN k8s-workloads
+    DESCRIPTION The Kubernetes workload specialist
+
+    WHEN the question IS in your lane THEN USE YOUR TOOLS to gather real data
     ALWAYS use tools for verifiable facts
     NEVER give generic instructions without tool-backed evidence
 ```

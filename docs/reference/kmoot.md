@@ -239,7 +239,7 @@ of Kubemoot manifests ready to review, customise, and apply with `kubectl kmoot 
 
 By default the scaffold is one coordinator and nothing else. Until you add agents with
 [`kubectl kmoot agent add`](#kubectl-kmoot-agent-add), the crew answers each question from its coordinator, from the
-model's own knowledge, with no tools. `--archetype kubernetes-reader` scaffolds the **starter crew** instead: a
+model's own knowledge, with no tools. `--template kubernetes-reader` scaffolds the **starter crew** instead: a
 read-only guide to the Kubernetes namespace it is installed into. Ask it what is running, what is wrong, and why; it
 reads the namespace with real tools and answers from what it found. It never changes anything. See
 [The starter crew](../../user-guides/starter-crew/) for what it contains and a walkthrough. The sections below describe
@@ -319,10 +319,11 @@ and the layout its Crew Sources view expects a chart source to have.
 
 | Flag | Short | Description |
 |---|---|---|
-| `--archetype NAME` | | What to scaffold: `coordinator` (the default, one coordinator) or `kubernetes-reader` (the read-only Kubernetes starter) |
+| `--archetype NAME` | | The [CrewArchetype](../crewarchetype/) the crew runs on, written to `Crew.spec.archetype` (default `panel`) |
+| `--template NAME` | | What to scaffold: `coordinator` (the default, one coordinator) or `kubernetes-reader` (the read-only Kubernetes starter) |
 | `--moot NAME` | | The Moot (the project) the crew belongs to. It owns the crew's namespace, which the manifests name (default: `<name>`; `-n` is the same) |
 | `--display-name "..."` | | The name people read: any one line of text, no line breaks, tabs, or control characters, at most 100 characters (default: `<name>`). Stored as the `kubemoot.ai/display-name` annotation |
-| `--members N` | | With `--archetype kubernetes-reader`: agents beside the coordinator, 1 to 5 (default: prompted interactively). Size 1 is `workloads`; each larger size adds the next of `events`, `networking`, `config`, and `reviewer` |
+| `--members N` | | With `--template kubernetes-reader`: agents beside the coordinator, 1 to 5 (default: prompted interactively). Size 1 is `workloads`; each larger size adds the next of `events`, `networking`, `config`, and `reviewer` |
 | `--no-input` | | Never prompt; inputs not given as flags take their defaults |
 | `--dir DIR` | | Directory to write scaffold output (default: `.`) |
 | `--context` | | Kubeconfig context whose model catalog is checked for a model that can call tools (a global `kubectl kmoot` flag) |
@@ -354,7 +355,7 @@ same ConfigMap is written to `access/fitness-scenarios.yaml`; apply it with
 `kubemoot.ai` kinds. A ConfigMap starts nothing: installing the crew still never starts a
 run. CrewForge lists and runs a live crew's scenarios from this ConfigMap.
 
-**Scope.** The `synthesis-prompt` module has a `scope` component switched by the chart value
+**Scope.** The coordinator's `AGENT.md` has a `scope` component switched by the chart value
 `access.clusterWide`. By default (`false`) the crew reads only its own namespace; answers
 name it ("in namespace X") and never describe "your cluster". When `true`, it reads the
 whole cluster read-only without Secrets and names the namespace of each resource. Asked
@@ -404,7 +405,7 @@ the namespace it was scaffolded for until you change that line.
 **Example (interactive):**
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader
+kubectl kmoot crew init demo --template kubernetes-reader
 # Display name, the name people read (any text): Demo Crew
 # How many specialists beside the coordinator (1-5)? 3
 # Scaffolded crew "demo" (3 specialist(s) beside the coordinator) in ./demo: ...
@@ -413,7 +414,7 @@ kubectl kmoot crew init demo --archetype kubernetes-reader
 **Example (scripted):**
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader \
+kubectl kmoot crew init demo --template kubernetes-reader \
   --members 3 \
   --no-input \
   --dir /tmp/crews
@@ -423,7 +424,7 @@ kubectl kmoot crew init demo --archetype kubernetes-reader \
 **Example (as a Helm chart):**
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
+kubectl kmoot crew init demo --template kubernetes-reader --chart --members 2 --no-input
 # Scaffolded crew "demo" (2 specialist(s) beside the coordinator) in ./demo:
 #   demo/Chart.yaml
 #   demo/values.yaml
@@ -443,7 +444,7 @@ kubectl kmoot crew init demo --archetype kubernetes-reader --chart --members 2 -
 **Example (with a display name):**
 
 ```bash
-kubectl kmoot crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
+kubectl kmoot crew init homelab-health-guide --template kubernetes-reader --display-name "Homelab Health Guide"
 # Scaffolded crew "Homelab Health Guide" (homelab-health-guide) ...
 ```
 

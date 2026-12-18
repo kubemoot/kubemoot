@@ -4,7 +4,7 @@ weight: 5
 description: "The crew kubectl kmoot crew init scaffolds: a read-only guide to its own namespace. Install it, ask it, run its fitness suite, and change one of its rules."
 ---
 
-`kubectl kmoot crew init --archetype kubernetes-reader` scaffolds a small, complete crew you can install on a fresh Kubemoot
+`kubectl kmoot crew init --template kubernetes-reader` scaffolds a small, complete crew you can install on a fresh Kubemoot
 cluster and talk to within minutes. It is the Kubemoot equivalent of the nginx chart
 `helm create` produces: a working example you change into your own crew.
 
@@ -37,7 +37,7 @@ the crew read every namespace; it stays read-only and still has no Secret access
 
 ## What it can read
 
-The `synthesis-prompt` module has a `scope` component switched by the chart value
+The coordinator's `AGENT.md` has a `scope` component switched by the chart value
 `access.clusterWide`.
 
 - **`false` (default).** The crew reads only the namespace it is installed into. Answers say
@@ -75,7 +75,7 @@ has no such model.
 ### 1. Create it
 
 ```bash
-kubectl kmoot crew init hello --archetype kubernetes-reader --chart --members 1 --no-input
+kubectl kmoot crew init hello --template kubernetes-reader --chart --members 1 --no-input
 cd hello
 ```
 
@@ -84,7 +84,7 @@ characters. Add `--display-name "Hello Crew"` for the name people read; it defau
 Kubernetes name. For example:
 
 ```bash
-kubectl kmoot crew init homelab-health-guide --archetype kubernetes-reader --display-name "Homelab Health Guide"
+kubectl kmoot crew init homelab-health-guide --template kubernetes-reader --display-name "Homelab Health Guide"
 ```
 
 `--members 5` scaffolds the full crew. The chart's `README.md` repeats these steps.
@@ -135,8 +135,8 @@ kubectl delete crewfitnesssuite hello-starter -n hello
 
 ### 5. Change one rule and ask again
 
-The crew's behavior is the ADL in `templates/promptmodules.yaml`. In the `synthesis-prompt`
-module, which shapes the coordinator's answer, add one rule:
+The crew's behavior is the ADL in the markdown files under `prompts/` (rendered into
+`templates/promptmodules.yaml`). In the coordinator's `AGENT.md`, which shapes its answer, add one rule:
 
 ```text
 ALWAYS end with a one-line summary that starts "In short:"

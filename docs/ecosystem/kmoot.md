@@ -53,7 +53,7 @@ while no model is available it says it is waiting for an accelerator and keeps w
 
 **Crew scaffolding.** `kubectl kmoot crew init <name>` writes a crew's files on this machine and changes nothing in a
 cluster. By default it writes one coordinator, and `kubectl kmoot agent add` adds agents one at a time. With
-`--archetype kubernetes-reader` it scaffolds a complete, working crew: a
+`--template kubernetes-reader` it scaffolds a complete, working crew: a
 Crew manifest, a coordinator and 1 to 5 agents with PromptModules in ADL, a
 read-only Kubernetes MCP server behind an MCPGateway, a CrewSchedulingPolicy, a starter
 CrewFitnessSuite that passes on a fresh install, and a README. The crew is a read-only

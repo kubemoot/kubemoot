@@ -347,7 +347,7 @@ phase.
 
 **What a ratifier is asked.** The instructions are a `PromptModule` named `ratify-prompt`, written in
 ADL, that a crew's chart ships and lists in the `promptRefs` of the agents that can be on the
-roster, like its other shared modules (`discussion-protocol`, `analyst-review-protocol`). The runtime
+roster, like its other shared modules (the crew's `CREW.md`, `analyst-review-protocol`). The runtime
 ends the message a ratifier answers with the marker `[RATIFY]`, and the module speaks to that
 marker. A crew overrides the wording by editing its module. An agent whose prompt does not carry a
 `ratify-prompt` module (one that opens with `DEFINE COMPONENT ratify-prompt`) is given a two-line

@@ -62,7 +62,7 @@ every invariant - should be ADL.
 Each example shows one rule in ADL, as `homelab-pilot-crew` ships it, next to the same
 rule written as prose.
 
-**Evaluation Phase rule (discussion-protocol module, order 10)**
+**Evaluation Phase rule (a crew's `CREW.md`)**
 
 The rule in both forms expresses the same intent: when the question is in the
 Tooler's domain and the Tooler has tools, use the tools before reporting.
@@ -86,7 +86,7 @@ action (`Use tools first`). The prose form embeds the condition in a clause ("If
 does"). For a smaller model parsing a long system prompt, the ADL form is easier to
 match against: the keywords stand out and the condition boundary is unambiguous.
 
-**Additive-brief rule (coordinator advisory-prompt module, order 5)**
+**Additive-brief rule (a coordinator's `AGENT.md`)**
 
 This rule constrains how the coordinator writes its framing brief: suggestions only,
 no prohibitions.
@@ -138,24 +138,20 @@ models a scannable heading for that cluster of behavior. This also makes the dif
 output show which component a changed rule belongs to.
 
 See [Compose a Crew](../compose-a-crew/) for how ADL PromptModules fit together
-as a crew design system, and how the coordinator's `advisory-prompt` module uses these
+as a crew design system, and how the coordinator's `AGENT.md` uses these
 patterns to constrain brief framing.
 
-## How modules compose
+## How prompt files compose
 
-`PromptModule`s are concatenated by **order** to form an agent's system prompt, and an
-agent lists the ones it uses in `spec.promptRefs`. The order ranges are conventional:
-
-| Order | Module kind |
-|-------|-------------|
-| 10 | Shared discussion protocol |
-| 20 | Shared response style |
-| 30 | Per-agent system module (`{agent-name}-system`) |
-| 5 / 45 / 50 | Coordinator-only: advisory, decision logic, synthesis |
-
-Shared modules (10, 20) keep crew-wide conventions in one place; the per-agent module
-(30) carries that agent's specific behavior. The composed text is mounted into the
-agent at runtime.
+A crew's prompts are markdown files, one `PromptModule` each: `CREW.md` holds the text every
+agent of the crew shares, and an agent's `AGENT.md` holds that agent's own. An agent lists its
+crew's modules in `spec.promptRefs`. The operator merges them with the base and
+[archetype](../../concepts/archetypes/) files by layer: a later layer wins by file name, and the
+`system` files join into `system.txt` in layer order, then by `spec.order`. The discussion
+behavior (signals, the turn, settling) comes from the crew's archetype, so `CREW.md` states only
+what is the crew's own. The layout, the frontmatter and the checks are in
+[Write a crew with CREW.md and AGENT.md](../write-a-crew-with-crew-and-agent-md/); the merge
+rules are in [Prompt Layers](../../concepts/prompt-layers/).
 
 Write a shared module in terms of tool kinds ("your list tool") and let the runtime name
 the real tools: put `${agent.tools}` where the module lists tools, and each agent sees
@@ -163,14 +159,16 @@ only the tools it has. See [Placeholders](../reference/adl-reference.md#placehol
 
 ## Workflow
 
-1. Write each module as a `PromptModule` CR with ADL `content`.
-2. Reference them, in order, from the agent's `spec.promptRefs`.
+1. Write each file (`CREW.md`, `AGENT.md`) as a `PromptModule` CR with ADL `content`.
+2. Reference them from the agent's `spec.promptRefs`.
 3. `kubectl apply` - the agent picks up the new behavior without a rebuild.
 4. Review changes with `kubectl diff` before applying; the rules make the diff
    meaningful.
 
 ## Next
 
+- [Write a crew with CREW.md and AGENT.md](../write-a-crew-with-crew-and-agent-md/) - the
+  file layout, frontmatter and archetype choice.
 - [Compose a Crew](../compose-a-crew/) - how coordinator advisory modules and Tooler/Analyst
   modules fit together as a design system.
 - [Agent CRD reference](../../reference/agent/) - the spec fields ADL plugs into.
