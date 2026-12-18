@@ -28,4 +28,28 @@ public final class EngineFits {
         }
         return ServedModelFit.TICKET_MARKER_MIB;
     }
+
+    /** What servers report for {@code model}: the largest footprint any of them publishes; zero when none does. */
+    public static long observedFootprintMiB(java.util.List<ServerState> states, String model) {
+        return states.stream().mapToLong(p -> p.coldLoadFootprintMiB(model)).filter(f -> f > 0L).max().orElse(0L);
+    }
+
+    /**
+     * A model's cold-load occupancy: what servers report, else the estimate from the parameter count in its
+     * name; zero only when no server reports it and the name gives no size.
+     */
+    public static long occupancyMiB(java.util.List<ServerState> states, String model) {
+        long observed = observedFootprintMiB(states, model);
+        return observed > 0 ? observed : KvCacheEstimator.estimateColdOccupancyMiB(model);
+    }
+
+    /**
+     * The footprint a placement request carries for {@code model}: for the {@code preferred} model its
+     * occupancy, for any other what servers report, then the ticket marker for a model only an engine that
+     * reserves its memory at start hosts. The one resolution the agent runtime and the placement service share.
+     */
+    public static long resolvedFootprintMiB(java.util.List<ServerState> states, String model, String preferred) {
+        long fp = model.equals(preferred) ? occupancyMiB(states, model) : observedFootprintMiB(states, model);
+        return placementFootprintMiB(states, model, fp);
+    }
 }

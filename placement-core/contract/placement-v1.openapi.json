@@ -47,7 +47,7 @@
             }
           },
           "409": {
-            "description": "A refusal: no room now (kubemoot_no_fit or accelerator-busy), a refusal no wait cures, or budget_exhausted.",
+            "description": "A refusal: busy (kubemoot_no_fit), one no wait cures (model-too-large, no-server-has-model, prompt-too-large, unknown_footprint), or budget_exhausted.",
             "content": {
               "application/json": {
                 "schema": {
@@ -601,6 +601,10 @@
           "kvMiB": {
             "type": "integer",
             "description": "Absent or 0: the service estimates it from promptTokens and maxOutputTokens."
+          },
+          "expectedOutputTokens": {
+            "type": "integer",
+            "description": "Optional: what this agent's calls on the model generated lately; 0 plans the default length."
           }
         }
       },
@@ -645,6 +649,10 @@
           "maxOutputTokens": {
             "type": "integer",
             "description": "The generation cap; with promptTokens it sizes the KV need of a model that states none."
+          },
+          "promptChars": {
+            "type": "integer",
+            "description": "The prompt's size in characters; the service sizes the KV need of a model that states none from it, with the padded estimate the agent runtime uses."
           }
         },
         "examples": [
@@ -660,7 +668,8 @@
               {
                 "name": "qwen3:14b"
               }
-            ]
+            ],
+            "promptChars": 2000
           }
         ]
       },
@@ -711,6 +720,10 @@
           "maxOutputTokens": {
             "type": "integer",
             "description": "The generation cap; with promptTokens it sizes the KV need of a model that states none."
+          },
+          "promptChars": {
+            "type": "integer",
+            "description": "The prompt's size in characters; the service sizes the KV need of a model that states none from it, with the padded estimate the agent runtime uses."
           }
         }
       },
@@ -805,7 +818,8 @@
         ],
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "description": "kubemoot_no_fit and accelerator-busy: every accelerator is busy, a wait cures it. model-too-large, no-server-has-model, prompt-too-large and unknown_footprint (no server reports a footprint for any acceptable model and no name gives a size): no wait cures it. budget_exhausted: the Moot's budget is used."
           },
           "reason": {
             "type": "string"

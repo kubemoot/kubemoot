@@ -141,6 +141,15 @@ public final class KvCacheEstimator {
     }
 
     /**
+     * The KV need of one call on {@code modelName} for a prompt of {@code promptChars} characters and
+     * {@code outputTokens} of output: the padded token estimate of the characters. The one computation the
+     * agent runtime and the placement service share.
+     */
+    public static long kvNeedMiB(String modelName, int promptChars, long outputTokens) {
+        return estimateMiB(modelName, estimateTokensFromChars(promptChars), outputTokens);
+    }
+
+    /**
      * Crude prompt token count from raw character length.
      * GPT/LLaMA-family tokenization averages ~4 chars per token in
      * English; this is the standard rough estimate. Off by ~20-30%

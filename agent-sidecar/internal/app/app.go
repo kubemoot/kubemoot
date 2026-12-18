@@ -190,7 +190,7 @@ func (a *App) goRun(f func()) {
 // doors builds the model door and the tools door from the contract. Both serve open turns only.
 func (a *App) doors() (*modeldoor.Door, *toolsdoor.Door) {
 	m := modeldoor.New(modeldoor.Config{Namespace: a.c.Identity.Namespace, Crew: a.c.Identity.Crew,
-		Agent: a.c.Identity.Agent, Aliases: a.aliases, Phase: a2a.PhaseEvaluating, RequireTurn: true},
+		Agent: a.c.Identity.Agent, Aliases: a.aliases, Phase: a2a.PhaseEvaluating, RequireTurn: true, Log: a.log},
 		a.placer, a.reg, a.met)
 	t := toolsdoor.New(toolsdoor.Config{Gateway: a.c.Tools.Gateway, TokenFile: a.c.Tools.TokenFile,
 		Enabled: a.c.Tools.Enabled, Disabled: a.c.Tools.Disabled, RequireTurn: true}, a.reg, a.met)

@@ -210,7 +210,7 @@ func parseNoFit(body []byte) *ErrNoFit {
 			break
 		}
 		switch kind := CanonicalKind(candidate); kind {
-		case KindModelTooLarge, KindAcceleratorBusy, KindPromptTooLarge:
+		case KindModelTooLarge, KindAcceleratorBusy, KindPromptTooLarge, KindUnknownFootprint:
 			out.Kind = kind
 		}
 	}

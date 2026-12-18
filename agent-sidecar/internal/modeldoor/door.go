@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"sort"
@@ -38,6 +39,8 @@ type Config struct {
 	// RequireTurn refuses a chat call that belongs to no open turn: the model is for the agent's
 	// discussion turns, and a call outside one would use an accelerator unmetered.
 	RequireTurn bool
+	// Log says at Warn what the placement refused for a reason no wait cures; nil logs nothing.
+	Log *slog.Logger
 }
 
 // Door is the http.Handler of /v1.
@@ -147,7 +150,8 @@ func (d *Door) place(ctx context.Context, c *call) (placement.Reply, error) {
 	reply, err := d.placer.Place(ctx, placement.Request{
 		Namespace: d.cfg.Namespace, Crew: d.cfg.Crew, Agent: d.cfg.Agent, ThreadID: info.ThreadID,
 		Phase: d.cfg.Phase, Alias: c.alias, Models: d.cfg.Aliases[c.alias],
-		PromptTokens: int64(c.bodyBytes / 4), MaxOutputTokens: int64(maxOut), MayUnload: true,
+		PromptTokens: int64(c.bodyBytes / 4), PromptChars: int64(c.bodyBytes),
+		MaxOutputTokens: int64(maxOut), MayUnload: true,
 	}, func(reason string) {
 		if c.meter != nil {
 			c.meter.Waiting(reason)
@@ -190,6 +194,10 @@ func (d *Door) placementFailed(w http.ResponseWriter, c *call, err error) {
 	if errors.As(err, &noFit) {
 		if c.meter != nil {
 			c.meter.NoFit(noFit.Kind)
+		}
+		if noFit.Kind == placement.KindUnknownFootprint && d.cfg.Log != nil {
+			d.cfg.Log.Warn("placement refused the call: no model has a known size", "route", "/placement/v1/place",
+				"status", http.StatusConflict, "alias", c.alias, "reason", noFit.Reason)
 		}
 		d.count("no_fit")
 		writeError(w, http.StatusServiceUnavailable, "kubemoot_no_fit", noFit.Reason)
