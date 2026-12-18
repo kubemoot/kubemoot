@@ -194,7 +194,7 @@ func (h *Handler) loadStanding(ctx context.Context, owner, conversation string) 
 	found := false
 	for _, rec := range recs {
 		if rec.PrincipalID != owner {
-			h.removeRecord(ctx, store, rec.Conversation, rec.Crew)
+			removeRecord(ctx, store, rec.Conversation, rec.Crew)
 			continue
 		}
 		h.peers.askers.keepResumed(conversation, rec.asker())
