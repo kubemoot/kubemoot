@@ -727,6 +727,8 @@ export interface Crew {
 
 export interface CrewSpec {
 	description?: string;
+	/** The CrewArchetype the crew runs on; none runs on the install default. */
+	archetype?: { name: string };
 	discussion?: {
 		enabled?: boolean;
 		resources?: Record<string, string>;
@@ -741,6 +743,8 @@ export interface CrewStatus {
 	agentCount?: number;
 	message?: string;
 	conditions?: Condition[];
+	/** The CrewArchetype the crew runs on, resolved by the operator. */
+	archetype?: string;
 	/** The crew's last retention cleanup. */
 	retention?: CrewRetentionStatus;
 	/** The crew's agents with what the operator observed of each; an agent that reported nothing has no context. */
@@ -789,8 +793,16 @@ export interface Moot {
 	apiVersion: string;
 	kind: 'Moot';
 	metadata: K8sMetadata;
-	spec?: Record<string, unknown>;
+	spec?: MootSpec;
 	status?: MootStatus;
+}
+
+export interface MootSpec {
+	/** The MootArchetype the Moot runs on; none runs on the install default. */
+	archetype?: { name: string };
+	/** The CrewArchetypes a crew of this Moot may run on; empty allows any. */
+	allowedCrewArchetypes?: string[];
+	[key: string]: unknown;
 }
 
 export interface MootStatus {
@@ -801,6 +813,8 @@ export interface MootStatus {
 	/** The in-cluster address of the namespace's door. */
 	doorAddress?: string;
 	crews?: { name: string; lifetime?: string }[];
+	/** The MootArchetype the Moot runs on, resolved by the operator. */
+	archetype?: string;
 	conditions?: Condition[];
 }
 
@@ -810,11 +824,25 @@ export interface PromptModule {
 	kind: 'PromptModule';
 	metadata: K8sMetadata;
 	spec: PromptModuleSpec;
+	status?: PromptModuleStatus;
 }
 
 export interface PromptModuleSpec {
 	order?: number;
 	content?: string;
+	/** The file the module provides (ratify.md); none for a legacy module, which is a system file named for the module. */
+	file?: string;
+	/** What the file is for: system joins system.txt; turn, tool and schema are written under their own name. */
+	use?: PromptUse;
+}
+
+/** What a prompt file is for. */
+export type PromptUse = 'system' | 'turn' | 'tool' | 'schema';
+
+export interface PromptModuleStatus {
+	ready?: boolean;
+	referencedBy?: string[];
+	conditions?: Condition[];
 }
 
 // CrewFitness types
@@ -991,4 +1019,85 @@ export interface KubemootList<T> {
 	kind: string;
 	metadata: { resourceVersion?: string };
 	items: T[];
+}
+
+// Archetypes, Recruitments and the other declared kinds that have a read-only page.
+
+export interface ArchetypeSignal {
+	name: string;
+	meaning?: string;
+	terminal?: boolean;
+	addressed?: boolean;
+	startsRecheck?: boolean;
+}
+
+export interface CrewArchetypeSpec {
+	description?: string;
+	roles?: { name: string; description?: string }[];
+	phases?: { name: string; role?: string; description?: string }[];
+	signals?: ArchetypeSignal[];
+	recheck?: { maxRounds?: number };
+	review?: { convene?: string; fallback?: string; generalists?: string; order?: string; when?: string };
+	ratify?: { enabled?: boolean; maxRounds?: number; roster?: string };
+	stateMachine?: { initial: string; transitions: { from: string; to: string; on?: string }[] };
+}
+
+export interface CrewArchetype {
+	apiVersion: string;
+	kind: 'CrewArchetype';
+	metadata: K8sMetadata;
+	spec: CrewArchetypeSpec;
+	status?: {
+		valid?: boolean;
+		message?: string;
+		/** The behavior files by role; the entry with no role holds the files every role takes. */
+		files?: { role?: string; files?: string[] }[];
+		conditions?: Condition[];
+	};
+}
+
+export interface MootArchetype {
+	apiVersion: string;
+	kind: 'MootArchetype';
+	metadata: K8sMetadata;
+	spec: { description?: string; recruit?: { scope?: string; maxPerDiscussion?: number } };
+	status?: { valid?: boolean; message?: string; files?: string[]; conditions?: Condition[] };
+}
+
+export interface Recruitment {
+	apiVersion: string;
+	kind: 'Recruitment';
+	metadata: K8sMetadata;
+	spec: {
+		requestId?: string;
+		threadId?: string;
+		conversationId?: string;
+		crew?: string;
+		scope?: string;
+		templates?: string[];
+		definition?: string;
+		purpose?: string;
+		moot?: string;
+		[key: string]: unknown;
+	};
+	status?: {
+		phase?: string;
+		reason?: string;
+		message?: string;
+		agents?: string[];
+		crew?: string;
+		/** True once the conversation that asked has ended, so the recruited help is retired. */
+		conversationEnded?: boolean;
+		approval?: Record<string, unknown>;
+		decision?: Record<string, unknown>;
+	};
+}
+
+/** A kind whose page reads its spec and status generically: no field is typed beyond the common ones. */
+export interface DeclaredObject {
+	apiVersion: string;
+	kind: string;
+	metadata: K8sMetadata;
+	spec?: Record<string, unknown>;
+	status?: Record<string, unknown> & { conditions?: Condition[]; message?: string; ready?: boolean; phase?: string };
 }

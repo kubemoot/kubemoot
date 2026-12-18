@@ -28,8 +28,17 @@ const TERMS = {
 	mcpcatalogs: 'An MCP catalog lists MCP servers found in an outside registry.',
 	mcpqualitypolicies: 'A quality policy is a set of allow and block rules for MCP servers found in catalogs.',
 	mcpreports: 'An MCP report is the test history and reliability verdict for one MCP server.',
-	ragsources: 'A RAG source is a document repository indexed so agents can search it for grounded answers.'
+	ragsources: 'A RAG source is a document repository indexed so agents can search it for grounded answers.',
+	crewarchetypes: "A crew archetype is the way a crew's agents work together: their roles, phases and signals.",
+	mootarchetypes: 'A Moot archetype is how the crews of a Moot work together and ask each other for help.',
+	recruitments: "A recruitment is a crew's request for more help, such as a seat or a sub-crew. It records what became of it.",
+	skills: 'A skill is a named piece of know-how an agent can load, with the tools and sources it needs.',
+	crewschedulingpolicies: "A scheduling policy says which nodes and accelerators a crew's phases prefer.",
+	notificationsinks: 'A notification sink is a webhook that tells people when an agent raises something.',
+	rerankmodels: 'A rerank model reorders search results so the best passages come first.',
+	busaccesses: "A bus access is a recorded, time-limited grant to read or write a namespace's messages on the bus."
 };
+
 
 export const PAGE_DEFINITIONS = {
 	'/signin': {
@@ -104,7 +113,11 @@ export const PAGE_DEFINITIONS = {
 		title: 'Prompt Modules',
 		menu: 'Prompts',
 		term: TERMS.promptmodules,
-		purpose: 'Read the instruction modules agents are built from.'
+		purpose: 'Read the instruction modules agents are built from.',
+		notes: [
+			'Each module provides one file. The layer says whose words they are: base, moot archetype, Moot, crew archetype, crew or agent.',
+			'The list is sorted by order, lowest first. A module of a later layer replaces a file of the same name in an earlier one.'
+		]
 	},
 	'/promptmodules/[name]': {
 		title: 'Prompt Module',
@@ -246,6 +259,92 @@ export const PAGE_DEFINITIONS = {
 		title: 'RAG Source',
 		term: TERMS.ragsources,
 		purpose: 'Read this source\'s repository, vector store and status, and its YAML.'
+	},
+	'/crewarchetypes': {
+		title: 'Crew Archetypes',
+		menu: 'Crew archetypes',
+		term: TERMS.crewarchetypes,
+		purpose: 'Read how each archetype lets a crew deliberate, and see which crews run on it.'
+	},
+	'/crewarchetypes/[name]': {
+		title: 'Crew Archetype',
+		term: TERMS.crewarchetypes,
+		purpose: 'Read the roles, phases, signals and files of this archetype, and the crews that run on it.'
+	},
+	'/mootarchetypes': {
+		title: 'Moot Archetypes',
+		menu: 'Moot archetypes',
+		term: TERMS.mootarchetypes,
+		purpose: 'Read how each archetype lets crews ask each other and the Moot for help.'
+	},
+	'/mootarchetypes/[name]': {
+		title: 'Moot Archetype',
+		term: TERMS.mootarchetypes,
+		purpose: 'Read the recruit limits and files of this archetype, and the Moots that run on it.'
+	},
+	'/recruitments': {
+		title: 'Recruitments',
+		term: TERMS.recruitments,
+		purpose: 'See each request for help, where it stands, and whether its conversation has ended.'
+	},
+	'/recruitments/[name]': {
+		title: 'Recruitment',
+		term: TERMS.recruitments,
+		purpose: 'Read what was asked, who decided, and which agents or crew were recruited.'
+	},
+	'/skills': {
+		title: 'Skills',
+		term: TERMS.skills,
+		purpose: 'Read the skills agents can load and the tools and sources each one needs.'
+	},
+	'/skills/[name]': {
+		title: 'Skill',
+		term: TERMS.skills,
+		purpose: "Read this skill's text, tools and sources, and its YAML."
+	},
+	'/crewschedulingpolicies': {
+		title: 'Scheduling Policies',
+		menu: 'Scheduling',
+		term: TERMS.crewschedulingpolicies,
+		purpose: 'Read which nodes and accelerators each crew prefers in each phase.'
+	},
+	'/crewschedulingpolicies/[name]': {
+		title: 'Scheduling Policy',
+		term: TERMS.crewschedulingpolicies,
+		purpose: "Read this policy's rules and whether the operator found them valid."
+	},
+	'/notificationsinks': {
+		title: 'Notification Sinks',
+		menu: 'Notifications',
+		term: TERMS.notificationsinks,
+		purpose: 'See each webhook, whether it is ready and how often it fired.'
+	},
+	'/notificationsinks/[name]': {
+		title: 'Notification Sink',
+		term: TERMS.notificationsinks,
+		purpose: "Read this webhook's target, filters and delivery counts."
+	},
+	'/rerankmodels': {
+		title: 'Rerank Models',
+		menu: 'Rerankers',
+		term: TERMS.rerankmodels,
+		purpose: 'See which rerank models exist and whether each is ready.'
+	},
+	'/rerankmodels/[name]': {
+		title: 'Rerank Model',
+		term: TERMS.rerankmodels,
+		purpose: "Read this model's spec and status, and its YAML."
+	},
+	'/busaccesses': {
+		title: 'Bus Accesses',
+		menu: 'Bus access',
+		term: TERMS.busaccesses,
+		purpose: 'See who was granted bus access, why, and when each grant expires.'
+	},
+	'/busaccesses/[name]': {
+		title: 'Bus Access',
+		term: TERMS.busaccesses,
+		purpose: "Read this grant's namespace, reason, expiry and state."
 	},
 	'/config': {
 		title: 'Kubemoot Config',

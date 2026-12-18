@@ -31,14 +31,20 @@
 		{ route: '/conversations', href: resolve('/conversations'), label: menuLabel('/conversations'), icon: 'message-circle', section: 'Messaging' },
 		{ route: '/discussions', href: resolve('/discussions'), label: menuLabel('/discussions'), icon: 'message-square' },
 		{ route: '/moot', href: resolve('/moot'), label: menuLabel('/moot'), icon: 'door' },
+		{ route: '/mootarchetypes', href: resolve('/mootarchetypes'), label: menuLabel('/mootarchetypes'), icon: 'layers' },
+		{ route: '/recruitments', href: resolve('/recruitments'), label: menuLabel('/recruitments'), icon: 'users' },
 		{ route: '/crews', href: resolve('/crews'), label: menuLabel('/crews'), icon: 'users', section: 'Crews' },
 		{ route: '/agents', href: resolve('/agents'), label: menuLabel('/agents'), icon: 'cpu' },
 		{ route: '/promptmodules', href: resolve('/promptmodules'), label: menuLabel('/promptmodules'), icon: 'align-left' },
+		{ route: '/crewarchetypes', href: resolve('/crewarchetypes'), label: menuLabel('/crewarchetypes'), icon: 'layers' },
+		{ route: '/skills', href: resolve('/skills'), label: menuLabel('/skills'), icon: 'book' },
+		{ route: '/crewschedulingpolicies', href: resolve('/crewschedulingpolicies'), label: menuLabel('/crewschedulingpolicies'), icon: 'git-merge' },
 		{ route: '/crew-memory', href: resolve('/crew-memory'), label: menuLabel('/crew-memory'), icon: 'database' },
 		{ route: '/fitness', href: resolve('/fitness'), label: menuLabel('/fitness'), icon: 'activity' },
 		{ route: '/models', href: resolve('/models'), label: menuLabel('/models'), icon: 'box', section: 'Models' },
 		{ route: '/modelservers', href: resolve('/modelservers'), label: menuLabel('/modelservers'), icon: 'cloud' },
 		{ route: '/embeddingmodels', href: resolve('/embeddingmodels'), label: menuLabel('/embeddingmodels'), icon: 'layers' },
+		{ route: '/rerankmodels', href: resolve('/rerankmodels'), label: menuLabel('/rerankmodels'), icon: 'layers' },
 		{ route: '/mcpservers', href: resolve('/mcpservers'), label: menuLabel('/mcpservers'), icon: 'terminal', section: 'Tools' },
 		{ route: '/mcpgateways', href: resolve('/mcpgateways'), label: menuLabel('/mcpgateways'), icon: 'git-merge' },
 		{ route: '/mcpcatalogs', href: resolve('/mcpcatalogs'), label: menuLabel('/mcpcatalogs'), icon: 'book' },
@@ -46,7 +52,9 @@
 		{ route: '/mcpreports', href: resolve('/mcpreports'), label: menuLabel('/mcpreports'), icon: 'file-text' },
 		{ route: '/ragsources', href: resolve('/ragsources'), label: menuLabel('/ragsources'), icon: 'database', section: 'Knowledge' },
 		{ route: '/config', href: resolve('/config'), label: menuLabel('/config'), icon: 'settings', section: 'System' },
-		{ route: '/nats', href: resolve('/nats'), label: menuLabel('/nats'), icon: 'database' }
+		{ route: '/nats', href: resolve('/nats'), label: menuLabel('/nats'), icon: 'database' },
+		{ route: '/notificationsinks', href: resolve('/notificationsinks'), label: menuLabel('/notificationsinks'), icon: 'message-square' },
+		{ route: '/busaccesses', href: resolve('/busaccesses'), label: menuLabel('/busaccesses'), icon: 'shield' }
 	];
 
 	const isActive = (href: string, currentPath: string) =>

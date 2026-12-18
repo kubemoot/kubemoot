@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, setPageUrl } from '../../../../vitest-mocks/app-state.svelte.js';
 import Page from './+page.svelte';
@@ -68,5 +68,108 @@ describe('the agent page', () => {
 		await waitFor(() => expect(screen.getByText('Replicas')).toBeTruthy());
 		const agentCalls = (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([u]) => /agents\/meta\?namespace/.test(String(u)));
 		expect(agentCalls.length).toBe(1);
+	});
+});
+
+const LAYERS = {
+	'careful-worker.md': { layer: 'base', module: 'kubemoot-base-careful-worker-md', use: 'system' },
+	'recheck.md': { layer: 'crew', module: 'my-recheck', use: 'turn' },
+	'ratify.md': { layer: 'crew-archetype', module: 'panel-ratify-coord', use: 'turn', role: 'coordinator' },
+	'answer.schema.json': { layer: 'base', module: 'kubemoot-base-answer', use: 'schema' }
+};
+
+const layeredPrompt = (over: Record<string, unknown> = {}) => ({
+	configMapName: 'meta-policy',
+	namespace: 'crew-a',
+	operatorNamespace: 'kubemoot',
+	systemPrompt: 'Say when you do not know.\n\nBe brief.',
+	keys: [],
+	data: { 'recheck.md': '[RECHECK] other words', 'ratify.md': 'coordinator ratify', 'answer.schema.json': '{"type":"object"}' },
+	layers: {
+		sources: Object.entries(LAYERS)
+			.map(([file, s]) => ({ file, ...s }))
+			.sort((a, b) => a.file.localeCompare(b.file)),
+		problem: null
+	},
+	modules: [
+		{ module: 'kubemoot-base-careful-worker-md', namespace: 'kubemoot', file: 'careful-worker.md', layer: 'base', use: 'system', order: 10, content: '---\nname: careful\ndescription: "Work carefully"\n---\n# Careful\n\nSay when you do not know.' },
+		{ module: 'kubemoot-base-recheck-md', namespace: 'kubemoot', file: 'recheck.md', layer: 'base', use: 'turn', order: 100 },
+		{ module: 'my-recheck', namespace: 'crew-a', file: 'recheck.md', layer: 'crew', use: 'turn', order: 100, content: '[RECHECK] other words' },
+		{ module: 'panel-ratify-coord', namespace: 'kubemoot', file: 'ratify.md', layer: 'crew-archetype', role: 'coordinator', use: 'turn', order: 100, content: 'coordinator ratify' },
+		{ module: 'kubemoot-base-answer', namespace: 'kubemoot', file: 'answer.schema.json', layer: 'base', use: 'schema', order: 100, content: '{"type":"object"}' }
+	],
+	modulesProblem: null,
+	...over
+});
+
+describe('the prompt of the agent page', () => {
+	it('groups the files by layer in merge order, each marked with its use and its module', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('.group').length).toBe(3));
+		const layerOrder = [...container.querySelectorAll('.group-title')].map((e) => e.firstChild?.textContent?.trim());
+		expect(layerOrder).toEqual(['Base', 'Crew archetype, role coordinator', 'Crew']);
+		const base = container.querySelector('.group')!;
+		expect([...base.querySelectorAll('.file-name')].map((e) => e.textContent)).toEqual(['careful-worker.md', 'answer.schema.json']);
+		const uses = [...container.querySelectorAll('.file .use')].map((e) => e.textContent);
+		expect(uses).toEqual(expect.arrayContaining(['system', 'turn', 'schema']));
+	});
+
+	it('says which file of a lower layer a file replaced', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.textContent).toContain('Replaced kubemoot-base-recheck-md of the Base layer'));
+	});
+
+	it('renders the markdown of a file and links its module', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.file .markdown h1')?.textContent).toBe('Careful'));
+		const link = screen.getByRole('link', { name: 'kubemoot-base-careful-worker-md' });
+		expect(link.getAttribute('href')).toBe('/promptmodules/kubemoot-base-careful-worker-md?namespace=kubemoot');
+	});
+
+	it('does not say no promptRefs are declared for an agent whose prompt comes from layers', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		render(Page);
+		await waitFor(() => expect(screen.getByText('Say when you do not know.', { exact: false })).toBeTruthy());
+		expect(document.body.textContent).not.toContain('No promptRefs declared');
+	});
+
+	it('keeps the assembled system prompt reachable as another view', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		const { container } = render(Page);
+		await screen.findByRole('button', { name: 'Assembled system prompt' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Assembled system prompt' }));
+		expect(container.querySelector('pre.system-text')?.textContent).toBe('Say when you do not know.\n\nBe brief.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Files by layer' }));
+		expect(container.querySelector('pre.system-text')).toBeNull();
+	});
+
+	it('shows what it can of a layers.json that is malformed, and says so', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt({ layers: { sources: [], problem: 'layers.json is not valid JSON.' } }));
+		render(Page);
+		await screen.findByText('layers.json is not valid JSON.');
+		expect(document.body.textContent).toContain('records no prompt files');
+	});
+
+	it('shows an older answer that has only the system prompt, without failing', async () => {
+		render(Page);
+		await waitFor(() => expect(document.body.textContent).toContain('records no prompt files'));
+	});
+
+	it('names the ConfigMap when the prompt cannot be read', async () => {
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json({ error: 'not found', configMapName: 'meta-policy' }, false);
+		render(Page);
+		await screen.findByText(/not readable: not found/);
+		expect(screen.getByText('meta-policy')).toBeTruthy();
+	});
+
+	it('still lists the promptRefs an agent declares', async () => {
+		answers['/api/kubemoot/agents/meta?'] = () => json({ ...agent, spec: { type: 'specialist', prompt: { promptRefs: ['pilot-voice'] } } });
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt());
+		render(Page);
+		const chip = await screen.findByRole('link', { name: 'pilot-voice' });
+		expect(chip.getAttribute('href')).toBe('/promptmodules/pilot-voice?namespace=crew-a');
 	});
 });

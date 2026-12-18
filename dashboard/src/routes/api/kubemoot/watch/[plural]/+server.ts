@@ -1,4 +1,5 @@
 import type { RequestHandler } from './$types';
+import { CLUSTER_SCOPED } from '#lib/server/k8s/cluster-scoped.js';
 import { crdWatchResponse, isWatchableCrd } from '#lib/server/k8s/watch-sse.js';
 import { guardNamespaceOrAll, objectAccepter, scopeKindFor } from '#lib/server/scope.js';
 
@@ -14,6 +15,8 @@ export const GET: RequestHandler = async ({ params, url }) => {
 	if (!isWatchableCrd(plural)) {
 		return Response.json({ error: `unknown resource: ${plural}` }, { status: 404 });
 	}
+	// A cluster-scoped kind has no namespace to guard or to filter by.
+	if (CLUSTER_SCOPED.has(plural)) return crdWatchResponse([plural], '');
 	const ns = url.searchParams.get('namespace') || '';
 	const kind = scopeKindFor(plural);
 	const denied = await guardNamespaceOrAll(ns, kind);

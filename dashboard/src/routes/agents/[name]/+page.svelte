@@ -11,6 +11,8 @@
 	import { splitCamelCase } from '#lib/text-utils.js';
 	import { mcpServerNames, mcpServerRefs, visibleTools } from '#lib/agent-detail.js';
 	import { LIVENESS_BADGE, heartbeatLiveness, secondsSince } from '#lib/agent-liveness.js';
+	import { buildPromptView, type PromptData } from '#lib/prompt-layers.js';
+	import { PromptFiles } from '#lib/components/resources/index.js';
 
 	let agent = $state<Agent | null>(null);
 	let heartbeat = $state<AgentHeartbeat | null>(null);
@@ -19,10 +21,9 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let mcpServerTools = $state<Map<string, MCPTool[]>>(new Map());
-	let assembledPrompt = $state<string | null>(null);
+	let prompt = $state<PromptData | null>(null);
 	let promptConfigMapName = $state<string | null>(null);
 	let promptError = $state<string | null>(null);
-	let showAssembledPrompt = $state(false);
 
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
@@ -79,7 +80,7 @@
 	}
 
 	async function fetchAssembledPrompt() {
-		assembledPrompt = null;
+		prompt = null;
 		promptConfigMapName = null;
 		promptError = null;
 		try {
@@ -91,11 +92,13 @@
 				return;
 			}
 			promptConfigMapName = data.configMapName ?? null;
-			assembledPrompt = data.systemPrompt ?? null;
+			prompt = data;
 		} catch (e) {
 			promptError = e instanceof Error ? e.message : 'Failed to load assembled prompt';
 		}
 	}
+
+	const promptView = $derived(prompt ? buildPromptView(prompt) : null);
 
 	const promptRefs = $derived<string[]>(
 		((agent?.spec as { prompt?: { promptRefs?: string[] } } | undefined)?.prompt?.promptRefs) ??
@@ -179,31 +182,24 @@
 					{/if}
 				</Section>
 
-				<Section title="Prompt ({promptRefs.length} module{promptRefs.length === 1 ? '' : 's'})">
+				<Section title="Prompt ({promptView ? promptView.fileCount : 0} file{promptView?.fileCount === 1 ? '' : 's'})">
 					{#if promptRefs.length > 0}
+						<p class="prompt-empty">Listed in spec.promptRefs:</p>
 						<div class="prompt-refs">
 							{#each promptRefs as ref}
 								<a class="prompt-ref-chip" href="{resolve('/promptmodules/[name]', { name: ref })}?namespace={ns}">{ref}</a>
 							{/each}
 						</div>
-					{:else}
-						<p class="prompt-empty">No promptRefs declared on this Agent.</p>
 					{/if}
 
 					{#if promptError}
 						<p class="prompt-error">
-							Assembled prompt ConfigMap <code class="mono">{promptConfigMapName ?? '(unknown)'}</code> not readable: {promptError}
+							Prompt ConfigMap <code class="mono">{promptConfigMapName ?? '(unknown)'}</code> not readable: {promptError}
 						</p>
-					{:else if assembledPrompt !== null}
-						<div class="prompt-assembled-row">
-							<button class="link-button" type="button" onclick={() => (showAssembledPrompt = !showAssembledPrompt)}>
-								{showAssembledPrompt ? 'Hide' : 'Show'} assembled system prompt ({assembledPrompt.length.toLocaleString()} chars)
-							</button>
-							<span class="prompt-source mono">from ConfigMap <code>{promptConfigMapName}</code>/system.txt</span>
-						</div>
-						{#if showAssembledPrompt}
-							<pre class="prompt-assembled">{assembledPrompt}</pre>
-						{/if}
+					{:else if prompt && promptView}
+						<PromptFiles view={promptView} systemPrompt={prompt.systemPrompt} configMapName={prompt.configMapName} />
+					{:else}
+						<p class="prompt-empty">Loading the prompt files...</p>
 					{/if}
 				</Section>
 
@@ -532,50 +528,5 @@
 		color: var(--color-cyan);
 		font-family: var(--font-mono);
 		font-size: 0.75rem;
-	}
-
-	.prompt-assembled-row {
-		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-		flex-wrap: wrap;
-		margin-top: 0.5rem;
-	}
-
-	.link-button {
-		background: none;
-		border: none;
-		padding: 0;
-		color: var(--color-primary);
-		font: inherit;
-		font-size: 0.85rem;
-		cursor: pointer;
-		text-decoration: none;
-	}
-	.link-button:hover { text-decoration: underline; }
-
-	.prompt-source {
-		font-size: 0.75rem;
-		color: var(--color-text-muted);
-	}
-	.prompt-source code {
-		font-family: var(--font-mono);
-		color: var(--color-cyan);
-	}
-
-	.prompt-assembled {
-		font-family: var(--font-mono);
-		font-size: 0.78rem;
-		line-height: 1.5;
-		background: var(--color-bg-tertiary);
-		border: 1px solid var(--color-border);
-		border-radius: 0.375rem;
-		padding: 0.75rem 1rem;
-		margin-top: 0.5rem;
-		max-height: 50vh;
-		overflow-y: auto;
-		white-space: pre-wrap;
-		word-break: break-word;
-		color: var(--color-text);
 	}
 </style>

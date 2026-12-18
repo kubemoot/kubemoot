@@ -1,15 +1,14 @@
 import type { RequestHandler } from './$types';
-import { readConfigMap } from '#lib/server/k8s/index.js';
+import { readAgentPrompt } from '#lib/server/agent-prompt.js';
 import { isToken } from '#lib/crewScope.js';
 import { guardNamespace } from '#lib/server/scope.js';
 
 /**
- * Returns the agent's assembled system prompt from its `<agent>-policy`
- * ConfigMap. The operator concatenates referenced PromptModule content
- * into `system.txt` on every Agent reconcile.
- *
- * Other keys in the ConfigMap (e.g. application.properties for the
- * agent-runtime SmallRye config) are also returned for inspection.
+ * Returns the agent's prompt from its `<agent>-policy` ConfigMap: the assembled `system.txt`, every other
+ * key (the turn, tool and schema files, and application.properties for the agent-runtime SmallRye config),
+ * `layers.json` parsed (which layer and module each file came from), and the PromptModules of the layers
+ * so the page can say which file replaced which. With `?fields=layers` only the parsed layers come back,
+ * which is what a PromptModule page needs to count the agents that use it.
  */
 export const GET: RequestHandler = async ({ params, url }) => {
 	const namespace = url.searchParams.get('namespace') || 'kubemoot';
@@ -22,14 +21,8 @@ export const GET: RequestHandler = async ({ params, url }) => {
 
 	const policyName = `${name}-policy`;
 	try {
-		const cm = await readConfigMap(namespace, policyName);
-		return Response.json({
-			configMapName: policyName,
-			namespace,
-			systemPrompt: cm.data?.['system.txt'] ?? null,
-			keys: Object.keys(cm.data ?? {}),
-			data: cm.data ?? {}
-		});
+		const layersOnly = url.searchParams.get('fields') === 'layers';
+		return Response.json(layersOnly ? await readAgentPrompt(namespace, name, true) : await readAgentPrompt(namespace, name, false));
 	} catch (e) {
 		const message = e instanceof Error ? e.message : 'Failed to read agent policy ConfigMap';
 		return Response.json({ error: message, configMapName: policyName, namespace }, { status: 404 });
