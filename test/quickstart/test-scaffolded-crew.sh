@@ -115,7 +115,7 @@ main() {
   step "1/4 Scaffold the crew with $("$KMOOT_BIN" version 2>&1 | head -n 1)"
   # The Kubernetes-reading starter, named for its Moot so the namespace is $NS. Init writes the
   # crew's directory, its access/ directory and $CREW-moot.yaml beside it, and changes no cluster.
-  "$KMOOT_BIN" crew init "$CREW" --archetype=kubernetes-reader --members "$MEMBERS" --moot "$NS" --no-input --dir "$work"
+  "$KMOOT_BIN" crew init "$CREW" --template=kubernetes-reader --members "$MEMBERS" --moot "$NS" --no-input --dir "$work"
 
   step "2/4 Install it in namespace $NS, which its Moot makes"
   # The steps are the ones init prints and the docs give: create the Moot only when it does not

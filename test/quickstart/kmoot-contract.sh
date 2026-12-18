@@ -49,7 +49,7 @@ need_line() {
 
 check_flags() {
   need_flags install --plain --yes --model-server --chart --manifests --version --source --insecure-registry
-  need_flags "crew init" --archetype --members --moot --no-input --dir
+  need_flags "crew init" --template --members --moot --no-input --dir
   need_flags apply --filename
   need_flags "conversation ask" --quiet --timeout
   # Flags every command takes, listed by `kubectl kmoot options`.
@@ -57,7 +57,7 @@ check_flags() {
 }
 
 check_scaffold() {
-  "$KMOOT_BIN" crew init "$CONTRACT_CREW" --archetype=kubernetes-reader --members 1 --moot "$CONTRACT_MOOT" \
+  "$KMOOT_BIN" crew init "$CONTRACT_CREW" --template=kubernetes-reader --members 1 --moot "$CONTRACT_MOOT" \
     --no-input --dir "$work" >/dev/null 2>&1 || { fail "kubectl kmoot crew init failed"; return; }
   local moot="$work/$CONTRACT_CREW-moot.yaml" rbac="$work/$CONTRACT_CREW/access/rbac.yaml"
   need_files "$work" "$CONTRACT_CREW-moot.yaml" "$CONTRACT_CREW/crew.yaml" "$CONTRACT_CREW/access/rbac.yaml"
