@@ -107,3 +107,23 @@ func TestAskedCrewRefResolvesItsNamespace(t *testing.T) {
 		t.Errorf("namespace = %q, want x", got)
 	}
 }
+
+func TestDiscoveryNeedsACrewOnlyWhileEnabled(t *testing.T) {
+	const gatewayCRD = "kubemoot.ai_mcpgateways.yaml"
+	spec := func(discovery map[string]any) map[string]any {
+		return map[string]any{"metaTools": map[string]any{"enabled": true, "discovery": discovery}}
+	}
+	mustFail(t, celErrors(t, gatewayCRD, spec(map[string]any{"enabled": true})), "crewRef is required while enabled is true")
+	mustPass(t, celErrors(t, gatewayCRD, spec(map[string]any{"enabled": false})))
+	mustPass(t, celErrors(t, gatewayCRD, spec(map[string]any{"enabled": true, "crewRef": map[string]any{"name": "scout"}})))
+}
+
+func TestGatewayCRDNamesNoAgentAddress(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", "kubemoot.ai_mcpgateways.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "agentEndpoint") {
+		t.Error("the gateway CRD still holds an agentEndpoint: discovery is asked of a crew")
+	}
+}
