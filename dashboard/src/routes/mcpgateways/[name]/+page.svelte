@@ -8,7 +8,6 @@
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import type { MCPGateway } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<MCPGateway>('MCP gateway');
 	const gateway = $derived(detail.resource);
 	const loading = $derived(detail.loading);

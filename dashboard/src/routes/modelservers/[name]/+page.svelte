@@ -17,7 +17,6 @@
 	import { measuredUse } from '#lib/accelerator-use.js';
 	import { formatTimestamp } from '#lib/discussion-timing.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<ModelServer>('server');
 	const server = $derived(detail.resource);
 	const loading = $derived(detail.loading);

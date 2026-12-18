@@ -9,7 +9,6 @@
 	import { allowedCrewArchetypes, mootArchetypeOf } from '#lib/archetype-view.js';
 	import type { Moot } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<Moot>('Moot');
 	const moot = $derived(detail.resource);
 	const loading = $derived(detail.loading);

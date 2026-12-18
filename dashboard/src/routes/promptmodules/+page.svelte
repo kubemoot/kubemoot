@@ -1,13 +1,14 @@
 <script lang="ts">
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { crew as crewChoice, resourceNamespace } from '#lib/stores/index.js';
+	import { catalogAccess, crew as crewChoice, resourceNamespace } from '#lib/stores/index.js';
 	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import { NO_VALUE } from '#lib/resource-status.js';
 	import { plainPreview } from '#lib/chat-view.js';
-	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase } from '#lib/prompt-layers.js';
+	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase, parseLayers } from '#lib/prompt-layers.js';
+	import { agentsOfCrew, receivedShared, type AgentLayers } from '#lib/prompt-received.js';
 	import { oneOf, StickyChoice } from '#lib/sticky-choice.svelte.js';
 	import { splitFrontmatter } from '#lib/prompt-frontmatter.js';
 	import type { Agent, Crew, PromptModule } from '#lib/types/kubemoot.js';
@@ -17,8 +18,47 @@
 	// A crew's modules are the ones its spec and its agents list; the crews and agents say which.
 	const crews = new LiveList<Crew>('crews');
 	const agents = new LiveList<Agent>('agents');
-	const narrowed = $derived(narrowToCrew('promptmodules', live.items, $crewChoice, { crews: crews.items, agents: agents.items }));
+	// The shared modules (base and archetypes) live in the operator's namespace, outside a chosen Moot. Under a
+	// chosen Moot the list adds those the agents in view receive, read from each agent's layer map.
+	const shared = new LiveList<PromptModule>('promptmodules');
+	const operatorNamespace = $derived($catalogAccess.namespace);
+	const wantShared = $derived($resourceNamespace !== '' && operatorNamespace !== '' && operatorNamespace !== $resourceNamespace);
+	let agentLayers = $state<AgentLayers[]>([]);
+	const agentsInView = $derived(agentsOfCrew(agents.items, $crewChoice));
+	const agentsKey = $derived(agentsInView.map((a) => `${a.metadata.namespace}/${a.metadata.name}`).sort((a, b) => a.localeCompare(b)).join(','));
+	const received = $derived(wantShared ? receivedShared(shared.items, agentLayers) : []);
+	const narrowed = $derived([
+		...narrowToCrew('promptmodules', live.items, $crewChoice, { crews: crews.items, agents: agents.items }),
+		...received.map((item) => ({ item, shared: true }))
+	]);
 	const sharedKeys = $derived(new Set(narrowed.filter((n) => n.shared).map((n) => `${n.item.metadata.namespace}/${n.item.metadata.name}`)));
+
+	/** One agent's layers.json; null when the person may not read its ConfigMap. */
+	async function readLayers(agent: Agent): Promise<AgentLayers> {
+		try {
+			const url = `${resolve('/api/kubemoot/agents/[name]/prompt', { name: agent.metadata.name })}?namespace=${agent.metadata.namespace ?? ''}&fields=layers`;
+			const res = await fetch(url);
+			if (!res.ok) return null;
+			const body = await res.json();
+			return body.layers ? (body.layers as ReturnType<typeof parseLayers>).sources : null;
+		} catch {
+			return null;
+		}
+	}
+
+	$effect(() => {
+		const on = wantShared;
+		const operator = operatorNamespace;
+		shared.stop();
+		if (on) shared.start(operator);
+		return () => shared.stop();
+	});
+	$effect(() => {
+		agentsKey;
+		if (!wantShared) return;
+		const inView = untrack(() => agentsInView);
+		void Promise.all(inView.map(readLayers)).then((all) => (agentLayers = all));
+	});
 	// The layer shown stays as the viewer left it; the default is every layer.
 	const ALL = 'all';
 	const layerFilter = new StickyChoice<string>('prompt-layer', ALL, oneOf([ALL, ...LAYERS]));

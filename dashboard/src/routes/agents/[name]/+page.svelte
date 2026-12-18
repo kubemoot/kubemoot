@@ -15,7 +15,6 @@
 	import { buildPromptView, type PromptData } from '#lib/prompt-layers.js';
 	import { PromptFiles } from '#lib/components/resources/index.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<Agent>('agent');
 	const agent = $derived(detail.resource);
 	const loading = $derived(detail.loading);

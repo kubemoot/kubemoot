@@ -5,6 +5,7 @@ import PromptFiles from './PromptFiles.svelte';
 
 const file = (name: string, text: string): PromptFileView => ({
 	file: name,
+	layer: 'crew',
 	label: name,
 	module: 'm',
 	moduleNamespace: 'ns',

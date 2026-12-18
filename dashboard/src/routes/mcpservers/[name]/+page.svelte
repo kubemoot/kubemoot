@@ -9,7 +9,6 @@
 	import { authDisplay } from '#lib/mcp-auth.js';
 	import type { MCPServer } from '#lib/types/kubemoot.js';
 
-	// svelte-ignore state_referenced_locally
 	const detail = new DetailLoader<MCPServer>('MCP server');
 	const server = $derived(detail.resource);
 	const loading = $derived(detail.loading);
