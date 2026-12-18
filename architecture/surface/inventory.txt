@@ -200,6 +200,12 @@ chart-value	kubemoot-operator	ephemeralCrews
 chart-value	kubemoot-operator	ephemeralCrews.idleWindow
 chart-value	kubemoot-operator	ephemeralCrews.maxThreadAge
 chart-value	kubemoot-operator	ephemeralCrews.writeupSafetyWindow
+chart-value	kubemoot-operator	featureGates
+chart-value	kubemoot-operator	featureGates.rerank
+chart-value	kubemoot-operator	featureGates.rerank.candidates
+chart-value	kubemoot-operator	featureGates.rerank.enabled
+chart-value	kubemoot-operator	featureGates.rerank.model
+chart-value	kubemoot-operator	featureGates.rerank.ragSources
 chart-value	kubemoot-operator	fitness
 chart-value	kubemoot-operator	fitness.sandboxReadRoles
 chart-value	kubemoot-operator	fullnameOverride
@@ -2650,9 +2656,6 @@ crd-field	RAGSource.spec.queryService.resources.claims.request
 crd-field	RAGSource.spec.queryService.resources.limits
 crd-field	RAGSource.spec.queryService.resources.requests
 crd-field	RAGSource.spec.queryService.topK
-crd-field	RAGSource.spec.rerank
-crd-field	RAGSource.spec.rerank.candidates
-crd-field	RAGSource.spec.rerank.modelRef
 crd-field	RAGSource.spec.source
 crd-field	RAGSource.spec.source.document
 crd-field	RAGSource.spec.source.document.disableOcr
@@ -2783,41 +2786,6 @@ crd-field	Recruitment.status.decision.outcome
 crd-field	Recruitment.status.message
 crd-field	Recruitment.status.phase
 crd-field	Recruitment.status.reason
-crd-field	RerankModel.apiVersion
-crd-field	RerankModel.kind
-crd-field	RerankModel.metadata
-crd-field	RerankModel.spec
-crd-field	RerankModel.spec.model
-crd-field	RerankModel.spec.protocol
-crd-field	RerankModel.spec.serverRef
-crd-field	RerankModel.spec.source
-crd-field	RerankModel.spec.source.huggingFace
-crd-field	RerankModel.spec.source.huggingFace.quantization
-crd-field	RerankModel.spec.source.huggingFace.repo
-crd-field	RerankModel.spec.source.huggingFace.revision
-crd-field	RerankModel.spec.source.ollama
-crd-field	RerankModel.spec.source.ollama.tag
-crd-field	RerankModel.status
-crd-field	RerankModel.status.boundServer
-crd-field	RerankModel.status.conditions
-crd-field	RerankModel.status.conditions.lastTransitionTime
-crd-field	RerankModel.status.conditions.message
-crd-field	RerankModel.status.conditions.observedGeneration
-crd-field	RerankModel.status.conditions.reason
-crd-field	RerankModel.status.conditions.status
-crd-field	RerankModel.status.conditions.type
-crd-field	RerankModel.status.endpoint
-crd-field	RerankModel.status.identity
-crd-field	RerankModel.status.identity.digest
-crd-field	RerankModel.status.identity.format
-crd-field	RerankModel.status.identity.quantization
-crd-field	RerankModel.status.identity.repo
-crd-field	RerankModel.status.identity.revision
-crd-field	RerankModel.status.identity.sourceKind
-crd-field	RerankModel.status.message
-crd-field	RerankModel.status.protocol
-crd-field	RerankModel.status.ready
-crd-field	RerankModel.status.state
 crd-field	Skill.apiVersion
 crd-field	Skill.kind
 crd-field	Skill.metadata
@@ -2895,8 +2863,6 @@ dashboard-page	/ragsources
 dashboard-page	/ragsources/[name]
 dashboard-page	/recruitments
 dashboard-page	/recruitments/[name]
-dashboard-page	/rerankmodels
-dashboard-page	/rerankmodels/[name]
 dashboard-page	/signin
 dashboard-page	/skills
 dashboard-page	/skills/[name]
@@ -2973,8 +2939,6 @@ dashboard-route	/api/kubemoot/ragsources	GET
 dashboard-route	/api/kubemoot/ragsources/[name]	GET
 dashboard-route	/api/kubemoot/recruitments	GET
 dashboard-route	/api/kubemoot/recruitments/[name]	GET
-dashboard-route	/api/kubemoot/rerankmodels	GET
-dashboard-route	/api/kubemoot/rerankmodels/[name]	GET
 dashboard-route	/api/kubemoot/skills	GET
 dashboard-route	/api/kubemoot/skills/[name]	GET
 dashboard-route	/api/kubemoot/system-info	GET

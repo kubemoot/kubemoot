@@ -94,7 +94,7 @@ describe('page definitions', () => {
 		const SCOPE_OF: Record<string, string[]> = {
 			crew: ['/', '/conversations', '/discussions', '/crews', '/agents', '/recruitments', '/fitness', '/crewfitnesses', '/crewfitnesssuites', '/crew-memory', '/promptmodules', '/skills', '/crewschedulingpolicies', '/topology'],
 			moot: ['/ragsources', '/mcpservers', '/notificationsinks', '/busaccesses'],
-			namespace: ['/models', '/modelservers', '/embeddingmodels', '/rerankmodels', '/mcpgateways', '/mcpcatalogs', '/mcpqualitypolicies', '/mcpreports'],
+			namespace: ['/models', '/modelservers', '/embeddingmodels', '/mcpgateways', '/mcpcatalogs', '/mcpqualitypolicies', '/mcpreports'],
 			none: ['/moot', '/crewarchetypes', '/mootarchetypes', '/nodes', '/config', '/operator', '/nats', '/signin']
 		};
 

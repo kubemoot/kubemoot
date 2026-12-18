@@ -13,7 +13,6 @@ const details = import.meta.glob<{ default: Component }>('./*/[[]name[]]/+page.s
 const KINDS = [
 	['skills', 'Skill'],
 	['notificationsinks', 'NotificationSink'],
-	['rerankmodels', 'RerankModel'],
 	['busaccesses', 'BusAccess'],
 	['crewschedulingpolicies', 'CrewSchedulingPolicy'],
 	['recruitments', 'Recruitment'],

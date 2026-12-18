@@ -80,6 +80,8 @@ type RAGSourceReconciler struct {
 	Fingerprints FingerprintStore
 	// ExternalEngines checks an external retrieval engine before it is served.
 	ExternalEngines ExternalEngineChecker
+	// Rerank is the reranking feature gate from the operator's configuration; the zero value is off.
+	Rerank RerankGate
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=ragsources,verbs=get;list;watch;create;update;patch;delete
@@ -1466,7 +1468,7 @@ func (r *RAGSourceReconciler) updateStatus(ctx context.Context, ragSource *kubem
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *RAGSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		For(&kubemootv1alpha1.RAGSource{}).
 		Owns(&batchv1.Job{}).
 		Owns(&appsv1.Deployment{}).
@@ -1491,10 +1493,6 @@ func (r *RAGSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.EmbeddingModel{},
 			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfEmbeddingModel),
 			builder.WithPredicates(embeddingEndpointPredicate())).
-		// A reranker that becomes ready, moves or goes reaches the registry at once.
-		Watches(&kubemootv1alpha1.RerankModel{},
-			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfRerankModel),
-			builder.WithPredicates(rerankModelPredicate())).
 		// The Go engine's Deployment of a namespace is owned by no one RAGSource, so a change to it
 		// (its rollout finishing, someone editing it) reconciles the RAGSources of its namespace.
 		Watches(&appsv1.Deployment{},
@@ -1517,8 +1515,14 @@ func (r *RAGSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// queued on that server start at once instead of at the next poll.
 		Watches(&batchv1.Job{},
 			handler.EnqueueRequestsFromMapFunc(r.queuedRAGSourcesOfJob),
-			builder.WithPredicates(indexSlotFreedPredicate())).
-		Complete(r)
+			builder.WithPredicates(indexSlotFreedPredicate()))
+	if r.Rerank.Enabled {
+		// A reranker that becomes served, moves or goes reaches the registry at once.
+		b = b.Watches(&kubemootv1alpha1.ModelServer{},
+			handler.EnqueueRequestsFromMapFunc(r.ragSourcesOfRerankServer),
+			builder.WithPredicates(rerankServerPredicate()))
+	}
+	return b.Complete(r)
 }
 
 // ragSourcesOfEmbeddingModel maps an EmbeddingModel to the RAGSources that name it.

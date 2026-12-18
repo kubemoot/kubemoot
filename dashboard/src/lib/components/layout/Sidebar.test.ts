@@ -78,7 +78,7 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 
 	it('puts Scheduling with the models and Memory with the knowledge', () => {
 		const groups = sections();
-		expect(groups.Models).toEqual(['Models', 'Model servers', 'Embeddings', 'Rerankers', 'Scheduling']);
+		expect(groups.Models).toEqual(['Models', 'Model servers', 'Embeddings', 'Scheduling']);
 		expect(groups.Knowledge).toEqual(['RAG Sources', 'Memory']);
 	});
 
@@ -87,9 +87,8 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 		expect(groups.Definitions).toEqual(['Prompts', 'Skills', 'Moot archetypes', 'Crew archetypes']);
 	});
 
-	it('puts the Rerankers with the models, and the Notification sinks and Bus access with the system', () => {
+	it('puts the Notification sinks and Bus access with the system', () => {
 		const groups = sections();
-		expect(groups.Models).toContain('Rerankers');
 		expect(groups.System).toEqual(expect.arrayContaining(['Notification sinks', 'Bus accesses']));
 	});
 
@@ -109,7 +108,6 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 			'Crew archetypes': '/crewarchetypes',
 			Skills: '/skills',
 			Scheduling: '/crewschedulingpolicies',
-			Rerankers: '/rerankmodels',
 			'Notification sinks': '/notificationsinks',
 			'Bus accesses': '/busaccesses'
 		});

@@ -177,28 +177,6 @@ const notificationSink: KindView = {
 	]
 };
 
-const rerankModel: KindView = {
-	label: 'Rerank model',
-	state: readyState,
-	card: (r) => [
-		{ label: 'Model', value: str(r.spec?.model), mono: true },
-		{ label: 'Server', value: str(r.status?.boundServer) ?? str(r.spec?.serverRef) },
-		{ label: 'Protocol', value: str(r.status?.protocol) ?? str(r.spec?.protocol) }
-	],
-	spec: (r) => [
-		{ label: 'Model', value: str(r.spec?.model), mono: true },
-		{ label: 'Server ref', value: str(r.spec?.serverRef) },
-		{ label: 'Protocol', value: str(r.spec?.protocol) }
-	],
-	status: (r) => [
-		{ label: 'State', value: str(r.status?.state) },
-		{ label: 'Bound server', value: str(r.status?.boundServer) },
-		{ label: 'Endpoint', value: str(r.status?.endpoint), mono: true },
-		{ label: 'Protocol', value: str(r.status?.protocol) },
-		{ label: 'Message', value: str(r.status?.message) }
-	]
-};
-
 const busAccess: KindView = {
 	label: 'Bus access',
 	state: (r) => phaseState(str(r.status?.phase) ?? undefined),
@@ -337,7 +315,6 @@ const mootArchetype: KindView = {
 export const KIND_VIEWS = {
 	skills: skill,
 	notificationsinks: notificationSink,
-	rerankmodels: rerankModel,
 	busaccesses: busAccess,
 	crewschedulingpolicies: schedulingPolicy,
 	recruitments: recruitmentView,

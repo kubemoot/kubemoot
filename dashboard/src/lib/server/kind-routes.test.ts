@@ -30,9 +30,9 @@ describe('listHandler for a namespaced kind', () => {
 		expect(mocks.scopeList).toHaveBeenCalledWith('pilot', expect.any(Function), 'namespaced');
 	});
 
-	it('lists every namespace when none is named, and treats the rerank models as shared infrastructure', async () => {
+	it('lists every namespace when none is named, and treats the embedding models as shared infrastructure', async () => {
 		mocks.listKind.mockResolvedValue({ items: [] });
-		await listHandler('rerankmodels')({ url: url('/api/kubemoot/rerankmodels') });
+		await listHandler('embeddingmodels')({ url: url('/api/kubemoot/embeddingmodels') });
 		expect(mocks.scopeList).toHaveBeenCalledWith('', expect.any(Function), 'infra');
 	});
 

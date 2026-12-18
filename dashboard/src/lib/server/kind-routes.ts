@@ -9,7 +9,7 @@ import { guardNamespace, scopeKindFor, scopeList } from '#lib/server/scope.js';
 
 type Plural = keyof typeof KUBEMOOT_CRDS;
 
-/** The kind in words for an error message ("rerank model"). */
+/** The kind in words for an error message ("embedding model"). */
 function wording(plural: Plural): string {
 	return KUBEMOOT_CRDS[plural].kind.replaceAll(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 }

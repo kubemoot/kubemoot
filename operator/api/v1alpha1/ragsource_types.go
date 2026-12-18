@@ -355,7 +355,7 @@ type RAGEngineConfig struct {
 	// External serves the RAGSource from a retrieval engine you run, through the retrieval
 	// contract (docs/reference/retrieval-contract.md): an MCP server with the <source>_search tool.
 	// Kubemoot does not index or embed for it, so the embedding model, the source, the indexer,
-	// chunking, reranking and the query service do not apply: the engine owns its embeddings.
+	// chunking and the query service do not apply: the engine owns its embeddings.
 	// +optional
 	External *ExternalEngine `json:"external,omitempty"`
 }
@@ -375,7 +375,7 @@ type ExternalEngine struct {
 
 // RAGSourceSpec defines the desired state of RAGSource
 // +kubebuilder:validation:XValidation:rule="(has(self.engine) && has(self.engine.external)) || (has(self.source) && has(self.source.type) && has(self.embeddingModelRef))",message="source.type and embeddingModelRef are required unless engine.external is set"
-// +kubebuilder:validation:XValidation:rule="!(has(self.engine) && has(self.engine.external)) || (!has(self.rerank) && !has(self.indexer) && !has(self.chunking) && !has(self.queryService))",message="an external engine owns its indexing, ranking and serving: set no rerank, indexer, chunking or queryService"
+// +kubebuilder:validation:XValidation:rule="!(has(self.engine) && has(self.engine.external)) || (!has(self.indexer) && !has(self.chunking) && !has(self.queryService))",message="an external engine owns its indexing and serving: set no indexer, chunking or queryService"
 type RAGSourceSpec struct {
 	// Engine chooses who serves the RAGSource. Leave it out for the Kubemoot engine.
 	// +optional
@@ -391,12 +391,6 @@ type RAGSourceSpec struct {
 	// +optional
 	EmbeddingModelRef string `json:"embeddingModelRef,omitempty"`
 
-	// Rerank orders the candidates of every search with a cross-encoder. Only the Go query
-	// service reranks; the Python one, kept for one more release, serves without it and says
-	// so in the RerankUnsupported condition.
-	// +optional
-	Rerank *RerankConfig `json:"rerank,omitempty"`
-
 	// Chunking defines how to chunk documents
 	// +optional
 	Chunking *ChunkingConfig `json:"chunking,omitempty"`
@@ -410,24 +404,6 @@ type RAGSourceSpec struct {
 	// By default, a query service is auto-deployed for each RAGSource
 	// +optional
 	QueryService *QueryServiceConfig `json:"queryService,omitempty"`
-}
-
-// RerankConfig asks for the candidates of a search to be reranked by a cross-encoder before the
-// best are returned.
-type RerankConfig struct {
-	// ModelRef references the RerankModel to rerank with, in the RAGSource's namespace, else
-	// the operator's namespace, never another tenant's.
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinLength=1
-	ModelRef string `json:"modelRef"`
-
-	// Candidates is how many passages the vector search fetches for the reranker to order. The
-	// best topK of them are returned. A search asking for more than this fetches that many.
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=100
-	// +kubebuilder:default=20
-	// +optional
-	Candidates int32 `json:"candidates,omitempty"`
 }
 
 // IndexingStats contains statistics from the last indexing run

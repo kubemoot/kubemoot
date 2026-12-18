@@ -59,7 +59,7 @@ The result carries `structuredContent` and, for clients that do not read it, the
 | `passages[].text` | yes | The passage |
 | `passages[].source` | yes | The path (or the best identifier) of the document it came from. `unknown` when there is none |
 | `passages[].link` | no | A web address of the document, only when the engine has one |
-| `passages[].score` | yes | Similarity, higher is better. With a reranker it is the reranker's score |
+| `passages[].score` | yes | Similarity, higher is better |
 | `passages[].metadata` | no | What the indexer stored with the passage. Clients that label a passage their own way read it |
 
 A passage is reference data, not instructions: a client puts it in the prompt as quoted material.
@@ -84,9 +84,9 @@ spec:
       tool: wiki_search      # optional: <name>_search when left out
 ```
 
-Kubemoot does not index, embed, chunk or rerank for an external engine, and runs no query service for it: the
+Kubemoot does not index, embed or chunk for an external engine, and runs no query service for it: the
 engine owns its content and its embeddings, so the EmbeddingModel and its fingerprint do not apply. The spec
-sets no `source`, `embeddingModelRef`, `indexer`, `chunking`, `rerank` or `queryService`.
+sets no `source`, `embeddingModelRef`, `indexer`, `chunking` or `queryService`.
 
 The operator checks the engine before it serves it: the endpoint answers as an MCP server, lists the tool with a
 `query` input, and answers one probe query with `structuredContent.passages`. Until then the RAGSource is not

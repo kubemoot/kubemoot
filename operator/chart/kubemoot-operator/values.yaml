@@ -584,6 +584,22 @@ verify:
   # Deploy static verify jobs with the chart (optional - API creates jobs dynamically)
   deployJobs: false
 
+# Feature gates: behavior that is unmeasured and no part of the API. Operator configuration
+# only; no CRD carries these and no user documentation describes them.
+featureGates:
+  # Reranking: a cross-encoder orders the candidates of a search. Off, no reranking code runs.
+  # On, the operator resolves `model` by name from the ready ModelServer catalogs (the RAGSource's
+  # namespace, else the operator's) and applies it to the listed RAGSources; a model that is not
+  # served leaves them in vector order and sets RerankResolved=False on each.
+  rerank:
+    enabled: false
+    # The served model name, for example BAAI/bge-reranker-v2-m3.
+    model: ""
+    # How many passages the vector search fetches for the reranker to order (1-100).
+    candidates: 20
+    # The RAGSources it applies to, as "namespace/name".
+    ragSources: []
+
 # The scheduling crew: Kubemoot's own crew for scheduling work, in its own namespace.
 # Its model-server-calibrator measures each ModelServer (load time, prompt and
 # generation speed, parallel throughput, fit) through the accelerator-mcp tools and

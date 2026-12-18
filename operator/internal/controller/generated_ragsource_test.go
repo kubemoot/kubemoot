@@ -104,7 +104,7 @@ func TestAChangedDefaultUpdatesAnExistingMCPServerToolIndex(t *testing.T) {
 	}
 	// Something else sets a field the generator does not own; the update must leave it.
 	rs := getRAG(t, cl, genNS, name)
-	rs.Spec.Rerank = &kubemootv1alpha1.RerankConfig{ModelRef: "r"}
+	rs.Spec.QueryService = &kubemootv1alpha1.QueryServiceConfig{TopK: 7}
 	if err := cl.Update(ctx, rs); err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +117,8 @@ func TestAChangedDefaultUpdatesAnExistingMCPServerToolIndex(t *testing.T) {
 	if got.Spec.EmbeddingModelRef != testNomicEmbed {
 		t.Errorf("embeddingModelRef = %q, want it to follow the changed default %q", got.Spec.EmbeddingModelRef, testNomicEmbed)
 	}
-	if got.Spec.Rerank == nil || got.Spec.Rerank.ModelRef != "r" {
-		t.Errorf("the update overwrote a field the generator does not own: %+v", got.Spec.Rerank)
+	if got.Spec.QueryService == nil || got.Spec.QueryService.TopK != 7 {
+		t.Errorf("the update overwrote a field the generator does not own: %+v", got.Spec.QueryService)
 	}
 }
 
