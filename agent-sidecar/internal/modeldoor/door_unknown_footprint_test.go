@@ -35,3 +35,19 @@ func TestAnUnknownFootprintIsLoggedAtWarnWithTheRouteAndStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestThePromptSizeSentIsTheCharactersOfTheMessagesNotTheBytes(t *testing.T) {
+	door, placer, _ := newDoor(t, jsonUpstream(new(map[string]any)), nil)
+	// 5 + 4 + 3 characters, more bytes; the second message is a list of parts
+	body := `{"model":"default","messages":[{"role":"user","content":"hello"},` +
+		`{"role":"user","content":[{"type":"text","text":"é日本語"},{"type":"image_url"}]},` +
+		`{"role":"user","content":"日本語"}]}`
+	resp := post(t, door.URL, "k", body)
+	_ = resp.Body.Close()
+
+	placer.mu.Lock()
+	defer placer.mu.Unlock()
+	if len(placer.asked) != 1 || placer.asked[0].PromptChars != 12 {
+		t.Fatalf("asked %+v; the characters of the message content are 12", placer.asked)
+	}
+}

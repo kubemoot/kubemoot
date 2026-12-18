@@ -21,6 +21,9 @@ class PlacementResolutionTest {
     private static final AgentIdentity ID = new AgentIdentity("crew-ns", "triager", "pilot");
     private static final String MODEL = "qwen3:14b";
     private static final String SMALL = "qwen3:8b";
+    private static final String THREAD = "t";
+    private static final String PHASE = "mulling";
+    private static final int PROMPT_CHARS = 2_000;
 
     private static ServerState server(String name, Map<String, Long> footprints) {
         return new ServerState(name, "http://" + name + ":11434", 2, 0, 0, List.copyOf(footprints.keySet()), true,
@@ -29,7 +32,7 @@ class PlacementResolutionTest {
 
     private static PlaceRequest sidecarShaped(String... models) {
         List<ModelNeed> needs = java.util.Arrays.stream(models).map(m -> new ModelNeed(m, 0, 0)).toList();
-        return new PlaceRequest(ID, "t", "mulling", "", needs, 500, true, 256, 2_000);
+        return new PlaceRequest(ID, THREAD, PHASE, "", needs, 500, true, 256, PROMPT_CHARS);
     }
 
     @Test
@@ -59,21 +62,21 @@ class PlacementResolutionTest {
         var r = sidecarShaped(MODEL, SMALL).toPlacementRequest(states);
         for (String m : List.of(MODEL, SMALL)) {
             assertEquals(EngineFits.resolvedFootprintMiB(states, m, MODEL), r.footprint().applyAsLong(m));
-            assertEquals(KvCacheEstimator.kvNeedMiB(m, 2_000, 256), r.kv().applyAsLong(m));
+            assertEquals(KvCacheEstimator.kvNeedMiB(m, PROMPT_CHARS, 256), r.kv().applyAsLong(m));
         }
         assertTrue(r.kv().applyAsLong(MODEL) > 0);
     }
 
     @Test
     void theKvNeedCountsThePromptTokensWhenNoCharactersAreNamed() {
-        var noChars = new PlaceRequest(ID, "t", "", "", List.of(new ModelNeed(MODEL, 0, 0)), 500, true, 256, 0);
+        var noChars = new PlaceRequest(ID, THREAD, "", "", List.of(new ModelNeed(MODEL, 0, 0)), 500, true, 256, 0);
         var r = noChars.toPlacementRequest(List.of(server("a", Map.of(MODEL, 9_000L))));
         assertEquals(KvCacheEstimator.estimateMiB(MODEL, 500, 256), r.kv().applyAsLong(MODEL));
     }
 
     @Test
     void aStatedFootprintAndKvNeedAreKept() {
-        var stated = new PlaceRequest(ID, "t", "", "", List.of(new ModelNeed(MODEL, 7_000, 123, 40)), 0, true);
+        var stated = new PlaceRequest(ID, THREAD, "", "", List.of(new ModelNeed(MODEL, 7_000, 123, 40)), 0, true);
         var r = stated.toPlacementRequest(List.of());
         assertEquals(7_000L, r.footprint().applyAsLong(MODEL));
         assertEquals(123L, r.kv().applyAsLong(MODEL));
@@ -82,21 +85,21 @@ class PlacementResolutionTest {
 
     @Test
     void theSevenArgumentConstructorNamesNoCapAndNoCharacters() {
-        var r = new PlaceRequest(ID, "t", "", "", List.of(new ModelNeed(MODEL, 1, 1)), 10, false);
+        var r = new PlaceRequest(ID, THREAD, "", "", List.of(new ModelNeed(MODEL, 1, 1)), 10, false);
         assertEquals(0L, r.maxOutputTokens());
         assertEquals(0, r.promptChars());
     }
 
     @Test
     void aNegativeCapOrCharacterCountIsClampedAtZero() {
-        var r = new PlaceRequest(ID, "t", "", "", List.of(new ModelNeed(MODEL, 1, 1)), 10, false, -5, -9);
+        var r = new PlaceRequest(ID, THREAD, "", "", List.of(new ModelNeed(MODEL, 1, 1)), 10, false, -5, -9);
         assertEquals(0L, r.maxOutputTokens());
         assertEquals(0, r.promptChars());
     }
 
     @Test
     void aSidecarShapedRequestAndTheExpectedOutputSurviveTheWire() {
-        var wire = new PlaceRequest(ID, "t", "mulling", "", List.of(new ModelNeed(MODEL, 0, 0, 60)), 500, true, 256, 2_000);
+        var wire = new PlaceRequest(ID, THREAD, PHASE, "", List.of(new ModelNeed(MODEL, 0, 0, 60)), 500, true, 256, PROMPT_CHARS);
         assertEquals(wire, PlacementWire.requestFrom(M.valueToTree(PlacementWire.requestJson(M, wire))));
     }
 
@@ -104,7 +107,7 @@ class PlacementResolutionTest {
     void aPlacementRequestKeepsItsExpectedOutputThroughTheWireRoundTrip() {
         var original = new CallPlanner.PlacementRequest(MODEL, List.of(), List.of(server("a", Map.of(MODEL, 9_000L))),
                 m -> 9_000L, m -> 512L, 1_200L, true, m -> 77L);
-        var back = PlaceRequest.of(ID, "t", "mulling", "", original).toPlacementRequest(original.states());
+        var back = PlaceRequest.of(ID, THREAD, PHASE, "", original).toPlacementRequest(original.states());
         assertEquals(77L, back.outputTokens().applyAsLong(MODEL));
         assertEquals(9_000L, back.footprint().applyAsLong(MODEL));
     }

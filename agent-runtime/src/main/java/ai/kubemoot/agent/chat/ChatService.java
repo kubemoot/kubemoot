@@ -2004,12 +2004,12 @@ public class ChatService {
                 .map(p -> fromPlacement(p, ranking.reasonFor(p.model())));
     }
 
-    private CallPlanner.PlacementRequest placementRequest(java.util.List<ServerState> states, int promptCharCount,
+    CallPlanner.PlacementRequest placementRequest(java.util.List<ServerState> states, int promptCharCount,
                                                           String kind) {
         return placementRequest(mullingRanking(states, true), states, promptCharCount, kind);
     }
 
-    private CallPlanner.PlacementRequest placementRequest(
+    CallPlanner.PlacementRequest placementRequest(
             ai.kubemoot.agent.modelserver.ModelCandidates.Ranking ranking, java.util.List<ServerState> states,
             int promptCharCount, String kind) {
         String bound = boundModel(states);

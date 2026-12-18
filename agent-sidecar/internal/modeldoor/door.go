@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
 
@@ -140,6 +141,36 @@ func (d *Door) newCall(r *http.Request, req map[string]any, bodyBytes int) *call
 	return &call{alias: alias, kind: kind, meter: d.registry.Lookup(bearer(r)), req: req, bodyBytes: bodyBytes}
 }
 
+// promptChars is the character count of the prompt text: the content of the messages, counted in characters
+// and not bytes, as the agent runtime counts its prompt. The placement service pads it the way the runtime
+// does when it sizes the KV need (about 25% above characters over four), so the sidecar sends it unpadded.
+func promptChars(req map[string]any) int64 {
+	var total int64
+	messages, _ := req["messages"].([]any)
+	for _, m := range messages {
+		msg, _ := m.(map[string]any)
+		total += contentChars(msg["content"])
+	}
+	return total
+}
+
+// contentChars counts a message's content: a string, or the text parts of a list of parts.
+func contentChars(content any) int64 {
+	switch v := content.(type) {
+	case string:
+		return int64(utf8.RuneCountInString(v))
+	case []any:
+		var n int64
+		for _, part := range v {
+			p, _ := part.(map[string]any)
+			text, _ := p["text"].(string)
+			n += int64(utf8.RuneCountInString(text))
+		}
+		return n
+	}
+	return 0
+}
+
 func (d *Door) place(ctx context.Context, c *call) (placement.Reply, error) {
 	maxOut, _ := c.req["max_tokens"].(float64)
 	var info turn.Info
@@ -150,7 +181,7 @@ func (d *Door) place(ctx context.Context, c *call) (placement.Reply, error) {
 	reply, err := d.placer.Place(ctx, placement.Request{
 		Namespace: d.cfg.Namespace, Crew: d.cfg.Crew, Agent: d.cfg.Agent, ThreadID: info.ThreadID,
 		Phase: d.cfg.Phase, Alias: c.alias, Models: d.cfg.Aliases[c.alias],
-		PromptTokens: int64(c.bodyBytes / 4), PromptChars: int64(c.bodyBytes),
+		PromptTokens: int64(c.bodyBytes / 4), PromptChars: promptChars(c.req),
 		MaxOutputTokens: int64(maxOut), MayUnload: true,
 	}, func(reason string) {
 		if c.meter != nil {
