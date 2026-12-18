@@ -525,7 +525,6 @@ func main() {
 	runOperator()
 }
 
-// runOperator runs the controller manager until it is stopped.
 // mustIndexCrews registers the Crew field indexes the controllers read, or exits.
 func mustIndexCrews(mgr ctrl.Manager) {
 	if err := controller.IndexCrewSchedulingPolicyRef(context.Background(), mgr.GetFieldIndexer()); err != nil {
@@ -534,6 +533,7 @@ func mustIndexCrews(mgr ctrl.Manager) {
 	}
 }
 
+// runOperator runs the controller manager until it is stopped.
 func runOperator() {
 	f := parseFlags()
 	tlsOpts := buildTLSOpts(f.enableHTTP2)
