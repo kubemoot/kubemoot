@@ -16,7 +16,7 @@
 	});
 </script>
 
-<ResourceList route="/mcpservers" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/mcpservers" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as server (server.metadata.namespace + '/' + server.metadata.name)}
 			<MCPServerCard {server} showNamespace={$resourceNamespace === ''} />

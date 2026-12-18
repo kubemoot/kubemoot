@@ -5,7 +5,8 @@
 	import { showsCrewSelector } from '#lib/route-section.js';
 	import { LOADING_SCOPE, catalogFor, showsNamespaceMenu } from '#lib/resource-namespace.js';
 	import { page } from '$app/state';
-	import { Sidebar } from '#lib/components/layout/index.js';
+	import { Sidebar, ConnectionBanner } from '#lib/components/layout/index.js';
+	import { watchConnection } from '#lib/stores/connection.js';
 	import { MootSelector, NamespaceMenu } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { canListAcrossNamespaces, catalogAccess, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
@@ -34,6 +35,8 @@
 	// The appearance choice was applied before the first paint by app.html; this keeps it in step
 	// with the store and with the operating system when the choice is System.
 	onMount(() => themePref.start());
+	// One banner says when the dashboard server cannot be reached at all; any answer clears it.
+	onMount(() => watchConnection(window));
 
 	let namespacesLoading = $state(true);
 	let version = $state('...');
@@ -95,6 +98,7 @@
 	<Sidebar {version} />
 
 	<div class="main">
+		<ConnectionBanner />
 		<header class="topbar">
 			<div class="topbar-left">
 				{#if showMenu}

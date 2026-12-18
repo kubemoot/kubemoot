@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
+	import type { ErrorContext } from '#lib/client/refresh-state.js';
 	import type { Snippet } from 'svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import type { PageRoute } from '#lib/page-definitions.js';
@@ -8,12 +10,14 @@
 		count?: number;
 		loading?: boolean;
 		error?: string | null;
+		/** The call behind the error, for its report. */
+		errorContext?: ErrorContext | null;
 		children: Snippet;
 		empty?: Snippet;
 		actions?: Snippet;
 	}
 
-	let { route, count, loading = false, error = null, children, empty, actions }: Props = $props();
+	let { route, count, loading = false, error = null, errorContext = null, children, empty, actions }: Props = $props();
 </script>
 
 <div class="resource-list">
@@ -44,7 +48,7 @@
 					<line x1="12" y1="8" x2="12" y2="12" />
 					<line x1="12" y1="16" x2="12.01" y2="16" />
 				</svg>
-				<span>{error}</span>
+				<ErrorReport message={error} status={errorContext?.status} method={errorContext?.method} path={errorContext?.path} />
 			</div>
 		{:else if count === 0 && empty}
 			<div class="empty">

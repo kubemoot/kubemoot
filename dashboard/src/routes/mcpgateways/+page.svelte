@@ -16,7 +16,7 @@
 	});
 </script>
 
-<ResourceList route="/mcpgateways" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/mcpgateways" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as gateway (gateway.metadata.namespace + '/' + gateway.metadata.name)}
 			<MCPGatewayCard {gateway} showNamespace={$resourceNamespace === ''} />

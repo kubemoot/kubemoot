@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import { onMount } from 'svelte';
@@ -543,7 +544,7 @@
 {#if loading}
 	<p class="status-msg">Loading…</p>
 {:else if error}
-	<p class="status-msg error">{error}</p>
+	<p class="status-msg error"><ErrorReport message={error} /></p>
 {:else if suites.length === 0 && standaloneTests.length === 0}
 	<p class="status-msg">No fitness suites or tests in <code>{$resourceNamespace || 'all namespaces'}</code>.</p>
 {:else}

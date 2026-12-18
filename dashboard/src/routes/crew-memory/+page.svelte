@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { resolve } from '$app/paths';
 	import { selectedScope } from '#lib/stores/index.js';
 	import type { CrewScope } from '#lib/crewScope.js';
@@ -105,7 +106,7 @@
 		{/if}
 	</div>
 
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}<p class="error" role="alert"><ErrorReport message={error} /></p>{/if}
 
 	{#if !scope}
 		<div class="empty-state">Pick one crew in the top bar to see what it remembers.</div>

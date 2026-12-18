@@ -30,7 +30,7 @@
 	});
 </script>
 
-<ResourceList route="/modelservers" count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList route="/modelservers" count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as server (server.metadata.namespace + '/' + server.metadata.name)}
 			<ModelServerCard {server} showNamespace={$resourceNamespace === ''} accelerator={view ? serverAccelerator(server, view.nodes, view.holdersByNode, measuredUse(view.use)) : undefined} />

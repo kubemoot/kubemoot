@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { InfoPopover, PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -110,7 +111,7 @@
 {#if live.loading}
 	<p class="status-msg">Loading fitness suites...</p>
 {:else if live.error}
-	<p class="status-msg error">{live.error}</p>
+	<p class="status-msg error"><ErrorReport message={live.error} status={live.errorContext?.status} method={live.errorContext?.method} path={live.errorContext?.path} /></p>
 {:else if live.items.length === 0}
 	<p class="status-msg">
 		No fitness suites found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.

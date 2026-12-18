@@ -43,7 +43,7 @@
 	}
 </script>
 
-<ResourceList {route} count={live.items.length} loading={live.loading} error={live.error}>
+<ResourceList {route} count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
 		{#each live.items as item ((item.metadata.namespace ?? '') + '/' + item.metadata.name)}
 			<KindCard resource={item} {view} href={hrefOf(item)} showNamespace={!clusterScoped && $resourceNamespace === ''} />

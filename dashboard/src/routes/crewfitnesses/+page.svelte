@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { onMount } from 'svelte';
@@ -61,7 +62,7 @@
 {#if loading}
 	<p class="status-msg">Loading fitness tests...</p>
 {:else if error}
-	<p class="status-msg error">{error}</p>
+	<p class="status-msg error"><ErrorReport message={error} /></p>
 {:else if tests.length === 0}
 	<p class="status-msg">No CrewFitness CRs found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.</p>
 {:else}

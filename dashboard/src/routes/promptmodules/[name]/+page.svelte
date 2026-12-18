@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { ResourceView, PageTitle, InfoPopover } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { NO_VALUE, yesNo } from '#lib/resource-status.js';
@@ -139,7 +140,7 @@
 {#if loading}
 	<p class="status-msg">Loading...</p>
 {:else if error}
-	<p class="status-msg error">{error}</p>
+	<p class="status-msg error"><ErrorReport message={error} /></p>
 {:else if module && info}
 	<ResourceView resource={module}>
 		<div class="meta-row">

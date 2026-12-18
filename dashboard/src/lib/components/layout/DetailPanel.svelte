@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
+	import type { ErrorContext } from '#lib/client/refresh-state.js';
 	import type { Snippet } from 'svelte';
 	import ResourceView from '../common/ResourceView.svelte';
 	import type { YamlResource } from '#lib/yaml.js';
@@ -12,6 +14,8 @@
 		subtitle?: string;
 		loading?: boolean;
 		error?: string | null;
+		/** The call behind the error, for its report. */
+		errorContext?: ErrorContext | null;
 		/** The custom resource this page shows; adds the view selector: Description, YAML and JSON. */
 		resource?: YamlResource | null;
 		children: Snippet;
@@ -19,7 +23,7 @@
 		actions?: Snippet;
 	}
 
-	let { route, title, subtitle, loading = false, error = null, children, header, actions, resource = null }: Props = $props();
+	let { route, title, subtitle, loading = false, error = null, errorContext = null, children, header, actions, resource = null }: Props = $props();
 </script>
 
 <div class="detail-panel">
@@ -54,7 +58,7 @@
 					<line x1="12" y1="8" x2="12" y2="12" />
 					<line x1="12" y1="16" x2="12.01" y2="16" />
 				</svg>
-				<span>{error}</span>
+				<ErrorReport message={error} status={errorContext?.status} method={errorContext?.method} path={errorContext?.path} />
 			</div>
 		{:else}
 			{#if resource}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { chartVersion } from '#lib/crew-chart.js';
 	import { crewDisplayName, crewTechnicalHint } from '#lib/crew-display-name.js';
 	import { WAITING_FOR_CAPACITY, capacityCondition, crewCanAnswer, crewPhaseLabel } from '#lib/crew-phase.js';
@@ -36,7 +37,7 @@
 {#if live.loading}
 	<p class="status-msg">Loading crews...</p>
 {:else if live.error}
-	<p class="status-msg error">{live.error}</p>
+	<p class="status-msg error"><ErrorReport message={live.error} status={live.errorContext?.status} method={live.errorContext?.method} path={live.errorContext?.path} /></p>
 {:else if crews.length === 0}
 	<p class="status-msg">No crews found in namespace <code>{$namespace}</code></p>
 {:else}

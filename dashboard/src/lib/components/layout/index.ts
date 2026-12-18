@@ -6,3 +6,4 @@ export { default as ListCard } from './ListCard.svelte';
 export { default as DetailHeader } from './DetailHeader.svelte';
 export { default as CrewBadge } from './CrewBadge.svelte';
 export { default as ThreadStatus } from './ThreadStatus.svelte';
+export { default as ConnectionBanner } from './ConnectionBanner.svelte';
