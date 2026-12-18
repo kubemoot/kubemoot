@@ -77,7 +77,7 @@ func TestAssessCrew(t *testing.T) {
 
 // The CapacityAvailable condition carries the scheduler's message unchanged, with no prefix.
 func TestAssessCrewCapacityMessageIsTheAgentsMessage(t *testing.T) {
-	const reason = "no model in the cluster catalog (2 available) satisfies the require of phase=mulling (capability/tool-calling=true)"
+	const reason = "no model in the cluster catalog (2 available) meets the requirements of phase=mulling (capability/tool-calling=true)"
 	got := assessCrew([]kubemootv1alpha1.Agent{agentIn(testRoleCoordinator, agentPhaseUnschedulable, reason)}, testRoleCoordinator)
 	want := "coordinator coordinator is unschedulable: " + reason
 	if got.capacity == nil || got.capacity.message != want || got.capacity.reason != reasonNoModelAvailable {

@@ -335,7 +335,7 @@ func noMatchReason(phase string, rule *aiv1alpha1.SchedulingRule, src modelSourc
 	if len(src.Models) == 0 {
 		return fmt.Sprintf("the cluster's model catalog has no available model for phase=%s: no ModelServer in namespace %s or %s reports one", phase, namespace, operatorNamespace())
 	}
-	return fmt.Sprintf("no model in the cluster catalog (%d available) satisfies the require of phase=%s%s", len(src.Models), phase, describeRequire(rule))
+	return fmt.Sprintf("no model in the cluster catalog (%d available) meets the requirements of phase=%s%s", len(src.Models), phase, describeRequire(rule))
 }
 
 // describeRequire renders a rule's hard constraints for a message.
