@@ -77,6 +77,7 @@ spec:
 | `signals` | list of signal | no | The kinds of verdict an agent records with the signal tool. See [Signals](#signals). When absent, agents offer no signal tool. |
 | `recheck` | object | no | The clarifying-question round. See [Recheck](#recheck). When absent, a thread may have one question. |
 | `stateMachine` | object | no | The legal phase transitions. See [State machine](#state-machine). When absent, progression is sequential in the order the phases are declared. |
+| `scheduling` | object | no | The default scheduling policy of the crews on this archetype that name no policy in `spec.schedulingPolicyRef`: the same fields as a [`CrewSchedulingPolicy`](../../architecture/scheduler/#crewschedulingpolicy---the-affinity-class-crd) spec (`rules`, `qualityBias`, `topologySpread`, `placementPolicy`, `abilityWeight`, `qualityEvidence`), and no crew field. Each `rules[].phase` is one of this archetype's phases. See [Default scheduling](#default-scheduling). |
 | `review` | object | no | Which analysts the coordinator convenes for review. See [Review](#review). When absent, every analyst reviews. |
 | `ratify` | object | no | Whether the contributors ratify the coordinator's draft before it is released, and how. See [Ratify](#ratify). Ratification is opt-in and experimental: when absent, they do not. |
 
@@ -294,6 +295,28 @@ Each transition has:
 
 Quote `"on"` as a YAML key so it is not read as a boolean.
 
+### Default scheduling
+
+`scheduling` is a policy spec without a crew: the rules every crew on the archetype follows unless it names its own
+`CrewSchedulingPolicy`. The `panel` archetype ships the shared default, so a crew of the panel needs no policy of its own:
+
+```yaml
+scheduling:
+  qualityBias:
+    default: "0.5"
+  rules:
+    - phase: mulling
+      require:
+        matchLabels:
+          capability/tool-calling: "true"
+    - phase: triage
+      preferFaster: 50
+```
+
+A crew resolves its policy in one order: the policy it names, else its archetype's `scheduling`, else the install
+default (no per-phase rules; the realm's placement policy). A named policy replaces the archetype's block whole: the
+two are not merged.
+
 ## Status
 
 | Field | Description |
@@ -315,11 +338,13 @@ role names and validity. `kubectl kmoot archetype list` lists both archetype kin
   `status.valid` to `false` and reports the first offending name in `status.message`.
 - **`CrewSchedulingPolicy` validates its phase names against it.** Each rule in a
   [`CrewSchedulingPolicy`](../../architecture/scheduler/) names a phase so the scheduler can choose a model
-  for that phase. The policy names no archetype: its `crewRef` crew does, with `spec.archetype`
-  (the install default without one), and every `rules[].phase` must be one of that archetype's declared phase names. A name
-  that is not declared is reported in the policy's `status.validationError`. When the
-  crew's archetype is not installed, the policy is accepted and the error notes
-  that validation is waiting for the archetype.
+  for that phase. The policy names no archetype: each crew that names the policy does, with `spec.archetype`
+  (the install default without one), and every `rules[].phase` must be one of the declared phase names of
+  the archetype of each such crew. A name that is not declared is reported in the policy's
+  `status.validationError`. A policy no crew names is checked against the install default archetype. When an
+  archetype is not installed, the policy is accepted and the error notes that validation is waiting for it.
+- **The crews on it take its default scheduling.** A crew that names no `CrewSchedulingPolicy` uses the
+  archetype's `scheduling` block, and its `SchedulingPolicyResolved` condition says so.
 
 ## What it does not do
 

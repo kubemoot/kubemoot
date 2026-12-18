@@ -184,12 +184,12 @@ Every custom resource kind the operator defines has a list page and a detail pag
 | CrewArchetype | `/crewarchetypes` | The description, roles, signals, phases, recheck, review and ratify settings, the state machine, the files by role, conditions such as `SignalsDeclared`, and the crews that run on it |
 | Recruitment | `/recruitments` | The request, its phase, the recruited agents and `conversationEnded`, which says the conversation that asked has ended so the recruits are retired |
 | Skill | `/skills` | A skill's description and sources |
-| CrewSchedulingPolicy | `/crewschedulingpolicies` | How a crew's accelerator use is scheduled |
+| CrewSchedulingPolicy | `/crewschedulingpolicies` | How the model calls of the crews that name it are scheduled, and those crews |
 | RerankModel | `/rerankmodels` | A reranking model and its readiness |
 | NotificationSink | `/notificationsinks` | Where notifications go; a URL is shown without its query or credentials |
 | BusAccess | `/busaccesses` | What a bus account may do (a cluster resource) |
 
-The crew's page and the Moot's page say which archetype applies (`status.archetype`) and show the message of the `ArchetypeResolved` condition, next to the archetype the spec names. A Moot also lists the crew archetypes its `allowedCrewArchetypes` permits, or says any. An archetype page lists the Moots or crews that use it; when that list cannot be read it says so and leaves the rest of the page.
+The crew's page also says which scheduling policy applies (the `SchedulingPolicyResolved` condition) and links the policy it names; a policy's page lists the crews that name it, and a crew archetype's page shows its default scheduling. The crew's page and the Moot's page say which archetype applies (`status.archetype`) and show the message of the `ArchetypeResolved` condition, next to the archetype the spec names. A Moot also lists the crew archetypes its `allowedCrewArchetypes` permits, or says any. An archetype page lists the Moots or crews that use it; when that list cannot be read it says so and leaves the rest of the page.
 
 ### Prompts by layer
 

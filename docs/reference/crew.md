@@ -56,6 +56,7 @@ Because the domain is the crew's, a crew must be **portable** across clusters - 
 | `description` | string | Human-readable purpose |
 | `purpose` | string | Why the crew exists, in a sentence (1 to 512 characters). The operator sets it when it forms an ephemeral crew, and an ephemeral crew needs one. The ledger keeps its digest |
 | `archetype.name` | string | The [`CrewArchetype`](../crewarchetype/) that coordinates the crew's agents: their discussion, roles and craft. Unset, the Moot's default applies (the install default, chart value `archetypes.defaultCrew`, `panel`). See [Archetypes](../../concepts/archetypes/) |
+| `schedulingPolicyRef` | string | The [`CrewSchedulingPolicy`](../../architecture/scheduler/#crewschedulingpolicy---the-affinity-class-crd), in the crew's namespace, whose rules place the crew's model calls. Any number of crews may name one policy; the policy names no crew. Unset, the scheduling block of the crew's CrewArchetype applies, else the install default (no per-phase rules). A name that matches no policy falls back the same way, and `SchedulingPolicyResolved` says so |
 | `lifecycle` | object | How long the crew lives: `mode`, `idleWindow`, `parent`, `formerHash`. Left out, the crew is standing. See [Lifecycle](#lifecycle) |
 | `discussion` | object | Discussion gateway config (`enabled`, `resources`, `access`) - the HTTP entry point for external clients. Left out, `resources` asks for 5m CPU and 48Mi, may use 128Mi, and has no CPU limit; the operator sets `GOMEMLIMIT` to 90 percent of whatever memory limit applies. See [The door](../moot/#the-door) |
 | `memory` | object | Crew working-memory policy - see below |
@@ -249,6 +250,15 @@ The Crew also reports `ArchetypeResolved`, which says which CrewArchetype it run
 | `True` | `ArchetypeDefaulted` | `spec.archetype` is unset and the default applies. The message recommends naming one. |
 | `False` | `ArchetypeNotAllowed` | The Moot's `allowedCrewArchetypes` does not list the archetype the crew names; the crew runs on the Moot's default. |
 | `False` | `ArchetypeNotFound` | The archetype the crew resolves to is not installed. |
+
+The Crew reports `SchedulingPolicyResolved`, which says which scheduling policy places its model calls:
+
+| Status | Reason | Meaning |
+|--------|--------|---------|
+| `True` | `NamedPolicy` | `spec.schedulingPolicyRef` names a policy in the crew's namespace. |
+| `True` | `ArchetypeDefault` | The crew names none and its CrewArchetype carries a `scheduling` block, which applies. |
+| `True` | `InstallDefault` | The crew names none and its archetype carries none: no per-phase rules, and the realm's placement policy. |
+| `False` | `PolicyNotFound` | The name matches no policy in the namespace; the archetype default or the install default applies, and the message says which. |
 
 `status.archetype` is the name of the CrewArchetype that applies (the one the crew names, or the Moot's default when it names none or names one the Moot does not allow). It is empty when that archetype is not installed, and on an operator that does not report it. `kubectl get crews -o wide` shows it as `Archetype`.
 

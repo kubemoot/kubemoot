@@ -105,7 +105,9 @@ spec:
 
 Unset, the install default applies: the chart values `archetypes.defaultMoot` (`commons`) and `archetypes.defaultCrew` (`panel`). The resource then carries the condition `ArchetypeResolved` `True` with reason `ArchetypeDefaulted`, which recommends naming one so the crew declares what it runs on. Naming one gives reason `ArchetypeNamed`; naming one that is not installed gives `False` with reason `ArchetypeNotFound`.
 
-A Moot may limit its crews with `spec.allowedCrewArchetypes`. A crew that names an archetype outside the list gets `ArchetypeResolved` `False` with reason `ArchetypeNotAllowed` and runs on the Moot's default: the install default CrewArchetype when the list allows it, else the first one listed. A sub-crew copies its definition's Crew spec, so it keeps the archetype. A [`CrewSchedulingPolicy`](../../architecture/scheduler/) names no archetype: its phases are validated against the archetype of its `crewRef` crew.
+A Moot may limit its crews with `spec.allowedCrewArchetypes`. A crew that names an archetype outside the list gets `ArchetypeResolved` `False` with reason `ArchetypeNotAllowed` and runs on the Moot's default: the install default CrewArchetype when the list allows it, else the first one listed. A sub-crew copies its definition's Crew spec, so it keeps the archetype. A [`CrewSchedulingPolicy`](../../architecture/scheduler/) names no archetype and no crew: its phases are validated against the archetype of each crew that names it in `spec.schedulingPolicyRef`.
+
+A crew archetype can also carry a default scheduling policy in `spec.scheduling`. A crew that names no policy uses its archetype's, and the Crew's `SchedulingPolicyResolved` condition says which applied; the `panel` archetype ships the common one (tool calling required on mulling, triage ranked by measured speed, a middle quality bias).
 
 ## Publish an extra archetype
 
