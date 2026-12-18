@@ -83,10 +83,10 @@ for that comparison.
 
 ADL is the recommended form across every surface an agent reads:
 
-- **Agent prompts** - the per-agent system module, composed from `PromptModule` CRs in
-  order.
-- **Shared crew conventions** - the discussion-protocol and response-style modules every
-  agent in a crew shares.
+- **Agent prompts** - the agent's `AGENT.md`, composed with the other layers from
+  `PromptModule` CRs ([Prompt Layers](../prompt-layers/)).
+- **Shared crew conventions** - the crew's `CREW.md`, which every agent in a crew shares,
+  and the behavior the crew's [archetype](../archetypes/) carries.
 - **Triage and knowledge** - the short instruction an agent uses to judge relevance, and
   the descriptions of its RAG knowledge sources.
 - **Fitness scenarios** - the executable checks that verify a crew, written in the

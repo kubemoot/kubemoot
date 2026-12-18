@@ -130,7 +130,7 @@ kubectl kmoot info
 ### 2. Scaffold a crew
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader
+kubectl kmoot crew init demo --template kubernetes-reader
 ```
 
 `demo` is the crew's Kubernetes name: lowercase letters, digits, and hyphens, starting and
@@ -138,7 +138,7 @@ ending with a letter or digit, at most 36 characters. To give the crew a name pe
 add `--display-name "Demo Crew"`; it defaults to the Kubernetes name.
 
 On a TTY, `kubectl kmoot crew init` runs interactively: it asks for the display name and, with
-`--archetype kubernetes-reader`, how many agents the crew has. Answer the prompts and it writes a `demo/` directory:
+`--template kubernetes-reader`, how many agents the crew has. Answer the prompts and it writes a `demo/` directory:
 
 ```
 demo/
@@ -172,7 +172,7 @@ kubectl kmoot model list
 To skip interaction in CI or scripts, supply the inputs as flags:
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader \
+kubectl kmoot crew init demo --template kubernetes-reader \
   --members 2 \
   --no-input
 ```
@@ -182,7 +182,7 @@ To scaffold the same crew as a Helm chart instead (`Chart.yaml`, `templates/`, a
 own), add `--chart`:
 
 ```bash
-kubectl kmoot crew init demo --archetype kubernetes-reader --chart --members 2 --no-input
+kubectl kmoot crew init demo --template kubernetes-reader --chart --members 2 --no-input
 ```
 
 A chart deploys with `helm upgrade --install demo demo --namespace demo`
@@ -418,7 +418,7 @@ kubectl kmoot --context staging info
 ### Non-interactive scaffolding for CI
 
 ```bash
-kubectl kmoot crew init my-crew --archetype kubernetes-reader \
+kubectl kmoot crew init my-crew --template kubernetes-reader \
   --members 3 \
   --no-input \
   --dir /workspace/crews
@@ -427,7 +427,7 @@ kubectl kmoot crew init my-crew --archetype kubernetes-reader \
 ### Scaffold as a Helm chart
 
 ```bash
-kubectl kmoot crew init my-crew --archetype kubernetes-reader --chart --display-name "My Crew" --members 2 --no-input
+kubectl kmoot crew init my-crew --template kubernetes-reader --chart --display-name "My Crew" --members 2 --no-input
 helm upgrade --install my-crew my-crew --namespace my-crew
 ```
 

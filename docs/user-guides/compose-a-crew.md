@@ -35,7 +35,7 @@ single "do-everything" agent carries too many tools, degrades tool-selection acc
 and makes the coordinator's subcommittee selection imprecise (its resume matches too
 many questions weakly rather than a few questions strongly).
 
-**A worked example.** `kubectl kmoot crew init --archetype kubernetes-reader` scaffolds a crew you can read as a model of this
+**A worked example.** `kubectl kmoot crew init --template kubernetes-reader` scaffolds a crew you can read as a model of this
 design: a read-only guide to one namespace whose Toolers split by question shape
 (`workloads`, `events`, `networking`, `config`) and whose Analyst (`reviewer`) checks the
 answer against what they gathered. See [The starter crew](../starter-crew/).
@@ -189,8 +189,8 @@ catalog entries it reads.
 
 ## 3. Prompting: ADL modules and what to put in them
 
-All prompt text lives in `PromptModule` CRs referenced by `spec.promptRefs`, composed
-in `order`. Nothing goes inline. See [Write Agents & ADL](../write-agents-and-adl/)
+All prompt text lives in `PromptModule` CRs, one per markdown file (`CREW.md`, `AGENT.md`),
+referenced by `spec.promptRefs` and merged by layer. Nothing goes inline. See [Write Agents & ADL](../write-agents-and-adl/)
 for the full ADL reference, module composition mechanics, and a side-by-side guide on
 translating prose rules to ADL form.
 
@@ -201,18 +201,19 @@ exhaustive hand-crafted rule tables that enumerate every possible case. A coordi
 with broad domain knowledge and a well-structured ADL module will route more reliably
 than one with a long list of keyword-to-Tooler mappings.
 
-**What to put in a Tooler's module (order 30):** the agent's domain, what it
+**What to put in a Tooler's `AGENT.md`:** the agent's domain, what it
 investigates and how, what signals it emits and when, and any field-specific
 conventions (units, naming schemes, tool retry behavior). Keep it focused on this
 agent's shape of question. Do not duplicate crew-wide protocol in the per-agent module;
-that belongs in the shared `discussion-protocol` module (order 10).
+that belongs in the crew's `CREW.md`, and how the discussion runs belongs to the crew's
+[archetype](../../concepts/archetypes/).
 
-**What to put in the coordinator's modules:** the coordinator uses three modules
-stacked in order - `advisory-prompt` (order 5), `coordinator-decision-logic` (order
-45), and `synthesis-prompt` (order 50). The advisory module instructs the coordinator
-on how to frame its brief for Toolers and Analysts (see [section 4](#4-coordinator-grounding-the-advisory-brief)
-below). The decision-logic module covers settling and gap classification. The synthesis
-module covers how to compose the final answer from agent contributions.
+**What to put in the coordinator's `AGENT.md`:** the coordinator's lane in this crew: which
+specialist takes which kind of turn, when it settles, and how the reply reads. The panel
+archetype already carries the coordinator's opening, decision and synthesis behavior, so the
+file holds only what is this crew's own (see [section 4](#4-coordinator-grounding-the-advisory-brief)
+for the advisory brief). To change a behavior the archetype or base layer sets, ship a file of the
+same name; see [Write a crew with CREW.md and AGENT.md](../write-a-crew-with-crew-and-agent-md/).
 
 ---
 
@@ -306,13 +307,14 @@ deserve deeper scrutiny and which data sources Analysts should check. Give the c
    over. The operator also maintains a per-crew vector index (`crew_<namespace>_<crew>_resumes`)
    used as a fallback if the primary reasoning call returns nothing.
 
-4. **A well-grounded advisory PromptModule.** The `advisory-prompt` module (order 5)
-   instructs the coordinator how to write its brief. Write it in ADL, focused on the
+4. **A well-grounded coordinator `AGENT.md`.** The base `advisory.md` and
+   `subcommittee-selection.md` files instruct the coordinator how to write its brief; the
+   coordinator's `AGENT.md` adds this crew's domain to them. Write it in ADL, focused on the
    asymmetry the coordinator is bridging: the coordinator has broad context that the
    Toolers and Analysts do not. Its job is to surface the relevant portion of that context in a
    form a smaller model can act on.
 
-Example `advisory-prompt` skeleton in ADL:
+Example skeleton for the coordinator's `AGENT.md` in ADL:
 
 ```text
 DEFINE COMPONENT advisory-brief
@@ -551,7 +553,7 @@ Before deploying a crew:
 - [ ] Each agent's `description` and `triageSummary` are concrete and domain-specific, not generic.
 - [ ] Each Tooler's `enabledTools` is scoped to its question shape (target: 1-5 tools). Analysts carry no `enabledTools`.
 - [ ] The coordinator declares `["tool-calling", "reasoning"]` capabilities and has broad RAGSources covering the crew's domain.
-- [ ] The coordinator has an `advisory-prompt` module instructing it on additive briefs.
+- [ ] The coordinator's `AGENT.md` instructs it on additive briefs for this crew's domain.
 - [ ] Analyst and coordinator RAGSources have low `topK` (2-3 per source).
 - [ ] No model names appear anywhere in Agent specs - capabilities only.
 - [ ] The crew ships no `Model` objects and no `serverRef`; its `CrewSchedulingPolicy` requires only what it cannot work without.

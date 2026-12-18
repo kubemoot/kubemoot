@@ -897,7 +897,7 @@ metadata:
 spec:
   capabilities: [tool-calling, kubernetes]
   discussRole: tooler
-  promptRefs: [discussion-protocol, response-style, kubectl-agent-system]
+  promptRefs: [my-crew, kubectl-agent]
   enabledTools: [...]
 status:
   ready: true
