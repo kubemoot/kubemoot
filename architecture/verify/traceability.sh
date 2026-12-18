@@ -55,10 +55,11 @@ check_tree() {
 }
 
 # check_cases <rule>: the function names every case, and every tree of the rule is traced to a case.
+# The case match reads all its input (no grep -q): under pipefail an early exit can break the pipe and fail a named case.
 check_cases() {
   local rule="$1" c kind t
   for c in ${cases[${rule}]}; do
-    if [ -f "${dir}/fitness/${rule}.sh" ] && ! grep -v '^# ADL: ' "${dir}/fitness/${rule}.sh" | grep -qE "(^|[^a-z0-9-])${c}([^a-z0-9-]|\$)"; then
+    if [ -f "${dir}/fitness/${rule}.sh" ] && ! grep -v '^# ADL: ' "${dir}/fitness/${rule}.sh" | grep -E "(^|[^a-z0-9-])${c}([^a-z0-9-]|\$)" >/dev/null; then
       fail "fitness/${rule}.sh never names case ${c} of its rule"
     fi
   done
