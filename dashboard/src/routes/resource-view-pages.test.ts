@@ -8,13 +8,16 @@ import { toYaml } from '#lib/yaml.js';
 import { page, setPageUrl } from '../../vitest-mocks/app-state.svelte.js';
 
 // Every Kubemoot kind a person can open on its own page (a Kubernetes node is not one; its page has its own test). A new detail page has to be
-// added here and show the Description, YAML and JSON views; a new kind has to be added here or
-// to NO_PAGE, so the choice is made on purpose.
+// added here and show the Description, YAML and JSON views, and every kind has to be here: there is no list of kinds that go
+// without a page, because every declared object is readable in the dashboard.
 const PAGES: Record<string, { route: string; kind: string }> = {
 	agents: { route: '/agents/demo', kind: 'Agent' },
+	busaccesses: { route: '/busaccesses/demo', kind: 'BusAccess' },
+	crewarchetypes: { route: '/crewarchetypes/demo', kind: 'CrewArchetype' },
 	crews: { route: '/crews/demo', kind: 'Crew' },
 	crewfitnesses: { route: '/crewfitnesses/demo', kind: 'CrewFitness' },
 	crewfitnesssuites: { route: '/crewfitnesssuites/demo', kind: 'CrewFitnessSuite' },
+	crewschedulingpolicies: { route: '/crewschedulingpolicies/demo', kind: 'CrewSchedulingPolicy' },
 	embeddingmodels: { route: '/embeddingmodels/demo', kind: 'EmbeddingModel' },
 	mcpcatalogs: { route: '/mcpcatalogs/demo', kind: 'MCPCatalog' },
 	mcpgateways: { route: '/mcpgateways/demo', kind: 'MCPGateway' },
@@ -23,13 +26,16 @@ const PAGES: Record<string, { route: string; kind: string }> = {
 	mcpservers: { route: '/mcpservers/demo', kind: 'MCPServer' },
 	models: { route: '/models/demo', kind: 'Model' },
 	moot: { route: '/moot/moot', kind: 'Moot' },
+	mootarchetypes: { route: '/mootarchetypes/demo', kind: 'MootArchetype' },
 	modelservers: { route: '/modelservers/demo', kind: 'ModelServer' },
+	notificationsinks: { route: '/notificationsinks/demo', kind: 'NotificationSink' },
 	promptmodules: { route: '/promptmodules/demo', kind: 'PromptModule' },
-	ragsources: { route: '/ragsources/demo', kind: 'RAGSource' }
+	ragsources: { route: '/ragsources/demo', kind: 'RAGSource' },
+	recruitments: { route: '/recruitments/demo', kind: 'Recruitment' },
+	rerankmodels: { route: '/rerankmodels/demo', kind: 'RerankModel' },
+	skills: { route: '/skills/demo', kind: 'Skill' }
 };
 const SINGLETON_PAGES = { config: 'KubemootConfig' };
-// Kinds with no page in the dashboard, so nothing to put a view on.
-const NO_PAGE = ['BusAccess', 'CrewArchetype', 'CrewSchedulingPolicy', 'MootArchetype', 'NotificationSink', 'RerankModel', 'Recruitment', 'Skill'];
 
 // vitest runs from the dashboard directory.
 const routesDir = join(process.cwd(), 'src/routes');
@@ -82,7 +88,7 @@ describe('which pages have the resource views', () => {
 		expect(dirs).toEqual(Object.keys(PAGES).sort((a, b) => a.localeCompare(b)));
 	});
 
-	it('accounts for every Kubemoot kind, with a page or a stated reason', () => {
+	it('has a page for every Kubemoot kind', () => {
 		if (!existsSync(typesDir)) return;
 		const kinds = new Set<string>();
 		for (const file of readdirSync(typesDir).filter((f) => f.endsWith('_types.go'))) {
@@ -92,7 +98,7 @@ describe('which pages have the resource views', () => {
 				if (!m[1].endsWith('List')) kinds.add(m[1]);
 			}
 		}
-		const covered = new Set([...Object.values(PAGES).map((p) => p.kind), ...Object.values(SINGLETON_PAGES), ...NO_PAGE]);
+		const covered = new Set([...Object.values(PAGES).map((p) => p.kind), ...Object.values(SINGLETON_PAGES)]);
 		expect([...kinds].filter((k) => !covered.has(k))).toEqual([]);
 		expect([...covered].filter((k) => !kinds.has(k))).toEqual([]);
 	});

@@ -7,6 +7,7 @@
 	import { DetailPanel } from '#lib/components/layout/index.js';
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import { conditionViews } from '#lib/moot-directory.js';
+	import { allowedCrewArchetypes, mootArchetypeOf } from '#lib/archetype-view.js';
 	import type { Moot } from '#lib/types/kubemoot.js';
 
 	let moot = $state<Moot | null>(null);
@@ -43,6 +44,8 @@
 
 	const conditions = $derived(conditionViews(moot?.status?.conditions));
 	const ready = $derived(conditions[0].status === 'True');
+	const archetype = $derived(moot ? mootArchetypeOf(moot) : null);
+	const allowed = $derived(allowedCrewArchetypes(moot?.spec));
 </script>
 
 <DetailPanel route="/moot/[name]" title={name} subtitle="Moot" {loading} {error} resource={moot}>
@@ -65,6 +68,30 @@
 					<InfoRow label="Address" value={moot.status?.doorAddress || 'Not published yet'} mono />
 					<InfoRow label="Crews" value={(moot.status?.crews ?? []).map((c) => c.name).join(', ') || 'None'} />
 				</Section>
+				<Section title="Archetypes">
+					<InfoRow label="Moot archetype">
+						{#snippet children()}
+							{#if archetype?.name}
+								<a class="mono link" href={resolve('/mootarchetypes/[name]', { name: archetype.name })}>{archetype.name}</a>
+							{:else}
+								Not resolved yet
+							{/if}
+						{/snippet}
+					</InfoRow>
+					<InfoRow label="Named in spec" value={archetype?.named ?? 'None: the install default applies'} mono />
+					<InfoRow label="Crew archetypes allowed">
+						{#snippet children()}
+							{#if allowed.length === 0}
+								Any
+							{:else}
+								{#each allowed as a, i (a)}{i > 0 ? ', ' : ''}<a class="mono link" href={resolve('/crewarchetypes/[name]', { name: a })}>{a}</a>{/each}
+							{/if}
+						{/snippet}
+					</InfoRow>
+					{#if archetype?.message}
+						<InfoRow label="Archetype resolved" value={archetype.message} />
+					{/if}
+				</Section>
 				<Section title="Conditions">
 					{#each conditions as c (c.type)}
 						<InfoRow label={c.type} value={c.message ? `${c.status}: ${c.message}` : c.status} />
@@ -86,4 +113,7 @@
 	.title-section { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 	.kind { font-size: 0.75rem; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 	.sections { display: flex; flex-direction: column; gap: 1rem; }
+	.link { color: var(--color-primary); text-decoration: none; }
+	.link:hover { text-decoration: underline; }
+	.mono { font-family: var(--font-mono); font-size: 0.8rem; }
 </style>

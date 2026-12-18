@@ -114,7 +114,12 @@ const RESOURCE_SECTIONS = new Set([
 	'mcpreports',
 	'crewfitnesses',
 	'crewfitnesssuites',
-	'fitness'
+	'fitness',
+	'skills',
+	'recruitments',
+	'crewschedulingpolicies',
+	'notificationsinks',
+	'rerankmodels'
 ]);
 
 /** Whether a route is the list page of a namespaced resource kind, which has the namespace menu in place of the Moot selector. */

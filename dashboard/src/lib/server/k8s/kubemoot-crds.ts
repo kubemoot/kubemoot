@@ -1,4 +1,5 @@
 import { getCustomObjectsApi } from './client.js';
+import { CLUSTER_SCOPED } from './cluster-scoped.js';
 import type {
 	ModelServer,
 	Model,
@@ -38,8 +39,17 @@ export const KUBEMOOT_CRDS = {
 	crews: { plural: 'crews', kind: 'Crew' },
 	crewfitnesses: { plural: 'crewfitnesses', kind: 'CrewFitness' },
 	crewfitnesssuites: { plural: 'crewfitnesssuites', kind: 'CrewFitnessSuite' },
-	promptmodules: { plural: 'promptmodules', kind: 'PromptModule' }
+	promptmodules: { plural: 'promptmodules', kind: 'PromptModule' },
+	busaccesses: { plural: 'busaccesses', kind: 'BusAccess' },
+	crewarchetypes: { plural: 'crewarchetypes', kind: 'CrewArchetype' },
+	crewschedulingpolicies: { plural: 'crewschedulingpolicies', kind: 'CrewSchedulingPolicy' },
+	mootarchetypes: { plural: 'mootarchetypes', kind: 'MootArchetype' },
+	notificationsinks: { plural: 'notificationsinks', kind: 'NotificationSink' },
+	recruitments: { plural: 'recruitments', kind: 'Recruitment' },
+	rerankmodels: { plural: 'rerankmodels', kind: 'RerankModel' },
+	skills: { plural: 'skills', kind: 'Skill' }
 } as const;
+
 
 type CRDName = keyof typeof KUBEMOOT_CRDS;
 
@@ -352,6 +362,21 @@ export async function listPromptModules(namespace: string): Promise<KubemootList
 
 export async function getPromptModule(namespace: string, name: string): Promise<PromptModule> {
 	return getNamespacedCRD<PromptModule>('promptmodules', namespace, name);
+}
+
+/**
+ * The objects of a kind that has a page and no function of its own above: a namespace's, every namespace's
+ * ('' as the namespace), or for a cluster-scoped kind all of them. The plural is one of KUBEMOOT_CRDS.
+ */
+export async function listKind<T>(plural: CRDName, namespace: string): Promise<KubemootList<T>> {
+	if (CLUSTER_SCOPED.has(plural) || namespace === '') return listClusterCRD<T>(plural);
+	return listNamespacedCRD<T>(plural, namespace);
+}
+
+/** One object of a kind from listKind; a cluster-scoped kind ignores the namespace. */
+export async function getKind<T>(plural: CRDName, namespace: string, name: string): Promise<T> {
+	if (CLUSTER_SCOPED.has(plural)) return getClusterCRD<T>(plural, name);
+	return getNamespacedCRD<T>(plural, namespace, name);
 }
 
 // List all CRDs across all namespaces: the cluster-scoped list call returns the

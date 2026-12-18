@@ -52,3 +52,47 @@ describe('Sidebar order and names', () => {
 		expect(links.find((a) => a.textContent?.trim() === 'Moot')?.getAttribute('href')).toBe('/moot');
 	});
 });
+
+describe('Sidebar groups the pages of the declared kinds', () => {
+	const sections = () => {
+		render(Sidebar, { version: '0.1.0' });
+		const groups: Record<string, string[]> = {};
+		let current = '';
+		for (const li of document.querySelectorAll('nav li')) {
+			const text = li.textContent?.trim() ?? '';
+			if (li.classList.contains('nav-section')) {
+				current = text;
+				groups[current] = [];
+			}
+			else groups[current]?.push(text);
+		}
+		return groups;
+	};
+
+	it('puts the Moot archetypes and Recruitments with the Moot, the Crew archetypes, Skills and Scheduling with the crews', () => {
+		const groups = sections();
+		expect(groups.Messaging).toEqual(expect.arrayContaining(['Moot', 'Moot archetypes', 'Recruitments']));
+		expect(groups.Crews).toEqual(expect.arrayContaining(['Crews', 'Agents', 'Prompts', 'Crew archetypes', 'Skills', 'Scheduling']));
+	});
+
+	it('puts the Rerankers with the models, and the Notifications and Bus access with the system', () => {
+		const groups = sections();
+		expect(groups.Models).toContain('Rerankers');
+		expect(groups.System).toEqual(expect.arrayContaining(['Notifications', 'Bus access']));
+	});
+
+	it('opens each new page from its menu item', () => {
+		render(Sidebar, { version: '0.1.0' });
+		const hrefs = Object.fromEntries(navLinks().map((a) => [a.textContent?.trim(), a.getAttribute('href')]));
+		expect(hrefs).toMatchObject({
+			'Moot archetypes': '/mootarchetypes',
+			Recruitments: '/recruitments',
+			'Crew archetypes': '/crewarchetypes',
+			Skills: '/skills',
+			Scheduling: '/crewschedulingpolicies',
+			Rerankers: '/rerankmodels',
+			Notifications: '/notificationsinks',
+			'Bus access': '/busaccesses'
+		});
+	});
+});

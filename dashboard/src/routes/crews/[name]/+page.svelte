@@ -21,6 +21,7 @@
 		mootLabel
 	} from '#lib/crew-phase.js';
 	import { NO_VALUE, yesNo } from '#lib/resource-status.js';
+	import { crewArchetypeOf } from '#lib/archetype-view.js';
 
 	// The per-crew resume model (embedding-based subcommittee selection): the
 	// operator-managed RAGSource `crew-<crew>-resumes`. We surface its content
@@ -43,6 +44,7 @@
 	let crew = $state<Crew | null>(null);
 	const capacity = $derived(capacityCondition(crew?.status?.conditions));
 	const moot = $derived(mootLabel(mootCondition(crew?.status?.conditions)));
+	const archetype = $derived(crew ? crewArchetypeOf(crew) : null);
 	let agents = $state<Agent[]>([]);
 	let resumeModel = $state<ResumeModel | null>(null);
 	let loaded = false;
@@ -160,6 +162,7 @@
 				<table class="detail-table"><tbody>
 					<tr><th>Description</th><td>{crew.spec.description || '-'}</td></tr>
 					<tr><th>Discussion Enabled</th><td>{crew.spec.discussion?.enabled !== false ? 'Yes' : 'No'}</td></tr>
+					<tr><th>Archetype named</th><td class="mono">{archetype?.named ?? 'None: the Moot\'s default applies'}</td></tr>
 				</tbody></table>
 			</div>
 
@@ -176,6 +179,19 @@
 					<tr><th>Coordinator</th><td class="mono">{crew.status?.coordinatorRef || '-'}</td></tr>
 					{#if moot}
 						<tr><th>Moot</th><td>{moot}</td></tr>
+					{/if}
+					<tr>
+						<th>Archetype</th>
+						<td>
+							{#if archetype?.name}
+								<a class="mono" href={resolve('/crewarchetypes/[name]', { name: archetype.name })}>{archetype.name}</a>
+							{:else}
+								Not resolved yet
+							{/if}
+						</td>
+					</tr>
+					{#if archetype?.message}
+						<tr><th>Archetype resolved</th><td>{archetype.message}</td></tr>
 					{/if}
 					<tr><th>Discussion Endpoint</th><td class="mono">{crew.status?.discussionEndpoint || '-'}</td></tr>
 					{#if crew.status?.message}

@@ -4,6 +4,7 @@
 	import { resolve } from '$app/paths';
 	import { resourceNamespace } from '#lib/stores/index.js';
 	import { plainPreview } from '#lib/chat-view.js';
+	import { candidateOf, LAYER_LABELS, splitFrontmatter } from '#lib/prompt-layers.js';
 	import type { PromptModule } from '#lib/types/kubemoot.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 
@@ -34,7 +35,10 @@
 	}
 
 	function firstLine(m: PromptModule): string {
-		const c = m.spec?.content ?? '';
+		const { meta, body } = splitFrontmatter(m.spec?.content ?? '');
+		// A file's own frontmatter describes it; a legacy module has none, so its ADL text speaks for it.
+		if (meta.description) return meta.description;
+		const c = body;
 		const lines = c.split('\n').filter((l) => l.trim().length > 0);
 		// Pull the DESCRIPTION line if present - it's the natural one-liner.
 		const desc = lines.find((l) => l.trim().startsWith('DESCRIPTION '));
@@ -50,12 +54,6 @@
 	<PageTitle route="/promptmodules" />
 	<span class="count">{sortedModules.length}</span>
 </div>
-
-<p class="page-help">
-	PromptModule CRs are the ADL-formatted prompt fragments assembled into each agent's system prompt.
-	Order controls assembly sequence (lower first). Shared modules sit at low orders (10, 20, 25);
-	per-agent modules at order 30; coordinator-only modules at 5, 45, 50.
-</p>
 
 {#if err && sortedModules.length > 0}
 	<p class="error-banner" title={err}>Could not refresh just now - showing last known data. ({err.length > 120 ? err.slice(0, 117) + '…' : err})</p>
@@ -73,6 +71,9 @@
 			<tr>
 				<th class="col-order">Order</th>
 				<th>Name</th>
+				<th>File</th>
+				<th>Use</th>
+				<th>Layer</th>
 				<th>Description</th>
 				<th class="col-namespace">Namespace</th>
 				<th class="col-size">Size</th>
@@ -88,6 +89,9 @@
 							href="{resolve('/promptmodules/[name]', { name: m.metadata.name })}?namespace={m.metadata.namespace}"
 						>{m.metadata.name}</a>
 					</td>
+					<td class="mono muted">{m.spec?.file ?? 'legacy'}</td>
+					<td class="mono muted">{candidateOf(m).use}</td>
+					<td class="muted">{LAYER_LABELS[candidateOf(m).layer]}</td>
 					<td class="desc">{plainPreview(firstLine(m))}</td>
 					<td class="col-namespace mono muted">{m.metadata.namespace}</td>
 					<td class="col-size mono muted">{contentLength(m).toLocaleString()} chars</td>
@@ -110,14 +114,6 @@
 		border-radius: 999px;
 		font-size: 0.8rem;
 		color: var(--color-text-muted);
-	}
-
-	.page-help {
-		color: var(--color-text-muted);
-		font-size: 0.85rem;
-		margin-bottom: 1.25rem;
-		max-width: 900px;
-		line-height: 1.45;
 	}
 
 	.status-msg { color: var(--color-text-muted); padding: 2rem; text-align: center; }
