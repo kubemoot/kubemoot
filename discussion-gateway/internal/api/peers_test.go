@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -569,5 +570,35 @@ func TestAChangeToAnotherCrewLeavesTheCallAlone(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if r := recordsOf(t, m); len(r) != 1 || r[0].Outcome != "" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// The callee of an incognito conversation is given no person assertion, so it has no person scope in the Moot's
+// store, and the call's lineage holds no principal. The same call of an ordinary conversation is given one.
+func TestTheCalleeOfAnIncognitoConversationHasNoPersonScope(t *testing.T) {
+	for _, incognito := range []bool{false, true} {
+		m := newPeerSetup(t, policyAB())
+		signer, _ := personKeys(t)
+		m.h.WithPersonSigner(signer)
+		body := `{"message":"hi","conversationId":"` + peerConv + `","incognito":` + strconv.FormatBool(incognito) + `}`
+		if resp := do(t, http.MethodPost, m.srv.URL+"/api/v1/discussions/"+crewA, tokenStaff, body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("ask: %d", resp.StatusCode)
+		}
+		data, _ := json.Marshal(turnStart(callerTid, peerConv, "q"))
+		publish(t, m.js, "kubemoot.discuss.ns."+crewA+".broadcast."+callerTid, data)
+		if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+			t.Fatalf("the call: %d", code)
+		}
+		queued := m.requestsOfB(t)
+		if len(queued) != 1 || queued[0].Principal == nil || queued[0].Incognito != incognito {
+			t.Fatalf("incognito=%v: the callee's request: %+v", incognito, queued)
+		}
+		if has := queued[0].Principal.Assertion != ""; has == incognito {
+			t.Fatalf("incognito=%v but the callee's request has an assertion: %v", incognito, has)
+		}
+		raw, _ := json.Marshal(recordsOf(t, m))
+		if strings.Contains(string(raw), queued[0].Principal.ID) {
+			t.Fatalf("the lineage holds the person: %s", raw)
+		}
 	}
 }
