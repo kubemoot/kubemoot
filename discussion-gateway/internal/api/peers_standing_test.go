@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	authorizationv1 "k8s.io/api/authorization/v1"
@@ -715,19 +716,72 @@ func TestAResumedStandingNeverReachesARestrictedCallee(t *testing.T) {
 }
 
 func TestALiveAskerThatWasEvictedBehavesLikeAResumedOne(t *testing.T) {
-	for name, tc := range map[string]struct {
-		crews fakeCrews
-		want  int
-	}{"restricted callee": {fakeCrews{standardCrews()}, http.StatusForbidden}, "open callee": {openCrews(), http.StatusForbidden}} {
-		t.Run(name, func(t *testing.T) {
-			m := newPeerSetupWith(t, policyAB(), tc.crews)
-			m.openCallerThread(t)
-			m.setExpiry(t, farFuture)
-			m.h.peers.askers.forget(standingConv)
-			if code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != tc.want {
-				t.Fatalf("%d %+v", code, got)
-			}
-		})
+	m := newPeerSetupWith(t, policyAB(), openCrews())
+	m.openCallerThread(t)
+	m.setExpiry(t, farFuture)
+	m.h.peers.askers.forget(standingConv)
+	code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || got.Reason != reasonNoStanding {
+		t.Fatalf("%d %+v", code, got)
+	}
+}
+
+// A peer call that comes before any question after a restart reads the record: on a door that verifies callers it is
+// refused for want of the person's identity, never admitted.
+func TestARestartedDoorReadsTheStandingWhenAPeerCallComesFirst(t *testing.T) {
+	m := newPeerSetupWith(t, policyAB(), openCrews())
+	m.openCallerThread(t)
+	m.setExpiry(t, farFuture)
+	restarted := m.startDoor(t)
+	code, got := restarted.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || got.Reason != reasonNoStanding {
+		t.Fatalf("%d %+v", code, got)
+	}
+	if _, ok := restarted.h.peers.askers.get(standingConv); !ok {
+		t.Fatal("the door did not read the record into memory")
+	}
+}
+
+// loggedLines swaps the handler's log for one that collects its lines, until the test ends.
+func loggedLines(t *testing.T) *[]string {
+	t.Helper()
+	var mu sync.Mutex
+	lines := []string{}
+	saved := handlerLog
+	handlerLog = funcr.New(func(prefix, args string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, prefix+args)
+	}, funcr.Options{})
+	t.Cleanup(func() { handlerLog = saved })
+	return &lines
+}
+
+func TestAFailedDeleteOfARecordIsLogged(t *testing.T) {
+	lines := loggedLines(t)
+	away := newMemStanding()
+	away.away = true
+	removeRecord(context.Background(), away, standingConv, crewA)
+	if len(*lines) != 1 || !strings.Contains((*lines)[0], "Could not remove") {
+		t.Fatalf("log: %v", *lines)
+	}
+}
+
+func TestAnUnreadableRecordIsLoggedAsAWarningAndRemoved(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	lines := loggedLines(t)
+	store := m.store()
+	if _, err := m.kv.Put(context.Background(), store.key("bad", crewA), []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Get(context.Background(), "bad", crewA); found || err != nil {
+		t.Fatalf("found=%v err=%v", found, err)
+	}
+	if len(*lines) != 1 || !strings.Contains((*lines)[0], "could not be read") || !strings.Contains((*lines)[0], "warning") {
+		t.Fatalf("log: %v", *lines)
+	}
+	if _, err := m.kv.Get(context.Background(), store.key("bad", crewA)); err == nil {
+		t.Fatal("the unreadable record stayed")
 	}
 }
 
