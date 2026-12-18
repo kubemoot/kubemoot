@@ -49,7 +49,7 @@
 	<div class="moot-grid">
 		{#each rows as row (row.namespace)}
 			<section class="moot-card" class:chosen={$selectedScope?.namespace === row.namespace} aria-label="Moot {row.name}">
-				<h2 class="ns">
+				<h2 class="ns token">
 					{#if row.state === 'found'}<a href="{resolve('/moot/[name]', { name: row.name })}">{row.name}</a>{:else}{row.name}{/if}
 				</h2>
 				{#if row.name !== row.namespace}<p class="namespace">Namespace <span class="mono">{row.namespace}</span></p>{/if}
@@ -97,7 +97,7 @@
 	}
 	.moot-card.chosen { border-color: var(--color-primary); }
 	.namespace { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); }
-	.ns { margin: 0; font-family: var(--font-mono); font-size: 1.05rem; color: var(--color-primary); overflow-wrap: anywhere; }
+	.ns { margin: 0; font-family: var(--font-mono); font-size: 1.05rem; color: var(--color-primary); }
 	dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; font-size: 0.85rem; }
 	dt { color: var(--color-text-muted); }
 	dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
@@ -108,7 +108,7 @@
 	.status { font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--color-bg-tertiary); color: var(--color-text-muted); }
 	.status-true .status { background: rgba(34, 197, 94, 0.15); color: var(--color-success); }
 	.status-false .status { background: rgba(239, 68, 68, 0.15); color: var(--color-error); }
-	.message { color: var(--color-text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+	.message { color: var(--color-text-muted); font-size: 0.8rem; overflow-wrap: break-word; }
 	.absent { margin: 0; color: var(--color-text-muted); font-size: 0.85rem; }
 	.crews { display: flex; flex-wrap: wrap; gap: 0.3rem 0.5rem; align-items: baseline; font-size: 0.85rem; }
 	.label { color: var(--color-text-muted); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; }
