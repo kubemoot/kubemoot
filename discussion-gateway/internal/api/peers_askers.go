@@ -51,9 +51,14 @@ func newAskerBook(limit int) *askerBook {
 
 // remember keeps the asker for the conversation, without the credential the identity was verified with.
 func (b *askerBook) remember(conversation string, a asker) {
-	a.id.Credential = identity.Credential{}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.rememberLocked(conversation, a)
+}
+
+// rememberLocked is remember with the book's lock held.
+func (b *askerBook) rememberLocked(conversation string, a asker) {
+	a.id.Credential = identity.Credential{}
 	if _, ok := b.byID[conversation]; !ok {
 		b.order = append(b.order, conversation)
 		for len(b.order) > b.max {
@@ -82,8 +87,8 @@ func (b *askerBook) forget(conversation string) {
 // expiry.
 func (b *askerBook) keepResumed(conversation string, a asker) {
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	held, ok := b.byID[conversation]
-	b.mu.Unlock()
 	if ok && !held.resumed {
 		return
 	}
@@ -93,7 +98,7 @@ func (b *askerBook) keepResumed(conversation string, a asker) {
 			a.expires = held.expires
 		}
 	}
-	b.remember(conversation, a)
+	b.rememberLocked(conversation, a)
 }
 
 // get is the asker kept for the conversation.
@@ -154,7 +159,7 @@ func (h *Handler) standingOf(ctx context.Context, owner, conversation string) (a
 // resumed standing holds no identity: it stands until the stored expiry, and from then on, or when it has none, the
 // door refuses and removes it, and the person's next question brings a fresh token.
 func (h *Handler) checkStanding(ctx context.Context, conversation string, a asker) *peerRefusal {
-	expired := a.expires.IsZero() && a.resumed || !a.expires.IsZero() && !h.peers.clock().Before(a.expires)
+	expired := (a.resumed && a.expires.IsZero()) || (!a.expires.IsZero() && !h.peers.clock().Before(a.expires))
 	switch {
 	case !expired:
 		return nil
@@ -189,7 +194,7 @@ func (h *Handler) loadStanding(ctx context.Context, owner, conversation string) 
 	found := false
 	for _, rec := range recs {
 		if rec.PrincipalID != owner {
-			_ = store.Delete(ctx, rec.Conversation, rec.Crew)
+			h.removeRecord(ctx, store, rec.Conversation, rec.Crew)
 			continue
 		}
 		h.peers.askers.keepResumed(conversation, rec.asker())

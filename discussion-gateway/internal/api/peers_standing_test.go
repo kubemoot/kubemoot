@@ -431,8 +431,17 @@ func TestAStandingSurvivesARestartWhileItsQuestionIsStillQueued(t *testing.T) {
 	waitFor(t, func() bool { return len(standingKeys(t, m)) == 0 })
 }
 
+// openCrews are the standard crews with crew B open to any asker.
+func openCrews() fakeCrews {
+	crews := standardCrews()
+	b := crews[crewB]
+	b.Restrict = nil
+	crews[crewB] = b
+	return fakeCrews{crews}
+}
+
 func TestARestartedDoorResumesTheCallFromTheStandingBeforeItsExpiry(t *testing.T) {
-	m := newPeerSetup(t, policyAB())
+	m := newPeerSetupWith(t, policyAB(), openCrews())
 	m.openCallerThread(t)
 	m.setExpiry(t, farFuture)
 	restarted := m.startDoor(t)
@@ -449,7 +458,7 @@ func TestARestartedDoorResumesTheCallFromTheStandingBeforeItsExpiry(t *testing.T
 }
 
 func TestARestartedDoorReadsTheStandingWhenAPeerCallComesFirst(t *testing.T) {
-	m := newPeerSetup(t, policyAB())
+	m := newPeerSetupWith(t, policyAB(), openCrews())
 	m.openCallerThread(t)
 	m.setExpiry(t, farFuture)
 	restarted := m.startDoor(t)
@@ -664,4 +673,58 @@ func (h *Handler) watchOf() *standingWatch {
 		return cf.watches[standingConv]
 	}
 	return nil
+}
+
+// A resumed standing holds no identity, so it never does less than a live one: a callee whose rule excludes the person
+// is refused, as the live standing refuses them, and a callee open to any asker is called.
+func TestAResumedStandingNeverReachesACalleeThatRestrictsItsAskers(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	if got := m.ask(t, tokenGuest, crewA, standingConv); got != http.StatusOK {
+		t.Fatalf("the guest asks crew A: %d", got)
+	}
+	m.publishThread(t, crewA, callerTid, false)
+	live, got := m.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if live != http.StatusForbidden || got.Reason != reasonPerson {
+		t.Fatalf("the live standing: %d %+v", live, got)
+	}
+	m.setExpiry(t, farFuture)
+	restarted := m.startDoor(t)
+	code, got := restarted.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || got.Reason != reasonNoStanding || len(restarted.requestsOfB(t)) != 0 {
+		t.Fatalf("the resumed standing: %d %+v", code, got)
+	}
+}
+
+func TestALiveAskerThatWasEvictedBehavesLikeAResumedOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		crews fakeCrews
+		want  int
+	}{"restricted callee": {fakeCrews{standardCrews()}, http.StatusForbidden}, "open callee": {openCrews(), http.StatusAccepted}} {
+		t.Run(name, func(t *testing.T) {
+			m := newPeerSetupWith(t, policyAB(), tc.crews)
+			m.openCallerThread(t)
+			m.setExpiry(t, farFuture)
+			m.h.peers.askers.forget(standingConv)
+			if code, got := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != tc.want {
+				t.Fatalf("%d %+v", code, got)
+			}
+		})
+	}
+}
+
+// A resumed asker read from a record never overwrites a live one a question made in between.
+func TestAResumedAskerNeverOverwritesALiveOne(t *testing.T) {
+	book := newAskerBook(8)
+	live := asker{principalID: "p-1", crew: crewA, id: identity.Identity{Subject: tokenStaff}}
+	resumed := standingRecord{Conversation: standingConv, Crew: crewA, PrincipalID: "p-1"}.asker()
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Add(2)
+		go func() { defer wg.Done(); book.keepResumed(standingConv, resumed) }()
+		go func() { defer wg.Done(); book.remember(standingConv, live) }()
+	}
+	wg.Wait()
+	if got, _ := book.get(standingConv); got.resumed || got.id.Subject != tokenStaff {
+		t.Fatalf("the live asker was lost: %+v", got)
+	}
 }

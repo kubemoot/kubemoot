@@ -61,7 +61,7 @@ func (h *Handler) admitStanding(ctx context.Context, scope crewscope.Scope, conv
 	}
 	p.askers.remember(conversation, a)
 	if err := h.watchLocked(ctx, scope, conversation, 1); err != nil {
-		_ = store.Delete(ctx, conversation, scope.Crew)
+		h.removeRecord(ctx, store, conversation, scope.Crew)
 		p.askers.forget(conversation)
 		return err
 	}
@@ -260,9 +260,8 @@ func (h *Handler) deleteCrewStanding(ctx context.Context, w *standingWatch) {
 	p := h.peers
 	store, err := h.standings(ctx)
 	if err == nil {
-		err = store.Delete(ctx, w.conversation, w.scope.Crew)
-	}
-	if err != nil {
+		h.removeRecord(ctx, store, w.conversation, w.scope.Crew)
+	} else {
 		handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"))
 	}
 	for _, other := range p.follows {
@@ -338,7 +337,7 @@ func (h *Handler) resumeStanding(
 ) bool {
 	scope, err := crewscope.New(h.namespace, rec.Crew)
 	if err != nil {
-		_ = store.Delete(ctx, rec.Conversation, rec.Crew)
+		h.removeRecord(ctx, store, rec.Conversation, rec.Crew)
 		return false
 	}
 	queued, threads, err := h.heldBy(ctx, js, scope, rec.Conversation)
@@ -347,9 +346,7 @@ func (h *Handler) resumeStanding(
 		return false
 	}
 	if queued == 0 && !anyOpen(threads) {
-		if err := store.Delete(ctx, rec.Conversation, rec.Crew); err != nil {
-			handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"))
-		}
+		h.removeRecord(ctx, store, rec.Conversation, rec.Crew)
 		return false
 	}
 	return h.armResumed(ctx, scope, rec, queued, threads)
@@ -415,4 +412,11 @@ func (h *Handler) armResumed(
 		w.end(ctx)
 	}
 	return true
+}
+
+// removeRecord deletes a crew's record of a conversation and logs a delete that failed.
+func (h *Handler) removeRecord(ctx context.Context, store standingStore, conversation, crew string) {
+	if err := store.Delete(ctx, conversation, crew); err != nil {
+		handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"), "crew", crew)
+	}
 }
