@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The placement service's wire format and its JSON codec, shared by the service and every client.
@@ -69,7 +70,7 @@ public final class PlacementWire {
             models.forEach(m -> byName.putIfAbsent(m.name(), m));
             String preferred = models.get(0).name();
             List<String> alternatives = models.subList(1, models.size()).stream().map(ModelNeed::name).toList();
-            Map<String, Long> footprints = new java.util.concurrent.ConcurrentHashMap<>();
+            Map<String, Long> footprints = new ConcurrentHashMap<>();
             return new CallPlanner.PlacementRequest(preferred, alternatives, states,
                     m -> footprints.computeIfAbsent(m, k -> footprintOf(states, preferred, k, byName.get(k))),
                     m -> kvOf(m, byName.get(m)), promptTokens, mayUnload,
