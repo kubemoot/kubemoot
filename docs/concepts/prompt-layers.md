@@ -134,7 +134,7 @@ The operator chart ships them under `prompts/kubemoot/`. Helm renders each into 
 | `ratify.md` | turn | What a ratifier is told when its crew ships no `ratify-prompt` module |
 | `ratify-revision.md` | turn | The rules the coordinator follows when it revises a draft |
 | `synthesis-files.md` | turn | What the thread's file descriptions mean to the synthesizer |
-| `memory.md` | turn | How crew memory is introduced and what each scope is |
+| `memory` (markdown) | turn | How crew memory is introduced and what each scope is |
 | `tool-less.md` | turn | What a model is told when no tool-capable model was available |
 | `tool-result-standin.md` | tool | What a model sees in place of a result that does not fit |
 | `tool-result-limits.md` | tool | The errors a tool call gets when its result or its repetition does not fit |
