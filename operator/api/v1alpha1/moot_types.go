@@ -63,6 +63,12 @@ const (
 	// ArchetypeNotFound when the archetype it resolves to is not installed, and, on a Crew, False with
 	// reason ArchetypeNotAllowed when the Moot's allowedCrewArchetypes does not list the one it names.
 	ConditionArchetypeResolved = "ArchetypeResolved"
+
+	// ConditionSchedulingPolicyResolved reports which scheduling policy applies to a Crew: True with
+	// reason NamedPolicy (spec.schedulingPolicyRef), ArchetypeDefault (the CrewArchetype's scheduling block)
+	// or InstallDefault (no per-phase rules); False with reason PolicyNotFound when the named policy does
+	// not exist, and then the archetype default or the install default applies.
+	ConditionSchedulingPolicyResolved = "SchedulingPolicyResolved"
 	// MootConditionNamespaceAvailable reports whether the Moot owns its namespace: True once the
 	// namespace is created or adopted, False with the reason when the pattern resolves to a
 	// namespace the Moot may not take or to a name that is not a namespace name.

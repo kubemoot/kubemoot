@@ -64,6 +64,20 @@ review:
   order: generalistsFirst
 ratify:
   enabled: false
+# The scheduling default of every crew on this archetype that names no CrewSchedulingPolicy in
+# spec.schedulingPolicyRef. The panel's calls are tool-using: mulling needs a model that calls
+# tools, triage is a short classification call ranked by measured speed, and size follows a
+# middle quality bias. A crew that needs more names its own policy.
+scheduling:
+  qualityBias:
+    default: "0.5"
+  rules:
+    - phase: mulling
+      require:
+        matchLabels:
+          capability/tool-calling: "true"
+    - phase: triage
+      preferFaster: 50
 stateMachine:
   initial: triaging
   transitions:

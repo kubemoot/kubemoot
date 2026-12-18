@@ -234,6 +234,362 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              scheduling:
+                description: |-
+                  Scheduling is the default scheduling policy of the crews that run on this archetype: the
+                  same rules a CrewSchedulingPolicy holds, for the crews that name no policy in
+                  spec.schedulingPolicyRef. Its rule phases come from this archetype's phases.
+                properties:
+                  abilityWeight:
+                    description: |-
+                      AbilityWeight is the points a candidate model earns for each ability
+                      (tool-calling, reasoning, vision) that the agent declares in
+                      spec.capabilities and the model has. Default 20, above the runtime's
+                      default quality tolerance of 10 points, so an agent that declares reasoning
+                      keeps a reasoning model unless one with an equal score is already loaded.
+                      It applies to a rule with no explicit preference (no prefer list and no
+                      preferFaster), and only to a crew that
+                      selects from the cluster's model catalog.
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  placementPolicy:
+                    description: |-
+                      PlacementPolicy overrides the realm default (KubemootConfig
+                      spec.defaults.scheduler.placementPolicy) for this crew's agents:
+                      "algorithm", "learned", or "shadow". Unset inherits the realm default.
+                    enum:
+                    - algorithm
+                    - learned
+                    - shadow
+                    type: string
+                  qualityBias:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      QualityBias is a per-capability scalar in [0.0, 1.0] biasing model
+                      selection between speed (low) and quality (high) for SchedulingRules
+                      that state no explicit preference (no Prefer list and no PreferFaster). For each Agent, the scheduler
+                      computes effectiveBias = max(QualityBias[c]) across the agent's
+                      declared spec.capabilities, falling back to QualityBias["default"]
+                      when no capability is mapped. The effective bias compiles into a
+                      per-model score against the model's size class (the kubemoot.ai/size
+                      label in the cluster catalog): large → bias*100, small → (1-bias)*100,
+                      medium → 100 - |bias-0.5|*200. A model with no size contributes
+                      nothing. A crew that still ships its own Models, which carry a
+                      "latencyClass" label instead of a size, is scored by that label:
+                      high is large, medium is medium, low is small.
+
+                      Capability declarations are preference-shaping, not hard
+                      requirements — agents always schedule against the best available
+                      Model. Explicit Prefer blocks on a SchedulingRule override the
+                      auto-derivation for that rule.
+
+                      String values avoid the CRD float-precision foot-gun. Values that
+                      don't parse as floats in [0.0, 1.0] are ignored. See
+                      kubemoot/docs/scheduler.md "Quality bias" section.
+                    type: object
+                  qualityEvidence:
+                    description: |-
+                      QualityEvidence tunes how what fitness runs measured about a model build
+                      (the kubemoot_model_quality evidence) blends with the size score at each call.
+                      Unset uses the defaults of its fields.
+                    properties:
+                      exploreRate:
+                        description: |-
+                          ExploreRate is the chance, in [0.0, 1.0] as a string like qualityBias, that a
+                          call whose kind of work is gather or calculate (work a peer reviews) is placed
+                          on the best-ranked model build that has too little evidence, to gather
+                          some. Never for answer, fact-check or triage. Default "0.05"; "0" turns it off.
+                          A value that does not parse as a number in [0.0, 1.0] is ignored.
+                        maxLength: 8
+                        type: string
+                      minResults:
+                        description: |-
+                          MinResults is how many results a model build needs for a kind of work before
+                          its measured quality fully replaces the size score; below it the two blend in
+                          proportion. Default 10.
+                        format: int32
+                        maximum: 1000
+                        minimum: 1
+                        type: integer
+                    type: object
+                  rules:
+                    description: Rules is the ordered list of per-phase scheduling
+                      rules.
+                    items:
+                      description: |-
+                        SchedulingRule is the rule for a single discussion phase. Phase strings must
+                        match the vocabulary of the CrewArchetype of the policy's crew.
+                      properties:
+                        phase:
+                          description: |-
+                            Phase is the discussion phase this rule applies to (e.g., "mulling",
+                            "triage", "synthesis" for panel; "motion", "debate", "vote" for
+                            Robert's Rules archetype). Open string set — validated against the
+                            phase vocabulary of the crew's CrewArchetype.
+                          type: string
+                        prefer:
+                          description: |-
+                            Prefer is the ordered list of soft scheduling preferences. Each entry
+                            adds Weight to the score of any candidate Model whose labels match.
+                          items:
+                            description: |-
+                              PreferenceTerm is a single weighted preference. The scheduler adds Weight to
+                              a Model candidate's score if its labels match Selector and satisfy every one
+                              of Expressions. At least one of the two is required.
+                            properties:
+                              expressions:
+                                description: |-
+                                  Expressions are comparisons on Model labels, the Kubernetes
+                                  NodeSelectorRequirement type, so Gt and Lt are available. All must hold, and
+                                  Selector too when it is set, for the term to add its Weight.
+                                items:
+                                  description: |-
+                                    A node selector requirement is a selector that contains values, a key, and an operator
+                                    that relates the key and values.
+                                  properties:
+                                    key:
+                                      description: The label key that the selector
+                                        applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        Represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        An array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. If the operator is Gt or Lt, the values
+                                        array must have a single element, which will be interpreted as an integer.
+                                        This array is replaced during a strategic merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                  - key
+                                  - operator
+                                  type: object
+                                maxItems: 16
+                                type: array
+                              selector:
+                                description: |-
+                                  Selector matches Model labels. The Kubernetes LabelSelector idiom —
+                                  supports matchLabels and matchExpressions.
+                                properties:
+                                  matchExpressions:
+                                    description: matchExpressions is a list of label
+                                      selector requirements. The requirements are
+                                      ANDed.
+                                    items:
+                                      description: |-
+                                        A label selector requirement is a selector that contains values, a key, and an operator that
+                                        relates the key and values.
+                                      properties:
+                                        key:
+                                          description: key is the label key that the
+                                            selector applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            operator represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            values is an array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. This array is replaced during a strategic
+                                            merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                  matchLabels:
+                                    additionalProperties:
+                                      type: string
+                                    description: |-
+                                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                    type: object
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              weight:
+                                description: Weight to add to candidates that match
+                                  Selector. Higher = more preferred.
+                                format: int32
+                                maximum: 100
+                                minimum: 1
+                                type: integer
+                            required:
+                            - weight
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a preference needs a selector or expressions
+                              rule: has(self.selector) || (has(self.expressions) &&
+                                size(self.expressions) > 0)
+                          type: array
+                        preferFaster:
+                          description: |-
+                            PreferFaster, 0 to 100, favors the model measured faster among the models the
+                            rule allows: up to PreferFaster points are added to a candidate in proportion
+                            to its measured generation speed relative to the fastest candidate. Speed is
+                            per server (calibration, replaced by what crew calls observe), so the agent
+                            runtime applies it on each call against live measurements; the operator only
+                            hands the number over. A candidate with no measured speed gets no points and
+                            is never guessed fast or slow. 0 or unset turns the term off.
+
+                            A rule that sets PreferFaster states its own preference, like one with a
+                            prefer list: the qualityBias size score and the ability score do not apply to
+                            it. A rule that wants just the fastest model sets PreferFaster and no prefer.
+                          format: int32
+                          maximum: 100
+                          minimum: 0
+                          type: integer
+                        require:
+                          description: |-
+                            Require is the hard constraint a Model must satisfy to be feasible
+                            for this phase. If no Model matches, the phase is Unschedulable and
+                            a FailedScheduling event is emitted on the policy.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        requireExpressions:
+                          description: |-
+                            RequireExpressions are further hard constraints, ANDed with Require. They are
+                            the Kubernetes NodeSelectorRequirement type, so they add the comparisons a
+                            LabelSelector lacks: Gt and Lt, which compare a label's integer value
+                            strictly (at least 16K tokens of context is key kubemoot.ai/context-tokens,
+                            operator Gt, values ["16383"]). A model without the label fails a Gt or Lt.
+                            The admission webhook rejects an unknown operator and a Gt or Lt without
+                            exactly one integer value.
+                          items:
+                            description: |-
+                              A node selector requirement is a selector that contains values, a key, and an operator
+                              that relates the key and values.
+                            properties:
+                              key:
+                                description: The label key that the selector applies
+                                  to.
+                                type: string
+                              operator:
+                                description: |-
+                                  Represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists, DoesNotExist. Gt, and Lt.
+                                type: string
+                              values:
+                                description: |-
+                                  An array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. If the operator is Gt or Lt, the values
+                                  array must have a single element, which will be interpreted as an integer.
+                                  This array is replaced during a strategic merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          maxItems: 16
+                          type: array
+                      required:
+                      - phase
+                      type: object
+                    minItems: 1
+                    type: array
+                  topologySpread:
+                    description: |-
+                      TopologySpread distributes phase bindings across servers to avoid
+                      stacking phases on the same GPU when alternatives exist. Mirrors
+                      Pod TopologySpreadConstraints.
+                    properties:
+                      phaseKeys:
+                        description: |-
+                          PhaseKeys is the set of phase names that participate in spreading.
+                          Bindings for these phases will be distributed across distinct
+                          TopologyKey values when possible.
+                        items:
+                          type: string
+                        minItems: 2
+                        type: array
+                      topologyKey:
+                        default: server
+                        description: |-
+                          TopologyKey identifies the dimension to spread across (e.g., "server"
+                          for "don't put both phases on the same GPU"). The scheduler interprets
+                          this against ModelServer names by default.
+                        type: string
+                      whenUnsatisfiable:
+                        default: ScheduleAnyway
+                        description: |-
+                          WhenUnsatisfiable controls behavior when the spread cannot be honored.
+                          DoNotSchedule emits Unschedulable; ScheduleAnyway falls back to the
+                          highest-scoring binding even if the spread is violated.
+                        enum:
+                        - DoNotSchedule
+                        - ScheduleAnyway
+                        type: string
+                    required:
+                    - phaseKeys
+                    - topologyKey
+                    type: object
+                required:
+                - rules
+                type: object
               signals:
                 description: |-
                   Signals are the kinds of verdict an agent may record in a discussion, each with

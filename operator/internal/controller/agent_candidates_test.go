@@ -157,12 +157,11 @@ func TestPickModel_PublishesRankedCandidates(t *testing.T) {
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "pol", Namespace: "ns"},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef:     candCrew,
 			Rules:       []kubemootv1alpha1.SchedulingRule{{Phase: phaseMulling}},
 			QualityBias: map[string]string{candReasoning: "0.9"},
 		},
 	}
-	objs := []client.Object{&high, &medium, prov, policy}
+	objs := []client.Object{&high, &medium, prov, policy, crewNamingPolicy("ns", candCrew, "pol")}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	r := &AgentReconciler{Client: cli, Scheme: scheme, ConfigCache: NewConfigCache()}
 	agent := &kubemootv1alpha1.Agent{

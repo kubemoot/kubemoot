@@ -29,12 +29,6 @@ const envPlacementServiceURL = "KUBEMOOT_PLACEMENT_SERVICE_URL"
 // defaultPlacementPolicy applies when neither the crew nor the realm sets one.
 const defaultPlacementPolicy = "learned"
 
-// policyAppliesTo reports whether a CrewSchedulingPolicy governs agents of crew.
-// An agent without a crew label, or a policy without a crewRef, matches any.
-func policyAppliesTo(p *kubemootv1alpha1.CrewSchedulingPolicy, crew string) bool {
-	return crew == "" || p.Spec.CrewRef == "" || p.Spec.CrewRef == crew
-}
-
 // resolvePlacementPolicy picks the crew's placement policy, else the realm's,
 // else the default.
 func resolvePlacementPolicy(crewPolicy *kubemootv1alpha1.CrewSchedulingPolicy, realm string) string {
@@ -47,17 +41,6 @@ func resolvePlacementPolicy(crewPolicy *kubemootv1alpha1.CrewSchedulingPolicy, r
 	return defaultPlacementPolicy
 }
 
-// crewPlacementOverride returns the first policy, by name, for the agent's crew
-// that sets spec.placementPolicy, or nil when none does.
-func (r *AgentReconciler) crewPlacementOverride(ctx context.Context, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.CrewSchedulingPolicy {
-	for _, p := range r.matchingPolicies(ctx, agent) {
-		if p.Spec.PlacementPolicy != "" {
-			return p
-		}
-	}
-	return nil
-}
-
 // placementPolicyEnvVar returns the agent's resolved placement policy env var.
 func (r *AgentReconciler) placementPolicyEnvVar(ctx context.Context, agent *kubemootv1alpha1.Agent) corev1.EnvVar {
 	realm := ""
@@ -66,7 +49,7 @@ func (r *AgentReconciler) placementPolicyEnvVar(ctx context.Context, agent *kube
 	}
 	return corev1.EnvVar{
 		Name:  envSchedulerPlacementPolicy,
-		Value: resolvePlacementPolicy(r.crewPlacementOverride(ctx, agent), realm),
+		Value: resolvePlacementPolicy(r.agentPolicy(ctx, agent), realm),
 	}
 }
 
@@ -90,15 +73,13 @@ const (
 	envModelQualityExploreRate = "KUBEMOOT_MODEL_QUALITY_EXPLORE_RATE"
 )
 
-// qualityEvidenceEnvVars returns the agent's measured-quality settings from the first
-// policy for its crew, by name, that sets spec.qualityEvidence. A min-results of 0 or less
+// qualityEvidenceEnvVars returns the agent's measured-quality settings from the policy
+// that governs its crew when it sets spec.qualityEvidence. A min-results of 0 or less
 // and an explore rate that does not parse in [0.0, 1.0] are left out, so the runtime keeps
 // its defaults for them.
 func (r *AgentReconciler) qualityEvidenceEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
-	for _, p := range r.matchingPolicies(ctx, agent) {
-		if p.Spec.QualityEvidence != nil {
-			return qualityEvidenceEnv(p.Spec.QualityEvidence)
-		}
+	if p := r.agentPolicy(ctx, agent); p != nil && p.Spec.QualityEvidence != nil {
+		return qualityEvidenceEnv(p.Spec.QualityEvidence)
 	}
 	return nil
 }

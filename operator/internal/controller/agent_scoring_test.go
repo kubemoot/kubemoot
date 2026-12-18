@@ -227,7 +227,6 @@ func TestPickModel_WithPolicy(t *testing.T) {
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "pol", Namespace: "ns"},
 		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef: testCrewA,
 			Rules: []kubemootv1alpha1.SchedulingRule{{
 				Phase:   testMulling,
 				Require: &metav1.LabelSelector{MatchLabels: map[string]string{testTier: "prod"}},
@@ -235,7 +234,7 @@ func TestPickModel_WithPolicy(t *testing.T) {
 			QualityBias: map[string]string{testReasoning: "0.8"},
 		},
 	}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(model, wrongTier, prov, policy).Build()
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(model, wrongTier, prov, policy, crewNamingPolicy("ns", testCrewA, "pol")).Build()
 	r := &AgentReconciler{Client: cli, Scheme: scheme, ConfigCache: NewConfigCache()}
 	agent := &kubemootv1alpha1.Agent{
 		ObjectMeta: metav1.ObjectMeta{Name: testK8sAgent, Namespace: "ns", Labels: map[string]string{labelCrew: testCrewA}},

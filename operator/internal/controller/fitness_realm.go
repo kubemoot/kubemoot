@@ -38,7 +38,7 @@ type realmInputs struct {
 	suite           *kubemootv1alpha1.CrewFitnessSuite
 	operatorVersion string
 	crewVersion     string
-	policies        []kubemootv1alpha1.CrewSchedulingPolicy
+	policy          *kubemootv1alpha1.CrewSchedulingPolicy // the policy resolveSchedulingPolicy gives the suite's crew; nil is the install default
 	servers         []kubemootv1alpha1.ModelServer
 	models          []kubemootv1alpha1.Model
 	pods            []corev1.Pod
@@ -57,7 +57,7 @@ func buildRealmSnapshot(in realmInputs) *kubemootv1alpha1.RealmSnapshot {
 		CrewVersion:     in.crewVersion,
 		TrialIsolation:  effectiveIsolation(in.suite),
 		TimeScale:       effectiveTimeScale(in.suite),
-		ModelServers:    realmServers(scopeServers(in.servers, in.models, in.policies, in.suite.Spec.CrewRef)),
+		ModelServers:    realmServers(scopeServers(in.servers, in.models, in.policy)),
 		Agents:          realmAgents(in.pods, in.suite.Spec.CrewRef),
 	}
 	snap.DegradedPlacements = realmDegraded(in.agents)
@@ -96,17 +96,15 @@ func effectiveIsolation(suite *kubemootv1alpha1.CrewFitnessSuite) string {
 }
 
 // scopeServers narrows the realm to what the crew can use: the models that a rule
-// of a scheduling policy for the crew can select, and the servers hosting them. With
-// no policy for the crew, or when no model matches a rule, the realm is cluster-wide.
+// of the crew's scheduling policy (the one resolveSchedulingPolicy resolves for it) can
+// select, and the servers hosting them. With no policy, or when no model matches a rule,
+// the realm is cluster-wide.
 func scopeServers(servers []kubemootv1alpha1.ModelServer, models []kubemootv1alpha1.Model,
-	policies []kubemootv1alpha1.CrewSchedulingPolicy, crew string) ([]kubemootv1alpha1.ModelServer, []kubemootv1alpha1.Model) {
+	policy *kubemootv1alpha1.CrewSchedulingPolicy) ([]kubemootv1alpha1.ModelServer, []kubemootv1alpha1.Model) {
 	var rules []*kubemootv1alpha1.SchedulingRule
-	for i := range policies {
-		if policies[i].Spec.CrewRef != crew {
-			continue
-		}
-		for j := range policies[i].Spec.Rules {
-			rules = append(rules, &policies[i].Spec.Rules[j])
+	if policy != nil {
+		for j := range policy.Spec.Rules {
+			rules = append(rules, &policy.Spec.Rules[j])
 		}
 	}
 	if len(rules) == 0 {
@@ -358,7 +356,6 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 	var agents kubemootv1alpha1.AgentList
 	var suites kubemootv1alpha1.CrewFitnessSuiteList
 	var runs kubemootv1alpha1.CrewFitnessList
-	var policies kubemootv1alpha1.CrewSchedulingPolicyList
 	reads := []struct {
 		what string
 		list client.ObjectList
@@ -370,7 +367,6 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 		{"agents", &agents, []client.ListOption{client.InNamespace(suite.Namespace), client.MatchingLabels{labelCrew: suite.Spec.CrewRef}}},
 		{"fitness suites", &suites, nil},
 		{"fitness runs", &runs, nil},
-		{"scheduling policies", &policies, []client.ListOption{client.InNamespace(suite.Namespace)}},
 	}
 	for _, rd := range reads {
 		if err := reader.List(ctx, rd.list, rd.opts...); err != nil {
@@ -378,13 +374,17 @@ func (r *CrewFitnessSuiteReconciler) collectRealm(ctx context.Context, suite *ku
 		}
 	}
 	in.servers, in.models, in.pods, in.suites, in.runs = servers.Items, models.Items, pods.Items, suites.Items, runs.Items
-	in.policies = policies.Items
 	in.agents = agents.Items
 	crew := &kubemootv1alpha1.Crew{}
 	if err := reader.Get(ctx, client.ObjectKey{Namespace: suite.Namespace, Name: suite.Spec.CrewRef}, crew); err != nil {
 		return nil, fmt.Errorf("reading the crew for the realm: %w", err)
 	}
 	in.crewVersion = crew.Labels[crewVersionLabel] // a crew without the label is hand-applied: no version
+	scheduling, err := resolveSchedulingPolicy(ctx, reader, suite.Namespace, crew)
+	if err != nil {
+		return nil, fmt.Errorf("resolving the crew's scheduling policy for the realm: %w", err)
+	}
+	in.policy = scheduling.Policy
 	return buildRealmSnapshot(in), nil
 }
 

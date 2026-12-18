@@ -24,7 +24,6 @@ func pilotPolicy() *aiv1alpha1.CrewSchedulingPolicy {
 	return &aiv1alpha1.CrewSchedulingPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: "pilot-scheduling", Namespace: selNS},
 		Spec: aiv1alpha1.CrewSchedulingPolicySpec{
-			CrewRef:     selCrew,
 			QualityBias: map[string]string{candReasoning: candBias, "default": "0.4"},
 			Rules: []aiv1alpha1.SchedulingRule{
 				{Phase: phaseMulling, Require: toolCalling},
@@ -46,6 +45,8 @@ func pilotAgent(name string, capabilities ...string) *aiv1alpha1.Agent {
 func catalogReconciler(t *testing.T, objs ...client.Object) (*AgentReconciler, client.Client) {
 	t.Helper()
 	scheme := gatewayScheme(t)
+	// The pilot crew names its policy, which every test here calls pilot-scheduling.
+	objs = append(objs, crewNamingPolicy(selNS, selCrew, "pilot-scheduling"))
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).WithStatusSubresource(&aiv1alpha1.Agent{}).Build()
 	return &AgentReconciler{Client: cli, Scheme: scheme, ConfigCache: NewConfigCache()}, cli
 }
@@ -328,7 +329,7 @@ func TestPolicyReconcileRecordsCatalogModeAndLegacyLatencyClass(t *testing.T) {
 	archetype := &aiv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackCrewArchetype}, Spec: aiv1alpha1.CrewArchetypeSpec{
 		Phases: []aiv1alpha1.ArchetypePhase{{Name: phaseMulling}, {Name: phaseTriage}},
 	}}
-	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(policy, archetype).WithStatusSubresource(policy).Build()
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithIndex(&aiv1alpha1.Crew{}, crewSchedulingPolicyRefIndex, crewPolicyRefValue).WithObjects(policy, archetype).WithStatusSubresource(policy).Build()
 	r := &CrewSchedulingPolicyReconciler{Client: cli, Scheme: scheme}
 	key := types.NamespacedName{Name: policy.Name, Namespace: selNS}
 

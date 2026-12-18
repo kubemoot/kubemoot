@@ -596,38 +596,30 @@ func (r *AgentReconciler) resolveServer(ctx context.Context, namespace, name str
 // matching the phase for this agent's crew. Returns (nil, nil) if no policy
 // applies or no rule for the phase. The policy is returned alongside the
 // rule so callers can read policy-scoped fields (e.g. QualityBias) without
-// re-listing the policy.
+// re-reading the policy.
 func (r *AgentReconciler) findPolicyAndRule(ctx context.Context, agent *kubemootv1alpha1.Agent, phase string) (*kubemootv1alpha1.CrewSchedulingPolicy, *kubemootv1alpha1.SchedulingRule) {
-	for _, p := range r.matchingPolicies(ctx, agent) {
-		for j := range p.Spec.Rules {
-			rule := &p.Spec.Rules[j]
-			if rule.Phase == phase {
-				return p, rule
-			}
+	p := r.agentPolicy(ctx, agent)
+	if p == nil {
+		return nil, nil
+	}
+	for j := range p.Spec.Rules {
+		if p.Spec.Rules[j].Phase == phase {
+			return p, &p.Spec.Rules[j]
 		}
 	}
 	return nil, nil
 }
 
-// matchingPolicies returns the CrewSchedulingPolicies that govern the agent's
-// crew, ordered by name. When several match, the first by name wins for each
-// field it sets (a phase rule, a placement policy). A list error is logged and
-// yields none; reads come from the informer cache, so this is rare.
-func (r *AgentReconciler) matchingPolicies(ctx context.Context, agent *kubemootv1alpha1.Agent) []*kubemootv1alpha1.CrewSchedulingPolicy {
-	policies := &kubemootv1alpha1.CrewSchedulingPolicyList{}
-	if err := r.List(ctx, policies, client.InNamespace(agent.Namespace)); err != nil {
-		logf.FromContext(ctx).Error(err, "Listing CrewSchedulingPolicies failed", "agent", agent.Name)
+// agentPolicy is the scheduling policy that governs the agent's crew, from the one
+// resolution (resolveSchedulingPolicy): nil for the install default. A failed read is
+// logged and yields none; reads come from the informer cache, so this is rare.
+func (r *AgentReconciler) agentPolicy(ctx context.Context, agent *kubemootv1alpha1.Agent) *kubemootv1alpha1.CrewSchedulingPolicy {
+	res, err := resolveAgentScheduling(ctx, r.Client, agent)
+	if err != nil {
+		logf.FromContext(ctx).Error(err, "Resolving the scheduling policy failed", "agent", agent.Name)
 		return nil
 	}
-	crew := agent.Labels[labelCrew]
-	var out []*kubemootv1alpha1.CrewSchedulingPolicy
-	for i := range policies.Items {
-		if policyAppliesTo(&policies.Items[i], crew) {
-			out = append(out, &policies.Items[i])
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return res.Policy
 }
 
 // ensurePolicyConfigMap assembles system.txt from PromptModule refs and
@@ -1516,7 +1508,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				func() client.ObjectList { return &kubemootv1alpha1.AgentList{} },
 				"agent"),
 		).
-		// Re-reconcile a crew's Agents when its CrewSchedulingPolicy changes so an
+		// Re-reconcile the Agents of the crews that name a CrewSchedulingPolicy when it changes so an
 		// edited rule (e.g. a triage `prefer` block) re-derives each agent's
 		// per-phase model binding immediately, not on the next resync.
 		Watches(

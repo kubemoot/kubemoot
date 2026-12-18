@@ -105,7 +105,8 @@ func subcrewFixture(t *testing.T, extra ...client.Object) *recruitFixture {
 	def := poolCrew(poolDefinition, "", false)
 	def.Spec.Archetype = &kubemootv1alpha1.CrewArchetypeRef{Name: "custom"}
 	policy := &kubemootv1alpha1.CrewSchedulingPolicy{ObjectMeta: metav1.ObjectMeta{Name: "scribe-policy", Namespace: poolNS},
-		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{CrewRef: poolDefinition}}
+		Spec: kubemootv1alpha1.CrewSchedulingPolicySpec{Rules: []kubemootv1alpha1.SchedulingRule{{Phase: phaseMulling}}}}
+	def.Spec.SchedulingPolicyRef = policy.Name
 	objs := make([]client.Object, 0, 6+len(extra))
 	objs = append(objs, subcrewRecruitment(), def, archetypeAllowing(kubemootv1alpha1.ArchetypeRecruitBoth), recruitAgent("reviewer", poolDefinition, recruitTool), policy,
 		poolSuite(poolDefinition, kubemootv1alpha1.CrewFitnessSuitePhaseCompleted, 5))
@@ -127,13 +128,16 @@ func assertSubcrewShape(t *testing.T, crew *kubemootv1alpha1.Crew) {
 	}
 }
 
-// assertPolicyCopied checks the definition's scheduling policy was copied and keyed to the sub-crew.
-func assertPolicyCopied(t *testing.T, f *recruitFixture, crew string) {
+// assertPolicyShared checks the sub-crew names the definition's scheduling policy and that no copy of the
+// policy was made: any number of crews share one policy.
+func assertPolicyShared(t *testing.T, f *recruitFixture, crew *kubemootv1alpha1.Crew) {
 	t.Helper()
-	policy := &kubemootv1alpha1.CrewSchedulingPolicy{}
-	key := types.NamespacedName{Namespace: poolNS, Name: madeName("scribe-policy", "req-00000001")}
-	if err := f.r.Get(context.Background(), key, policy); err != nil || policy.Spec.CrewRef != crew {
-		t.Errorf("the definition's policy was not copied to the sub-crew: %v %+v", err, policy.Spec)
+	if crew.Spec.SchedulingPolicyRef != "scribe-policy" {
+		t.Errorf("the sub-crew names policy %q, want its definition's scribe-policy", crew.Spec.SchedulingPolicyRef)
+	}
+	list := &kubemootv1alpha1.CrewSchedulingPolicyList{}
+	if err := f.r.List(context.Background(), list, client.InNamespace(poolNS)); err != nil || len(list.Items) != 1 {
+		t.Errorf("want the one shared policy and no copy: %v %d", err, len(list.Items))
 	}
 }
 
@@ -151,7 +155,7 @@ func TestRecruitmentFormsAnEphemeralSubcrewFromACopyOfItsDefinition(t *testing.T
 	if err != nil || copyAgent.Labels[labelCrew] != name {
 		t.Fatalf("copied agent: %v %+v", err, copyAgent)
 	}
-	assertPolicyCopied(t, f, name)
+	assertPolicyShared(t, f, crew)
 	f.markReady(copyAgent.Name)
 	if rec := f.until(kubemootv1alpha1.RecruitmentReady); rec.Status.Crew != name {
 		t.Errorf("crew %q, want %q", rec.Status.Crew, name)

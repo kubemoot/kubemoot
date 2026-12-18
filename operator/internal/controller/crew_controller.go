@@ -209,7 +209,10 @@ func (r *CrewReconciler) reconcileCrewSettings(crew *kubemootv1alpha1.Crew, moot
 // reconcileSettingsAndArchetype records what the crew's settings and its Moot say, then the archetype it runs on.
 func (r *CrewReconciler) reconcileSettingsAndArchetype(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot) error {
 	r.reconcileCrewSettings(crew, moot)
-	return r.reconcileArchetype(ctx, crew, moot)
+	if err := r.reconcileArchetype(ctx, crew, moot); err != nil {
+		return err
+	}
+	return r.reconcileSchedulingPolicy(ctx, crew)
 }
 
 // reconcileArchetype records the ArchetypeResolved condition: which CrewArchetype the crew runs on, and,
@@ -222,6 +225,20 @@ func (r *CrewReconciler) reconcileArchetype(ctx context.Context, crew *kubemootv
 	}
 	setArchetypeCondition(&crew.Status.Conditions, crew.Generation, archetypeCondition(choice, arch != nil, "CrewArchetype"))
 	crew.Status.Archetype = resolvedArchetypeName(choice, arch != nil)
+	return nil
+}
+
+// reconcileSchedulingPolicy records the SchedulingPolicyResolved condition: which scheduling
+// policy applies to the crew (the one it names, its archetype's default or the install default).
+// +kubebuilder:rbac:groups=kubemoot.ai,resources=crewschedulingpolicies,verbs=get;list;watch
+func (r *CrewReconciler) reconcileSchedulingPolicy(ctx context.Context, crew *kubemootv1alpha1.Crew) error {
+	res, err := resolveSchedulingPolicy(ctx, r.Client, crew.Namespace, crew)
+	if err != nil {
+		return err
+	}
+	c := res.Condition()
+	c.ObservedGeneration = crew.Generation
+	meta.SetStatusCondition(&crew.Status.Conditions, c)
 	return nil
 }
 
@@ -452,6 +469,9 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// The CrewArchetype a crew runs on being installed or removed changes its ArchetypeResolved condition.
 		Watches(&kubemootv1alpha1.CrewArchetype{}, enqueueCrewsOnCrewArchetypeChange(mgr.GetClient()),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// A CrewSchedulingPolicy appearing, changing or going changes the SchedulingPolicyResolved
+		// condition of the crews that name it (the field index on spec.schedulingPolicyRef).
+		Watches(&kubemootv1alpha1.CrewSchedulingPolicy{}, enqueueCrewsOnCSPChange(mgr.GetClient())).
 		// Re-reconcile every Crew when KubemootConfig changes, so a rotated image pull secret
 		// list reaches each crew namespace.
 		Watches(

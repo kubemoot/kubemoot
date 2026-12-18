@@ -78,6 +78,12 @@ type CrewArchetypeSpec struct {
 	// +optional
 	Ratify *ArchetypeRatify `json:"ratify,omitempty"`
 
+	// Scheduling is the default scheduling policy of the crews that run on this archetype: the
+	// same rules a CrewSchedulingPolicy holds, for the crews that name no policy in
+	// spec.schedulingPolicyRef. Its rule phases come from this archetype's phases.
+	// +optional
+	Scheduling *CrewSchedulingPolicySpec `json:"scheduling,omitempty"`
+
 	// StateMachine declares the legal phase transitions. Optional; absence
 	// implies sequential progression through Phases in declaration order.
 	// +optional

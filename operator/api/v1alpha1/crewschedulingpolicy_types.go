@@ -23,14 +23,13 @@ import (
 
 // CrewSchedulingPolicySpec defines the require/prefer rules the Kubemoot
 // scheduler uses to match each discussion phase to a (Model, Server) binding.
+// The policy names no crew: a Crew names the policy it uses in spec.schedulingPolicyRef,
+// so any number of crews of the namespace can share one policy. A CrewArchetype carries
+// the same shape as the default of its crews (spec.scheduling).
 //
 // Modeled on Kubernetes Pod scheduling: `require` is hard (no match →
 // Unschedulable), `prefer` is soft weighted hints. See kubemoot/docs/scheduler-v2.md.
 type CrewSchedulingPolicySpec struct {
-	// CrewRef is the name of the Crew this policy applies to.
-	// +kubebuilder:validation:Required
-	CrewRef string `json:"crewRef"`
-
 	// Rules is the ordered list of per-phase scheduling rules.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinItems=1
@@ -269,12 +268,12 @@ type PhaseStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=csp
-// +kubebuilder:printcolumn:name="Crew",type=string,JSONPath=`.spec.crewRef`
 // +kubebuilder:printcolumn:name="Rules",type=integer,JSONPath=`.spec.rules[*].phase`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // CrewSchedulingPolicy expresses how the Kubemoot scheduler should bind each
-// discussion phase to a (Model, Server) for a given Crew. Pure Kubernetes
+// discussion phase to a (Model, Server) for the Crews that name it in
+// spec.schedulingPolicyRef. Pure Kubernetes
 // affinity idiom: require/prefer with LabelSelector matching Model labels.
 //
 // See kubemoot/docs/scheduler-v2.md for the full design.

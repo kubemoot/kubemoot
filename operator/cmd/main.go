@@ -526,6 +526,14 @@ func main() {
 }
 
 // runOperator runs the controller manager until it is stopped.
+// mustIndexCrews registers the Crew field indexes the controllers read, or exits.
+func mustIndexCrews(mgr ctrl.Manager) {
+	if err := controller.IndexCrewSchedulingPolicyRef(context.Background(), mgr.GetFieldIndexer()); err != nil {
+		setupLog.Error(err, "unable to index Crews by spec.schedulingPolicyRef")
+		os.Exit(1)
+	}
+}
+
 func runOperator() {
 	f := parseFlags()
 	tlsOpts := buildTLSOpts(f.enableHTTP2)
@@ -564,6 +572,10 @@ func runOperator() {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
 	}
+
+	// The Crews that name a scheduling policy are found through this index by the Crew, Agent and
+	// CrewSchedulingPolicy controllers, so it is registered once, before any of them.
+	mustIndexCrews(mgr)
 
 	// Create shared config cache for KubemootConfig and load the singleton before any
 	// controller runs: the API reader bypasses the informer cache, which has not

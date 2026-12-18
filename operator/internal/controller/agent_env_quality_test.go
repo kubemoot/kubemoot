@@ -14,8 +14,8 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
 
-func qualityPolicyCR(crew string, q *kubemootv1alpha1.QualityEvidence) *kubemootv1alpha1.CrewSchedulingPolicy {
-	p := placementPolicyCR("p", crew, "")
+func qualityPolicyCR(name string, q *kubemootv1alpha1.QualityEvidence) *kubemootv1alpha1.CrewSchedulingPolicy {
+	p := placementPolicyCR(name, "")
 	p.Spec.QualityEvidence = q
 	return p
 }
@@ -26,7 +26,7 @@ func qualityEnv(t *testing.T, objs ...client.Object) map[string]string {
 	if err := kubemootv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build(), Scheme: scheme}
+	r := &AgentReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objs, crewNamingPolicy(testPlacementNS, testPlacementCrew, "p"))...).Build(), Scheme: scheme}
 	agent := &kubemootv1alpha1.Agent{ObjectMeta: metav1.ObjectMeta{
 		Name: "a", Namespace: testPlacementNS, Labels: map[string]string{labelCrew: testPlacementCrew},
 	}}
@@ -38,7 +38,7 @@ func qualityEnv(t *testing.T, objs ...client.Object) map[string]string {
 }
 
 func TestQualityEvidenceEnv_PolicySettingsReachTheRuntime(t *testing.T) {
-	env := qualityEnv(t, qualityPolicyCR(testPlacementCrew,
+	env := qualityEnv(t, qualityPolicyCR("p",
 		&kubemootv1alpha1.QualityEvidence{MinResults: ptr.To(int32(25)), ExploreRate: "0.25"}))
 	if env[envModelQualityMinResults] != "25" || env[envModelQualityExploreRate] != "0.25" {
 		t.Errorf("env = %v", env)
@@ -46,24 +46,24 @@ func TestQualityEvidenceEnv_PolicySettingsReachTheRuntime(t *testing.T) {
 }
 
 func TestQualityEvidenceEnv_UnsetOrInvalidLeavesTheRuntimeDefaults(t *testing.T) {
-	if env := qualityEnv(t, qualityPolicyCR(testPlacementCrew, nil)); len(env) != 0 {
+	if env := qualityEnv(t, qualityPolicyCR("p", nil)); len(env) != 0 {
 		t.Errorf("no qualityEvidence must add no env, got %v", env)
 	}
 	if env := qualityEnv(t); len(env) != 0 {
 		t.Errorf("no policy must add no env, got %v", env)
 	}
-	env := qualityEnv(t, qualityPolicyCR(testPlacementCrew,
+	env := qualityEnv(t, qualityPolicyCR("p",
 		&kubemootv1alpha1.QualityEvidence{MinResults: ptr.To(int32(0)), ExploreRate: "lots"}))
 	if len(env) != 0 {
 		t.Errorf("invalid values must be left out, got %v", env)
 	}
-	if env := qualityEnv(t, qualityPolicyCR(testPlacementCrew, &kubemootv1alpha1.QualityEvidence{ExploreRate: "0"})); env[envModelQualityExploreRate] != "0" {
+	if env := qualityEnv(t, qualityPolicyCR("p", &kubemootv1alpha1.QualityEvidence{ExploreRate: "0"})); env[envModelQualityExploreRate] != "0" {
 		t.Errorf("an explicit 0 turns exploration off, got %v", env)
 	}
 }
 
 func TestQualityEvidenceEnv_OtherCrewsPolicyIsIgnored(t *testing.T) {
-	env := qualityEnv(t, qualityPolicyCR("another-crew", &kubemootv1alpha1.QualityEvidence{ExploreRate: "0.5"}))
+	env := qualityEnv(t, qualityPolicyCR("not-named", &kubemootv1alpha1.QualityEvidence{ExploreRate: "0.5"}))
 	if len(env) != 0 {
 		t.Errorf("a policy for another crew must not apply, got %v", env)
 	}

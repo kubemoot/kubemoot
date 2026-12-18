@@ -67,7 +67,7 @@ var _ = Describe("CrewSchedulingPolicy preferFaster admission", func() {
 	newCSP := func(name string, faster int32) *aiv1alpha1.CrewSchedulingPolicy {
 		return &aiv1alpha1.CrewSchedulingPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: metav1.NamespaceDefault},
-			Spec: aiv1alpha1.CrewSchedulingPolicySpec{CrewRef: "c", Rules: []aiv1alpha1.SchedulingRule{
+			Spec: aiv1alpha1.CrewSchedulingPolicySpec{Rules: []aiv1alpha1.SchedulingRule{
 				{Phase: phaseTriage, PreferFaster: faster},
 			}},
 		}
