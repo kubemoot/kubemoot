@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 )
 
@@ -101,6 +102,48 @@ func TestANoFitCarriesItsKind(t *testing.T) {
 		if nf.Kind != tc.want {
 			t.Errorf("%s: kind %q, want %q", name, nf.Kind, tc.want)
 		}
+	}
+}
+
+// A call that finds no room is held: it waits on the capacity counter, is placed when room comes, and the
+// owner hears of the wait exactly once.
+func TestAHeldCallIsFollowedToItsAnswerAndTheOwnerHearsOnce(t *testing.T) {
+	svc := newRoomService(3)
+	c := service(t, svc.handle)
+	var heard []string
+	rep, err := c.Place(context.Background(), request, func(reason string) { heard = append(heard, reason) })
+	if err != nil || rep.Ticket != "tk" {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if len(heard) != 1 || heard[0] != KindAcceleratorBusy {
+		t.Errorf("the owner must hear of the wait once with its reason: %v", heard)
+	}
+	if got := svc.awaits.Load(); got != 2 {
+		t.Errorf("each busy answer after the first waits for a change: %d awaits", got)
+	}
+}
+
+// A wait that ends in a refusal no wait cures is a no-fit with its kind.
+func TestAHeldCallThatEndsInNoFitIsANoFit(t *testing.T) {
+	var places atomic.Int32
+	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case routePlace:
+			if places.Add(1) < 2 {
+				writeJSON(w, http.StatusConflict, refusal(codeNoFit, reasonBusy))
+				return
+			}
+			writeJSON(w, http.StatusConflict, refusal(KindPromptTooLarge, "no server's context holds it"))
+		case routeCapacity:
+			writeJSON(w, http.StatusOK, map[string]int{"version": 1})
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	_, err := c.Place(context.Background(), request, nil)
+	var nf *ErrNoFit
+	if !errors.As(err, &nf) || nf.Kind != KindPromptTooLarge {
+		t.Fatalf("%v", err)
 	}
 }
 
@@ -202,7 +245,7 @@ func TestReleaseReportsTheCall(t *testing.T) {
 	}
 }
 
-func TestPlanSendsThePlanToTheThreadsRoute(t *testing.T) {
+func TestPlanSendsThePlan(t *testing.T) {
 	var planned planBody
 	var path string
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
