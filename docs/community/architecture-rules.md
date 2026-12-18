@@ -75,6 +75,11 @@ published prompt and committed, so the result is the same on every run.
 | `zero-trust` | No Kubemoot component trusts a caller for its network position. The first case is a ratchet over listeners: every port the rendered Kubemoot charts declare (a Service port, or a container port a Service selects) is either an identified listener, with how its caller is identified, or a known gap, with the card that closes it, and a new port that is in neither fails. The list of known gaps shrinks as cards close, and a port that serves only probes may be listed as probe-only | `helm template` and `yq` over the rendered charts, `jq` to list the listeners |
 | `zero-trust-live` | The same ratchet over the Services and container ports the operator creates while it runs (MCP gateways, discussion gateways, Moot stores, tool servers, agents, query services): each is identified, a known gap that names its card, or probe-only | runtime: recordings on a pull request, `kubectl` and `jq` after a deploy |
 | `moot-healthy-after-deploy` | After every deploy reconciles, every Moot reports Ready, Store and Bus True, its store Deployment is available, and its store Service has a ready endpoint | runtime: reads the cluster in the Integration Test workflow |
+| `docs-prose-review-is-advisory` | The docs review job of the Staging workflow of kubemoot-docs is not among the needs of the record job, its findings are read by no other job, no step fails the run on what the crew says, and it posts to no pull request, status or annotation | checked in the kubemoot-docs repository |
+| `docs-review-holds-no-secret` | The docs review job holds no stored token, key or secret and asks as the runner pod's own ServiceAccount | checked in the kubemoot-docs repository |
+| `docs-review-crew-holds-no-secret` | The docs-review-crew chart renders no Secret and holds no token, key or password | checked in the crews repository |
+| `prose-rules-have-fixtures` | Every rule of the Kubemoot Vale style has a failing and a passing fixture, and the style test loops over every rule file | checked in the kubemoot-docs repository |
+| `docs-rules-one-source` | The docs review crew's prompts and skills never repeat the Vale word lists of kubemoot-docs | checked in the crews repository |
 
 ## Runtime rules
 
