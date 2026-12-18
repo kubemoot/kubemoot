@@ -166,12 +166,35 @@ The info icon next to the version opens the Kubemoot components panel. Its first
 | Section | Pages | Shows |
 |---------|-------|-------|
 | Top | Overview, Nodes | Whether something is wrong, and where to look. See [The Overview](#the-overview-page) and [Nodes](#nodes) |
-| Messaging | Conversations, Discussions, Moot | The conversations people have had with a crew, which you can ask, follow up, stop and delete; Discussions, where the agents deliberate over each question, read-only; the Moot of each namespace you may read, with its door, crews and conditions |
-| Crews | Crews, Agents, Prompts, Memory, Fitness | Crew and agent configuration, PromptModule contents, crew memory, and fitness suite runs |
-| Models | Models, Model servers, Embeddings | ModelServer backends with their calibration (phase and, per model, fit, load time, generation, prompt, and parallel speed; an embedding model shows as skipped and a model that could not be measured as failed, each with its reason and no speeds), Model state, and EmbeddingModel configuration. A model server's tile and page show its phase and, for a ready server, the engine's own figures (requests running and waiting, key-value cache in use, tokens generated per second, and when they were read; see [Engine health](../../reference/models/#engine-health)); an Unavailable server shows what is missing instead, and a server whose metrics could not be read says "Health unknown since" a time, not that it failed. Model servers belong to the cluster, so the Model servers page lists them all whatever crew is selected. The Models page also lists each ModelServer's catalog (the models a crew selects by label), because crews ship no Model resources |
+| Messaging | Conversations, Discussions, Moot, Moot archetypes, Recruitments | The conversations people have had with a crew, which you can ask, follow up, stop and delete; Discussions, where the agents deliberate over each question, read-only; the Moot of each namespace you may read, with its door, crews and conditions; the Moot archetypes and the Recruitments (see [Every declared kind](#every-declared-kind)) |
+| Crews | Crews, Agents, Prompts, Crew archetypes, Skills, Scheduling, Memory, Fitness | Crew and agent configuration, PromptModule contents, the Crew archetypes, Skills, CrewSchedulingPolicies, crew memory, and fitness suite runs |
+| Models | Models, Model servers, Embeddings, Rerankers | ModelServer backends with their calibration (phase and, per model, fit, load time, generation, prompt, and parallel speed; an embedding model shows as skipped and a model that could not be measured as failed, each with its reason and no speeds), Model state, and EmbeddingModel configuration. A model server's tile and page show its phase and, for a ready server, the engine's own figures (requests running and waiting, key-value cache in use, tokens generated per second, and when they were read; see [Engine health](../../reference/models/#engine-health)); an Unavailable server shows what is missing instead, and a server whose metrics could not be read says "Health unknown since" a time, not that it failed. Model servers belong to the cluster, so the Model servers page lists them all whatever crew is selected. The Models page also lists each ModelServer's catalog (the models a crew selects by label), because crews ship no Model resources |
 | Tools | MCP servers, MCP gateways, Catalogs, Quality policies, Reports | MCPServer instances and tools, gateway routing, quality policies, catalog discovery, and quality verdicts |
 | Knowledge | RAG Sources | RAGSource indexing status with document and chunk counts |
-| System | Config, NATS | The `KubemootConfig` cluster singleton; what NATS holds against its limits (see [NATS](#nats)) |
+| System | Config, NATS, Notifications, Bus access | The `KubemootConfig` cluster singleton; what NATS holds against its limits (see [NATS](#nats)); NotificationSinks and BusAccess objects |
+
+### Every declared kind
+
+Every custom resource kind the operator defines has a list page and a detail page, and all of them are read-only: the dashboard shows what is declared and changes none of it. A fitness check of the repository fails a pull request that adds a kind without its pages. Each detail page has the same views as the others: a Description with the kind's own facts and conditions, then YAML, JSON and KYAML.
+
+| Kind | Page | Shows |
+|------|------|-------|
+| MootArchetype | `/mootarchetypes` | The description, the recruit settings, the files the archetype ships (from its status), its conditions, and the Moots that run on it |
+| CrewArchetype | `/crewarchetypes` | The description, roles, signals, phases, recheck, review and ratify settings, the state machine, the files by role, conditions such as `SignalsDeclared`, and the crews that run on it |
+| Recruitment | `/recruitments` | The request, its phase, the recruited agents and `conversationEnded`, which says the conversation that asked has ended so the recruits are retired |
+| Skill | `/skills` | A skill's description and sources |
+| CrewSchedulingPolicy | `/crewschedulingpolicies` | How a crew's accelerator use is scheduled |
+| RerankModel | `/rerankmodels` | A reranking model and its readiness |
+| NotificationSink | `/notificationsinks` | Where notifications go; a URL is shown without its query or credentials |
+| BusAccess | `/busaccesses` | What a bus account may do (a cluster resource) |
+
+The crew's page and the Moot's page say which archetype applies (`status.archetype`) and show the message of the `ArchetypeResolved` condition, next to the archetype the spec names. A Moot also lists the crew archetypes its `allowedCrewArchetypes` permits, or says any. An archetype page lists the Moots or crews that use it; when that list cannot be read it says so and leaves the rest of the page.
+
+### Prompts by layer
+
+An agent's system prompt is assembled from files, and the agent's page shows them as files, not as one block. The operator writes each agent's `<agent>-policy` ConfigMap with `system.txt`, one key per other file, and `layers.json`, which names for each file its layer, its PromptModule, and its use (`system`, `turn`, `tool` or `schema`). The page groups the files by layer in the order the operator merges them: base, Moot archetype, Moot, Crew archetype (with its role), crew, agent. Each file shows its use, its source module, and, when it took the place of a file from a lower layer, which layer and module it replaced. Markdown renders with raw HTML left out, and links keep only web, mail, fragment and relative addresses. **Assembled system prompt** shows the `system.txt` the agent runs with. A `layers.json` that cannot be read shows a message and leaves the assembled prompt in view.
+
+A PromptModule's page shows its file, use, layer, archetype, role and agent (the labels `kubemoot.ai/layer`, `kubemoot.ai/archetype`, `kubemoot.ai/role` and `kubemoot.ai/agent`), its content as rendered markdown or source, and the agents that use it: those that list it in `spec.promptRefs` and those that receive it through a layer. The agent's prompt endpoint `/api/kubemoot/agents/<name>/prompt` returns the parsed `layers`, and `?fields=layers` returns only them.
 
 ### The Overview page
 
@@ -506,7 +529,7 @@ The SvelteKit server exposes the JSON and event-stream endpoints the pages use. 
 | `/api/nodes/<name>` | GET | One node with its CPU and memory use (metrics.k8s.io) and the pods on it, as you; use and pods each say why they are missing when the cluster does not serve them or you may not read them |
 | `/api/node-usage` | GET | CPU and memory use per node, the pod count per node and the pods that hold accelerator devices, as you, with the same reasons |
 | `/api/accelerator-use` | GET | Accelerator busy and memory per node from the `metrics.prometheusUrl` source: `{configured: false}` when none is set, else the reading or why it failed. Read with the dashboard's own access, node-level accelerator measures only, filtered to the nodes you can list |
-| `/api/kubemoot/<plural>` and `/api/kubemoot/<plural>/<name>` | GET | List and detail for `agents`, `crews`, `models`, `modelservers`, `embeddingmodels`, `mcpservers`, `mcpgateways`, `mcpqualitypolicies`, `mcpcatalogs`, `mcpserverreports`, `ragsources`, `promptmodules`, `crewfitnesses` |
+| `/api/kubemoot/<plural>` and `/api/kubemoot/<plural>/<name>` | GET | List and detail for `agents`, `crews`, `models`, `modelservers`, `embeddingmodels`, `mcpservers`, `mcpgateways`, `mcpqualitypolicies`, `mcpcatalogs`, `mcpserverreports`, `ragsources`, `promptmodules`, `crewfitnesses`, `skills`, `recruitments`, `crewarchetypes`, `mootarchetypes`, `crewschedulingpolicies`, `rerankmodels`, `notificationsinks`, `busaccesses` |
 | `/api/kubemoot/config`, `/api/kubemoot/system-info`, `/api/kubemoot/topology` | GET | Configuration, system information, agent topology graph |
 | `/api/kubemoot/crewfitnesssuites` | GET | Fitness suites; `<namespace>/<name>` is one suite; sub-paths under it serve `scores`, `iterations`, `transcript`, and `artifact` |
 | `/api/kubemoot/crew-memory?crew=&namespace=` | GET | Crew memory facts |

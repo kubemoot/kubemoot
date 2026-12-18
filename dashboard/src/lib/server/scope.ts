@@ -221,7 +221,8 @@ export const INFRA_PLURALS: ReadonlySet<string> = new Set([
 	'models',
 	'embeddingmodels',
 	'mcpcatalogs',
-	'mcpqualitypolicies'
+	'mcpqualitypolicies',
+	'rerankmodels'
 ]);
 
 export function scopeKindFor(plural: string): ScopeKind {

@@ -1,0 +1,45 @@
+<script lang="ts">
+	import { factText, type KindView } from '#lib/kind-views.js';
+	import type { DeclaredObject } from '#lib/types/kubemoot.js';
+	import ResourceCard from './ResourceCard.svelte';
+
+	interface Props {
+		resource: DeclaredObject;
+		view: KindView;
+		href: string;
+		showNamespace?: boolean;
+	}
+
+	let { resource, view, href, showNamespace = false }: Props = $props();
+
+	const badge = $derived(view.state(resource));
+	const facts = $derived(view.card(resource));
+</script>
+
+<ResourceCard
+	name={resource.metadata.name}
+	kind={view.label}
+	{href}
+	status={badge.status}
+	statusLabel={badge.label}
+	namespace={showNamespace ? resource.metadata.namespace : undefined}
+>
+	{#snippet children()}
+		<div class="info">
+			{#each facts as fact (fact.label)}
+				<div class="row">
+					<span class="label">{fact.label}</span>
+					<span class="value" class:mono={fact.mono}>{factText(fact)}</span>
+				</div>
+			{/each}
+		</div>
+	{/snippet}
+</ResourceCard>
+
+<style>
+	.info { display: flex; flex-direction: column; gap: 0.35rem; }
+	.row { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.8rem; }
+	.label { color: var(--color-text-muted); flex-shrink: 0; }
+	.value { text-align: right; overflow-wrap: anywhere; }
+	.value.mono { font-family: var(--font-mono); font-size: 0.75rem; }
+</style>

@@ -16,3 +16,6 @@ export { default as InfoPopover } from './InfoPopover.svelte';
 export { default as CopyIcon } from './CopyIcon.svelte';
 export { default as DeleteResourceDialog } from './DeleteResourceDialog.svelte';
 export { default as HoverActions } from './HoverActions.svelte';
+export { default as Markdown } from './Markdown.svelte';
+export { default as ConditionList } from './ConditionList.svelte';
+export { default as DataTable } from './DataTable.svelte';

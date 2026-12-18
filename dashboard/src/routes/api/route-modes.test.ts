@@ -4,6 +4,8 @@
 //     non-GET method with 405;
 //   - every route file either uses the shared scope helper (#lib/server/scope) or
 //     is listed below as cluster-scoped on purpose, with the reason.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { handle } from '../../hooks.server';
 import { createSession } from '#lib/server/auth/session.js';
@@ -134,9 +136,16 @@ describe('read-only hook', () => {
 describe('namespace scope coverage', () => {
 	it('every route uses the scope helper or is cluster-scoped on purpose', () => {
 		const unguarded = Object.entries(sources)
-			.filter(([file, text]) => !text.includes('#lib/server/scope.js') && !text.includes('gateRequest(') && !text.includes('suiteDoor(') && !(file in CLUSTER_SCOPED))
+			.filter(([file, text]) => !text.includes('#lib/server/scope.js') && !text.includes('#lib/server/kind-routes.js') && !text.includes('gateRequest(') && !text.includes('suiteDoor(') && !(file in CLUSTER_SCOPED))
 			.map(([file]) => file);
 		expect(unguarded, 'use #lib/server/scope.js in these routes, or list them in CLUSTER_SCOPED with a reason').toEqual([]);
+	});
+
+	it('has the kind routes, which many thin route files use, guard by the scope helper', () => {
+		const kindRoutes = readFileSync(join(process.cwd(), 'src/lib/server/kind-routes.ts'), 'utf8');
+		expect(kindRoutes).toContain('#lib/server/scope.js');
+		expect(kindRoutes).toContain('guardNamespace(');
+		expect(kindRoutes).toContain('scopeList(');
 	});
 
 	it('lists no cluster-scoped route that is gone or already uses the helper', () => {

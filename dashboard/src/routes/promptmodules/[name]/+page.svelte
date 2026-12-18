@@ -1,21 +1,29 @@
 <script lang="ts">
-	import { ResourceView, PageTitle } from '#lib/components/common/index.js';
+	import { ResourceView, PageTitle, Markdown, InfoPopover } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { yesNo } from '#lib/resource-status.js';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
+	import { candidateOf, moduleUsers, splitFrontmatter, USE_MEANINGS, LAYER_LABELS, type LayerSource, type ModuleUser, type ParsedLayers } from '#lib/prompt-layers.js';
 	import type { PromptModule, Agent } from '#lib/types/kubemoot.js';
 
+	// Agents whose layers.json is read to see which modules they use; a cluster has few, and each read is one small ConfigMap.
+	const MOST_AGENTS_READ = 60;
+	const READ_AT_ONCE = 6;
+
 	let module = $state<PromptModule | null>(null);
-	let referencingAgents = $state<Agent[]>([]);
+	let users = $state<ModuleUser[]>([]);
+	let usersProblem = $state<string | null>(null);
+	let showSource = $state(false);
 	let loaded = false;
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace || 'kubemoot');
+	const info = $derived(module ? candidateOf(module) : null);
+	const parts = $derived(module?.spec?.content === undefined ? null : splitFrontmatter(module.spec.content));
 
 	async function fetchModule() {
 		loading = loadingOnStart(loaded);
@@ -25,7 +33,7 @@
 			const data = await res.json();
 			if (data.error) throw new Error(data.error);
 			module = data;
-			fetchReferencingAgents(module?.metadata.namespace ?? ns, name);
+			void fetchUsers(data);
 		} catch (e) {
 			error = errorOnFailure(loaded, e, 'Failed to fetch prompt module');
 		} finally {
@@ -34,31 +42,71 @@
 		}
 	}
 
-	async function fetchReferencingAgents(agentNs: string, moduleName: string) {
-		try {
+	/** The agents of a namespace, or of every namespace when the module is one every agent reads and the person may list them. */
+	async function listAgents(moduleNs: string, wide: boolean): Promise<Agent[]> {
+		const read = async (agentNs: string): Promise<Agent[]> => {
 			const res = await fetch(`${resolve('/api/kubemoot/agents')}?namespace=${encodeURIComponent(agentNs)}`);
-			const data = await res.json();
-			const items: Agent[] = data.items ?? [];
-			// Agents reference PromptModules by name in spec.prompt.promptRefs (or
-			// in some CRDs at spec.promptRefs depending on version). The dashboard
-			// type uses spec.prompt.promptRefs, but defensively check both.
-			referencingAgents = items.filter((a) => {
-				const refs1 = (a.spec as { prompt?: { promptRefs?: string[] } }).prompt?.promptRefs ?? [];
-				const refs2 = (a.spec as { promptRefs?: string[] }).promptRefs ?? [];
-				return refs1.includes(moduleName) || refs2.includes(moduleName);
-			});
+			if (!res.ok) throw new Error('The agents could not be listed.');
+			return (await res.json()).items ?? [];
+		};
+		if (wide) {
+			try {
+				return await read('');
+			} catch {
+				// A person who may not list across namespaces still sees the module's own.
+			}
+		}
+		return read(moduleNs);
+	}
+
+	async function layersOf(agent: Agent): Promise<[string, LayerSource[]]> {
+		const agentNs = agent.metadata.namespace ?? '';
+		const key = `${agentNs}/${agent.metadata.name}`;
+		try {
+			const res = await fetch(`${resolve('/api/kubemoot/agents/[name]/prompt', { name: agent.metadata.name })}?namespace=${encodeURIComponent(agentNs)}&fields=layers`);
+			const layers: ParsedLayers | null = res.ok ? ((await res.json()).layers ?? null) : null;
+			return [key, layers?.sources ?? []];
 		} catch {
-			referencingAgents = [];
+			return [key, []];
 		}
 	}
 
-	onMount(fetchModule);
+	async function readLayers(agents: Agent[]): Promise<Map<string, LayerSource[]>> {
+		const queue = agents.slice(0, MOST_AGENTS_READ);
+		const found = new Map<string, LayerSource[]>();
+		const worker = async () => {
+			for (let agent = queue.shift(); agent; agent = queue.shift()) {
+				const [key, sources] = await layersOf(agent);
+				found.set(key, sources);
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, queue.length) }, worker));
+		return found;
+	}
+
+	async function fetchUsers(m: PromptModule) {
+		const c = candidateOf(m);
+		const moduleNs = m.metadata.namespace ?? ns;
+		// The base and archetype layers live in the operator's namespace and reach agents everywhere.
+		const wide = c.layer === 'base' || c.layer === 'moot-archetype' || c.layer === 'crew-archetype';
+		try {
+			const agents = await listAgents(moduleNs, wide);
+			users = moduleUsers(m.metadata.name, c.layer, agents, await readLayers(agents));
+			usersProblem = agents.length > MOST_AGENTS_READ ? `Only the first ${MOST_AGENTS_READ} of ${agents.length} agents were checked for use through layers.` : null;
+		} catch (e) {
+			users = [];
+			usersProblem = e instanceof Error ? e.message : 'The agents could not be listed.';
+		}
+	}
 
 	$effect(() => {
 		ns;
 		$refreshTrigger;
 		fetchModule();
 	});
+
+	const VIA_WORDS = { promptRefs: 'spec.promptRefs', layers: 'its layers' } as const;
+	const viaText = (u: ModuleUser) => u.via.map((v) => VIA_WORDS[v]).join(' and ');
 </script>
 
 <div class="detail-header">
@@ -73,7 +121,7 @@
 	<p class="status-msg">Loading...</p>
 {:else if error}
 	<p class="status-msg error">{error}</p>
-{:else if module}
+{:else if module && info}
 	<ResourceView resource={module}>
 		<div class="meta-row">
 			<span><strong>Namespace:</strong> <code>{module.metadata.namespace}</code></span>
@@ -81,25 +129,56 @@
 			<span><strong>Created:</strong> {module.metadata.creationTimestamp ? new Date(module.metadata.creationTimestamp).toLocaleString() : '-'}</span>
 		</div>
 
-		<h2>ADL Content</h2>
-		<pre class="adl-content">{module.spec?.content ?? ''}</pre>
+		<h2>
+			File
+			<InfoPopover
+				label="About a prompt file"
+				lines={[
+					'A module provides one file. Its layer says whose words they are and where they sit in the merge: a later layer replaces a file of the same name in an earlier one.',
+					...Object.entries(USE_MEANINGS).map(([use, meaning]) => `${use}: ${meaning}`)
+				]}
+			/>
+		</h2>
+		<table class="refs-table"><tbody>
+			<tr><th>File</th><td class="mono">{module.spec?.file ?? 'None: a legacy module, a system file named for the module'}</td></tr>
+			<tr><th>Use</th><td>{info.use}</td></tr>
+			<tr><th>Layer</th><td>{LAYER_LABELS[info.layer]}</td></tr>
+			<tr><th>Archetype</th><td class="mono">{info.archetype ?? '-'}</td></tr>
+			<tr><th>Role</th><td class="mono">{info.role ?? '-'}</td></tr>
+			<tr><th>Agent</th><td class="mono">{info.agent ?? '-'}</td></tr>
+			<tr><th>Ready</th><td>{yesNo(module.status?.ready)}</td></tr>
+		</tbody></table>
 
-		<h2>Referenced By {referencingAgents.length > 0 ? `(${referencingAgents.length})` : ''}</h2>
-		{#if referencingAgents.length === 0}
-			<p class="muted">No agents in namespace <code>{ns}</code> reference this module via <code>spec.prompt.promptRefs</code>.</p>
+		<h2>Content</h2>
+		<div class="switch" role="group" aria-label="Content view">
+			<button type="button" class="seg" class:on={!showSource} aria-pressed={!showSource} onclick={() => (showSource = false)}>Rendered</button>
+			<button type="button" class="seg" class:on={showSource} aria-pressed={showSource} onclick={() => (showSource = true)}>Source</button>
+		</div>
+		{#if parts === null}
+			<p class="muted">This module has no content.</p>
+		{:else if showSource}
+			<pre class="adl-content">{module.spec.content}</pre>
+		{:else if module.spec?.file?.endsWith('.json')}
+			<pre class="adl-content">{parts.body}</pre>
+		{:else}
+			<div class="rendered"><Markdown source={parts.body} /></div>
+		{/if}
+
+		<h2>Referenced By {users.length > 0 ? `(${users.length})` : ''}</h2>
+		{#if usersProblem}<p class="muted">{usersProblem}</p>{/if}
+		{#if users.length === 0}
+			<p class="muted">No agent that you may see lists this module in <code>spec.promptRefs</code> or has it in its layers.</p>
 		{:else}
 			<table class="refs-table">
 				<thead>
-					<tr><th>Agent</th><th>Role</th><th>Ready</th></tr>
+					<tr><th>Agent</th><th>Namespace</th><th>Through</th></tr>
 				</thead>
 				<tbody>
-					{#each referencingAgents as a (a.metadata.namespace + '/' + a.metadata.name)}
+					{#each users as u (u.key)}
 						<tr>
-							<td><a class="mono link" href="{resolve('/agents/[name]', { name: a.metadata.name })}?namespace={a.metadata.namespace}">{a.metadata.name}</a></td>
-							<td>{a.metadata.labels?.['kubemoot.ai/role'] ?? a.spec.type ?? '-'}</td>
-							<td class:cond-true={a.status?.ready === true} class:cond-false={a.status?.ready === false}>
-								{yesNo(a.status?.ready)}
-							</td>
+							<td><a class="mono link" href="{resolve('/agents/[name]', { name: u.name })}?namespace={u.namespace}">{u.name}</a></td>
+							<td class="mono">{u.namespace}</td>
+							<td>{viaText(u)}</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -203,6 +282,24 @@
 	.mono { font-family: var(--font-mono); font-size: 0.8rem; }
 	.link { color: var(--color-primary); text-decoration: none; }
 	.link:hover { text-decoration: underline; }
-	.cond-true { color: var(--color-success); }
-	.cond-false { color: var(--color-error); }
+	.switch { display: flex; gap: 0.4rem; margin-bottom: 0.6rem; }
+	.seg {
+		font: inherit;
+		font-size: 0.8rem;
+		padding: 0.3rem 0.75rem;
+		border: 1px solid var(--color-border);
+		border-radius: 0.375rem;
+		background: var(--color-bg-secondary);
+		color: var(--color-text);
+		cursor: pointer;
+	}
+	.seg.on { background: var(--color-bg-tertiary); border-color: var(--color-primary); }
+	.rendered {
+		background: var(--color-bg-secondary);
+		border: 1px solid var(--color-border);
+		border-radius: 0.5rem;
+		padding: 0.5rem 1.25rem;
+		max-height: 60vh;
+		overflow-y: auto;
+	}
 </style>

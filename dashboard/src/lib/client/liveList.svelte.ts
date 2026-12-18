@@ -3,6 +3,14 @@ import { resolve } from '$app/paths';
 /** The CRD list endpoints under /api/kubemoot that a LiveList can read and watch. */
 export type LivePlural =
 	| 'agents'
+	| 'busaccesses'
+	| 'crewarchetypes'
+	| 'crewschedulingpolicies'
+	| 'mootarchetypes'
+	| 'notificationsinks'
+	| 'recruitments'
+	| 'rerankmodels'
+	| 'skills'
 	| 'crewfitnesssuites'
 	| 'crews'
 	| 'embeddingmodels'
