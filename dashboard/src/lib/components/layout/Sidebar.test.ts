@@ -38,18 +38,18 @@ describe('Sidebar menu items', () => {
 });
 
 describe('Sidebar order and names', () => {
-	it('lists Conversations, Discussions and Moot, under Messaging', () => {
+	it('lists Conversations and Discussions under Messaging', () => {
 		render(Sidebar, { version: '0.1.0' });
 		const all = [...document.querySelectorAll('nav li')].map((li) => li.textContent?.trim());
 		const at = all.indexOf('Messaging');
-		expect(all.slice(at, at + 4)).toEqual(['Messaging', 'Conversations', 'Discussions', 'Moot']);
+		expect(all.slice(at, at + 3)).toEqual(['Messaging', 'Conversations', 'Discussions']);
 	});
 
 	it('points Discussions at /discussions and the Moot at /moot', () => {
 		render(Sidebar, { version: '0.1.0' });
 		const links = navLinks();
 		expect(links.find((a) => a.textContent?.trim() === 'Discussions')?.getAttribute('href')).toBe('/discussions');
-		expect(links.find((a) => a.textContent?.trim() === 'Moot')?.getAttribute('href')).toBe('/moot');
+		expect(links.find((a) => a.textContent?.trim() === 'Moots')?.getAttribute('href')).toBe('/moot');
 	});
 });
 
@@ -69,11 +69,17 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 		return groups;
 	};
 
-	it('keeps the Recruitments with the Moot, and the crews with their agents, memory, fitness and scheduling', () => {
+	it('puts the Moots, Crews, Agents, Recruitments and Fitness under Squabble, in that order', () => {
 		const groups = sections();
-		expect(groups.Messaging).toEqual(expect.arrayContaining(['Moot', 'Recruitments']));
-		expect(groups.Messaging).not.toContain('Moot archetypes');
-		expect(groups.Crews).toEqual(expect.arrayContaining(['Crews', 'Agents', 'Scheduling']));
+		expect(groups.Squabble).toEqual(['Moots', 'Crews', 'Agents', 'Recruitments', 'Fitness']);
+		expect(groups.Crews).toBeUndefined();
+		expect(groups.Messaging).toEqual(['Conversations', 'Discussions']);
+	});
+
+	it('puts Scheduling with the models and Memory with the knowledge', () => {
+		const groups = sections();
+		expect(groups.Models).toEqual(['Models', 'Model servers', 'Embeddings', 'Rerankers', 'Scheduling']);
+		expect(groups.Knowledge).toEqual(['RAG Sources', 'Memory']);
 	});
 
 	it('puts the Prompts, Skills and both archetype kinds under Definitions', () => {
