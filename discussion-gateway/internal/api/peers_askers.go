@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -28,6 +29,9 @@ type asker struct {
 	crew        string
 	principalID string
 	expires     time.Time
+	// resumed says the asker was read from the owner bucket after a restart: it holds the hash and the expiry and no
+	// identity, so the door cannot check the person's access and trusts the record until the expiry.
+	resumed bool
 }
 
 // askerBook keeps, for each conversation, its asker, so a call another crew makes for the person is checked
@@ -73,6 +77,25 @@ func (b *askerBook) forget(conversation string) {
 	}
 }
 
+// keepResumed adds an asker read from a record unless the conversation has a live asker, which knows more. Two resumed
+// askers of one conversation (one record for each crew asked) become one: incognito if either was, and the later
+// expiry.
+func (b *askerBook) keepResumed(conversation string, a asker) {
+	b.mu.Lock()
+	held, ok := b.byID[conversation]
+	b.mu.Unlock()
+	if ok && !held.resumed {
+		return
+	}
+	if ok {
+		a.incognito = a.incognito || held.incognito
+		if held.expires.After(a.expires) {
+			a.expires = held.expires
+		}
+	}
+	b.remember(conversation, a)
+}
+
 // get is the asker kept for the conversation.
 func (b *askerBook) get(conversation string) (asker, bool) {
 	b.mu.Lock()
@@ -81,10 +104,13 @@ func (b *askerBook) get(conversation string) (asker, bool) {
 	return a, ok
 }
 
+// logStanding is the start of the lines the standing code logs for a store that failed.
+const logStanding = "Could not %s the standing of a conversation"
+
 // rememberAsker is called when a person's question is queued: the door keeps who asked, writes their standing
 // to the owner bucket, and follows the crew's threads of the conversation until they have closed. A standing that
-// cannot be written is logged and the question goes on: the person is still known in memory, and a restart then
-// refuses a peer call for them until they ask again.
+// cannot be written leaves the person unknown to the door, which refuses a peer call for them until they ask again;
+// the question itself goes on.
 func (h *Handler) rememberAsker(r *http.Request, scope crewscope.Scope, conversationID string, incognito bool) {
 	if h.peers == nil {
 		return
@@ -97,95 +123,81 @@ func (h *Handler) rememberAsker(r *http.Request, scope crewscope.Scope, conversa
 			a.expires = end
 		}
 	}
-	h.peers.askers.remember(conversationID, a)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), ownerLookupTimeout)
 	defer cancel()
-	if err := h.saveStanding(ctx, conversationID, a); err != nil {
-		handlerLog.Error(err, "Could not write the standing of a conversation", "crew", scope.Crew)
-		return
-	}
-	h.watchStanding(ctx, scope, conversationID, true)
-}
-
-// saveStanding writes the asker's standing record.
-func (h *Handler) saveStanding(ctx context.Context, conversation string, a asker) error {
-	store, err := h.standings(ctx)
-	if err != nil {
-		return err
-	}
-	return store.Put(ctx, recordOf(conversation, a))
-}
-
-// dropStanding removes a conversation's standing from memory and from the owner bucket.
-func (h *Handler) dropStanding(ctx context.Context, conversation string) {
-	h.peers.askers.forget(conversation)
-	store, err := h.standings(ctx)
-	if err == nil {
-		err = store.Delete(ctx, conversation)
-	}
-	if err != nil {
-		handlerLog.Error(err, "Could not remove the standing of a conversation")
+	if err := h.admitStanding(ctx, scope, conversationID, a); err != nil {
+		handlerLog.Error(err, "Could not keep the standing of a conversation", "crew", scope.Crew)
 	}
 }
 
-// standingOf is the standing of the person the owner record names: the asker in memory, else the record in the
+// standingOf is the standing of the person the owner record names: the asker in memory, else the records in the
 // owner bucket, which a restarted door reads. A record of another person than the owner is removed and not used. A
-// token that has expired is no proof any more, so the person's access is checked again, and a person whose access
-// ended is refused and their standing removed. A check that cannot be made refuses.
-func (h *Handler) standingOf(ctx context.Context, owner string, conversation string) (asker, *peerRefusal) {
+// standing that cannot be read or does not exist refuses, so a conversation is never taken for an ordinary one by a
+// failed read.
+func (h *Handler) standingOf(ctx context.Context, owner, conversation string) (asker, *peerRefusal) {
 	a, ok := h.peers.askers.get(conversation)
 	if !ok {
 		var refusal *peerRefusal
-		if a, refusal = h.loadStanding(ctx, conversation); refusal != nil {
+		if a, refusal = h.loadStanding(ctx, owner, conversation); refusal != nil {
 			return asker{}, refusal
 		}
 	}
 	if a.principalID != owner {
-		h.dropStanding(ctx, conversation)
+		h.forgetStanding(ctx, conversation)
 		return asker{}, refused(reasonNoStanding)
 	}
-	return a, h.recheckIfExpired(ctx, conversation, a)
+	return a, h.checkStanding(ctx, conversation, a)
 }
 
-// recheckIfExpired checks the person's access again when the token they asked with has expired.
-func (h *Handler) recheckIfExpired(ctx context.Context, conversation string, a asker) *peerRefusal {
-	if a.expires.IsZero() || h.peers.clock().Before(a.expires) {
-		return nil
-	}
-	return h.recheckStanding(ctx, conversation, a)
-}
-
-// loadStanding reads the conversation's record and keeps its asker in memory.
-func (h *Handler) loadStanding(ctx context.Context, conversation string) (asker, *peerRefusal) {
-	store, err := h.standings(ctx)
-	if err != nil {
-		handlerLog.Error(err, "Could not open the standing records")
-		return asker{}, refused(reasonCheck)
-	}
-	rec, found, err := store.Get(ctx, conversation)
+// checkStanding is the one check of a standing against the token's expiry. A live standing, which holds the person's
+// identity, is checked again when the token has expired, and a person whose access ended is refused and forgotten. A
+// resumed standing holds no identity: it stands until the stored expiry, and from then on, or when it has none, the
+// door refuses and removes it, and the person's next question brings a fresh token.
+func (h *Handler) checkStanding(ctx context.Context, conversation string, a asker) *peerRefusal {
+	expired := a.expires.IsZero() && a.resumed || !a.expires.IsZero() && !h.peers.clock().Before(a.expires)
 	switch {
-	case err != nil:
-		handlerLog.Error(err, "Could not read the standing of a conversation")
-		return asker{}, refused(reasonCheck)
-	case !found:
-		return asker{}, refused(reasonNoStanding)
+	case !expired:
+		return nil
+	case a.resumed:
+		h.forgetStanding(ctx, conversation)
+		return refused(reasonNoStanding)
 	}
-	a := rec.asker()
-	h.peers.askers.remember(conversation, a)
-	return a, nil
-}
-
-// recheckStanding asks the Moot's rule whether the person may still use the crew they asked, and ends the standing of
-// one who may not.
-func (h *Handler) recheckStanding(ctx context.Context, conversation string, a asker) *peerRefusal {
 	err := h.mayUseCrewNamed(ctx, a.crew, identity.Caller{Identity: &a.id})
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, identity.ErrForbidden):
-		h.dropStanding(ctx, conversation)
+		h.forgetStanding(ctx, conversation)
 		return refused(reasonRevoked)
 	}
 	handlerLog.Error(err, "Could not check the person's access again", "crew", a.crew)
 	return refused(reasonCheck)
+}
+
+// loadStanding reads the conversation's records and keeps their asker in memory. A record of another person than the
+// owner is removed.
+func (h *Handler) loadStanding(ctx context.Context, owner, conversation string) (asker, *peerRefusal) {
+	store, err := h.standings(ctx)
+	var recs []standingRecord
+	if err == nil {
+		recs, err = store.Of(ctx, conversation)
+	}
+	if err != nil {
+		handlerLog.Error(err, fmt.Sprintf(logStanding, "read"))
+		return asker{}, refused(reasonCheck)
+	}
+	found := false
+	for _, rec := range recs {
+		if rec.PrincipalID != owner {
+			_ = store.Delete(ctx, rec.Conversation, rec.Crew)
+			continue
+		}
+		h.peers.askers.keepResumed(conversation, rec.asker())
+		found = true
+	}
+	if !found {
+		return asker{}, refused(reasonNoStanding)
+	}
+	a, _ := h.peers.askers.get(conversation)
+	return a, nil
 }

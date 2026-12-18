@@ -628,3 +628,86 @@ func TestACallerThatClosesFirstLeavesNothingQueuedAndNothingRunning(t *testing.T
 		t.Fatalf("the callee was sent controls: %v", got)
 	}
 }
+
+// A direct ask of an incognito conversation is given the person assertion as before: only the callee of a peer call
+// is withheld it.
+func TestADirectIncognitoAskStillCarriesThePersonAssertion(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	signer, _ := personKeys(t)
+	m.h.WithPersonSigner(signer)
+	if got := m.askBody(t, tokenStaff, incognitoBody); got != http.StatusOK {
+		t.Fatalf("ask: %d", got)
+	}
+	pending, err := readRequestQueue(context.Background(), m.js, mustScope(t, crewA))
+	if err != nil || len(pending) != 1 || pending[0].req.Principal == nil || pending[0].req.Principal.Assertion == "" {
+		t.Fatalf("the direct ask's request: %+v err=%v", pending, err)
+	}
+}
+
+// dropQueued, the real one, against a request stream: it removes the call's own question and no other, and it
+// cannot take back a question the callee's coordinator already took.
+func TestDropQueuedRemovesOnlyTheCallsOwnQuestionAndNotOneTheCalleeTook(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	for range 2 {
+		if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+			t.Fatalf("the call: %d", code)
+		}
+	}
+	queued := m.requestsOfB(t)
+	if len(queued) != 2 {
+		t.Fatalf("queued %d", len(queued))
+	}
+	scope := mustScope(t, crewB)
+	m.coordinatorTakesOne(t, scope)
+	m.assertDropsOnlyTheOwnQuestion(t, queued)
+}
+
+// assertDropsOnlyTheOwnQuestion drops each of two queued calls' questions, the first of which the callee took.
+func (m peerSetup) assertDropsOnlyTheOwnQuestion(t *testing.T, queued []bus.DiscussionRequest) {
+	t.Helper()
+	world := peerWorld{h: m.h}
+	byID := map[string]lineage.Record{}
+	for _, r := range recordsOf(t, m) {
+		byID[r.RequestID] = r
+	}
+	first, second := byID[queued[0].RequestID], byID[queued[1].RequestID]
+	if removed, err := world.dropQueued(context.Background(), first); err != nil || removed {
+		t.Fatalf("a question the callee took was taken back: removed=%v err=%v", removed, err)
+	}
+	if removed, err := world.dropQueued(context.Background(), lineage.Record{RequestID: "req-unknown", CalleeCrew: crewB}); err != nil || removed {
+		t.Fatalf("a call with no question queued: removed=%v err=%v", removed, err)
+	}
+	if len(m.requestsOfB(t)) != 2 {
+		t.Fatal("a question was removed that should stay")
+	}
+	m.assertDropsTheSecond(t, world, first, second)
+}
+
+// assertDropsTheSecond drops the call's own question and checks the other call's stays.
+func (m peerSetup) assertDropsTheSecond(t *testing.T, world peerWorld, first, second lineage.Record) {
+	t.Helper()
+	if removed, err := world.dropQueued(context.Background(), second); err != nil || !removed {
+		t.Fatalf("the call's own queued question: removed=%v err=%v", removed, err)
+	}
+	left := m.requestsOfB(t)
+	if len(left) != 1 || left[0].RequestID != first.RequestID {
+		t.Fatalf("the other call's question was not kept: %+v", left)
+	}
+}
+
+// coordinatorTakesOne is the crew's coordinator pulling the first queued question and not answering it.
+func (m peerSetup) coordinatorTakesOne(t *testing.T, scope crewscope.Scope) {
+	t.Helper()
+	cons, err := m.js.CreateConsumer(context.Background(), scope.RequestStream(), jetstream.ConsumerConfig{
+		Durable: requestConsumer(scope), AckPolicy: jetstream.AckExplicitPolicy, FilterSubject: scope.RequestSubject()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, err := cons.Fetch(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range batch.Messages() {
+	}
+}

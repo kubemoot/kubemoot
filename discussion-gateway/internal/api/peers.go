@@ -52,25 +52,27 @@ type PeerSettings struct {
 	PolicyFile string
 	// Verifier checks the calling crew's token. Nil refuses every call.
 	Verifier PeerVerifier
+	// Standing opens the store of standing records; nil means the owner bucket.
+	Standing StandingSource
+	// Now is the time a token's expiry is compared with; nil means the wall clock.
+	Now func() time.Time
 }
 
 // peerSupport is what a door keeps to make and follow peer calls.
 type peerSupport struct {
 	settings PeerSettings
 	askers   *askerBook
-	// standing is where the standing records are kept; nil means the owner bucket.
-	standing standingStore
-	// now is the time the door compares a token's expiry with; nil means the wall clock.
-	now func() time.Time
-	// follows are the consumers that follow the threads of the conversations whose standing is kept, by crew.
+	// watchMu guards follows, and every write that ends or begins a standing, so a conversation's record is
+	// never deleted by an end that a later question has outdated. It is taken before any watch's own lock.
 	watchMu sync.Mutex
+	// follows are the consumers that follow the threads of the conversations whose standing is kept, by crew.
 	follows map[string]*crewFollow
 }
 
 // clock is the time a token's expiry is compared with.
 func (p *peerSupport) clock() time.Time {
-	if p.now != nil {
-		return p.now()
+	if p.settings.Now != nil {
+		return p.settings.Now()
 	}
 	return time.Now()
 }
