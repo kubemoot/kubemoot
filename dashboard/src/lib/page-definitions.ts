@@ -79,8 +79,7 @@ export const PAGE_DEFINITIONS = {
 		]
 	},
 	'/moot': {
-		title: 'Moot',
-		menu: 'Moots',
+		title: 'Moots',
 		term: "A Moot is a project's one door: it sets who may ask and where conversations are kept. It owns one namespace.",
 		purpose: 'See the Moots whose namespace you may read crews in: their door address, crews and whether each is ready.',
 		notes: ['Deleting a Moot deletes its crews, its data and the namespace it owns.']
@@ -170,7 +169,7 @@ export const PAGE_DEFINITIONS = {
 		purpose: 'See which models exist, what they can do and where they are placed.'
 	},
 	'/models/[name]': {
-		title: 'Model',
+		title: 'Chat Model',
 		term: TERMS.models,
 		purpose: 'Read this model\'s spec and status, and its YAML.'
 	},
@@ -236,7 +235,7 @@ export const PAGE_DEFINITIONS = {
 		purpose: 'Read the rules that decide which discovered servers may be deployed.'
 	},
 	'/mcpqualitypolicies/[name]': {
-		title: 'Quality Policy',
+		title: 'MCP Quality Policy',
 		term: TERMS.mcpqualitypolicies,
 		purpose: 'Read this policy\'s allow and block rules, and its YAML.'
 	},
@@ -247,7 +246,7 @@ export const PAGE_DEFINITIONS = {
 		purpose: 'Compare servers by verdict and open a report to see its trials.'
 	},
 	'/mcpreports/[name]': {
-		title: 'MCP Report',
+		title: 'MCP Server Report',
 		term: TERMS.mcpreports,
 		purpose: 'Read this server\'s verdict and every trial behind it.'
 	},
@@ -338,7 +337,7 @@ export const PAGE_DEFINITIONS = {
 	},
 	'/busaccesses': {
 		title: 'Bus Accesses',
-		menu: 'Bus access',
+		menu: 'Bus accesses',
 		term: TERMS.busaccesses,
 		purpose: 'See who was granted bus access, why, and when each grant expires.'
 	},

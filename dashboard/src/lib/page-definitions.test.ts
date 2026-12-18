@@ -61,4 +61,30 @@ describe('page definitions', () => {
 		expect(pageDefinition('/nodes').title).toBe('Kubernetes Nodes');
 		expect(menuLabel('/agents')).toBe('Agents');
 	});
+
+	describe('singular and plural words', () => {
+		const IRREGULAR: Record<string, string> = { Access: 'Accesses', Policy: 'Policies' };
+		const plural = (word: string) => IRREGULAR[word] ?? `${word}s`;
+		const pluralTitle = (singular: string) => {
+			const words = singular.split(' ');
+			const last = words.pop() ?? '';
+			return [...words, plural(last)].join(' ');
+		};
+		const pairs = Object.keys(PAGE_DEFINITIONS)
+			.filter((route) => `${route}/[name]` in PAGE_DEFINITIONS)
+			.map((route) => ({ route, list: pageDefinition(route), detail: pageDefinition(`${route}/[name]`) }));
+
+		it('finds the list and detail pairs', () => {
+			expect(pairs.length).toBeGreaterThan(20);
+		});
+
+		it.each(pairs)('$route title is the plural of its detail page title', ({ list, detail }) => {
+			expect(list.title).toBe(pluralTitle(detail.title));
+		});
+
+		it.each(pairs)('$route menu label is plural', ({ route, detail }) => {
+			const lastWord = (text: string) => text.split(' ').at(-1)?.toLowerCase();
+			expect(lastWord(menuLabel(route))).not.toBe(lastWord(detail.title));
+		});
+	});
 });
