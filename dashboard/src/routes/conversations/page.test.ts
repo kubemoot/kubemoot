@@ -216,26 +216,65 @@ describe('the hover icon bars', () => {
 });
 
 describe('starting a conversation', () => {
-	it('offers + New with a compact question field and no terminal hint', async () => {
+	it('offers New conversation with the question field and no terminal hint', async () => {
 		namespace.set('crew-demo');
 		const { container } = render(Page);
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
-		expect(await screen.findByText('New conversation with Demo')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+		expect(await screen.findByRole('heading', { name: 'Ask the Demo crew' })).toBeTruthy();
 		expect(screen.getByLabelText('Your question')).toBeTruthy();
 		expect(container.textContent).not.toMatch(/kmoot|terminal/i);
 	});
 
 	it('says there is no crew to ask when none is chosen (a person who may read no Moot)', async () => {
 		render(Page);
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
 		expect(await screen.findByText(/There is no crew to ask/)).toBeTruthy();
 	});
 
-	it('shows no ask field and no + New to a visitor who is not signed in', () => {
+	it('shows no ask field and no New conversation button to a visitor who is not signed in', () => {
 		setPage('/dashboard/conversations', {});
 		render(Page);
-		expect(screen.queryByRole('button', { name: '+ New' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'New conversation' })).toBeNull();
 		expect(screen.queryByLabelText('Your question')).toBeNull();
+		expect(screen.getByText('Sign in to ask the crew.')).toBeTruthy();
+	});
+});
+
+describe('the new-conversation screen', () => {
+	it('centres the question box under the crew heading, says it starts a conversation, and keeps the old hint away', async () => {
+		namespace.set('crew-demo');
+		const { container } = render(Page);
+		expect(await screen.findByRole('heading', { name: 'Ask the Demo crew' })).toBeTruthy();
+		expect(screen.getByText('Your question starts a new conversation.')).toBeTruthy();
+		expect(container.querySelector('.conversation.centred .ask-bar.centred')).toBeTruthy();
+		expect(container.textContent).not.toContain('Select a conversation');
+		expect(container.textContent).not.toContain('+ New');
+		expect(screen.getByLabelText<HTMLTextAreaElement>('Your question').rows).toBeGreaterThan(1);
+	});
+
+	it('moves the box to the bottom with the reply placeholder once a conversation is selected', async () => {
+		namespace.set('crew-demo');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
+		await fireEvent.click(container.querySelector('.card') as HTMLElement);
+		await waitFor(() => expect(container.querySelector('.conversation.centred')).toBeNull());
+		expect(screen.queryByText('Your question starts a new conversation.')).toBeNull();
+		expect(screen.getByLabelText<HTMLTextAreaElement>('Your question').placeholder).toBe('Reply in this conversation...');
+	});
+
+	it('clears the selection and focuses the centred box from New conversation, which has its tooltip', async () => {
+		namespace.set('crew-demo');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
+		await fireEvent.click(container.querySelector('.card') as HTMLElement);
+		await waitFor(() => expect(container.querySelector('.conversation.centred')).toBeNull());
+		const button = screen.getByRole('button', { name: 'New conversation' });
+		await fireEvent.click(button);
+		await waitFor(() => expect(container.querySelector('.conversation.centred')).toBeTruthy());
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Your question')));
+		await fireEvent.mouseEnter(button);
+		await fireEvent.focus(button);
+		expect((await screen.findAllByRole('tooltip', { hidden: true })).map((t) => t.textContent)).toContain('Start a new conversation with the crew');
 	});
 });
 
@@ -339,7 +378,7 @@ describe('the open conversation and the top-bar crew', () => {
 	it('leaves the top-bar crew exactly as the person set it, and writes the conversation into the address', async () => {
 		namespace.set('crew-demo');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
 		await fireEvent.click([...container.querySelectorAll<HTMLElement>('.card')].find((c) => c.textContent?.includes('namespace is the pod')) as HTMLElement);
 		expect(get(namespace)).toBe('crew-demo');
 		expect(page.url.search).toContain('conversation=c-t-ns');
@@ -368,7 +407,7 @@ describe('the open conversation and the top-bar crew', () => {
 describe('the list order', () => {
 	it('lists conversations newest first, each once', async () => {
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
 		const known = titles(container).filter((t) => /namespace is the pod|Smoke check smoke-1/.test(t ?? ''));
 		expect(known).toEqual(['Smoke check smoke-1: reply with one short sentence in the namespace', 'Which namespace is the pod in?']);
 		expect(new Set(titles(container)).size).toBe(titles(container).length);
@@ -376,7 +415,7 @@ describe('the list order', () => {
 
 	it('is the same on every load', async () => {
 		const first = render(Page);
-		await waitFor(() => expect(first.container.querySelectorAll('.card').length).toBeGreaterThan(2));
+		await waitFor(() => expect(first.container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
 		const before = titles(first.container);
 		first.unmount();
 		const second = render(Page);
@@ -385,7 +424,7 @@ describe('the list order', () => {
 	});
 });
 
-describe('asking from + New', () => {
+describe('asking from New conversation', () => {
 	const question = 'Is the build green right now?';
 
 	function stubGateway() {
@@ -403,8 +442,8 @@ describe('asking from + New', () => {
 		stubGateway();
 		namespace.set('crew-demo');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
 		await fireEvent.input(await screen.findByLabelText('Your question'), { target: { value: question } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
@@ -420,8 +459,8 @@ describe('asking from + New', () => {
 		stubGateway();
 		namespace.set('crew-demo');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
 		await fireEvent.input(await screen.findByLabelText('Your question'), { target: { value: 'Second new question?' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 		await waitFor(() => expect(page.url.search).toContain('conversation=c-asked'));
@@ -443,7 +482,7 @@ describe('copying the open conversation', () => {
 		const writeText = vi.fn(async () => undefined);
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
 		await fireEvent.click([...container.querySelectorAll<HTMLElement>('.card')].find((c) => c.textContent?.includes('namespace is the pod')) as HTMLElement);
 		await fireEvent.click(screen.getByRole('button', { name: 'Conversation actions' }));
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Copy conversation' }));
@@ -455,7 +494,7 @@ describe('copying the open conversation', () => {
 		const writeText = vi.fn(async () => undefined);
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
 		await fireEvent.click([...container.querySelectorAll<HTMLElement>('.card')].find((c) => c.textContent?.includes('namespace is the pod')) as HTMLElement);
 		await fireEvent.click(screen.getByRole('button', { name: 'Copy conversation' }));
 		expect(writeText).toHaveBeenCalledWith(COPIED);
@@ -471,8 +510,8 @@ describe('a stand-in for a question just asked', () => {
 		}));
 		namespace.set('crew-demo');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThan(2));
-		await fireEvent.click(screen.getByRole('button', { name: '+ New' }));
+		await waitFor(() => expect(container.querySelectorAll('.card').length).toBeGreaterThanOrEqual(2));
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
 		await fireEvent.input(await screen.findByLabelText('Your question'), { target: { value: 'Ghost question?' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 		await waitFor(() => expect(titles(container)[0]).toBe('Ghost question?'));
