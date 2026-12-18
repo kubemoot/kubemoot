@@ -61,7 +61,7 @@ kubectl kmoot status
 
 # ---- Part A: scaffold lifecycle ---------------------------------------------
 echo "== A1 scaffold a crew (kubectl kmoot crew init) =="
-kubectl kmoot crew init "$SCAFFOLD_NAME" --archetype kubernetes-reader --members 2 --no-input --dir "$WORKDIR"
+kubectl kmoot crew init "$SCAFFOLD_NAME" --template kubernetes-reader --members 2 --no-input --dir "$WORKDIR"
 
 echo "== A2 namespace + apply (kubectl kmoot apply, CRD-only) =="
 kubectl create namespace "$SCAFFOLD_NS"

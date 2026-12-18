@@ -16,7 +16,7 @@ cat > "$work/kubectl-kmoot" <<'FAKE'
 #!/usr/bin/env bash
 help() {
   printf '  --plain  x\n  --yes  x\n  --model-server  x\n  --chart  x\n  --manifests  x\n  --version  x\n  --source  x\n  --insecure-registry  x\n'
-  printf '  --archetype  x\n  --members  x\n  --moot  x\n  --no-input  x\n  --dir  x\n  -f, --filename  x\n'
+  printf '  --template  x\n  --members  x\n  --moot  x\n  --no-input  x\n  --dir  x\n  -f, --filename  x\n'
   printf '  -q, --quiet  x\n  --timeout  x\n  --context  x\n  -n, --namespace  x\n'
 }
 scaffold() {
