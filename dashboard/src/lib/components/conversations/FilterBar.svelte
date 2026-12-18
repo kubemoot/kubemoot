@@ -13,7 +13,7 @@
 		/** How many discussions the live feed holds for the search to look in. */
 		loaded: number;
 		onchange: (filter: ListFilter) => void;
-		/** A control beside the search field, such as + New. */
+		/** A control beside the search field. */
 		trailing?: Snippet;
 		/** Why "Mine" could not be worked out, in words. */
 		error?: string;

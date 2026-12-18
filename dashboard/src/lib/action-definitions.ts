@@ -33,6 +33,7 @@ export const ACTIONS = {
 	copyConversation: 'Copy conversation: its questions and answers to the clipboard as text',
 	copyThreadId: 'Copy thread id: the id together with the question, to paste into a report',
 	copyGraphImage: 'Copy image: the agent graph as a picture to the clipboard',
+	newConversation: 'Start a new conversation with the crew',
 	sendQuestion: (replying: boolean) =>
 		replying
 			? 'Reply: sends your follow-up in this conversation as you; the crew answers in it'

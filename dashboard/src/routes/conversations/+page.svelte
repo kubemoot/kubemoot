@@ -223,6 +223,7 @@
 		erasure = null;
 		starting = true;
 		showInUrl(null);
+		void askBox?.focusField();
 	}
 
 	// The one way a conversation opens: by a click, by the address, or because the person just asked it.
@@ -241,6 +242,9 @@
 
 	// A deleted conversation leaves the list at once. When it was the open one, the page says what was removed.
 	let erasure = $state<{ report: ErasureReport; question: string } | null>(null);
+	// A new conversation: nothing selected or in flight, so the question field sits in the middle of the pane;
+	// once a conversation is open or the first question is sent it returns to the bottom.
+	const centred = $derived(signedIn && !!newScope && !selected && !live && !erasure);
 
 	function deleted(report: ErasureReport, item: Conversation | undefined = selected) {
 		const wasOpen = !!item && item === selected;
@@ -255,7 +259,7 @@
 	}
 
 	// The icon bars: one on every message (copy; edit for a question of the person's own) and one on every list row.
-	let askBox = $state<{ fill: (text: string) => Promise<void> } | null>(null);
+	let askBox = $state<{ fill: (text: string) => Promise<void>; focusField: () => Promise<void> } | null>(null);
 
 	function messageActions(turn: { from: string; text: string }): HoverAction[] {
 		const actions: HoverAction[] = [{ label: 'Copy message', id: 'copy-message', icon: 'copy', run: () => copyText(turn.text) }];
@@ -362,13 +366,10 @@
 
 <ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!live || !!erasure}>
 	{#snippet list()}
-		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError}>
-			{#snippet trailing()}
-				{#if signedIn}
-					<button type="button" class="new-btn" onclick={startNew}>+ New</button>
-				{/if}
-			{/snippet}
-		</FilterBar>
+		{#if signedIn}
+			<button type="button" class="new-btn" onclick={startNew} use:tooltip={ACTIONS.newConversation}>New conversation</button>
+		{/if}
+		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError} />
 		{#if mayListAll}
 			<AllCallersBar reason={allReason} onapply={(reason) => (allAsked = { scope: scopeKey, reason })} onclear={() => (allAsked = null)} />
 		{/if}
@@ -433,7 +434,7 @@
 			</DetailHeader>
 		{/if}
 
-		<div class="conversation">
+		<div class="conversation" class:centred>
 			<div class="chat-timeline">
 				{#if erasure}
 					<ErasureReportPanel report={erasure.report} question={erasure.question} ondismiss={() => (erasure = null)} />
@@ -483,28 +484,31 @@
 						{/if}
 					</div>
 				{:else}
-					<div class="empty-state">
-						{#if starting && !newScope}
-							<p>There is no crew to ask. Choose a Moot and a crew in the top bar.</p>
-						{:else if starting && newScope}
-							<p>New conversation with {crewLabel($crewDirectory, newScope.namespace, newScope.crew)}</p>
-						{:else}
-							<p>{signedIn ? 'Select a conversation, or start one with + New.' : 'Select a conversation.'}</p>
-						{/if}
-					</div>
+					{#if !signedIn}
+						<div class="empty-state"><p>Sign in to ask the crew.</p></div>
+					{:else if !newScope}
+						<div class="empty-state"><p>There is no crew to ask. Choose a Moot and a crew in the top bar.</p></div>
+					{/if}
 				{/if}
 			</div>
 
 			{#if signedIn && !erasure}
-				<div class="ask-bar">
+				<div class="ask-bar" class:centred>
+					{#if centred && newScope}
+						<h2 class="ask-heading">Ask the {crewLabel($crewDirectory, newScope.namespace, newScope.crew)} crew</h2>
+					{/if}
 					<AskBox
 						bind:this={askBox}
 						scope={selected ? selectedScopeOfThread : newScope}
 						conversationId={selectedConversationId}
 						bind:live
-						focus={starting}
+						focus={starting || centred}
+						large={centred}
 						onAsked={asked}
 					/>
+					{#if centred && newScope}
+						<p class="ask-note">Your question starts a new conversation.</p>
+					{/if}
 				</div>
 			{/if}
 		</div>
@@ -531,10 +535,10 @@
 	.hint { color: var(--color-text-muted); font-size: 0.85rem; }
 	.owner { color: var(--color-text-muted); font-size: 0.7rem; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 	.new-btn {
-		background: none; border: 1px solid var(--color-border); border-radius: 0.3rem; padding: 0.25rem 0.55rem;
-		cursor: pointer; color: var(--color-text); font-size: 0.8rem; white-space: nowrap;
+		width: 100%; margin-bottom: 0.5rem; background: var(--color-primary); border: 1px solid var(--color-primary); border-radius: 0.375rem;
+		padding: 0.45rem 0.7rem; cursor: pointer; color: white; font-size: 0.85rem; font-weight: 600;
 	}
-	.new-btn:hover { border-color: var(--color-primary); }
+	.new-btn:hover { filter: brightness(1.1); }
 	.download-row { display: flex; }
 	.tick-space { display: inline-block; width: 13px; flex-shrink: 0; }
 
@@ -562,5 +566,9 @@
 	.error { color: var(--color-error); font-size: 0.85rem; }
 
 	.ask-bar { padding-top: 0.6rem; border-top: 1px solid var(--color-border); }
+	.conversation.centred .chat-timeline { display: none; }
+	.ask-bar.centred { margin: auto; width: min(42rem, 100%); padding-top: 0; border-top: none; }
+	.ask-heading { margin: 0 0 0.75rem; font-size: 1.3rem; font-weight: 600; text-align: center; }
+	.ask-note { margin: 0.5rem 0 0; text-align: center; font-size: 0.8rem; color: var(--color-text-muted); }
 	mark { background: var(--color-warning); color: var(--color-on-warning); border-radius: 0.15rem; }
 </style>

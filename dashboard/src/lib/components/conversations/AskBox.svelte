@@ -22,11 +22,13 @@
 		live?: Live | null;
 		/** Put the cursor in the field when it appears, as when a new conversation is started. */
 		focus?: boolean;
+		/** The roomy form for a new conversation: taller, multi-line, centred by the page. */
+		large?: boolean;
 		/** Replaceable so a test can answer without a server. */
 		fetchFn?: typeof fetch;
 	}
 
-	let { scope, conversationId, onAsked, live = $bindable(null), focus = false, fetchFn }: Props = $props();
+	let { scope, conversationId, onAsked, live = $bindable(null), focus = false, large = false, fetchFn }: Props = $props();
 
 	let text = $state('');
 	let sending = $state(false);
@@ -40,6 +42,12 @@
 	$effect(() => {
 		if (focus && field) field.focus();
 	});
+
+	/** Puts the cursor in the field, as the New conversation button does. */
+	export async function focusField(): Promise<void> {
+		await tick();
+		field?.focus();
+	}
 
 	/** Puts a question in the field for the person to edit and send, with the cursor at its end. */
 	export async function fill(value: string): Promise<void> {
@@ -91,7 +99,7 @@
 	}
 </script>
 
-<div class="ask">
+<div class="ask" class:large>
 	{#if refusal}
 		<div class="error" role="alert">{refusal.message}{refusal.status ? ` (${refusal.status})` : ''}</div>
 	{/if}
@@ -103,7 +111,7 @@
 				bind:this={field}
 				bind:value={text}
 				onkeydown={onKey}
-				rows="1"
+				rows={large ? 4 : 1}
 				placeholder={replying ? 'Reply in this conversation...' : 'Ask the crew a question...'}
 				aria-label="Your question"
 			></textarea>
@@ -120,6 +128,7 @@
 
 <style>
 	.ask { display: flex; flex-direction: column; gap: 0.35rem; }
+	.large textarea { max-height: 14rem; min-height: 6rem; font-size: 1rem; padding: 0.7rem 0.8rem; }
 	.compose { display: flex; align-items: flex-end; gap: 0.5rem; }
 	textarea {
 		flex: 1; min-width: 0; resize: none; field-sizing: content; max-height: 8rem; padding: 0.45rem 0.6rem;
