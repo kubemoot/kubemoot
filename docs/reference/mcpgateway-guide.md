@@ -119,7 +119,7 @@ The `kubemoot` gateway logs each tool call at INFO (`ToolController`, "Tool call
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Enable search_tools and load_tools meta-tools |
 | `maxResultsPerSearch` | int | 10 | Max results from search_tools |
-| `discovery` | DiscoveryConfig | | On-demand tool discovery via catalog agent |
+| `discovery` | DiscoveryConfig | | On-demand tool discovery: `enabled`, and `crewRef` (the crew asked, through its Moot's door; required while enabled). See [Asking a crew](#asking-a-crew) |
 
 ### CredentialPolicy
 

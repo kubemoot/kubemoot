@@ -1624,7 +1624,9 @@ crd-field	MCPGateway.spec.mcpServerSelector.matchExpressions.values
 crd-field	MCPGateway.spec.mcpServerSelector.matchLabels
 crd-field	MCPGateway.spec.metaTools
 crd-field	MCPGateway.spec.metaTools.discovery
-crd-field	MCPGateway.spec.metaTools.discovery.agentEndpoint
+crd-field	MCPGateway.spec.metaTools.discovery.crewRef
+crd-field	MCPGateway.spec.metaTools.discovery.crewRef.name
+crd-field	MCPGateway.spec.metaTools.discovery.crewRef.namespace
 crd-field	MCPGateway.spec.metaTools.discovery.enabled
 crd-field	MCPGateway.spec.metaTools.enabled
 crd-field	MCPGateway.spec.metaTools.maxResultsPerSearch

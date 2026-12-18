@@ -237,15 +237,18 @@ type MetaToolsConfig struct {
 	Discovery *DiscoveryConfig `json:"discovery,omitempty"`
 }
 
-// DiscoveryConfig configures on-demand tool discovery
+// DiscoveryConfig configures on-demand tool discovery. Discovery is asked of a crew through its
+// Moot's door, never of an Agent by address.
+// +kubebuilder:validation:XValidation:rule="!self.enabled || has(self.crewRef)",message="crewRef is required while enabled is true"
 type DiscoveryConfig struct {
 	// Enabled enables triggering discovery when no tools match search query
 	// +kubebuilder:default=false
 	Enabled bool `json:"enabled"`
 
-	// AgentEndpoint is the URL of the mcp-catalog-discovery agent
+	// CrewRef names the crew asked to discover servers when no tool matches. Required while
+	// enabled is true.
 	// +optional
-	AgentEndpoint string `json:"agentEndpoint,omitempty"`
+	CrewRef *AskedCrewRef `json:"crewRef,omitempty"`
 }
 
 // CredentialPolicy defines credentials for a category of MCP servers

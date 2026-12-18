@@ -368,10 +368,25 @@ spec:
                     description: Discovery configures on-demand tool discovery via
                       mcp-catalog-discovery agent
                     properties:
-                      agentEndpoint:
-                        description: AgentEndpoint is the URL of the mcp-catalog-discovery
-                          agent
-                        type: string
+                      crewRef:
+                        description: |-
+                          CrewRef names the crew asked to discover servers when no tool matches. Required while
+                          enabled is true.
+                        properties:
+                          name:
+                            description: Name is the crew's name.
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          namespace:
+                            description: |-
+                              Namespace is the crew's namespace, which holds the Moot whose door is asked. Empty means
+                              the namespace of the object that names the crew.
+                            maxLength: 63
+                            type: string
+                        required:
+                        - name
+                        type: object
                       enabled:
                         default: false
                         description: Enabled enables triggering discovery when no
@@ -380,6 +395,9 @@ spec:
                     required:
                     - enabled
                     type: object
+                    x-kubernetes-validations:
+                    - message: crewRef is required while enabled is true
+                      rule: '!self.enabled || has(self.crewRef)'
                   enabled:
                     default: false
                     description: Enabled enables meta-tools for agents (search_tools,
