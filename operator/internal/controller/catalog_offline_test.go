@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	aiv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -44,27 +45,59 @@ func offlineServer(name, model string) *aiv1alpha1.ModelServer {
 	return p
 }
 
+// entry is one catalog candidate: a model a server in the operator's namespace advertises.
+func entry(server, model string) aiv1alpha1.Model {
+	return aiv1alpha1.Model{
+		ObjectMeta: metav1.ObjectMeta{Name: server + "/" + model, Namespace: selOpNS},
+		Spec:       aiv1alpha1.ModelSpec{ServerRef: server, Model: model},
+	}
+}
+
+// notReadyOf marks servers as not Ready, one advertised candidate each.
+func notReadyOf(servers ...string) map[string]int {
+	out := map[string]int{}
+	for _, s := range servers {
+		out[opKey(s)]++
+	}
+	return out
+}
+
 func TestNoMatchReasonSeparatesModelsOnOfflineServers(t *testing.T) {
 	rule := &aiv1alpha1.SchedulingRule{Phase: phaseMulling}
-	models := func(n int) []aiv1alpha1.Model { return make([]aiv1alpha1.Model, n) }
+	cluster := func(models []aiv1alpha1.Model, notReady map[string]int) modelSource {
+		return modelSource{Mode: catalogModeCluster, Models: models, NotReady: notReady}
+	}
 	tests := map[string]struct {
 		src  modelSource
 		want string
 	}{
 		"none offline keeps the plain count": {
-			src:  modelSource{Mode: catalogModeCluster, Models: models(4)},
-			want: "no model in the cluster catalog (4 available) meets the requirements of phase=mulling",
+			src:  cluster([]aiv1alpha1.Model{entry(readyCPU, "a"), entry(readyCPU, "b")}, nil),
+			want: "no model in the cluster catalog (2 available) meets the requirements of phase=mulling",
 		},
 		"all offline names every server": {
-			src:  modelSource{Mode: catalogModeCluster, Models: models(4), NotReady: map[string]int{opKey(offlineRig0): 2, opKey(offlineRig1): 1, opKey(offlineRig2): 1}},
-			want: "0 of 4 catalog models are served now; 4 are on model servers that are not Ready (vllm-rig0, vllm-rig1, vllm-rig2)",
+			src: cluster([]aiv1alpha1.Model{entry(offlineRig0, "a"), entry(offlineRig0, "b"), entry(offlineRig1, "c"), entry(offlineRig2, "d")},
+				notReadyOf(offlineRig0, offlineRig1, offlineRig2)),
+			want: "0 of 4 catalog models are served now; the rest are only on model servers that are not Ready (vllm-rig0, vllm-rig1, vllm-rig2)",
 		},
 		"some offline counts the rest as served": {
-			src:  modelSource{Mode: catalogModeCluster, Models: models(5), NotReady: map[string]int{opKey(offlineRig1): 2}},
-			want: "3 of 5 catalog models are served now; 2 are on model servers that are not Ready (vllm-rig1)",
+			src: cluster([]aiv1alpha1.Model{entry(readyCPU, "a"), entry(readyCPU, "b"), entry(readyCPU, "c"), entry(offlineRig1, "d"), entry(offlineRig1, "e")},
+				notReadyOf(offlineRig1)),
+			want: "3 of 5 catalog models are served now; the rest are only on model servers that are not Ready (vllm-rig1)",
+		},
+		"a model on two offline servers counts once": {
+			src: cluster([]aiv1alpha1.Model{entry(offlineRig0, "a"), entry(offlineRig1, "a"), entry(offlineRig2, "b")},
+				notReadyOf(offlineRig0, offlineRig1, offlineRig2)),
+			want: "0 of 2 catalog models are served now; the rest are only on model servers",
+		},
+		"a model on an offline and a Ready server is served": {
+			src: cluster([]aiv1alpha1.Model{entry(offlineRig0, "a"), entry(readyCPU, "a"), entry(offlineRig0, "b")},
+				notReadyOf(offlineRig0)),
+			want: "1 of 2 catalog models are served now; the rest are only on model servers that are not Ready (vllm-rig0)",
 		},
 		"more than three servers are capped": {
-			src:  modelSource{Mode: catalogModeCluster, Models: models(4), NotReady: map[string]int{opKey(offlineRig3): 1, opKey(offlineRig2): 1, opKey(offlineRig1): 1, opKey(offlineRig0): 1}},
+			src: cluster([]aiv1alpha1.Model{entry(offlineRig0, "a"), entry(offlineRig1, "b"), entry(offlineRig2, "c"), entry(offlineRig3, "d")},
+				notReadyOf(offlineRig3, offlineRig2, offlineRig1, offlineRig0)),
 			want: "not Ready (vllm-rig0, vllm-rig1, vllm-rig2 and 1 more)",
 		},
 	}
@@ -136,7 +169,7 @@ func TestModelSourceTreatsEveryNotReadyServerAsNotServing(t *testing.T) {
 	}
 }
 
-// A model on a not-Ready and a Ready server is served; an absent (present:false) entry is no candidate
+// A model on a not-Ready and a Ready server is one catalog model, and it is served; an absent (present:false) entry is no candidate
 // at all, on either kind of server, because serverCandidates skips it.
 func TestModelSourceCountsASharedModelOnTheReadyServerAndSkipsAbsentEntries(t *testing.T) {
 	ready := opServer(readyCPU, aiv1alpha1.ServerTypeVLLM, catEntryOf(selModel8, aiv1alpha1.SizeSmall))
@@ -152,7 +185,7 @@ func TestModelSourceCountsASharedModelOnTheReadyServerAndSkipsAbsentEntries(t *t
 	if len(src.Models) != 2 || src.NotReady[opKey(offlineRig0)] != 1 || len(src.NotReady) != 1 {
 		t.Errorf("source = %d models, not ready %v", len(src.Models), src.NotReady)
 	}
-	if got := noMatchReason(phaseMulling, nil, src, selNS); !strings.Contains(got, "1 of 2 catalog models are served now; 1 are on model servers that are not Ready (vllm-rig0)") {
+	if got := noMatchReason(phaseMulling, nil, src, selNS); !strings.Contains(got, "no model in the cluster catalog (1 available)") {
 		t.Errorf("reason = %q", got)
 	}
 }
