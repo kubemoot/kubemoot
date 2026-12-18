@@ -79,6 +79,9 @@ type Source struct {
 	Module string `json:"module"`
 	Use    Use    `json:"use"`
 	Role   string `json:"role,omitempty"`
+	// Position is the place of a system file in system.txt, from 1, taken from the list the join uses; a
+	// turn, tool or schema file has none. The dashboard numbers the files by it and never sorts them itself.
+	Position int `json:"position,omitempty"`
 }
 
 // LegacyPrefix starts the key of a module with no spec.file. A legacy module is a system file that
@@ -160,10 +163,15 @@ func Merge(modules []Module) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	out := map[string]string{SystemKey: joinSystem(chosen)}
+	system := systemFiles(chosen)
+	out := map[string]string{SystemKey: joinFiles(system)}
+	positions := make(map[string]int, len(system))
+	for i, f := range system {
+		positions[f.Name] = i + 1
+	}
 	sources := make(map[string]Source, len(chosen))
 	for name, f := range chosen {
-		sources[name] = Source{Layer: f.Layer, Module: f.Module, Use: f.Use, Role: f.Role}
+		sources[name] = Source{Layer: f.Layer, Module: f.Module, Use: f.Use, Role: f.Role, Position: positions[name]}
 		if f.Use != UseSystem {
 			out[name] = f.Body
 		}
@@ -270,7 +278,9 @@ func rankOf(f File) int {
 	return rank
 }
 
-func joinSystem(chosen map[string]File) string {
+// systemFiles are the system files in the order system.txt joins them: the one list the join and the
+// positions in layers.json both come from.
+func systemFiles(chosen map[string]File) []File {
 	var files []File
 	for _, f := range chosen {
 		if f.Use == UseSystem {
@@ -278,6 +288,10 @@ func joinSystem(chosen map[string]File) string {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return lessSystem(files[i], files[j]) })
+	return files
+}
+
+func joinFiles(files []File) string {
 	parts := make([]string, len(files))
 	for i, f := range files {
 		parts[i] = f.Body

@@ -1,0 +1,27 @@
+{
+  "comment": "Modules in, and the position each system file takes in system.txt, which layers.json records. The names mix case, '-' and '_' (Go compares bytes: uppercase, then '-', then '_', then lowercase), one crew-archetype layer holds a file with no role and two roles, and several files share an order.",
+  "modules": [
+    { "name": "agent-1", "file": "g1.md", "layer": "agent", "order": 0 },
+    { "name": "crew-1", "file": "c1.md", "layer": "crew", "order": 1 },
+    { "name": "arch-r1", "file": "r1.md", "layer": "crew-archetype", "role": "coordinator", "order": 5 },
+    { "name": "arch-r2", "file": "r2.md", "layer": "crew-archetype", "role": "reviewer", "order": 3 },
+    { "name": "arch-plain", "file": "plain.md", "layer": "crew-archetype", "order": 9 },
+    { "name": "beta_x", "file": "b4.md", "layer": "base", "order": 10 },
+    { "name": "beta-x", "file": "b3.md", "layer": "base", "order": 10 },
+    { "name": "alpha", "file": "b2.md", "layer": "base", "order": 10 },
+    { "name": "Zeta", "file": "b1.md", "layer": "base", "order": 10 },
+    { "name": "zzz", "file": "b0.md", "layer": "base", "order": 5 }
+  ],
+  "positions": {
+    "b0.md": 1,
+    "b1.md": 2,
+    "b2.md": 3,
+    "b3.md": 4,
+    "b4.md": 5,
+    "plain.md": 6,
+    "r2.md": 7,
+    "r1.md": 8,
+    "c1.md": 9,
+    "g1.md": 10
+  }
+}
