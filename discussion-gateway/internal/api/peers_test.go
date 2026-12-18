@@ -56,6 +56,8 @@ type peerSetup struct {
 	crews   CrewDirectory
 	authz   identity.Authorizer
 	recruit RecruitmentStore
+	// open makes the door verify no one.
+	open bool
 }
 
 func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
@@ -97,8 +99,11 @@ func (m peerSetup) startDoor(t *testing.T) peerSetup {
 	t.Helper()
 	auth := identity.NewAuthenticator(identity.Hasher{Key: []byte("install-key")}, false, tokenVerifier{})
 	mux := http.NewServeMux()
-	h := NewHandler(m.nc, "ns").WithAccess(auth, m.authz).WithCrews(m.crews, identity.Restrictor{}).
+	h := NewHandler(m.nc, "ns").WithCrews(m.crews, identity.Restrictor{}).
 		WithPeers(PeerSettings{PolicyFile: m.policy, Verifier: crewVerifier{}})
+	if !m.open {
+		h.WithAccess(auth, m.authz)
+	}
 	if m.recruit != nil {
 		h.WithRecruitments(m.recruit)
 	}
@@ -710,4 +715,12 @@ func (m peerSetup) coordinatorTakesOne(t *testing.T, scope crewscope.Scope) {
 	}
 	for range batch.Messages() {
 	}
+}
+
+// newPeerSetupOpen is a peer setup whose door verifies no one.
+func newPeerSetupOpen(t *testing.T, policy peerpolicy.Policy, crews CrewDirectory) peerSetup {
+	t.Helper()
+	m := newPeerSetupWith(t, policy, crews)
+	m.open = true
+	return m.startDoor(t)
 }
