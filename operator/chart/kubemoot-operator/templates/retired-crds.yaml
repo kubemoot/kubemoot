@@ -1,0 +1,164 @@
+{{- /*
+Retired CRDs: a Helm post-install and post-upgrade hook Job that removes the CRDs of kinds the chart no
+longer ships. Helm and Flux install a chart's crds/ directory once and never delete from it, so a kind
+removed from the chart would stay on every upgraded cluster. For each name in .Values.retiredCRDs the
+Job deletes the CRD only when it is in the kubemoot.ai group, still exists and has no object in any
+namespace; when objects remain it logs their count and skips (exit 0), so user data is never deleted.
+Its ServiceAccount, ClusterRole and binding are hook resources, and the role names exactly the listed
+CRDs (resourceNames) and lists only their kinds: no wildcards.
+*/ -}}
+{{- if .Values.retiredCRDs }}
+{{- $name := printf "%s-retired-crds" (include "kubemoot-operator.fullname" . | trunc 48 | trimSuffix "-") }}
+{{- $policy := "before-hook-creation,hook-succeeded" }}
+{{- $hooks := "post-install,post-upgrade" }}
+{{- range .Values.retiredCRDs }}
+{{- if not (hasSuffix ".kubemoot.ai" .) }}
+{{- fail (printf "retiredCRDs entry %q must be a CRD of the kubemoot.ai group (<plural>.kubemoot.ai)" .) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: retired-crds
+  annotations:
+    helm.sh/hook: {{ $hooks }}
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: {{ $policy }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: retired-crds
+  annotations:
+    helm.sh/hook: {{ $hooks }}
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: {{ $policy }}
+rules:
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    resourceNames:
+      {{- range .Values.retiredCRDs }}
+      - {{ . | quote }}
+      {{- end }}
+    verbs: ["get", "list", "delete"]
+  - apiGroups: ["kubemoot.ai"]
+    resources:
+      {{- range .Values.retiredCRDs }}
+      - {{ trimSuffix ".kubemoot.ai" . | quote }}
+      {{- end }}
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-{{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: retired-crds
+  annotations:
+    helm.sh/hook: {{ $hooks }}
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: {{ $policy }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubemoot-operator.labels" . | nindent 4 }}
+    app.kubernetes.io/component: retired-crds
+  annotations:
+    helm.sh/hook: {{ $hooks }}
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: {{ $policy }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kubemoot-retired-crds
+        app.kubernetes.io/component: retired-crds
+    spec:
+      serviceAccountName: {{ $name }}
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: retire
+          image: {{ include "kubemoot-operator.image" (dict "root" $ "image" .Values.uninstallCleanup.image) | quote }}
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: HOME
+              value: /tmp
+            - name: RETIRED_CRDS
+              value: {{ join " " .Values.retiredCRDs | quote }}
+          # No command: the test-runner image's entrypoint is bash, so the args are its own.
+          args:
+            - -c
+            - |
+              set -u
+              for crd in $RETIRED_CRDS; do
+                if ! kubectl get crd "$crd" -o name >/dev/null 2>&1; then
+                  echo "$crd: already gone"; continue
+                fi
+                group="$(kubectl get crd "$crd" -o jsonpath='{.spec.group}')" || { echo "$crd: cannot read it, skipped"; continue; }
+                if [ "$group" != "kubemoot.ai" ]; then
+                  echo "$crd: group is '$group', not kubemoot.ai, skipped"; continue
+                fi
+                # A list that fails is never read as "no objects".
+                if ! objects="$(kubectl get "$crd" --all-namespaces -o name 2>/dev/null)"; then
+                  echo "$crd: its objects cannot be listed, skipped"; continue
+                fi
+                count="$(printf '%s' "$objects" | grep -c . || true)"
+                if [ "$count" != 0 ]; then
+                  echo "$crd: $count object(s) remain, so the retired CRD is kept; delete them, then 'kubectl delete crd $crd'"
+                  continue
+                fi
+                kubectl delete crd "$crd" --ignore-not-found && echo "$crd: retired and deleted"
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+              ephemeral-storage: 64Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with (include "kubemoot-operator.pullSecrets" . | fromYamlArray) }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

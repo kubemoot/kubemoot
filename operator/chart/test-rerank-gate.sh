@@ -20,7 +20,8 @@ grep -q '^KUBEMOOT_RERANK_MODEL=BAAI/bge-reranker-v2-m3$' <<<"$op" || fail "the 
 grep -q '^KUBEMOOT_RERANK_CANDIDATES=30$' <<<"$op" || fail "the candidates are not passed on"
 grep -q '^KUBEMOOT_RERANK_RAG_SOURCES=ns1/a,ns2/b$' <<<"$op" || fail "the RAGSource list is not passed on"
 for flags in "" "--set featureGates.rerank.enabled=true --set featureGates.rerank.model=m" "--api-versions=rbac.authorization.k8s.io/v1 --include-crds"; do
+  # retiredCRDs is emptied: its default names the retired CRD on purpose.
   # shellcheck disable=SC2086
-  render $flags | grep -qi 'rerankmodel' && fail "a render ($flags) still mentions RerankModel"
+  render $flags --set retiredCRDs=null | grep -qi 'rerankmodel' && fail "a render ($flags) still mentions RerankModel"
 done
 echo "ok"

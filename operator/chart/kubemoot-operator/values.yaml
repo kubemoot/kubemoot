@@ -573,6 +573,13 @@ uninstallCleanup:
   # under helm's own --timeout (5m by default) so the Job's message arrives first.
   timeoutSeconds: 240
 
+# Retired CRDs: kubemoot.ai CRDs of kinds this chart no longer ships. Helm and Flux never delete from
+# crds/, so a post-install and post-upgrade hook Job deletes each one that still exists, only when it
+# holds no objects in any namespace; with objects left it logs their count and keeps the CRD.
+# Empty the list to render no Job.
+retiredCRDs:
+  - rerankmodels.kubemoot.ai
+
 # Verification feature - allows triggering verification jobs via dashboard
 # Off by default: the runner's ServiceAccount creates Jobs and reads Secrets
 # cluster-wide, so enable it only on a cluster you use for testing.
