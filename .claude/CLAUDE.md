@@ -21,7 +21,7 @@ ASSERT docs/concepts/prompt-layers.md and docs/concepts/archetypes.md hold the m
 
 # Discussion System
 
-DEFINE COMPONENT discussion-flow
+DEFINE COMPONENT discussion-protocol
 DESCRIPTION Consensus-based multi-agent discussions via NATS JetStream
 
 ASSERT agents never communicate directly - all messages flow through NATS subjects
