@@ -583,6 +583,8 @@ chart-value	kubemoot-operator	resources.requests
 chart-value	kubemoot-operator	resources.requests.cpu
 chart-value	kubemoot-operator	resources.requests.ephemeral-storage
 chart-value	kubemoot-operator	resources.requests.memory
+chart-value	kubemoot-operator	retiredCRDs
+chart-value	kubemoot-operator	retiredCRDs.[]
 chart-value	kubemoot-operator	scaleToZero
 chart-value	kubemoot-operator	scaleToZero.cooldownPeriod
 chart-value	kubemoot-operator	scaleToZero.enabled
