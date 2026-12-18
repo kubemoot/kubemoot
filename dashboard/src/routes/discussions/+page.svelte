@@ -5,7 +5,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { marked } from 'marked';
 	import { threadStartedAt } from '#lib/stores/discussions.js';
 	import { crewDirectory, forgetThreads, threads, sortedThreads, discussionsConnected, feedReady, initDiscussions, showStandAsides, showDebugDetail, namespace, selectedScope as chosenScope } from '#lib/stores/index.js';
 	import type { Thread } from '#lib/stores/index.js';
@@ -25,7 +24,7 @@
 	import { statusIcon } from '#lib/thread-status-icon.js';
 	import { browserTimeZone, exportHref, threadConversationId } from '#lib/conversation-export.js';
 	import { FilterBar, OutsideFilterNote, ThreadDeleteDialog } from '#lib/components/conversations/index.js';
-	import { HoverActions } from '#lib/components/common/index.js';
+	import { HoverActions, Markdown } from '#lib/components/common/index.js';
 	import { copyText } from '#lib/clipboard.js';
 	import type { HoverAction } from '#lib/hover-actions.js';
 	import { rowActions } from '#lib/row-actions.js';
@@ -36,9 +35,6 @@
 	import { NO_FILTER, emptyBecauseOfFilter, matchesFilter } from '#lib/conversation-filter.js';
 	import { createListFilter } from '#lib/list-filter.svelte.js';
 	import { fetchDashboardVersion, versionLabel, VERSION_UNKNOWN } from '#lib/dashboard-version.js';
-
-	// Configure marked for safe inline rendering
-	marked.setOptions({ breaks: true, gfm: true });
 
 	interface ChannelInfo {
 		name: string;
@@ -510,7 +506,7 @@
 								{@const isSynthesis = msg.messageType === 'synthesis'}
 								{@const synthLong = isSynthesis && msg.content.length > SYNTHESIS_COLLAPSE_CHARS}
 								{@const aKey = artifactKey(msg.content)}
-								<div class="message-content markdown synth-body" class:collapsed={synthLong && !openSynthesis[skey]}>{@html marked.parse(msg.content)}</div>
+								<div class="message-content markdown synth-body" class:collapsed={synthLong && !openSynthesis[skey]}><Markdown bare breaks source={msg.content} /></div>
 								{#if synthLong}<button class="finding-toggle" onclick={() => (openSynthesis[skey] = !openSynthesis[skey])}>{openSynthesis[skey] ? 'show less' : '… more'}</button>{/if}
 								{#if aKey}<a class="artifact-dl" href={artifactHref(aKey)} download>download</a>{/if}
 							{/if}
