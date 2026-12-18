@@ -1,5 +1,5 @@
 import { resolve } from '$app/paths';
-import { trackWatch } from '#lib/stores/connection.js';
+import { subscribeWatch } from '#lib/client/watch-registry.js';
 import { fetchRecorded, type ErrorContext } from '#lib/client/refresh-state.js';
 
 /** The CRD list endpoints under /api/kubemoot that a LiveList can read and watch. */
@@ -52,7 +52,7 @@ export class LiveList<T extends K8sObj> {
 	errorContext = $state<ErrorContext | null>(null);
 
 	readonly #plural: LivePlural;
-	#es: EventSource | null = null;
+	#unsubscribe: (() => void) | null = null;
 	#ns = '';
 	#started = false;
 
@@ -91,18 +91,16 @@ export class LiveList<T extends K8sObj> {
 
 	#connect() {
 		this.#disconnect();
-		this.#es = new EventSource(
-			`${resolve('/api/kubemoot/watch/[plural]', { plural: this.#plural })}?namespace=${this.#ns}`
-		);
-		trackWatch(this.#es, resolve('/api/kubemoot/watch/[plural]', { plural: this.#plural }));
-		this.#es.onmessage = (e) => {
-			try {
-				this.#apply(JSON.parse(e.data));
-			} catch {
-				// not an event (a heartbeat or malformed line)
+		// One stream for every page watching this kind and namespace; EventSource reconnects by itself.
+		this.#unsubscribe = subscribeWatch(this.#plural, this.#ns, {
+			message: (data) => {
+				try {
+					this.#apply(JSON.parse(data));
+				} catch {
+					// not an event (a heartbeat or malformed line)
+				}
 			}
-		};
-		// EventSource auto-reconnects on error; no manual retry needed.
+		});
 	}
 
 	/** Folds one watch event into the list. */
@@ -128,8 +126,8 @@ export class LiveList<T extends K8sObj> {
 	}
 
 	#disconnect() {
-		this.#es?.close();
-		this.#es = null;
+		this.#unsubscribe?.();
+		this.#unsubscribe = null;
 	}
 
 	/** Initial load + attach the live watch. Call from onMount. */
