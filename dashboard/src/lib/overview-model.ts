@@ -117,6 +117,10 @@ type Listed = Judged[] | null | undefined;
 interface Judged {
 	health: Health;
 	finding?: Finding;
+	/** Not serving right now by design (a server whose node is off): shown as offline, never counted as healthy. */
+	offline?: boolean;
+	/** The operator's words for why it is offline, when it gave any. */
+	why?: string;
 }
 
 function problem(health: 'down' | 'degraded', subject: string, text: string, link: Link, group?: Finding['group']): Judged {
@@ -140,6 +144,17 @@ function pending(key: string, label: string, link: Link, source: unknown): Tile 
 	};
 }
 
+const MAX_WHY = 60;
+
+/** "3 offline", with the reason when every offline one gives the same. */
+function offlineText(judged: readonly Judged[]): string {
+	const offline = judged.filter((j) => j.offline);
+	if (offline.length === 0) return '';
+	const reasons = new Set(offline.map((j) => j.why ?? ''));
+	const [why] = reasons;
+	return reasons.size === 1 && why ? `${offline.length} offline: ${shorten(why, MAX_WHY)}` : `${offline.length} offline`;
+}
+
 /** "2 down, 1 degraded", or "All healthy" when nothing is wrong. */
 function summaryLine(judged: readonly Judged[], allWell: string, idleLabel?: string): string {
 	const count = (h: Health) => judged.filter((j) => j.health === h).length;
@@ -147,14 +162,15 @@ function summaryLine(judged: readonly Judged[], allWell: string, idleLabel?: str
 		count('down') > 0 ? `${count('down')} down` : '',
 		count('degraded') > 0 ? `${count('degraded')} degraded` : '',
 		count('unknown') > 0 ? `${count('unknown')} unknown` : '',
-		idleLabel && count('idle') > 0 ? `${count('idle')} ${idleLabel}` : ''
+		idleLabel && count('idle') > 0 ? `${count('idle')} ${idleLabel}` : '',
+		offlineText(judged)
 	].filter(Boolean);
 	return parts.length > 0 ? parts.join(', ') : allWell;
 }
 
 /** A tile counting judged things: healthy (or idle) of all, in the worst state beneath it. */
 function countTile(key: string, label: string, link: Link, judged: readonly Judged[], extra: Partial<Tile> = {}, idleLabel?: string): Tile {
-	const well = judged.filter((j) => j.health === 'healthy' || j.health === 'idle').length;
+	const well = judged.filter((j) => !j.offline && (j.health === 'healthy' || j.health === 'idle')).length;
 	return {
 		key,
 		label,
@@ -273,13 +289,13 @@ function judgeResources<T extends Named>(
 const idleWithoutModels = (s: ModelServer): Judged => ((s.status?.capacity?.loadedModels?.length ?? 0) === 0 ? { health: 'idle' } : OK);
 
 /**
- * Model servers: one with no ready endpoint (phase Unavailable) is idle, a state and not a problem;
- * only Failed is down.
+ * Model servers: one with no ready endpoint (phase Unavailable) is offline, a state and not a problem:
+ * it raises no finding and stays idle, but it is not counted as healthy. Only Failed is down.
  */
 function judgeServers(servers: readonly ModelServer[]): Judged[] {
 	return servers.flatMap((s) =>
 		isModelServerUnavailable(s.status)
-			? [{ health: 'idle' }]
+			? [{ health: 'idle' as const, offline: true, why: s.status?.message }]
 			: judgeResources([s], 'Model server', '/modelservers', idleWithoutModels)
 	);
 }
@@ -311,13 +327,21 @@ function modelResource(m: Model): Named {
 	return { metadata: m.metadata, status: { ready: m.status?.ready, phase: m.status?.state, message: m.status?.message } };
 }
 
-/** A catalog entry a server lists as not available right now is degraded. */
+/** A catalog entry a server lists as not available right now is degraded; one only offline servers list is offline. */
 function judgeCatalog(servers: ModelServer[]): Judged[] {
-	return catalogEntries(servers).map((e) => {
-		if (e.model.present !== false) return OK;
+	const offline = new Set(servers.filter((s) => isModelServerUnavailable(s.status)).map((s) => s.metadata.name));
+	const servedNow = new Set(catalogEntries(servers.filter((s) => !offline.has(s.metadata.name))).map((e) => e.model.name));
+	return catalogEntries(servers).flatMap((e) => {
+		if (offline.has(e.server)) return servedNow.has(e.model.name) ? [] : [offlineModel(servers, e.server)];
+		if (e.model.present !== false) return [OK];
 		const search = `?model=${encoded(e.model.name)}&server=${encoded(e.server)}`;
-		return problem('degraded', `Model ${e.model.name}`, `Not available on ${e.server}`, { path: '/models', search });
+		return [problem('degraded', `Model ${e.model.name}`, `Not available on ${e.server}`, { path: '/models', search })];
 	});
+}
+
+/** A model whose only servers are offline: not available now, and no finding. */
+function offlineModel(servers: ModelServer[], server: string): Judged {
+	return { health: 'idle', offline: true, why: servers.find((s) => s.metadata.name === server)?.status?.message };
 }
 
 /**
