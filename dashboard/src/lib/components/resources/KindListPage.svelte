@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { crew, namespace, resourceNamespace } from '#lib/stores/index.js';
-	import { inMoot, narrowToCrew } from '#lib/crew-narrowing.js';
+	import { inMoot, narrowToCrew, type OwnedObject } from '#lib/crew-narrowing.js';
 	import { scopeOfRoute } from '#lib/page-definitions.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { KIND_VIEWS, type KindPlural } from '#lib/kind-views.js';
@@ -22,9 +22,11 @@
 		appears: string;
 		/** A kind that belongs to the cluster is listed whatever namespace is chosen. */
 		clusterScoped?: boolean;
+		/** The crews of the namespace, for a kind a crew owns by naming it (a scheduling policy). */
+		ownerCrews?: readonly OwnedObject[];
 	}
 
-	let { plural, route, noun, appears, clusterScoped = false }: Props = $props();
+	let { plural, route, noun, appears, clusterScoped = false, ownerCrews = [] }: Props = $props();
 
 	const view = $derived(KIND_VIEWS[plural]);
 	// svelte-ignore state_referenced_locally
@@ -33,7 +35,7 @@
 	// kind shows the objects that serve the chosen Moot.
 	const shown = $derived(
 		scopeOfRoute(route) === 'crew'
-			? narrowToCrew(plural, live.items, $crew)
+			? narrowToCrew(plural, live.items, $crew, { crews: ownerCrews, agents: [] })
 			: live.items.filter((item) => inMoot(plural, item, $namespace)).map((item) => ({ item, shared: false }))
 	);
 	const wide = $derived(clusterScoped || $resourceNamespace === '');

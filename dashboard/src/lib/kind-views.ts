@@ -225,12 +225,10 @@ const schedulingPolicy: KindView = {
 	label: 'Scheduling policy',
 	state: (r) => (str(r.status?.validationError) ? { status: 'error', label: 'Invalid' } : conditionState(r.status?.conditions, 'Valid', 'Validity')),
 	card: (r) => [
-		{ label: 'Crew', value: str(r.spec?.crewRef) },
 		{ label: 'Rules', value: count(r.spec?.rules) },
 		{ label: 'Placement', value: str(r.spec?.placementPolicy) }
 	],
 	spec: (r) => [
-		{ label: 'Crew', value: str(r.spec?.crewRef) },
 		{ label: 'Phases with rules', value: names((Array.isArray(r.spec?.rules) ? r.spec.rules : []).map((rule) => str(bag(rule).phase))) },
 		{ label: 'Rules', value: count(r.spec?.rules) },
 		{ label: 'Placement policy', value: str(r.spec?.placementPolicy) },

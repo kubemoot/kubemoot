@@ -23,6 +23,7 @@
 	} from '#lib/crew-phase.js';
 	import { NO_VALUE, yesNo } from '#lib/resource-status.js';
 	import { crewArchetypeOf } from '#lib/archetype-view.js';
+	import { crewSchedulingPolicyOf, namedPolicyExists } from '#lib/scheduling-policy-view.js';
 
 	// The per-crew resume model (embedding-based subcommittee selection): the
 	// operator-managed RAGSource `crew-<crew>-resumes`. We surface its content
@@ -46,6 +47,7 @@
 	const capacity = $derived(capacityCondition(crew?.status?.conditions));
 	const moot = $derived(mootLabel(mootCondition(crew?.status?.conditions)));
 	const archetype = $derived(crew ? crewArchetypeOf(crew) : null);
+	const schedulingPolicy = $derived(crew ? crewSchedulingPolicyOf(crew) : null);
 	// Why the crew cannot answer yet, in the operator's words, shown under the title where the phase is.
 	const waitingCause = $derived(crew?.status?.phase === WAITING_FOR_CAPACITY ? (capacity?.message ?? crew.status?.message ?? null) : null);
 	let agents = $state<Agent[]>([]);
@@ -197,6 +199,22 @@
 							{#if archetype?.message}<span class="note">{archetype.message}</span>{/if}
 						</td>
 					</tr>
+					{#if schedulingPolicy?.reason}
+						<tr>
+							<th>Scheduling policy</th>
+							<td>
+								{#if schedulingPolicy.named && namedPolicyExists(schedulingPolicy)}
+									<a class="mono" href={`${resolve('/crewschedulingpolicies/[name]', { name: schedulingPolicy.named })}?namespace=${crew.metadata.namespace}`}>{schedulingPolicy.named}</a>
+									<span class="note">named in spec.schedulingPolicyRef</span>
+								{:else if schedulingPolicy.named}
+									<span class="mono">{schedulingPolicy.named}</span> <span class="note">is not in this namespace</span>
+								{:else}
+									<span class="note">none named</span>
+								{/if}
+								{#if schedulingPolicy.message}<span class="note">{schedulingPolicy.message}</span>{/if}
+							</td>
+						</tr>
+					{/if}
 					<tr><th>Discussion Endpoint</th><td class="mono">{crew.status?.discussionEndpoint || '-'}</td></tr>
 					{#if crew.status?.message && crew.status.message !== waitingCause}
 						<tr><th>Message</th><td>{crew.status.message}</td></tr>

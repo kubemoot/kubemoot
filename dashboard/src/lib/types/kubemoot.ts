@@ -729,6 +729,8 @@ export interface CrewSpec {
 	description?: string;
 	/** The CrewArchetype the crew runs on; none runs on the install default. */
 	archetype?: { name: string };
+	/** The CrewSchedulingPolicy of the crew's namespace that places its model calls; none uses the archetype's default. */
+	schedulingPolicyRef?: string;
 	discussion?: {
 		enabled?: boolean;
 		resources?: Record<string, string>;
@@ -1033,6 +1035,8 @@ export interface ArchetypeSignal {
 
 export interface CrewArchetypeSpec {
 	description?: string;
+	/** The default scheduling policy of the crews on this archetype that name none. */
+	scheduling?: { rules?: { phase: string }[]; qualityBias?: Record<string, string>; placementPolicy?: string };
 	roles?: { name: string; description?: string }[];
 	phases?: { name: string; role?: string; description?: string }[];
 	signals?: ArchetypeSignal[];

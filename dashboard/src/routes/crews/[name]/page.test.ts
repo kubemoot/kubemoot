@@ -84,3 +84,35 @@ describe('the Crew page and its archetype', () => {
 		expect(container.querySelector('.waiting-cause')).toBeNull();
 	});
 });
+
+describe('the Crew page and its scheduling policy', () => {
+	it('links the policy the crew names and shows what the operator said', async () => {
+		serve(crew({ schedulingPolicyRef: 'shared' }, { conditions: [cond('SchedulingPolicyResolved', 'True', 'NamedPolicy', 'CrewSchedulingPolicy "shared" applies')] }));
+		render(Page);
+		const link = await screen.findByRole('link', { name: 'shared' });
+		expect(link.getAttribute('href')).toBe('/crewschedulingpolicies/shared?namespace=team-a');
+		expect(screen.getByText('named in spec.schedulingPolicyRef')).toBeTruthy();
+		expect(screen.getAllByText('CrewSchedulingPolicy "shared" applies').length).toBeGreaterThan(0);
+	});
+
+	it('says none is named when the archetype default applies', async () => {
+		serve(crew({}, { conditions: [cond('SchedulingPolicyResolved', 'True', 'ArchetypeDefault', 'CrewArchetype "panel" carries a default scheduling policy, which applies')] }));
+		const { container } = render(Page);
+		expect(await screen.findByText('none named')).toBeTruthy();
+		expect(container.querySelector('a[href^="/crewschedulingpolicies/"]')).toBeNull();
+	});
+
+	it('does not link a named policy the operator did not find', async () => {
+		serve(crew({ schedulingPolicyRef: 'gone' }, { conditions: [cond('SchedulingPolicyResolved', 'False', 'PolicyNotFound', 'gone is not in the crew namespace')] }));
+		render(Page);
+		expect(await screen.findByText('is not in this namespace')).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'gone' })).toBeNull();
+	});
+
+	it('shows no scheduling row for a crew the operator has not reached', async () => {
+		serve(crew({}, {}));
+		const { container } = render(Page);
+		await screen.findByText('the crew');
+		expect([...container.querySelectorAll('tr th')].map((th) => th.textContent)).not.toContain('Scheduling policy');
+	});
+});

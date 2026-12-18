@@ -144,10 +144,16 @@ describe('the BusAccess view', () => {
 describe('the CrewSchedulingPolicy view', () => {
 	const view = KIND_VIEWS.crewschedulingpolicies;
 	it('lists the phases that have rules and says the policy is invalid when the operator found it so', () => {
-		const p = obj({ crewRef: 'pilot', rules: [{ phase: 'evaluating' }, { phase: 'synthesis' }], placementPolicy: 'spread' }, { lastValidated: 't' });
-		expect(labelled(view.spec(p))).toMatchObject({ Crew: 'pilot', 'Phases with rules': 'evaluating, synthesis', Rules: 2 });
+		const p = obj({ rules: [{ phase: 'evaluating' }, { phase: 'synthesis' }], placementPolicy: 'spread' }, { lastValidated: 't' });
+		expect(labelled(view.spec(p))).toMatchObject({ 'Phases with rules': 'evaluating, synthesis', Rules: 2 });
 		expect(view.state(obj({}, { validationError: 'bad phase' })).label).toBe('Invalid');
 		expect(view.state(obj({}, { conditions: [cond('Valid', 'True')] })).label).toBe('Valid');
+	});
+
+	it('names no crew: a Crew names its policy, not the other way round', () => {
+		const p = obj({ crewRef: 'old', rules: [{ phase: 'synthesis' }] });
+		expect(Object.keys(labelled(view.spec(p)))).not.toContain('Crew');
+		expect(Object.keys(labelled(view.card(p)))).not.toContain('Crew');
 	});
 
 	it('reads a policy with no rules', () => {

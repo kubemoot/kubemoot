@@ -10,7 +10,6 @@ describe('ownerCrews', () => {
 		['recruitments', obj('r1', { spec: { crew: 'alpha' } }), ['alpha']],
 		['crewfitnesses', obj('t1', { spec: { crewRef: 'beta' } }), ['beta']],
 		['crewfitnesssuites', obj('s1', { spec: { crewRef: 'beta' } }), ['beta']],
-		['crewschedulingpolicies', obj('p1', { spec: { crewRef: 'alpha' } }), ['alpha']],
 		['skills', obj('k1', { spec: {} }), []],
 		['mcpservers', obj('m1'), []]
 	])('%s %#', (plural, o, expected) => {
@@ -24,6 +23,28 @@ describe('ownerCrews', () => {
 		expect(ownerCrews('promptmodules', module, { crews, agents }).sort((a, b) => a.localeCompare(b))).toEqual(['alpha', 'beta']);
 		const elsewhere = { ...module, metadata: { ...module.metadata, namespace: 'moot-b' } };
 		expect(ownerCrews('promptmodules', elsewhere, { crews, agents })).toEqual([]);
+	});
+
+	it('reads a scheduling policy from the crews of its namespace that name it, however many', () => {
+		const crews = [
+			obj('alpha', { spec: { schedulingPolicyRef: 'shared' } }),
+			obj('beta', { spec: { schedulingPolicyRef: 'shared' } }),
+			obj('gamma', { spec: { schedulingPolicyRef: 'own' } }),
+			obj('other-moot', { spec: { schedulingPolicyRef: 'shared' } }, 'moot-b')
+		];
+		const policy = obj('shared');
+		expect(ownerCrews('crewschedulingpolicies', policy, { crews, agents: [] })).toEqual(['alpha', 'beta']);
+		expect(ownerCrews('crewschedulingpolicies', obj('unused'), { crews, agents: [] })).toEqual([]);
+	});
+
+	it('treats a policy no crew names as shared, and one a crew names as that crew\'s', () => {
+		const crews = [obj('alpha', { spec: { schedulingPolicyRef: 'p1' } })];
+		const ctx = { crews, agents: [] };
+		expect(narrowToCrew('crewschedulingpolicies', [obj('p1'), obj('p2')], 'alpha', ctx).map((n) => [n.item.metadata.name, n.shared])).toEqual([
+			['p1', false],
+			['p2', true]
+		]);
+		expect(narrowToCrew('crewschedulingpolicies', [obj('p1'), obj('p2')], 'beta', ctx).map((n) => n.item.metadata.name)).toEqual(['p2']);
 	});
 
 	it('treats base, archetype and Moot layer modules as shared', () => {
