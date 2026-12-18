@@ -145,11 +145,12 @@ func TestCrewRecordsTheArchetypeItRunsOn(t *testing.T) {
 		moot   *kubemootv1alpha1.Moot
 		reason string
 		status metav1.ConditionStatus
+		want   string // status.archetype: the archetype that applies, empty when it is not installed
 	}{
-		"names an installed archetype":     {crewNaming(archNamed), moot, reasonArchetypeNamed, metav1.ConditionTrue},
-		"names none, and is told to name":  {crewNaming(""), moot, reasonArchetypeDefaulted, metav1.ConditionTrue},
-		"names one that is not installed":  {crewNaming("missing"), moot, reasonArchetypeNotFound, metav1.ConditionFalse},
-		"names one the Moot does not list": {crewNaming(archNamed), mootNaming("", archListed), reasonArchetypeNotAllowed, metav1.ConditionFalse},
+		"names an installed archetype":     {crewNaming(archNamed), moot, reasonArchetypeNamed, metav1.ConditionTrue, archNamed},
+		"names none, and is told to name":  {crewNaming(""), moot, reasonArchetypeDefaulted, metav1.ConditionTrue, fallbackCrewArchetype},
+		"names one that is not installed":  {crewNaming("missing"), moot, reasonArchetypeNotFound, metav1.ConditionFalse, ""},
+		"names one the Moot does not list": {crewNaming(archNamed), mootNaming("", archListed), reasonArchetypeNotAllowed, metav1.ConditionFalse, ""},
 	}
 	for name, c := range cases {
 		if err := (&CrewReconciler{Client: r.Client}).reconcileArchetype(context.Background(), c.crew, c.moot); err != nil {
@@ -157,6 +158,9 @@ func TestCrewRecordsTheArchetypeItRunsOn(t *testing.T) {
 		}
 		if got := findCondition(c.crew.Status.Conditions); got == nil || got.Reason != c.reason || got.Status != c.status {
 			t.Errorf("a crew that %s: %+v, want %s %s", name, got, c.status, c.reason)
+		}
+		if c.crew.Status.Archetype != c.want {
+			t.Errorf("a crew that %s: status.archetype %q, want %q", name, c.crew.Status.Archetype, c.want)
 		}
 	}
 }
@@ -170,12 +174,18 @@ func TestMootRecordsTheArchetypeItRunsOn(t *testing.T) {
 	if c := findCondition(moot.Status.Conditions); c == nil || c.Reason != reasonArchetypeDefaulted {
 		t.Errorf("a Moot that names none is told so: %+v", c)
 	}
+	if moot.Status.Archetype != fallbackMootArchetype {
+		t.Errorf("a Moot that names none reports the default that applies: %q", moot.Status.Archetype)
+	}
 	named := mootNaming(archNamed)
 	if err := (&MootReconciler{Client: r.Client}).reportArchetype(context.Background(), named); err != nil {
 		t.Fatal(err)
 	}
 	if c := findCondition(named.Status.Conditions); c == nil || c.Reason != reasonArchetypeNotFound {
 		t.Errorf("a Moot that names an archetype that is not installed: %+v", c)
+	}
+	if named.Status.Archetype != "" {
+		t.Errorf("a Moot whose archetype is not installed reports none: %q", named.Status.Archetype)
 	}
 }
 
@@ -186,4 +196,16 @@ func findCondition(conds []metav1.Condition) *metav1.Condition {
 		}
 	}
 	return nil
+}
+
+func TestResolvedArchetypeNameIsEmptyWhenNothingResolves(t *testing.T) {
+	if got := resolvedArchetypeName(archetypeChoice{Name: archNamed}, true); got != archNamed {
+		t.Errorf("an installed archetype is named: %q", got)
+	}
+	if got := resolvedArchetypeName(archetypeChoice{Name: archListed, Refused: archNamed}, true); got != archListed {
+		t.Errorf("a refused crew archetype reports the Moot's default that applies: %q", got)
+	}
+	if got := resolvedArchetypeName(archetypeChoice{Name: archNamed}, false); got != "" {
+		t.Errorf("an archetype that is not installed is not named: %q", got)
+	}
 }

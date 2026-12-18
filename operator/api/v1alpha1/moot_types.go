@@ -386,6 +386,12 @@ type MootStatus struct {
 	// +optional
 	DoorAddress string `json:"doorAddress,omitempty"`
 
+	// Archetype is the name of the MootArchetype that applies to the Moot: the one spec.archetype
+	// names, else the install's default. Empty when that archetype is not installed. The
+	// ArchetypeResolved condition says why.
+	// +optional
+	Archetype string `json:"archetype,omitempty"`
+
 	// Crews lists the Crews in the namespace, by name.
 	// +listType=map
 	// +listMapKey=name
@@ -426,6 +432,7 @@ type MootStatus struct {
 // +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.status.namespace`
 // +kubebuilder:printcolumn:name="Store",type=string,JSONPath=`.spec.store.backend`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name="Archetype",type=string,priority=1,JSONPath=`.status.archetype`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // Moot is a project's durable layer: the front door, who may ask, memory, the policy crews form

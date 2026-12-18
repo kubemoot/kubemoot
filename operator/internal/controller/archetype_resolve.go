@@ -199,6 +199,15 @@ func archetypeCondition(choice archetypeChoice, found bool, kind string) metav1.
 		Message: fmt.Sprintf("%s %q applies", kind, choice.Name)}
 }
 
+// resolvedArchetypeName is the archetype that applies, for status.archetype: its name when it is installed, empty when it
+// is not, since nothing then reaches the agents. A refused crew archetype reports the Moot's default that applies instead.
+func resolvedArchetypeName(choice archetypeChoice, found bool) string {
+	if !found {
+		return ""
+	}
+	return choice.Name
+}
+
 // setArchetypeCondition records the ArchetypeResolved condition at the generation.
 func setArchetypeCondition(conds *[]metav1.Condition, generation int64, c metav1.Condition) {
 	c.ObservedGeneration = generation

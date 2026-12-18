@@ -103,6 +103,8 @@ The Moot reports which MootArchetype it runs on in the condition `ArchetypeResol
 | `True` | `ArchetypeDefaulted` | `spec.archetype` is unset and the install default applies. The message recommends naming one. |
 | `False` | `ArchetypeNotFound` | The archetype the Moot resolves to is not installed. |
 
+`status.archetype` is the name of the MootArchetype that applies. It is empty when that archetype is not installed, and on an operator that does not report it. `kubectl get moots -o wide` shows it as `Archetype`.
+
 See [Archetypes](../../concepts/archetypes/#choosing-an-archetype).
 
 The `store` section is always present: a Moot with an empty spec has `store.backend: nats`. The Moot has no `store.retainOnDelete`: deleting a Moot deletes its data.

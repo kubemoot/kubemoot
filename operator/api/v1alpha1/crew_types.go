@@ -637,6 +637,12 @@ type CrewStatus struct {
 	// Message provides additional status information
 	Message string `json:"message,omitempty"`
 
+	// Archetype is the name of the CrewArchetype that applies to the crew: the one spec.archetype
+	// names, or the Moot's default when it names none or names one the Moot does not allow. Empty
+	// when that archetype is not installed. The ArchetypeResolved condition says why.
+	// +optional
+	Archetype string `json:"archetype,omitempty"`
+
 	// Conditions represent the latest available observations: Ready (reconciled as
 	// declared) and CapacityAvailable (a model in the cluster catalog can run the
 	// crew's agents now).
@@ -838,6 +844,7 @@ type CrewRevision struct {
 // +kubebuilder:printcolumn:name="Coordinator",type=string,JSONPath=`.status.coordinatorRef`
 // +kubebuilder:printcolumn:name="Agents",type=integer,JSONPath=`.status.agentCount`
 // +kubebuilder:printcolumn:name="Discussion",type=string,JSONPath=`.status.discussionEndpoint`
+// +kubebuilder:printcolumn:name="Archetype",type=string,priority=1,JSONPath=`.status.archetype`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // Crew is the Schema for the crews API

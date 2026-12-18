@@ -221,6 +221,7 @@ func (r *CrewReconciler) reconcileArchetype(ctx context.Context, crew *kubemootv
 		return fmt.Errorf("reading CrewArchetype %s: %w", choice.Name, err)
 	}
 	setArchetypeCondition(&crew.Status.Conditions, crew.Generation, archetypeCondition(choice, arch != nil, "CrewArchetype"))
+	crew.Status.Archetype = resolvedArchetypeName(choice, arch != nil)
 	return nil
 }
 
