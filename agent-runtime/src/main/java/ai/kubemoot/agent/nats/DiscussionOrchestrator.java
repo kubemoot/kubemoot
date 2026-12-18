@@ -3656,8 +3656,8 @@ public class DiscussionOrchestrator {
             long synthToolerAgrees = state.agreeSignals.keySet().stream()
                     .filter(name -> !state.researcherAgents.contains(name)).count();
 
-            // Always call LLM for synthesis: ADL rules in coordinator-decision-logic
-            // PromptModule guide the LLM to answer general knowledge directly or
+            // Always call LLM for synthesis: ADL rules in the panel archetype's
+            // coordinator decision file guide the LLM to answer general knowledge directly or
             // report gaps for domain-specific questions.
             String signalContext = buildSignalContext(state, synthToolerAgrees, loadCrewResumes());
             // The synthesizer is tool-free and answers from the discussion only: the contributions with
@@ -3716,7 +3716,7 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * Safety net: the WAIT rule is defined in the synthesis-prompt PromptModule.
+     * Safety net: the WAIT rule is defined in the panel archetype's coordinator synthesis file.
      * This Java guard catches LLM non-compliance — if the LLM returns WAIT
      * despite signals existing, override it rather than silently dropping the thread.
      *
