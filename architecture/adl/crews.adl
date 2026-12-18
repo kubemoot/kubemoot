@@ -290,6 +290,7 @@ DEFINE FILE operator chart AS operator/chart
 DEFINE FILE operator code AS operator/internal operator/cmd
 NEVER [work-asked-of-a-crew] a Kubemoot resource names an Agent for the operator to call: the operator sends work to a crew through its Moot's door and never to an Agent's own endpoint
 NEVER [work-asked-of-a-crew/type-names-agent] a Go type of the API types declares a field called agentRef or AgentRef, so a resource can name one Agent to be called
+NEVER [work-asked-of-a-crew/type-holds-agent-address] a Go type of the API types declares a field called agentEndpoint or AgentEndpoint, so a resource can hold the address of one Agent to be called
 NEVER [work-asked-of-a-crew/chart-names-agent] a template or a values file of the operator chart sets a key called agentRef, so an installed resource names one Agent to be called
 NEVER [work-asked-of-a-crew/operator-calls-an-agent] production code of the operator reads the Status.Endpoint of an Agent object to send it a request, so it reaches an agent without its crew's door
 ASSERT [work-asked-of-a-crew/agent-publishes-its-endpoint] the Agent controller setting the Status.Endpoint of the Agent it reconciles is allowed: it publishes where that agent runs and calls nobody
