@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { routeSection, showsCrewSelector } from './route-section';
+import { scopeOfRoute } from './page-definitions';
+import { routeSection } from './route-section';
 
 describe('routeSection', () => {
 	it('is the first segment of a route id', () => {
@@ -20,22 +21,19 @@ describe('routeSection', () => {
 	});
 });
 
-describe('showsCrewSelector', () => {
-	it('shows on the Overview and on crew-scoped pages', () => {
-		expect(showsCrewSelector('/')).toBe(true);
-		expect(showsCrewSelector('/discussions')).toBe(true);
-		expect(showsCrewSelector('/conversations')).toBe(true);
-		expect(showsCrewSelector('/messages')).toBe(true);
-		expect(showsCrewSelector('/mcpservers/[name]')).toBe(true);
+describe('the top bar by page scope', () => {
+	it('has the Moot and Crew selectors on the Overview and on crew-scoped pages', () => {
+		for (const id of ['/', '/discussions', '/conversations', '/agents/[name]', '/recruitments']) expect(scopeOfRoute(id)).toBe('crew');
 	});
 
-	it('hides on the pages that are not crew-scoped', () => {
-		for (const id of ['/nodes', '/verify', '/config', '/operator']) {
-			expect(showsCrewSelector(id)).toBe(false);
+	it('has no crew selector on the pages that are not crew-scoped', () => {
+		for (const id of ['/nodes', '/config', '/operator', '/busaccesses', '/crewarchetypes', '/mootarchetypes']) {
+			expect(scopeOfRoute(id)).not.toBe('crew');
 		}
 	});
 
-	it('shows on an error page', () => {
-		expect(showsCrewSelector(null)).toBe(true);
+	it('has no filter on an error page or a redirect', () => {
+		expect(scopeOfRoute(null)).toBe('none');
+		expect(scopeOfRoute('/messages')).toBe('none');
 	});
 });

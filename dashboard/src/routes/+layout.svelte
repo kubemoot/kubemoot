@@ -2,21 +2,24 @@
 	import '../app.css';
 	import { identityTitle, shortIdentity } from '#lib/identity-label.js';
 	import { resolve } from '$app/paths';
-	import { showsCrewSelector } from '#lib/route-section.js';
-	import { LOADING_SCOPE, catalogFor, showsNamespaceMenu } from '#lib/resource-namespace.js';
+	import { isDetailRoute, listsObjects, scopeOfRoute } from '#lib/page-definitions.js';
+	import { LOADING_SCOPE, catalogFor } from '#lib/resource-namespace.js';
 	import { page } from '$app/state';
 	import { Sidebar, ConnectionBanner } from '#lib/components/layout/index.js';
 	import { watchConnection } from '#lib/stores/connection.js';
 	import { MootSelector, NamespaceMenu } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
-	import { canListAcrossNamespaces, catalogAccess, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
+	import { activeScope, canListAcrossNamespaces, catalogAccess, crewDirectory, dashboardMode, loadCrewDirectory, mootDirectory, refresh, resourceScope, themePref } from '#lib/stores/index.js';
 	import { NO_CATALOG } from '#lib/moot-directory.js';
 	import { fetchDashboardVersion } from '#lib/dashboard-version.js';
 
-	let showNamespace = $derived(showsCrewSelector(page.route.id));
-	// The list pages of namespaced resource kinds belong to no one Moot: the top bar offers their own
-	// namespace menu there, and the page is shown once the person's rights have settled it.
-	let showMenu = $derived(showsNamespaceMenu(page.route.id));
+	// One rule decides the top-bar filter: the page's scope (page-definitions.ts). The Namespace menu is for
+	// the list pages of shared infrastructure; the pages of one object are named in their address and never filter.
+	const scope = $derived(scopeOfRoute(page.route.id));
+	const showMenu = $derived(scope === 'namespace' && !isDetailRoute(page.route.id));
+	const showMoot = $derived(scope === 'crew' || scope === 'moot');
+	// The pages read the namespace they list from the store: the chosen Moot on a crew or moot page.
+	$effect.pre(() => activeScope.set(scope));
 	// The shared catalog (models, model servers, embedding models, MCP catalogs) lives in the operator's namespace.
 	let catalog = $derived(catalogFor(page.route.id, $catalogAccess));
 
@@ -103,8 +106,8 @@
 			<div class="topbar-left">
 				{#if showMenu}
 					<NamespaceMenu readable={$mootDirectory.map((m) => m.namespace)} canListAll={$canListAcrossNamespaces} {catalog} loading={namespacesLoading} />
-				{:else if showNamespace}
-					<MootSelector moots={$mootDirectory} crews={$crewDirectory} loading={namespacesLoading} />
+				{:else if showMoot}
+					<MootSelector moots={$mootDirectory} crews={$crewDirectory} loading={namespacesLoading} showCrew={scope === 'crew'} listsAll={listsObjects(page.route.id) && !isDetailRoute(page.route.id)} canListAll={$canListAcrossNamespaces} />
 				{/if}
 			</div>
 			<div class="topbar-right">

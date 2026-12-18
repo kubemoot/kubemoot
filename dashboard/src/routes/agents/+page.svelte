@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { namespace, refreshTrigger } from '#lib/stores/index.js';
+	import { crew as crewChoice, namespace, refreshTrigger } from '#lib/stores/index.js';
 	import { AgentCard } from '#lib/components/resources/index.js';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import type { Agent, AgentHeartbeat } from '#lib/types/kubemoot.js';
@@ -14,6 +15,8 @@
 	// liveness and stay on the (15s) global poll. The bucket is global; its keys are
 	// `<namespace>.<agent>`, so each card looks up its own namespace and name.
 	const live = new LiveList<Agent>('agents');
+	// The chosen crew's agents; All lists every agent of the chosen Moot.
+	const agents = $derived(narrowToCrew('agents', live.items, $crewChoice).map((n) => n.item));
 	let heartbeats = $state<Record<string, AgentHeartbeat>>({});
 
 	interface RoleSection {
@@ -34,7 +37,7 @@
 		];
 
 		const grouped = new Map<AgentRole, Agent[]>();
-		for (const agent of live.items) {
+		for (const agent of agents) {
 			const role = agentRole(agent);
 			if (!grouped.has(role)) grouped.set(role, []);
 			grouped.get(role)!.push(agent);
@@ -74,8 +77,8 @@
 	<header class="page-header">
 		<div class="title-row">
 			<PageTitle route="/agents" />
-			{#if live.items.length > 0}
-				<span class="count">{live.items.length}</span>
+			{#if agents.length > 0}
+				<span class="count">{agents.length}</span>
 			{/if}
 		</div>
 	</header>
@@ -95,7 +98,7 @@
 				</svg>
 				<ErrorReport message={live.error} status={live.errorContext?.status} method={live.errorContext?.method} path={live.errorContext?.path} />
 			</div>
-		{:else if live.items.length === 0}
+		{:else if agents.length === 0}
 			<div class="center-message">
 				{#if $namespace === ''}
 					<p>No agents found in any namespace.</p>

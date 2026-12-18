@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PAGE_DEFINITIONS, menuLabel, pageDefinition, type PageRoute } from './page-definitions.js';
+import { PAGE_DEFINITIONS, listsObjects, menuLabel, pageDefinition, scopeOfRoute, type PageRoute } from './page-definitions.js';
 
 const routesDir = join(process.cwd(), 'src', 'routes');
 
@@ -86,6 +86,39 @@ describe('page definitions', () => {
 		it.each(pairs)('$route menu label is plural', ({ route, detail }) => {
 			const lastWord = (text: string) => text.split(' ').at(-1)?.toLowerCase();
 			expect(lastWord(menuLabel(route))).not.toBe(lastWord(detail.title));
+		});
+	});
+
+	describe('scope: who owns what a page shows', () => {
+		const SCOPES = ['crew', 'moot', 'namespace', 'none'];
+		const SCOPE_OF: Record<string, string[]> = {
+			crew: ['/', '/conversations', '/discussions', '/crews', '/agents', '/recruitments', '/fitness', '/crewfitnesses', '/crewfitnesssuites', '/crew-memory', '/promptmodules', '/skills', '/crewschedulingpolicies', '/topology'],
+			moot: ['/ragsources', '/mcpservers', '/notificationsinks', '/busaccesses'],
+			namespace: ['/models', '/modelservers', '/embeddingmodels', '/rerankmodels', '/mcpgateways', '/mcpcatalogs', '/mcpqualitypolicies', '/mcpreports'],
+			none: ['/moot', '/crewarchetypes', '/mootarchetypes', '/nodes', '/config', '/operator', '/nats', '/signin']
+		};
+
+		it.each(pages)('$route has exactly one scope', ({ route }) => {
+			const scope = PAGE_DEFINITIONS[route as PageRoute].scope;
+			expect(SCOPES).toContain(scope);
+		});
+
+		it('is the one scope of each page in the table, and the table names every list page', () => {
+			const listRoutes = pages.map((p) => p.route).filter((r) => !r.includes('['));
+			const named = Object.values(SCOPE_OF).flat();
+			for (const route of listRoutes) expect(named, route).toContain(route);
+			for (const [scope, routes] of Object.entries(SCOPE_OF)) {
+				for (const route of routes) {
+					expect(scopeOfRoute(route), route).toBe(scope);
+					const detail = `${route}/[name]`;
+					if (detail in PAGE_DEFINITIONS) expect(scopeOfRoute(detail), detail).toBe(scope);
+				}
+			}
+		});
+
+		it('offers All only on the pages that list objects', () => {
+			for (const route of ['/agents', '/crews', '/skills', '/fitness', '/ragsources', '/busaccesses']) expect(listsObjects(route), route).toBe(true);
+			for (const route of ['/', '/conversations', '/discussions', '/crew-memory', '/topology', '/moot']) expect(listsObjects(route), route).toBe(false);
 		});
 	});
 });

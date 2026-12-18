@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { chartVersion } from '#lib/crew-chart.js';
 	import { crewDisplayName, crewTechnicalHint } from '#lib/crew-display-name.js';
 	import { WAITING_FOR_CAPACITY, capacityCondition, crewCanAnswer, crewPhaseLabel } from '#lib/crew-phase.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { namespace } from '#lib/stores/index.js';
+	import { crew as crewChoice, namespace } from '#lib/stores/index.js';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import CrewActions from '#lib/components/crews/CrewActions.svelte';
 	import { page } from '$app/state';
@@ -26,7 +27,7 @@
 	let deleting = $state<Set<string>>(new Set());
 	const keyOf = (c: Crew) => `${c.metadata.namespace}/${c.metadata.name}`;
 	const isDeleting = (c: Crew) => deleting.has(keyOf(c)) || !!c.metadata.deletionTimestamp;
-	const crews = $derived(live.items);
+	const crews = $derived(narrowToCrew('crews', live.items, $crewChoice).map((n) => n.item));
 </script>
 
 <div class="page-header">

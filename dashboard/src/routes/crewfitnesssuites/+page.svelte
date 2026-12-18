@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { InfoPopover, PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { crewDirectory, resourceNamespace } from '#lib/stores/index.js';
+	import { crew as crewChoice, crewDirectory, resourceNamespace } from '#lib/stores/index.js';
 	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
@@ -21,6 +22,8 @@
 	// Failed-scenario reasons shown under a suite name before "and N more".
 	const MAX_REASONS = 3;
 	const live = new LiveList<CrewFitnessSuite>('crewfitnesssuites');
+	// The chosen crew's suites; All lists every crew's.
+	const suites = $derived(narrowToCrew('crewfitnesssuites', live.items, $crewChoice).map((n) => n.item));
 	// Ticking clock so a running suite's elapsed Duration and ETA advance every
 	// second, not only when an SSE status change happens to arrive.
 	let now = $state(Date.now());
@@ -105,14 +108,14 @@
 
 <div class="page-header">
 	<PageTitle route="/crewfitnesssuites" />
-	<span class="count">{live.items.length}</span>
+	<span class="count">{suites.length}</span>
 </div>
 
 {#if live.loading}
 	<p class="status-msg">Loading fitness suites...</p>
 {:else if live.error}
 	<p class="status-msg error"><ErrorReport message={live.error} status={live.errorContext?.status} method={live.errorContext?.method} path={live.errorContext?.path} /></p>
-{:else if live.items.length === 0}
+{:else if suites.length === 0}
 	<p class="status-msg">
 		No fitness suites found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.
 	</p>
@@ -134,7 +137,7 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each live.items as suite (suite.metadata.namespace + '/' + suite.metadata.name)}
+			{#each suites as suite (suite.metadata.namespace + '/' + suite.metadata.name)}
 				{@const s = suite.status}
 				{@const total = s?.iterationsTotal ?? 0}
 				{@const done = s?.iterationsCompleted ?? 0}

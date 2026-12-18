@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { resourceNamespace, showStandAsides } from '#lib/stores/index.js';
+	import { crew as crewChoice, resourceNamespace, showStandAsides } from '#lib/stores/index.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
 	import { acceleratorOfEvent } from '#lib/accelerator-capacity.js';
 	import { page } from '$app/state';
@@ -80,6 +81,9 @@
 	}
 	let suites = $state<CrewFitnessSuite[]>([]);
 	let standaloneTests = $state<FitnessTest[]>([]);
+	// The chosen crew's suites and tests; All lists every crew's.
+	const shownSuites = $derived(narrowToCrew('crewfitnesssuites', suites, $crewChoice).map((n) => n.item));
+	const shownTests = $derived(narrowToCrew('crewfitnesses', standaloneTests, $crewChoice).map((n) => n.item));
 	// Live in-flight suite children, keyed by suite id (ns/name). A suite child
 	// has no transcript until it completes, so the iterations table can't show
 	// what's running RIGHT NOW. We track the running CrewFitness child CRs from
@@ -522,7 +526,7 @@
 
 <div class="page-header">
 	<PageTitle route="/fitness" />
-	<span class="count">{suites.length} suites · {standaloneTests.length} tests</span>
+	<span class="count">{shownSuites.length} suites · {shownTests.length} tests</span>
 </div>
 
 {#snippet agentTag(agent: string | undefined, ns: string)}
@@ -545,7 +549,7 @@
 	<p class="status-msg">Loading…</p>
 {:else if error}
 	<p class="status-msg error"><ErrorReport message={error} /></p>
-{:else if suites.length === 0 && standaloneTests.length === 0}
+{:else if shownSuites.length === 0 && shownTests.length === 0}
 	<p class="status-msg">No fitness suites or tests in <code>{$resourceNamespace || 'all namespaces'}</code>.</p>
 {:else}
 	<div class="table-scroll">
@@ -562,7 +566,7 @@
 				<th class="c-actions" aria-label="Actions"></th>
 			</tr>
 		</thead>
-		{#each suites as suite (suite.metadata.uid ?? suite.metadata.name)}
+		{#each shownSuites as suite (suite.metadata.uid ?? suite.metadata.name)}
 			{@const s = suite.status}
 			{@const ns = suite.metadata.namespace ?? ''}
 			{@const name = suite.metadata.name ?? ''}
@@ -748,12 +752,12 @@
 	</table>
 	</div>
 
-	{#if standaloneTests.length > 0}
+	{#if shownTests.length > 0}
 		<h2 class="section">Standalone tests</h2>
 		<table class="ftable">
 			<thead><tr><th>Status</th><th>Name</th><th>Test</th><th>Duration</th></tr></thead>
 			<tbody>
-				{#each standaloneTests as t (t.metadata.namespace + '/' + t.metadata.name)}
+				{#each shownTests as t (t.metadata.namespace + '/' + t.metadata.name)}
 					<tr>
 						<td><span class="badge {phaseClass(t.status?.phase)}">{phaseLabel(t.status?.phase)}</span></td>
 						<td class="name">{t.metadata.name}</td>

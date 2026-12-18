@@ -78,4 +78,40 @@ describe('the root layout', () => {
 		await new Promise((r) => setTimeout(r, 20));
 		expect(get(crewDirectory)).toEqual([]);
 	});
+
+	describe('the top-bar filter by page scope', () => {
+		const moots = [{ name: 'crew-pilot', namespace: 'crew-pilot', canListAll: false }];
+		const answer = (url: string) => {
+			if (url.endsWith('/api/version')) return { version: '1.2.3' };
+			return { crews: [pilot], moots, listsAcrossNamespaces: true, catalog: { namespace: 'kubemoot-system', kinds: [] } };
+		};
+		const cases: [string, { moot: boolean; crew: boolean; menu: boolean }][] = [
+			['/', { moot: true, crew: true, menu: false }],
+			['/recruitments', { moot: true, crew: true, menu: false }],
+			['/fitness', { moot: true, crew: true, menu: false }],
+			['/promptmodules', { moot: true, crew: true, menu: false }],
+			['/skills/[name]', { moot: true, crew: true, menu: false }],
+			['/mcpservers', { moot: true, crew: false, menu: false }],
+			['/busaccesses', { moot: true, crew: false, menu: false }],
+			['/models', { moot: false, crew: false, menu: true }],
+			['/mcpreports', { moot: false, crew: false, menu: true }],
+			['/models/[name]', { moot: false, crew: false, menu: false }],
+			['/moot', { moot: false, crew: false, menu: false }],
+			['/nodes', { moot: false, crew: false, menu: false }]
+		];
+
+		it.each(cases)('%s shows the right selectors', async (route, expected) => {
+			vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(answer(url)))));
+			page.route.id = route;
+			const view = render(Layout, { props: { children, data: data({ username: 'alice' }) } });
+			await waitFor(() => expect(get(crewDirectory)).toEqual([pilot]));
+			await waitFor(() => expect(screen.queryByText('Loading...')).toBeNull());
+			const found = {
+				moot: view.container.querySelector('#moot-select') !== null,
+				crew: view.container.querySelector('#crew-select') !== null,
+				menu: view.container.querySelector('#namespace-select') !== null
+			};
+			expect(found).toEqual(expected);
+		});
+	});
 });
