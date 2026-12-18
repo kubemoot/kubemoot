@@ -345,24 +345,34 @@ func noMatchReason(phase string, rule *aiv1alpha1.SchedulingRule, src modelSourc
 	if len(src.Models) == 0 {
 		return fmt.Sprintf("the cluster's model catalog has no available model for phase=%s: no ModelServer in namespace %s or %s reports one", phase, namespace, operatorNamespace())
 	}
-	if offline := src.notReadyModels(); offline > 0 {
-		return fmt.Sprintf("no model in the cluster catalog meets the requirements of phase=%s%s: %d of %d catalog models are served now; %d are on model servers that are not Ready (%s)",
-			phase, describeRequire(rule), len(src.Models)-offline, len(src.Models), offline, src.notReadyServerNames())
+	total, served := src.catalogModelCounts()
+	if served < total {
+		return fmt.Sprintf("no model in the cluster catalog meets the requirements of phase=%s%s: %d of %d catalog models are served now; the rest are only on model servers that are not Ready (%s)",
+			phase, describeRequire(rule), served, total, src.notReadyServerNames())
 	}
-	return fmt.Sprintf("no model in the cluster catalog (%d available) meets the requirements of phase=%s%s", len(src.Models), phase, describeRequire(rule))
+	return fmt.Sprintf("no model in the cluster catalog (%d available) meets the requirements of phase=%s%s", total, phase, describeRequire(rule))
+}
+
+// catalogModelCounts counts distinct catalog models by name, the way the dashboard's Overview
+// does: total is every model some server advertises, served those a Ready server advertises.
+// A model listed by two servers counts once, and it is served if either server is Ready.
+func (s modelSource) catalogModelCounts() (total, served int) {
+	isServed := map[string]bool{}
+	for i := range s.Models {
+		m := &s.Models[i]
+		_, notReady := s.NotReady[m.Namespace+"/"+m.Spec.ServerRef]
+		isServed[m.Spec.Model] = isServed[m.Spec.Model] || !notReady
+	}
+	for _, ok := range isServed {
+		if ok {
+			served++
+		}
+	}
+	return len(isServed), served
 }
 
 // maxOfflineNamed caps the not-Ready servers a message names.
 const maxOfflineNamed = 3
-
-// notReadyModels is how many candidates sit on servers that are not Ready.
-func (s modelSource) notReadyModels() int {
-	n := 0
-	for _, c := range s.NotReady {
-		n += c
-	}
-	return n
-}
 
 // notReadyServerNames lists the not-Ready servers sorted, at most maxOfflineNamed, then "and N more".
 // A server in the operator's namespace is named bare, any other as namespace/name.
