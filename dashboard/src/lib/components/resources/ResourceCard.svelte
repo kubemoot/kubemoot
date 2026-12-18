@@ -20,7 +20,7 @@
 	let { name, kind, href, status, statusLabel, namespace, shared = false, children, footer }: Props = $props();
 </script>
 
-<a {href} class="card">
+<div class="card card-stretch">
 	<header class="header">
 		<div class="title-section">
 			<div class="kind-row">
@@ -32,7 +32,7 @@
 					<span class="namespace-badge">shared</span>
 				{/if}
 			</div>
-			<h3 class="name">{name}</h3>
+			<h3 class="name"><a class="stretched-link" {href}>{name}</a></h3>
 		</div>
 		<StatusBadge {status} label={statusLabel} size="sm" />
 	</header>
@@ -48,7 +48,7 @@
 			{@render footer()}
 		</footer>
 	{/if}
-</a>
+</div>
 
 <style>
 	.card {

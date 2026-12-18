@@ -291,6 +291,8 @@ Every control draws its focus ring inside its own border box, so no scrolling li
 
 **Config** has an **Appearance** setting with three choices: **Dark** (the default), **Light**, and **System**, which follows the operating system's light or dark setting and changes with it. The choice is per viewer, kept in this browser (localStorage), and applied before the first paint, so a Light viewer never sees a dark flash. When the browser blocks storage the dashboard is Dark. The light colours keep WCAG AA contrast for text, badges and chips, and the YAML, JSON and KYAML highlighting has its own light colours.
 
+Every card in a list (agents, crews, Moots, nodes, models, servers and the rest) behaves the same way: the name is a link stretched over the whole card, so a click anywhere opens the object's page, and a link inside the card (a crew name on a Moot card) keeps its own target. The keyboard has one tab stop for the card, its name, then the inner links, and a ring shows on the whole card when the name has focus. A Moot whose namespace has no readable Moot object has no page, so its card is plain and not clickable.
+
 ### Description, YAML, JSON and KYAML
 
 Every detail page (every Kubemoot kind, a Moot and a Kubernetes node included; a test fails when a detail page lacks it) shows one resource and has one small selector at the top right, under the title: **Description** (the default), the page as described above, **YAML**, **JSON** and **KYAML**. The choice is in the URL (`?view=yaml`, `?view=json` or `?view=kyaml`; the Description leaves no parameter), so a link opens the view directly, and a link made with the older `?tab=yaml` still opens the YAML.

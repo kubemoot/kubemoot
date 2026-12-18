@@ -49,9 +49,9 @@
 {:else}
 	<div class="moot-grid">
 		{#each rows as row (row.namespace)}
-			<section class="moot-card" class:chosen={$selectedScope?.namespace === row.namespace} aria-label="Moot {row.name}">
+			<section class="moot-card" class:card-stretch={row.state === 'found'} class:chosen={$selectedScope?.namespace === row.namespace} aria-label="Moot {row.name}">
 				<h2 class="ns token">
-					{#if row.state === 'found'}<a href="{resolve('/moot/[name]', { name: row.name })}">{row.name}</a>{:else}{row.name}{/if}
+					{#if row.state === 'found'}<a class="stretched-link" href="{resolve('/moot/[name]', { name: row.name })}">{row.name}</a>{:else}{row.name}{/if}
 				</h2>
 				{#if row.name !== row.namespace}<p class="namespace">Namespace <span class="mono">{row.namespace}</span></p>{/if}
 				{#if row.state === 'found'}
@@ -77,7 +77,7 @@
 						<span class="muted">None</span>
 					{:else}
 						{#each row.crews as name (name)}
-							<a class="crew" href="{resolve('/crews/[name]', { name })}?namespace={encodeURIComponent(row.namespace)}">{name}</a>
+							<a class="crew card-inner" href="{resolve('/crews/[name]', { name })}?namespace={encodeURIComponent(row.namespace)}">{name}</a>
 						{/each}
 					{/if}
 				</div>

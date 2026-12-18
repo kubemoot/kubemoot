@@ -29,7 +29,7 @@ function livenessDot(container: HTMLElement) {
 describe('AgentCard link', () => {
 	it('links to the agent detail route in its namespace', () => {
 		const { container } = render(AgentCard, { props: { agent } });
-		expect(container.querySelector('a.card')?.getAttribute('href')).toBe(
+		expect(container.querySelector('.card-stretch a.stretched-link')?.getAttribute('href')).toBe(
 			'/agents/k8s-specialist?namespace=pilot'
 		);
 	});
