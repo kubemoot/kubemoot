@@ -250,6 +250,8 @@ The Crew also reports `ArchetypeResolved`, which says which CrewArchetype it run
 | `False` | `ArchetypeNotAllowed` | The Moot's `allowedCrewArchetypes` does not list the archetype the crew names; the crew runs on the Moot's default. |
 | `False` | `ArchetypeNotFound` | The archetype the crew resolves to is not installed. |
 
+`status.archetype` is the name of the CrewArchetype that applies (the one the crew names, or the Moot's default when it names none or names one the Moot does not allow). It is empty when that archetype is not installed, and on an operator that does not report it. `kubectl get crews -o wide` shows it as `Archetype`.
+
 `status.phase` is what `kubectl get crews` shows next to `Capacity`:
 
 | Phase | Meaning |

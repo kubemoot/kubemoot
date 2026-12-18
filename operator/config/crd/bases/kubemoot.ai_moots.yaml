@@ -24,6 +24,10 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
+    - jsonPath: .status.archetype
+      name: Archetype
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -1108,6 +1112,12 @@ spec:
                       type: string
                     type: array
                 type: object
+              archetype:
+                description: |-
+                  Archetype is the name of the MootArchetype that applies to the Moot: the one spec.archetype
+                  names, else the install's default. Empty when that archetype is not installed. The
+                  ArchetypeResolved condition says why.
+                type: string
               budget:
                 description: |-
                   Budget is the budget window as the placement service's meter holds it. The operator writes

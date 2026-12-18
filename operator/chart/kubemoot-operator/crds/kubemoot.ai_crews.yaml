@@ -35,6 +35,10 @@ spec:
     - jsonPath: .status.discussionEndpoint
       name: Discussion
       type: string
+    - jsonPath: .status.archetype
+      name: Archetype
+      priority: 1
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -623,6 +627,12 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              archetype:
+                description: |-
+                  Archetype is the name of the CrewArchetype that applies to the crew: the one spec.archetype
+                  names, or the Moot's default when it names none or names one the Moot does not allow. Empty
+                  when that archetype is not installed. The ArchetypeResolved condition says why.
+                type: string
               conditions:
                 description: |-
                   Conditions represent the latest available observations: Ready (reconciled as

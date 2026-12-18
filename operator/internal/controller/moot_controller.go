@@ -392,6 +392,7 @@ func (r *MootReconciler) reportArchetype(ctx context.Context, moot *kubemootv1al
 		return fmt.Errorf("reading MootArchetype %s: %w", choice.Name, err)
 	}
 	setArchetypeCondition(&moot.Status.Conditions, moot.Generation, archetypeCondition(choice, arch != nil, "MootArchetype"))
+	moot.Status.Archetype = resolvedArchetypeName(choice, arch != nil)
 	return nil
 }
 
