@@ -1098,7 +1098,7 @@ status:
       crewSchedulingPolicy: homelab-pilot-default
 ```
 
-Against the catalog the message says what the catalog holds and which constraint nothing met, for example `no model in the cluster catalog (3 available) satisfies the require of phase=mulling (kubemoot.ai/size=large); 1 model(s) have no known size (set spec.parameters on a Model)`. A capability is never the constraint it names. An empty catalog says that no server in the crew's namespace or the operator's reports a model.
+Against the catalog the message says what the catalog holds and which constraint nothing met, for example `no model in the cluster catalog (3 available) meets the requirements of phase=mulling (kubemoot.ai/size=large); 1 model(s) have no known size (set spec.parameters on a Model)`. A capability is never the constraint it names. An empty catalog says that no server in the crew's namespace or the operator's reports a model.
 
 No LLM call is attempted. The discussion either degrades to a documented fallback (e.g., the coordinator runs a single-agent path) or surfaces the failure to the user.
 

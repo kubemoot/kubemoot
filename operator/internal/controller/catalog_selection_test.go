@@ -323,10 +323,13 @@ func TestNoMatchReasonNamesWhatIsMissing(t *testing.T) {
 	rule := &aiv1alpha1.SchedulingRule{Phase: phaseMulling, Require: &metav1.LabelSelector{MatchLabels: map[string]string{selK8s: checkFlag}}}
 	catalog := modelSource{Mode: catalogModeCluster, Models: []aiv1alpha1.Model{{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{}}}}}
 	got := noMatchReason(phaseMulling, rule, catalog, selNS)
-	for _, want := range []string{"cluster catalog", selK8s + "=yes"} {
+	for _, want := range []string{"cluster catalog", selK8s + "=yes", "meets the requirements of phase=mulling"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("reason %q lacks %q", got, want)
 		}
+	}
+	if strings.Contains(got, "satisfies the require") {
+		t.Errorf("reason %q keeps the broken wording", got)
 	}
 	if got := noMatchReason(phaseMulling, rule, modelSource{Mode: catalogModeCluster}, selNS); !strings.Contains(got, "no available model") {
 		t.Errorf("empty catalog: %q", got)

@@ -772,7 +772,7 @@ that state looks like saves you from wondering whether the install is broken:
   message such as `Failed to connect to Ollama: ...` until the operator can reach the
   endpoint and parse a version response. Once it can, `status.phase` becomes `Ready`.
 - **`Agent`** reports `status.phase: Unschedulable` and `status.ready: false` with
-  a message such as `no model in the cluster catalog ... satisfies the require of
+  a message such as `no model in the cluster catalog ... meets the requirements of
   phase=mulling` (or a more specific scheduling reason) when the model catalog holds no
   model that can run it (a model that only lacks a required capability still runs it, and the
   agent carries `ModelDegraded`); an empty catalog says that no server
