@@ -440,7 +440,7 @@ func openCrews() fakeCrews {
 	return fakeCrews{crews}
 }
 
-func TestARestartedDoorResumesTheCallFromTheStandingBeforeItsExpiry(t *testing.T) {
+func TestARestartedDoorKeepsTheStandingBeforeItsExpiryAndRefusesAnIdentityCheckItCannotMake(t *testing.T) {
 	m := newPeerSetupWith(t, policyAB(), openCrews())
 	m.openCallerThread(t)
 	m.setExpiry(t, farFuture)
@@ -449,21 +449,40 @@ func TestARestartedDoorResumesTheCallFromTheStandingBeforeItsExpiry(t *testing.T
 	if err != nil || kept != 1 {
 		t.Fatalf("kept=%d err=%v", kept, err)
 	}
+	// The Moot's use check runs for the person on a door that verifies callers, and needs their identity.
 	code, got := restarted.call(t, tokenCrewA, callBody(crewB, callerTid))
-	if code != http.StatusAccepted || got.Outcome != bus.PeerAskResponseOutcomeAccepted {
-		t.Fatalf("the restarted door refused a call in flight: %d %+v", code, got)
+	if code != http.StatusForbidden || got.Reason != reasonNoStanding || len(restarted.requestsOfB(t)) != 0 {
+		t.Fatalf("%d %+v", code, got)
 	}
 	m.closeThread(t, callerTid)
 	waitFor(t, func() bool { return len(standingKeys(t, m)) == 0 })
 }
 
-func TestARestartedDoorReadsTheStandingWhenAPeerCallComesFirst(t *testing.T) {
-	m := newPeerSetupWith(t, policyAB(), openCrews())
-	m.openCallerThread(t)
+// A resumed standing is trusted on a door that verifies no one, where no check needs the person's identity.
+func TestARestartedDoorThatVerifiesNoOneResumesTheCallBeforeTheExpiry(t *testing.T) {
+	m := newPeerSetupOpen(t, policyAB(), openCrews())
+	if got := m.ask(t, "", crewA, standingConv); got != http.StatusOK {
+		t.Fatalf("ask: %d", got)
+	}
+	m.publishThread(t, crewA, callerTid, false)
 	m.setExpiry(t, farFuture)
 	restarted := m.startDoor(t)
 	code, got := restarted.call(t, tokenCrewA, callBody(crewB, callerTid))
 	if code != http.StatusAccepted || got.Outcome != bus.PeerAskResponseOutcomeAccepted {
+		t.Fatalf("%d %+v", code, got)
+	}
+}
+
+// With the Moot's use check enforcing and the person lacking access, a resumed standing is refused, as is any other.
+func TestAResumedStandingIsRefusedWhereTheMootsUseCheckWouldRun(t *testing.T) {
+	authz := newToggleAuthz()
+	m := newPeerSetupAuthorizing(t, policyAB(), openCrews(), nil, authz)
+	m.openCallerThread(t)
+	m.setExpiry(t, farFuture)
+	authz.revoke(tokenStaff)
+	restarted := m.startDoor(t)
+	code, got := restarted.call(t, tokenCrewA, callBody(crewB, callerTid))
+	if code != http.StatusForbidden || got.Reason != reasonNoStanding {
 		t.Fatalf("%d %+v", code, got)
 	}
 }
@@ -677,7 +696,7 @@ func (h *Handler) watchOf() *standingWatch {
 
 // A resumed standing holds no identity, so it never does less than a live one: a callee whose rule excludes the person
 // is refused, as the live standing refuses them, and a callee open to any asker is called.
-func TestAResumedStandingNeverReachesACalleeThatRestrictsItsAskers(t *testing.T) {
+func TestAResumedStandingNeverReachesARestrictedCallee(t *testing.T) {
 	m := newPeerSetup(t, policyAB())
 	if got := m.ask(t, tokenGuest, crewA, standingConv); got != http.StatusOK {
 		t.Fatalf("the guest asks crew A: %d", got)
@@ -699,7 +718,7 @@ func TestALiveAskerThatWasEvictedBehavesLikeAResumedOne(t *testing.T) {
 	for name, tc := range map[string]struct {
 		crews fakeCrews
 		want  int
-	}{"restricted callee": {fakeCrews{standardCrews()}, http.StatusForbidden}, "open callee": {openCrews(), http.StatusAccepted}} {
+	}{"restricted callee": {fakeCrews{standardCrews()}, http.StatusForbidden}, "open callee": {openCrews(), http.StatusForbidden}} {
 		t.Run(name, func(t *testing.T) {
 			m := newPeerSetupWith(t, policyAB(), tc.crews)
 			m.openCallerThread(t)

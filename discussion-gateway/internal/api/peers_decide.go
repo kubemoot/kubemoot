@@ -61,8 +61,9 @@ func (h *Handler) checkThreadAndPolicy(
 
 // checkCallee applies the callee's asker rule to the conversation's person, and asks whether the callee is served. A
 // person the door holds only as a record after a restart has no identity to check, so a resumed standing never does
-// less than the live one: it reaches only a callee whose rule needs no identity. The conversation's incognito flag
-// comes from the same standing; a standing that cannot be read refuses.
+// less than the live one: on a door that verifies callers it reaches no callee, since the Moot's use check runs for
+// every callee and needs an identity. The conversation's incognito flag comes from the same standing; a standing that
+// cannot be read refuses.
 func (h *Handler) checkCallee(
 	ctx context.Context, js jetstream.JetStream, d *peerDecision, callee string,
 ) *peerRefusal {
@@ -76,33 +77,14 @@ func (h *Handler) checkCallee(
 	}
 	d.incognito = held.incognito
 	if held.resumed && h.enforcing() {
-		if refusal := h.resumedMayCall(ctx, callee); refusal != nil {
-			return refusal
-		}
-	} else if refusal := h.personMayAsk(ctx, callee, caller); refusal != nil {
+		// A door that verifies callers runs the Moot's use check on the person, and that needs their identity, which a
+		// resumed standing does not hold. The person's next question brings a fresh token.
+		return refused(reasonNoStanding)
+	}
+	if refusal := h.personMayAsk(ctx, callee, caller); refusal != nil {
 		return refusal
 	}
 	return h.calleeAvailable(ctx, callee)
-}
-
-// resumedMayCall is nil when the callee's own rule admits any asker, which a standing with no identity can pass. A
-// callee that restricts who may ask it refuses, with the no-standing reason: the person's next question brings a
-// fresh token and the call is checked in full.
-func (h *Handler) resumedMayCall(ctx context.Context, callee string) *peerRefusal {
-	if h.crews == nil {
-		return nil
-	}
-	crew, err := h.crews.Get(ctx, callee)
-	switch {
-	case errors.Is(err, ErrCrewNotFound):
-		return nil // calleeAvailable says so
-	case err != nil:
-		handlerLog.Error(err, "Could not read the callee's asker rule", "callee", callee)
-		return refused(reasonCheck)
-	case !crew.Restrict.Empty():
-		return refused(reasonNoStanding)
-	}
-	return nil
 }
 
 // admit checks the lineage's limits and claims the call's slot, which is the one atomic step: the slot is
