@@ -2,14 +2,13 @@
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import { onMount } from 'svelte';
-	import { marked } from 'marked';
 	import { resolve } from '$app/paths';
 	import { resourceNamespace, showStandAsides } from '#lib/stores/index.js';
 	import type { CrewFitnessSuite } from '#lib/types/kubemoot.js';
 	import { acceleratorOfEvent } from '#lib/accelerator-capacity.js';
 	import { page } from '$app/state';
 	import { CopyFlash } from '#lib/copy-flash.svelte.js';
-	import { ActionMenu, CopyIcon, DeleteResourceDialog, InfoPopover, PageTitle, type MenuEntry } from '#lib/components/common/index.js';
+	import { ActionMenu, CopyIcon, DeleteResourceDialog, InfoPopover, Markdown, PageTitle, type MenuEntry } from '#lib/components/common/index.js';
 	import {
 		suiteDisplayPhase,
 		suiteIsJudged
@@ -28,11 +27,6 @@
 
 	// Synthesis/advisory are LLM markdown (headers, lists, bold). Render them as
 	// markdown - matching the Discussions view - instead of raw text.
-	marked.setOptions({ breaks: true, gfm: true });
-	const md = (s: string | undefined) => marked.parse(s ?? '') as string;
-	// Inline variant for one-line messages (agent finding summaries) - renders
-	// bold/code/links without wrapping each in a block <p>.
-	const mdInline = (s: string | undefined) => marked.parseInline(s ?? '') as string;
 
 	// Per-thread "copy thread id" (multiple conversations can be open at once).
 	let copiedTid = $state<string | null>(null);
@@ -710,7 +704,7 @@
 																					<div class="convo">
 																						{#each convEvents as ev, evIdx}
 																							{#if ev.type === 'advisory'}
-																								<div class="ev advisory"><span class="evtag">advisory</span><div class="md">{@html md(ev.content)}</div></div>
+																								<div class="ev advisory"><span class="evtag">advisory</span><div class="md"><Markdown bare breaks source={ev.content ?? ''} /></div></div>
 																							{:else if ev.type === 'phase'}
 																								{#if !(ev.stood_aside && !$showStandAsides)}<div class="ev phase">{@render agentTag(ev.agent, ns)} {ev.stood_aside ? 'stood aside' : (ev.status ?? 'evaluating')}{acceleratorOfEvent(ev) ? ` · ${acceleratorOfEvent(ev)}` : ''}</div>{/if}
 																							{:else if ev.type === 'finding'}
@@ -718,9 +712,9 @@
 																								{@const full = ev.content || ev.summary || ''}
 																								{@const short = ev.summary || ev.content || ''}
 																								{@const hasMore = full.length > short.length}
-																								{@const fArtifact = artifactKey(full)}<div class="ev finding">{@render agentTag(ev.agent, ns)} <span class="sig sig-{ev.signal}">{ev.signal}</span>{#if openFinding[fkey] || !hasMore}<div class="md">{@html md(full)}</div>{#if hasMore}<button class="finding-toggle" onclick={() => (openFinding[fkey] = false)}>show less</button>{/if}{:else}<span class="md-inline">{@html mdInline(short)}</span><button class="finding-toggle" onclick={() => (openFinding[fkey] = true)}>… more</button>{/if}{#if fArtifact}<a class="artifact-dl" href={artifactHref(fArtifact)} download>download</a>{/if}</div>
+																								{@const fArtifact = artifactKey(full)}<div class="ev finding">{@render agentTag(ev.agent, ns)} <span class="sig sig-{ev.signal}">{ev.signal}</span>{#if openFinding[fkey] || !hasMore}<div class="md"><Markdown bare breaks source={full} /></div>{#if hasMore}<button class="finding-toggle" onclick={() => (openFinding[fkey] = false)}>show less</button>{/if}{:else}<span class="md-inline"><Markdown bare breaks inline source={short} /></span><button class="finding-toggle" onclick={() => (openFinding[fkey] = true)}>… more</button>{/if}{#if fArtifact}<a class="artifact-dl" href={artifactHref(fArtifact)} download>download</a>{/if}</div>
 																							{:else if ev.type === 'synthesis'}
-																								{@const skey = `${tid}:${evIdx}`}{@const synthLong = (ev.content?.length ?? 0) > SYNTHESIS_COLLAPSE_CHARS}{@const sArtifact = artifactKey(ev.content)}<div class="ev synthesis"><span class="evtag">synthesis</span><div class="md synth-body" class:collapsed={synthLong && !openSynthesis[skey]}>{@html md(ev.content)}</div>{#if synthLong}<button class="finding-toggle" onclick={() => (openSynthesis[skey] = !openSynthesis[skey])}>{openSynthesis[skey] ? 'show less' : '… more'}</button>{/if}{#if sArtifact}<a class="artifact-dl" href={artifactHref(sArtifact)} download>download</a>{/if}</div>
+																								{@const skey = `${tid}:${evIdx}`}{@const synthLong = (ev.content?.length ?? 0) > SYNTHESIS_COLLAPSE_CHARS}{@const sArtifact = artifactKey(ev.content)}<div class="ev synthesis"><span class="evtag">synthesis</span><div class="md synth-body" class:collapsed={synthLong && !openSynthesis[skey]}><Markdown bare breaks source={ev.content ?? ''} /></div>{#if synthLong}<button class="finding-toggle" onclick={() => (openSynthesis[skey] = !openSynthesis[skey])}>{openSynthesis[skey] ? 'show less' : '… more'}</button>{/if}{#if sArtifact}<a class="artifact-dl" href={artifactHref(sArtifact)} download>download</a>{/if}</div>
 																							{:else if ev.type === 'error' || ev.error}
 																								<div class="ev err"><span class="evtag">error</span> {ev.error ?? ev.content}</div>
 																							{/if}

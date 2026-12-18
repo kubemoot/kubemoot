@@ -26,26 +26,34 @@ export function isSafeHref(href: string): boolean {
 	return scheme === null || SAFE_SCHEMES.has(scheme[1].toLowerCase());
 }
 
-const reader = new Marked({
-	gfm: true,
-	breaks: false,
-	renderer: {
-		html({ text }: Tokens.HTML | Tokens.Tag): string {
-			return escapeHtml(text);
-		},
-		link(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, { href, title, tokens }: Tokens.Link): string {
-			const text = this.parser.parseInline(tokens);
-			if (!isSafeHref(href)) return text;
-			const hint = title ? ` title="${escapeHtml(title)}"` : '';
-			return `<a href="${escapeHtml(href)}"${hint} rel="noopener noreferrer" target="_blank">${text}</a>`;
-		},
-		image({ text }: Tokens.Image): string {
-			return escapeHtml(text);
-		}
+const renderer = {
+	html({ text }: Tokens.HTML | Tokens.Tag): string {
+		return escapeHtml(text);
+	},
+	link(this: { parser: { parseInline(tokens: Tokens.Generic[]): string } }, { href, title, tokens }: Tokens.Link): string {
+		const text = this.parser.parseInline(tokens);
+		if (!isSafeHref(href)) return text;
+		const hint = title ? ` title="${escapeHtml(title)}"` : '';
+		return `<a href="${escapeHtml(href)}"${hint} rel="noopener noreferrer" target="_blank">${text}</a>`;
+	},
+	image({ text }: Tokens.Image): string {
+		return escapeHtml(text);
 	}
-});
+};
+
+/** One reader keeps document line breaks (a document), the other turns each line break into <br> (a chat message). */
+const reader = new Marked({ gfm: true, breaks: false, renderer });
+const chatReader = new Marked({ gfm: true, breaks: true, renderer });
+
+export interface MarkdownOptions {
+	/** Each line break of the source is a line break on the page, as in a chat message. */
+	breaks?: boolean;
+	/** Only the inline marks (emphasis, code, links), with no paragraph around them. */
+	inline?: boolean;
+}
 
 /** Markdown as HTML that is safe to put on the page: no raw HTML, no script, no unsafe link, no image. */
-export function renderMarkdown(source: string): string {
-	return reader.parse(source, { async: false });
+export function renderMarkdown(source: string, options: MarkdownOptions = {}): string {
+	const r = options.breaks ? chatReader : reader;
+	return options.inline ? r.parseInline(source, { async: false }) : r.parse(source, { async: false });
 }
