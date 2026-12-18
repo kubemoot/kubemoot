@@ -250,6 +250,10 @@ describe('the new-conversation screen', () => {
 		expect(container.textContent).not.toContain('Select a conversation');
 		expect(container.textContent).not.toContain('+ New');
 		expect(screen.getByLabelText<HTMLTextAreaElement>('Your question').rows).toBeGreaterThan(1);
+		// The heading names the field, and landing on the page does not move the cursor into it.
+		const heading = screen.getByRole('heading', { name: 'Ask the Demo crew' });
+		expect(screen.getByLabelText('Your question').getAttribute('aria-labelledby')).toBe(heading.id);
+		expect(document.activeElement).not.toBe(screen.getByLabelText('Your question'));
 	});
 
 	it('moves the box to the bottom with the reply placeholder once a conversation is selected', async () => {

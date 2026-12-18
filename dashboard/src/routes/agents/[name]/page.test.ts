@@ -121,7 +121,25 @@ describe('the prompt views of the agent page', () => {
 		const open = [...container.querySelectorAll<HTMLDetailsElement>('details.sent-group')].map((d) => d.open);
 		expect(open).toEqual([true, false, false]);
 		expect(container.querySelector('.totals')?.textContent).toMatch(/^A call carries about \d+/);
-		expect(container.querySelector('.sent-group .number')?.textContent).toBe('1.');
+		// This fixture's operator records no positions, so the system files are not numbered.
+		expect(container.querySelector('.sent-group .number')).toBeNull();
+		expect(container.querySelector('.order-note')?.textContent).toBe('Order unknown: this operator does not record positions.');
+	});
+
+	it('numbers a system file by the position the operator recorded, when the files make the assembled prompt', async () => {
+		const sources = [{ file: 'careful-worker.md', layer: 'base', module: 'kubemoot-base-careful-worker-md', use: 'system', position: 1 }];
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt({ layers: { sources, problem: null }, systemPrompt: '# Careful\n\nSay when you do not know.' }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.sent-group .number')?.textContent).toBe('1.'));
+		expect(container.querySelector('.order-note')).toBeNull();
+	});
+
+	it('drops the numbers and says the order is unverified when the files do not make the assembled prompt', async () => {
+		const sources = [{ file: 'careful-worker.md', layer: 'base', module: 'kubemoot-base-careful-worker-md', use: 'system', position: 1 }];
+		answers['/api/kubemoot/agents/meta/prompt'] = () => json(layeredPrompt({ layers: { sources, problem: null }, systemPrompt: 'something else' }));
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.order-note')?.textContent).toMatch(/^The order is unverified/));
+		expect(container.querySelector('.sent-group .number')).toBeNull();
 	});
 
 	it('shows a token estimate on every file and group, and remembers the chosen view', async () => {

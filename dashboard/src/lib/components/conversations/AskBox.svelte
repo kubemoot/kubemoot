@@ -24,11 +24,13 @@
 		focus?: boolean;
 		/** The roomy form for a new conversation: taller, multi-line, centred by the page. */
 		large?: boolean;
+		/** The id of a heading that names the field, when the page has one. */
+		labelledby?: string;
 		/** Replaceable so a test can answer without a server. */
 		fetchFn?: typeof fetch;
 	}
 
-	let { scope, conversationId, onAsked, live = $bindable(null), focus = false, large = false, fetchFn }: Props = $props();
+	let { scope, conversationId, onAsked, live = $bindable(null), focus = false, large = false, labelledby, fetchFn }: Props = $props();
 
 	let text = $state('');
 	let sending = $state(false);
@@ -114,6 +116,7 @@
 				rows={large ? 4 : 1}
 				placeholder={replying ? 'Reply in this conversation...' : 'Ask the crew a question...'}
 				aria-label="Your question"
+				aria-labelledby={labelledby}
 			></textarea>
 			<button type="button" class="send" onclick={send} disabled={sending || text.trim() === ''} use:tooltip={ACTIONS.sendQuestion(replying)} aria-label={replying ? 'Send reply' : 'Ask'}>
 				{#if sending}
