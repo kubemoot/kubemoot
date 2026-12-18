@@ -80,6 +80,7 @@ export const PAGE_DEFINITIONS = {
 	},
 	'/moot': {
 		title: 'Moot',
+		menu: 'Moots',
 		term: "A Moot is a project's one door: it sets who may ask and where conversations are kept. It owns one namespace.",
 		purpose: 'See the Moots whose namespace you may read crews in: their door address, crews and whether each is ready.',
 		notes: ['Deleting a Moot deletes its crews, its data and the namespace it owns.']
