@@ -226,6 +226,7 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 		report.Failed = append(report.Failed, "peers: could not be cleared")
 	}
 	h.requests.forget(id)
+	h.forgetStanding(ctx, id)
 	h.endRecruits(ctx, scope, id, &report)
 	answerErasure(w, scope, id, report)
 }

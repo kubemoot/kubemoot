@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -9,10 +10,14 @@ import (
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
 )
 
-// A conversation's standing ends when the threads its crew held of it have all closed. One consumer of the crew's
-// discussion stream serves every conversation of that crew with a standing (crewFollow), and each conversation
-// has a standingWatch that counts its threads. Every transition is a message of the stream: a thread_start joins a
-// thread, a thread_close ends one, and nothing waits for a time to pass.
+// A crew's standing of a conversation ends when the threads the crew held of it have all closed. One consumer of
+// the crew's discussion stream serves every conversation of that crew with a standing (crewFollow), and each
+// conversation has a standingWatch that counts its threads. Every transition is a message of the stream: a
+// thread_start joins a thread, a thread_close ends one, and nothing waits for a time to pass.
+//
+// Lock order: Handler.peers.watchMu before a standingWatch's mu. Everything that begins or ends a standing, the
+// store write included, happens under watchMu, so an end never deletes the record of a question admitted after it
+// was decided.
 
 // crewFollow is the one consumer of a crew's discussion stream, and the watches it feeds.
 type crewFollow struct {
@@ -28,7 +33,7 @@ type standingWatch struct {
 	conversation string
 
 	mu sync.Mutex
-	// pending counts the questions the door admitted whose thread has not started: the standing is not over while
+	// pending counts the questions admitted or queued whose thread has not started: the standing is not over while
 	// one is on its way.
 	pending int
 	// threads maps each thread of the conversation seen to whether it has closed.
@@ -40,37 +45,51 @@ type standingWatch struct {
 	armed bool
 }
 
-// watchStanding follows the crew's threads of the conversation. A question admitted while the conversation is
-// already followed adds one thread to wait for: fresh says the call comes from a question being admitted.
-func (h *Handler) watchStanding(ctx context.Context, scope crewscope.Scope, conversation string, fresh bool) {
+// admitStanding keeps the asker of a question the door admitted: the record is written, the asker remembered and the
+// crew's threads of the conversation followed, under one lock. A standing that cannot be kept leaves nothing behind.
+func (h *Handler) admitStanding(ctx context.Context, scope crewscope.Scope, conversation string, a asker) error {
 	p := h.peers
 	p.watchMu.Lock()
 	defer p.watchMu.Unlock()
+	store, err := h.standings(ctx)
+	if err == nil {
+		err = store.Put(ctx, recordOf(conversation, a))
+	}
+	if err != nil {
+		p.askers.forget(conversation)
+		return fmt.Errorf("writing the standing: %w", err)
+	}
+	p.askers.remember(conversation, a)
+	if err := h.watchLocked(ctx, scope, conversation, 1); err != nil {
+		_ = store.Delete(ctx, conversation, scope.Crew)
+		p.askers.forget(conversation)
+		return err
+	}
+	return nil
+}
+
+// watchLocked follows the crew's threads of the conversation with pending questions on their way. A watch that exists
+// gains them. Called with watchMu held.
+func (h *Handler) watchLocked(ctx context.Context, scope crewscope.Scope, conversation string, pending int) error {
+	p := h.peers
 	cf := p.follows[scope.Crew]
 	if cf == nil {
 		js, err := h.natsClient.JetStream()
 		if err != nil {
-			handlerLog.Error(err, "Could not follow the threads of a conversation", "crew", scope.Crew)
-			return
+			return err
 		}
 		if cf, err = h.followCrew(ctx, js, scope); err != nil {
-			handlerLog.Error(err, "Could not follow the threads of a conversation", "crew", scope.Crew)
-			return
+			return err
 		}
 		p.follows[scope.Crew] = cf
 	}
 	if w, ok := cf.watches[conversation]; ok {
-		if fresh {
-			w.expect()
-		}
-		return
+		w.expect(pending)
+		return nil
 	}
-	w := &standingWatch{h: h, scope: scope, conversation: conversation, armed: fresh,
-		threads: map[string]bool{}, closedSeen: map[string]bool{}}
-	if fresh {
-		w.pending = 1
-	}
-	cf.watches[conversation] = w
+	cf.watches[conversation] = &standingWatch{h: h, scope: scope, conversation: conversation, armed: pending > 0,
+		pending: pending, threads: map[string]bool{}, closedSeen: map[string]bool{}}
+	return nil
 }
 
 // followCrew starts the consumer of the crew's discussion stream, from now on. It lives as long as a watch needs it
@@ -101,40 +120,44 @@ func (h *Handler) standingMessage(crew string) func(context.Context, discussMsg)
 		if m.data.MessageType != msgThreadStart && m.data.MessageType != msgThreadClose {
 			return
 		}
-		p := h.peers
-		p.watchMu.Lock()
-		cf := p.follows[crew]
-		var w *standingWatch
-		if cf != nil && m.data.MessageType == msgThreadStart {
-			if w = cf.watches[conversationOf(m.data)]; w != nil {
-				cf.byThread[m.data.ThreadID] = w
-			}
-		} else if cf != nil {
-			w = cf.byThread[m.data.ThreadID]
-		}
-		p.watchMu.Unlock()
-		if w == nil && m.data.MessageType == msgThreadClose {
-			h.noteEarlyClose(m.data.ThreadID, crew)
-			return
-		}
-		if w != nil {
+		if w := h.routeThread(crew, m); w != nil {
 			w.onMessage(ctx, m)
+		} else if m.data.MessageType == msgThreadClose {
+			h.noteEarlyClose(crew, m.data.ThreadID)
 		}
 	}
 }
 
-// noteEarlyClose tells the watches of a crew that a thread closed, for those still being armed.
-func (h *Handler) noteEarlyClose(thread, crew string) {
+// routeThread is the watch a thread message belongs to: a thread_start of a watched conversation joins the watch, and
+// a thread_close goes to the watch its thread joined.
+func (h *Handler) routeThread(crew string, m discussMsg) *standingWatch {
 	p := h.peers
 	p.watchMu.Lock()
-	var unarmed []*standingWatch
-	if cf := p.follows[crew]; cf != nil {
-		for _, w := range cf.watches {
-			unarmed = append(unarmed, w)
-		}
+	defer p.watchMu.Unlock()
+	cf := p.follows[crew]
+	if cf == nil {
+		return nil
 	}
-	p.watchMu.Unlock()
-	for _, w := range unarmed {
+	if m.data.MessageType == msgThreadClose {
+		return cf.byThread[m.data.ThreadID]
+	}
+	w := cf.watches[conversationOf(m.data)]
+	if w != nil {
+		cf.byThread[m.data.ThreadID] = w
+	}
+	return w
+}
+
+// noteEarlyClose tells the watches of a crew that a thread closed, for those a restarted door is still arming.
+func (h *Handler) noteEarlyClose(crew, thread string) {
+	p := h.peers
+	p.watchMu.Lock()
+	defer p.watchMu.Unlock()
+	cf := p.follows[crew]
+	if cf == nil {
+		return
+	}
+	for _, w := range cf.watches {
 		w.mu.Lock()
 		if !w.armed {
 			w.closedSeen[thread] = true
@@ -143,10 +166,10 @@ func (h *Handler) noteEarlyClose(thread, crew string) {
 	}
 }
 
-// expect counts one more question on its way to a thread.
-func (w *standingWatch) expect() {
+// expect counts more questions on their way to a thread.
+func (w *standingWatch) expect(pending int) {
 	w.mu.Lock()
-	w.pending++
+	w.pending += pending
 	w.mu.Unlock()
 }
 
@@ -188,8 +211,9 @@ func (w *standingWatch) overLocked() bool {
 	return true
 }
 
-// end ends the standing: the watch is dropped, the crew's consumer too when it was the last, and the record is
-// deleted unless another crew's thread of the conversation is still followed.
+// end ends the crew's standing of the conversation, unless a question admitted since the end was decided has made it
+// live again: the watch is dropped, the crew's consumer with it when it was the last, and the crew's record is deleted,
+// the asker too when no other crew holds the conversation.
 func (w *standingWatch) end(ctx context.Context) {
 	p := w.h.peers
 	p.watchMu.Lock()
@@ -198,30 +222,90 @@ func (w *standingWatch) end(ctx context.Context) {
 		p.watchMu.Unlock()
 		return
 	}
+	w.mu.Lock()
+	still := w.overLocked()
+	w.mu.Unlock()
+	if !still {
+		p.watchMu.Unlock()
+		return
+	}
+	stop := p.dropWatchLocked(w)
+	w.h.deleteCrewStanding(context.WithoutCancel(ctx), w)
+	p.watchMu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// dropWatchLocked removes the watch, and the crew's consumer when no watch is left, and returns the function that
+// stops that consumer. Called with watchMu held.
+func (p *peerSupport) dropWatchLocked(w *standingWatch) func() {
+	cf := p.follows[w.scope.Crew]
 	delete(cf.watches, w.conversation)
 	for thread, owner := range cf.byThread {
 		if owner == w {
 			delete(cf.byThread, thread)
 		}
 	}
-	if len(cf.watches) == 0 {
-		delete(p.follows, w.scope.Crew)
-		defer func() { go cf.stop() }()
+	if len(cf.watches) > 0 {
+		return nil
 	}
-	others := false
+	delete(p.follows, w.scope.Crew)
+	return cf.stop
+}
+
+// deleteCrewStanding deletes the crew's record of the watch's conversation, and the asker when no other crew's watch
+// holds the conversation. Called with watchMu held.
+func (h *Handler) deleteCrewStanding(ctx context.Context, w *standingWatch) {
+	p := h.peers
+	store, err := h.standings(ctx)
+	if err == nil {
+		err = store.Delete(ctx, w.conversation, w.scope.Crew)
+	}
+	if err != nil {
+		handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"))
+	}
 	for _, other := range p.follows {
-		_, held := other.watches[w.conversation]
-		others = others || held
+		if _, held := other.watches[w.conversation]; held {
+			return
+		}
+	}
+	p.askers.forget(w.conversation)
+}
+
+// forgetStanding ends the conversation's standing everywhere: its watches, its asker and its records. The door does
+// this when a conversation is erased, when a person's access ended, and when a record cannot be trusted.
+func (h *Handler) forgetStanding(ctx context.Context, conversation string) {
+	p := h.peers
+	if p == nil {
+		return
+	}
+	p.watchMu.Lock()
+	var stops []func()
+	for _, cf := range p.follows {
+		if w, ok := cf.watches[conversation]; ok {
+			if stop := p.dropWatchLocked(w); stop != nil {
+				stops = append(stops, stop)
+			}
+		}
+	}
+	p.askers.forget(conversation)
+	store, err := h.standings(ctx)
+	if err == nil {
+		err = store.DeleteOf(ctx, conversation)
 	}
 	p.watchMu.Unlock()
-	if !others {
-		w.h.dropStanding(context.WithoutCancel(ctx), w.conversation)
+	if err != nil {
+		handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"))
+	}
+	for _, stop := range stops {
+		stop()
 	}
 }
 
-// ResumeStandings takes up again the standing records a restarted door finds. A record whose conversation has no open
-// thread of its crew is ignored and removed; any other is followed again until its threads close. It returns how many
-// it kept. A record that cannot be checked is left for the next restart.
+// ResumeStandings takes up again the standing records a restarted door finds. A record whose crew holds no open thread
+// of the conversation and no queued question of it is ignored and removed; any other is followed again until the
+// threads close. It returns how many it kept. A record that cannot be checked is left for the next restart.
 func (h *Handler) ResumeStandings(ctx context.Context) (int, error) {
 	if h.peers == nil || !h.natsClient.IsConfigured() {
 		return 0, nil
@@ -240,55 +324,85 @@ func (h *Handler) ResumeStandings(ctx context.Context) (int, error) {
 	}
 	kept := 0
 	for _, rec := range records {
-		if h.resumeStanding(ctx, js, rec) {
+		if h.resumeStanding(ctx, js, store, rec) {
 			kept++
 		}
 	}
 	return kept, nil
 }
 
-// resumeStanding keeps one record when its conversation has an open thread, and removes it otherwise.
-func (h *Handler) resumeStanding(ctx context.Context, js jetstream.JetStream, rec standingRecord) bool {
+// resumeStanding keeps one record when its crew has an open thread of the conversation or a question of it queued, and
+// removes it otherwise.
+func (h *Handler) resumeStanding(
+	ctx context.Context, js jetstream.JetStream, store standingStore, rec standingRecord,
+) bool {
 	scope, err := crewscope.New(h.namespace, rec.Crew)
 	if err != nil {
-		h.dropStanding(ctx, rec.Conversation)
+		_ = store.Delete(ctx, rec.Conversation, rec.Crew)
 		return false
 	}
-	h.watchStanding(ctx, scope, rec.Conversation, false)
-	threads, err := threadsOfConversation(ctx, js, scope, rec.Conversation)
+	queued, threads, err := h.heldBy(ctx, js, scope, rec.Conversation)
 	if err != nil {
-		handlerLog.Error(err, "Could not read the threads of a conversation with a standing", "crew", rec.Crew)
+		handlerLog.Error(err, "Could not read what a crew holds of a conversation with a standing", "crew", rec.Crew)
 		return false
 	}
-	open := false
+	if queued == 0 && !anyOpen(threads) {
+		if err := store.Delete(ctx, rec.Conversation, rec.Crew); err != nil {
+			handlerLog.Error(err, fmt.Sprintf(logStanding, "remove"))
+		}
+		return false
+	}
+	return h.armResumed(ctx, scope, rec, queued, threads)
+}
+
+// heldBy is how many of the conversation's questions the crew has queued and the threads it holds of it.
+func (h *Handler) heldBy(
+	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, conversation string,
+) (int, []conversationThread, error) {
+	threads, err := threadsOfConversation(ctx, js, scope, conversation)
+	if err != nil {
+		return 0, nil, err
+	}
+	queue, err := readRequestQueue(ctx, js, scope)
+	if err != nil {
+		return 0, nil, err
+	}
+	queued := 0
+	for _, q := range queue {
+		if q.req.ConversationID == conversation && (!q.taken || !begun(q, threads, nil)) {
+			queued++
+		}
+	}
+	return queued, threads, nil
+}
+
+// anyOpen is whether one of the threads is open.
+func anyOpen(threads []conversationThread) bool {
 	for _, t := range threads {
-		open = open || t.open()
+		if t.open() {
+			return true
+		}
 	}
-	if !open {
-		h.endResumed(ctx, scope, rec.Conversation)
+	return false
+}
+
+// armResumed follows the record's threads again and gives the watch what was read, so it decides from that and from
+// what follows. The asker is the record's, unless a question has made a live one since the restart.
+func (h *Handler) armResumed(
+	ctx context.Context, scope crewscope.Scope, rec standingRecord, queued int, threads []conversationThread,
+) bool {
+	p := h.peers
+	p.watchMu.Lock()
+	if err := h.watchLocked(ctx, scope, rec.Conversation, 0); err != nil {
+		p.watchMu.Unlock()
+		handlerLog.Error(err, "Could not follow the threads of a conversation", "crew", scope.Crew)
 		return false
 	}
-	h.peers.askers.remember(rec.Conversation, rec.asker())
-	h.arm(ctx, scope, rec.Conversation, threads)
-	return true
-}
-
-// endResumed ends the watch made for a record that turned out to have no open thread.
-func (h *Handler) endResumed(ctx context.Context, scope crewscope.Scope, conversation string) {
-	if w := h.watchOf(scope.Crew, conversation); w != nil {
-		w.end(ctx)
-		return
-	}
-	h.dropStanding(ctx, conversation)
-}
-
-// arm gives a resumed watch the threads that were read and lets it decide from them and from what follows.
-func (h *Handler) arm(ctx context.Context, scope crewscope.Scope, conversation string, threads []conversationThread) {
-	w := h.watchOf(scope.Crew, conversation)
-	if w == nil {
-		return
-	}
+	p.askers.keepResumed(rec.Conversation, rec.asker())
+	w := p.follows[scope.Crew].watches[rec.Conversation]
+	p.watchMu.Unlock()
 	w.mu.Lock()
+	w.pending += queued
 	for _, t := range threads {
 		if closed, seen := w.threads[t.id]; !seen || !closed {
 			w.threads[t.id] = t.closed || w.closedSeen[t.id]
@@ -300,15 +414,5 @@ func (h *Handler) arm(ctx context.Context, scope crewscope.Scope, conversation s
 	if over {
 		w.end(ctx)
 	}
-}
-
-// watchOf is the watch of the crew's threads of the conversation, nil when there is none.
-func (h *Handler) watchOf(crew, conversation string) *standingWatch {
-	p := h.peers
-	p.watchMu.Lock()
-	defer p.watchMu.Unlock()
-	if cf := p.follows[crew]; cf != nil {
-		return cf.watches[conversation]
-	}
-	return nil
+	return true
 }

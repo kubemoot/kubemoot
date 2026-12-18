@@ -59,7 +59,10 @@ func (h *Handler) checkThreadAndPolicy(
 	return threadRefusal
 }
 
-// checkCallee applies the callee's asker rule to the conversation's person, and asks whether the callee is served.
+// checkCallee applies the callee's asker rule to the conversation's person, and asks whether the callee is served. A
+// person the door holds only as a record after a restart has no identity to check: the record stands until its expiry,
+// and the callee's own availability is still asked. The conversation's incognito flag comes from the same standing;
+// a standing that cannot be read refuses.
 func (h *Handler) checkCallee(
 	ctx context.Context, js jetstream.JetStream, d *peerDecision, callee string,
 ) *peerRefusal {
@@ -67,9 +70,15 @@ func (h *Handler) checkCallee(
 	if refusal != nil {
 		return refusal
 	}
-	d.incognito = h.incognitoOf(ctx, d.rec.Conversation)
-	if refusal := h.personMayAsk(ctx, callee, caller); refusal != nil {
+	held, refusal := h.standingOf(ctx, caller.Principal.ID, d.rec.Conversation)
+	if refusal != nil {
 		return refusal
+	}
+	d.incognito = held.incognito
+	if !held.resumed || !h.enforcing() {
+		if refusal := h.personMayAsk(ctx, callee, caller); refusal != nil {
+			return refusal
+		}
 	}
 	return h.calleeAvailable(ctx, callee)
 }
@@ -131,9 +140,9 @@ func (h *Handler) personMayAsk(ctx context.Context, callee string, caller identi
 	return refused(reasonCheck)
 }
 
-// personOf is the person the conversation belongs to as a caller the checks can be applied to: the
-// anonymous caller on a door that verifies no one, else the conversation's owner with the standing the
-// door kept.
+// personOf is the person the conversation belongs to as a caller the checks can be applied to: the anonymous caller
+// on a door that verifies no one, else the conversation's owner with the standing the door kept. A person the door
+// holds only as a record after a restart has no identity: the caller carries the principal alone.
 func (h *Handler) personOf(
 	ctx context.Context, js jetstream.JetStream, conversation string,
 ) (identity.Caller, *peerRefusal) {
@@ -152,19 +161,13 @@ func (h *Handler) personOf(
 		return identity.Caller{}, refused(reasonNoOwner)
 	}
 	held, refusal := h.standingOf(ctx, owner.ID, conversation)
-	if refusal != nil {
+	switch {
+	case refusal != nil:
 		return identity.Caller{}, refusal
+	case held.resumed:
+		return identity.Caller{Principal: owner}, nil
 	}
 	return identity.Caller{Principal: owner, Identity: &held.id}, nil
-}
-
-// incognitoOf is whether the conversation was asked incognito: the callee inherits it.
-func (h *Handler) incognitoOf(ctx context.Context, conversation string) bool {
-	held, ok := h.peers.askers.get(conversation)
-	if !ok {
-		held, _ = h.loadStanding(ctx, conversation)
-	}
-	return held.incognito
 }
 
 // lineageStore is the door's lineage records, in the owner bucket it alone writes.
