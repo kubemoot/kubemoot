@@ -28,7 +28,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
-	"github.com/kubemoot/kubemoot/operator/internal/crewask"
 )
 
 // Fixture values for the tests of the helpers in this file.
@@ -177,8 +176,8 @@ func TestFindingAgentsBySignal(t *testing.T) {
 }
 
 func TestQualityAgentTimeout(t *testing.T) {
-	if got := qualityAgentTimeout(&kubemootv1alpha1.ConsideringConfig{}); got != crewask.DefaultSafetyNet {
-		t.Errorf("unset timeout = %v, want the door's safety net %v", got, crewask.DefaultSafetyNet)
+	if got := qualityAgentTimeout(&kubemootv1alpha1.ConsideringConfig{}); got != 300*time.Second {
+		t.Errorf("unset timeout = %v, want 300s", got)
 	}
 	if got := qualityAgentTimeout(&kubemootv1alpha1.ConsideringConfig{TimeoutSeconds: 7}); got != 7*time.Second {
 		t.Errorf("timeout = %v, want 7s", got)
