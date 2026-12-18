@@ -59,14 +59,15 @@ type placeBody struct {
 	Phase           string      `json:"phase,omitempty"`
 	Models          []wireModel `json:"models"`
 	PromptTokens    int64       `json:"promptTokens,omitempty"`
+	PromptChars     int64       `json:"promptChars,omitempty"`
 	MaxOutputTokens int64       `json:"maxOutputTokens,omitempty"`
 	MayUnload       bool        `json:"mayUnload"`
 }
 
 func (r Request) wire() placeBody {
 	return placeBody{Namespace: r.Namespace, Crew: r.Crew, Agent: r.Agent, ThreadID: r.ThreadID, Phase: r.Phase,
-		Models: wireModels(r.Models), PromptTokens: r.PromptTokens, MaxOutputTokens: r.MaxOutputTokens,
-		MayUnload: r.MayUnload}
+		Models: wireModels(r.Models), PromptTokens: r.PromptTokens, PromptChars: r.PromptChars,
+		MaxOutputTokens: r.MaxOutputTokens, MayUnload: r.MayUnload}
 }
 
 // planBody is the body of POST /threads/{id}/plan; the thread is in the path.

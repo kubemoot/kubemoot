@@ -1742,15 +1742,7 @@ public class ChatService {
      * name contains no parseable parameter count.
      */
     private long resolveOccupancyMiB(java.util.List<ServerState> states, String modelName) {
-        long fp = states.stream()
-                .mapToLong(p -> p.coldLoadFootprintMiB(modelName))
-                .filter(f -> f > 0L)
-                .max()
-                .orElse(0L);
-        if (fp > 0) return fp;
-
-        // Last resort: parameter-count estimate from model name.
-        return ai.kubemoot.agent.modelserver.KvCacheEstimator.estimateColdOccupancyMiB(modelName);
+        return ai.kubemoot.agent.modelserver.EngineFits.occupancyMiB(states, modelName);
     }
 
     /**
@@ -2122,9 +2114,8 @@ public class ChatService {
     private CallPlanner.PlacementRequest requestFor(ai.kubemoot.agent.modelserver.ModelCandidates.Ranking ranking,
             java.util.List<ServerState> states, java.util.function.ToLongFunction<String> footprint,
             int promptChars, int outputTokens, boolean mayUnload, String kind) {
-        long kvTokens = ai.kubemoot.agent.modelserver.KvCacheEstimator.estimateTokensFromChars(promptChars);
         return new CallPlanner.PlacementRequest(ranking.preferred(), ranking.alternatives(), states, footprint,
-                m -> ai.kubemoot.agent.modelserver.KvCacheEstimator.estimateMiB(m, kvTokens, outputTokens),
+                m -> ai.kubemoot.agent.modelserver.KvCacheEstimator.kvNeedMiB(m, promptChars, outputTokens),
                 promptTokens(promptChars), mayUnload, expectedOutput(kind));
     }
 
@@ -2161,13 +2152,7 @@ public class ChatService {
      * that server out of every placement.
      */
     private long placementFootprintMiB(java.util.List<ServerState> states, String preferred, String model) {
-        long fp = model.equals(preferred) ? resolveOccupancyMiB(states, model) : observedFootprintMiB(states, model);
-        return ai.kubemoot.agent.modelserver.EngineFits.placementFootprintMiB(states, model, fp);
-    }
-
-    /** A model's KV-published footprint; zero when no server reports it. */
-    private static long observedFootprintMiB(java.util.List<ServerState> states, String model) {
-        return states.stream().mapToLong(p -> p.coldLoadFootprintMiB(model)).max().orElse(0L);
+        return ai.kubemoot.agent.modelserver.EngineFits.resolvedFootprintMiB(states, model, preferred);
     }
 
     /** Prompt size assumed when planning a first call whose conversation is not known. */

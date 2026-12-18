@@ -149,6 +149,11 @@ public class PlacementEngine {
         requireServing();
         List<ServerState> states = readStateOrFail();
         var request = r.toPlacementRequest(states);
+        if (request.acceptable().stream().allMatch(m -> request.footprint().applyAsLong(m) <= 0L)) {
+            return Result.refused(new Refusal(PlacementWire.UNKNOWN_FOOTPRINT,
+                    "no server reports a footprint for " + String.join(", ", request.acceptable())
+                            + " and the name gives no size"));
+        }
         try {
             Optional<CallPlanner.Placement> placed = agent(r.identity(), r.policy()).planner().place(request);
             if (placed.isPresent()) {

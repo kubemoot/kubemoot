@@ -72,6 +72,15 @@ class SidecarShapedRequestTest {
     }
 
     @Test
+    void aModelNoServerReportsAndNoNameSizesIsRefusedAsUnknownNotBusy() {
+        Response r = f.resource.place(sidecarBody("mystery"));
+
+        assertEquals(409, r.getStatus());
+        assertEquals("unknown_footprint", ((JsonNode) r.getEntity()).path("code").asText());
+        assertTrue(f.table.scan("rig0__").isEmpty(), "a refused call holds nothing");
+    }
+
+    @Test
     void aFootprintOrKvNeedTheCallerStatesIsKept() {
         ObjectNode body = sidecarBody(MODEL);
         ObjectNode model = (ObjectNode) body.path(MODELS).get(0);

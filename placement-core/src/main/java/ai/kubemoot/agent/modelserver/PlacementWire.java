@@ -21,8 +21,18 @@ public final class PlacementWire {
     /** Reply code: no server has room now; waiting for capacity can still place the call. */
     public static final String NO_FIT = "kubemoot_no_fit";
 
+    /**
+     * Reply code: no acceptable model has a footprint (no server reports one and no name gives a size), so
+     * the call cannot be fitted anywhere. A wait does not cure it.
+     */
+    public static final String UNKNOWN_FOOTPRINT = "unknown_footprint";
+
     /** One acceptable model with the memory a call on it needs. */
-    public record ModelNeed(String name, long footprintMiB, long kvMiB) {}
+    public record ModelNeed(String name, long footprintMiB, long kvMiB, long expectedOutputTokens) {
+        public ModelNeed(String name, long footprintMiB, long kvMiB) {
+            this(name, footprintMiB, kvMiB, 0L);
+        }
+    }
 
     /**
      * What one call needs placed. {@code models} lists the acceptable models, preferred first.
@@ -30,12 +40,13 @@ public final class PlacementWire {
      * or shadow); empty means the service default. {@code phase} names the call (mulling, triage).
      */
     public record PlaceRequest(AgentIdentity identity, String threadId, String phase, String policy,
-                               List<ModelNeed> models, long promptTokens, boolean mayUnload, long maxOutputTokens) {
+                               List<ModelNeed> models, long promptTokens, boolean mayUnload, long maxOutputTokens,
+                               int promptChars) {
 
-        /** A request that names no generation cap: the KV need of a model it leaves out counts the prompt only. */
+        /** A request that names no generation cap and no prompt text size. */
         public PlaceRequest(AgentIdentity identity, String threadId, String phase, String policy,
                             List<ModelNeed> models, long promptTokens, boolean mayUnload) {
-            this(identity, threadId, phase, policy, models, promptTokens, mayUnload, 0L);
+            this(identity, threadId, phase, policy, models, promptTokens, mayUnload, 0L, 0);
         }
 
         public PlaceRequest {
@@ -44,49 +55,47 @@ public final class PlacementWire {
             policy = policy == null ? "" : policy;
             models = models == null ? List.of() : List.copyOf(models);
             maxOutputTokens = Math.max(0L, maxOutputTokens);
+            promptChars = Math.max(0, promptChars);
         }
 
         /**
          * The request as the placement code takes it, against the servers in {@code states}. The service fills
-         * in what a caller leaves out: a model's footprint of zero is resolved from the servers' own state
-         * (and, for the preferred model, from the parameter count in its name), and a KV need of zero is
-         * estimated from the prompt and the generation cap, the way the agent runtime computes them.
+         * in what a caller leaves out, with the resolution the agent runtime uses: a footprint of zero is
+         * {@link EngineFits#resolvedFootprintMiB}, and a KV need of zero is {@link KvCacheEstimator#kvNeedMiB}
+         * of the prompt's characters (the prompt tokens when it names no characters) and the generation cap.
          */
         public CallPlanner.PlacementRequest toPlacementRequest(List<ServerState> states) {
             Map<String, ModelNeed> byName = new java.util.HashMap<>();
             models.forEach(m -> byName.putIfAbsent(m.name(), m));
             String preferred = models.get(0).name();
             List<String> alternatives = models.subList(1, models.size()).stream().map(ModelNeed::name).toList();
+            Map<String, Long> footprints = new java.util.concurrent.ConcurrentHashMap<>();
             return new CallPlanner.PlacementRequest(preferred, alternatives, states,
-                    m -> footprintOf(states, preferred, m, byName.get(m)),
-                    m -> kvOf(m, byName.get(m)),
-                    promptTokens, mayUnload);
+                    m -> footprints.computeIfAbsent(m, k -> footprintOf(states, preferred, k, byName.get(k))),
+                    m -> kvOf(m, byName.get(m)), promptTokens, mayUnload,
+                    m -> byName.containsKey(m) ? byName.get(m).expectedOutputTokens() : 0L);
         }
 
         private long footprintOf(List<ServerState> states, String preferred, String model, ModelNeed need) {
-            if (need != null && need.footprintMiB() > 0) {
-                return need.footprintMiB();
-            }
-            long reported = states.stream().mapToLong(p -> p.coldLoadFootprintMiB(model)).filter(f -> f > 0L)
-                    .max().orElse(0L);
-            if (reported == 0L && model.equals(preferred)) {
-                reported = KvCacheEstimator.estimateColdOccupancyMiB(model);
-            }
-            return EngineFits.placementFootprintMiB(states, model, reported);
+            return need != null && need.footprintMiB() > 0
+                    ? need.footprintMiB() : EngineFits.resolvedFootprintMiB(states, model, preferred);
         }
 
         private long kvOf(String model, ModelNeed need) {
-            if (need == null) {
-                return 0L;
+            if (need != null && need.kvMiB() > 0) {
+                return need.kvMiB();
             }
-            return need.kvMiB() > 0 ? need.kvMiB() : KvCacheEstimator.estimateMiB(model, promptTokens, maxOutputTokens);
+            return promptChars > 0
+                    ? KvCacheEstimator.kvNeedMiB(model, promptChars, maxOutputTokens)
+                    : KvCacheEstimator.estimateMiB(model, promptTokens, maxOutputTokens);
         }
 
         /** The request a caller builds from the placement code's own request. */
         public static PlaceRequest of(AgentIdentity identity, String threadId, String phase, String policy,
                                       CallPlanner.PlacementRequest r) {
             List<ModelNeed> needs = r.acceptable().stream()
-                    .map(m -> new ModelNeed(m, r.footprint().applyAsLong(m), r.kv().applyAsLong(m))).toList();
+                    .map(m -> new ModelNeed(m, r.footprint().applyAsLong(m), r.kv().applyAsLong(m),
+                            r.outputTokens().applyAsLong(m))).toList();
             return new PlaceRequest(identity, threadId, phase, policy, needs, r.promptTokens(), r.mayUnload());
         }
     }
@@ -143,6 +152,7 @@ public final class PlacementWire {
         n.put(WireFields.POLICY, r.policy());
         n.put("promptTokens", r.promptTokens());
         n.put("maxOutputTokens", r.maxOutputTokens());
+        n.put("promptChars", r.promptChars());
         n.put("mayUnload", r.mayUnload());
         ArrayNode models = n.putArray("models");
         for (ModelNeed need : r.models()) {
@@ -150,6 +160,7 @@ public final class PlacementWire {
             o.put("name", need.name());
             o.put(WireFields.FOOTPRINT_MIB, need.footprintMiB());
             o.put("kvMiB", need.kvMiB());
+            o.put("expectedOutputTokens", need.expectedOutputTokens());
         }
         return n;
     }
@@ -164,7 +175,8 @@ public final class PlacementWire {
         for (JsonNode o : n.path("models")) {
             String name = o.path("name").asText("");
             if (!name.isBlank()) {
-                needs.add(new ModelNeed(name, o.path(WireFields.FOOTPRINT_MIB).asLong(0L), o.path("kvMiB").asLong(0L)));
+                needs.add(new ModelNeed(name, o.path(WireFields.FOOTPRINT_MIB).asLong(0L), o.path("kvMiB").asLong(0L),
+                        o.path("expectedOutputTokens").asLong(0L)));
             }
         }
         if (needs.isEmpty()) {
@@ -172,7 +184,8 @@ public final class PlacementWire {
         }
         return new PlaceRequest(identityFrom(n), n.path("threadId").asText(""), n.path("phase").asText(""),
                 n.path(WireFields.POLICY).asText(""), needs, n.path("promptTokens").asLong(0L),
-                n.path("mayUnload").asBoolean(true), n.path("maxOutputTokens").asLong(0L));
+                n.path("mayUnload").asBoolean(true), n.path("maxOutputTokens").asLong(0L),
+                n.path("promptChars").asInt(0));
     }
 
     // ---- reply ----

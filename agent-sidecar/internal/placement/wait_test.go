@@ -168,3 +168,36 @@ func TestAServiceThatNeverAnswersEndsOnTheCallersDeadline(t *testing.T) {
 		t.Fatalf("want the caller's deadline, got %v", err)
 	}
 }
+
+func TestAnUnknownFootprintIsRefusedAtOnceAndNeverWaitedOn(t *testing.T) {
+	var calls atomic.Int32
+	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeJSON(w, http.StatusConflict, refusal(KindUnknownFootprint, "no server reports a size for m"))
+	})
+	var queued bool
+	_, err := c.Place(context.Background(), request, func(string) { queued = true })
+	var nf *ErrNoFit
+	if !errors.As(err, &nf) || nf.Kind != KindUnknownFootprint || nf.busy {
+		t.Fatalf("%v", err)
+	}
+	if queued || calls.Load() != 1 {
+		t.Errorf("a refusal no wait cures is not waited on: queued=%v, %d calls", queued, calls.Load())
+	}
+}
+
+func TestThePromptSizeInCharactersReachesTheService(t *testing.T) {
+	var got placeBody
+	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		decodeBody(r, &got)
+		writeJSON(w, http.StatusOK, placed(gpuOne, "m", "tk"))
+	})
+	asked := request
+	asked.PromptChars, asked.MaxOutputTokens = 2000, 256
+	if _, err := c.Place(context.Background(), asked, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.PromptChars != 2000 || got.MaxOutputTokens != 256 {
+		t.Errorf("%+v", got)
+	}
+}

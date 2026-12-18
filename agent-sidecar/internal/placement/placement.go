@@ -22,6 +22,9 @@ const (
 	KindModelTooLarge   = "model-too-large"
 	KindAcceleratorBusy = "accelerator-busy"
 	KindPromptTooLarge  = "prompt-too-large"
+	// KindUnknownFootprint is a call whose models no server reports a size for and no name gives one: no
+	// wait cures it, so the client never waits on it.
+	KindUnknownFootprint = "unknown_footprint"
 )
 
 // KindGPUBusyDeprecated is the old name of KindAcceleratorBusy. A placement service older than this
@@ -45,13 +48,15 @@ type Request struct {
 	Crew      string `json:"crew"`
 	Agent     string `json:"agent"`
 	// ThreadID lets the service hand back the plan it made when the agent was selected.
-	ThreadID        string   `json:"threadId,omitempty"`
-	Phase           string   `json:"phase,omitempty"`
-	Alias           string   `json:"-"`
-	Models          []string `json:"models"`
-	PromptTokens    int64    `json:"promptTokens,omitempty"`
-	MaxOutputTokens int64    `json:"maxOutputTokens,omitempty"`
-	MayUnload       bool     `json:"mayUnload"`
+	ThreadID     string   `json:"threadId,omitempty"`
+	Phase        string   `json:"phase,omitempty"`
+	Alias        string   `json:"-"`
+	Models       []string `json:"models"`
+	PromptTokens int64    `json:"promptTokens,omitempty"`
+	// PromptChars is the prompt's size in characters; the service sizes the KV need from it.
+	PromptChars     int64 `json:"promptChars,omitempty"`
+	MaxOutputTokens int64 `json:"maxOutputTokens,omitempty"`
+	MayUnload       bool  `json:"mayUnload"`
 }
 
 // Reply is where the call runs. Ticket is given back with Release when the call ends.
