@@ -2804,15 +2804,21 @@ crd-field	Skill.status.observedGeneration
 dashboard-page	
 dashboard-page	/agents
 dashboard-page	/agents/[name]
+dashboard-page	/busaccesses
+dashboard-page	/busaccesses/[name]
 dashboard-page	/config
 dashboard-page	/conversations
 dashboard-page	/crew-memory
+dashboard-page	/crewarchetypes
+dashboard-page	/crewarchetypes/[name]
 dashboard-page	/crewfitnesses
 dashboard-page	/crewfitnesses/[name]
 dashboard-page	/crewfitnesssuites
 dashboard-page	/crewfitnesssuites/[name]
 dashboard-page	/crews
 dashboard-page	/crews/[name]
+dashboard-page	/crewschedulingpolicies
+dashboard-page	/crewschedulingpolicies/[name]
 dashboard-page	/discussions
 dashboard-page	/embeddingmodels
 dashboard-page	/embeddingmodels/[name]
@@ -2833,15 +2839,25 @@ dashboard-page	/modelservers
 dashboard-page	/modelservers/[name]
 dashboard-page	/moot
 dashboard-page	/moot/[name]
+dashboard-page	/mootarchetypes
+dashboard-page	/mootarchetypes/[name]
 dashboard-page	/nats
 dashboard-page	/nodes
 dashboard-page	/nodes/[name]
+dashboard-page	/notificationsinks
+dashboard-page	/notificationsinks/[name]
 dashboard-page	/operator
 dashboard-page	/promptmodules
 dashboard-page	/promptmodules/[name]
 dashboard-page	/ragsources
 dashboard-page	/ragsources/[name]
+dashboard-page	/recruitments
+dashboard-page	/recruitments/[name]
+dashboard-page	/rerankmodels
+dashboard-page	/rerankmodels/[name]
 dashboard-page	/signin
+dashboard-page	/skills
+dashboard-page	/skills/[name]
 dashboard-page	/topology
 dashboard-route	/api/accelerator-use	GET
 dashboard-route	/api/gateway/[namespace]/[crew]/[conversationId]	DELETE
@@ -2856,6 +2872,8 @@ dashboard-route	/api/kubemoot/agents	GET
 dashboard-route	/api/kubemoot/agents/[name]	GET
 dashboard-route	/api/kubemoot/agents/[name]/prompt	GET
 dashboard-route	/api/kubemoot/agents/[name]/replicas	GET
+dashboard-route	/api/kubemoot/busaccesses	GET
+dashboard-route	/api/kubemoot/busaccesses/[name]	GET
 dashboard-route	/api/kubemoot/channels	GET
 dashboard-route	/api/kubemoot/componentstatuses	GET
 dashboard-route	/api/kubemoot/config	GET
@@ -2864,6 +2882,8 @@ dashboard-route	/api/kubemoot/crew-memory	GET
 dashboard-route	/api/kubemoot/crew-memory/export	GET
 dashboard-route	/api/kubemoot/crew-memory/import	POST
 dashboard-route	/api/kubemoot/crew-memory/person	GET
+dashboard-route	/api/kubemoot/crewarchetypes	GET
+dashboard-route	/api/kubemoot/crewarchetypes/[name]	GET
 dashboard-route	/api/kubemoot/crewfitnesses	GET
 dashboard-route	/api/kubemoot/crewfitnesses/[name]	GET
 dashboard-route	/api/kubemoot/crewfitnesssuites	GET
@@ -2876,6 +2896,8 @@ dashboard-route	/api/kubemoot/crewfitnesssuites/[namespace]/[name]/transcript	GE
 dashboard-route	/api/kubemoot/crews	GET
 dashboard-route	/api/kubemoot/crews/[name]	DELETE
 dashboard-route	/api/kubemoot/crews/[name]	GET
+dashboard-route	/api/kubemoot/crewschedulingpolicies	GET
+dashboard-route	/api/kubemoot/crewschedulingpolicies/[name]	GET
 dashboard-route	/api/kubemoot/discussions/artifact	GET
 dashboard-route	/api/kubemoot/discussions/workspace	GET
 dashboard-route	/api/kubemoot/embeddingmodels	GET
@@ -2895,12 +2917,23 @@ dashboard-route	/api/kubemoot/models	GET
 dashboard-route	/api/kubemoot/models/[name]	GET
 dashboard-route	/api/kubemoot/modelservers	GET
 dashboard-route	/api/kubemoot/modelservers/[name]	GET
+dashboard-route	/api/kubemoot/mootarchetypes	GET
+dashboard-route	/api/kubemoot/mootarchetypes/[name]	GET
+dashboard-route	/api/kubemoot/moots	GET
 dashboard-route	/api/kubemoot/moots/[name]	GET
+dashboard-route	/api/kubemoot/notificationsinks	GET
+dashboard-route	/api/kubemoot/notificationsinks/[name]	GET
 dashboard-route	/api/kubemoot/operator	GET
 dashboard-route	/api/kubemoot/promptmodules	GET
 dashboard-route	/api/kubemoot/promptmodules/[name]	GET
 dashboard-route	/api/kubemoot/ragsources	GET
 dashboard-route	/api/kubemoot/ragsources/[name]	GET
+dashboard-route	/api/kubemoot/recruitments	GET
+dashboard-route	/api/kubemoot/recruitments/[name]	GET
+dashboard-route	/api/kubemoot/rerankmodels	GET
+dashboard-route	/api/kubemoot/rerankmodels/[name]	GET
+dashboard-route	/api/kubemoot/skills	GET
+dashboard-route	/api/kubemoot/skills/[name]	GET
 dashboard-route	/api/kubemoot/system-info	GET
 dashboard-route	/api/kubemoot/topology	GET
 dashboard-route	/api/kubemoot/watch/[plural]	GET
