@@ -84,7 +84,7 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 
 	it('puts the Prompts, Skills and both archetype kinds under Definitions', () => {
 		const groups = sections();
-		expect(groups.Definitions).toEqual(['Prompts', 'Skills', 'Crew archetypes', 'Moot archetypes']);
+		expect(groups.Definitions).toEqual(['Prompts', 'Skills', 'Moot archetypes', 'Crew archetypes']);
 	});
 
 	it('puts the Rerankers with the models, and the Notification sinks and Bus access with the system', () => {

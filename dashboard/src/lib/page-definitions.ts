@@ -311,19 +311,6 @@ export const PAGE_DEFINITIONS = {
 		term: TERMS.ragsources,
 		purpose: 'Read this source\'s repository, vector store and status, and its YAML.'
 	},
-	'/crewarchetypes': {
-		title: 'Crew Archetypes',
-		scope: 'none',
-		menu: 'Crew archetypes',
-		term: TERMS.crewarchetypes,
-		purpose: 'Read how each archetype lets a crew deliberate, and see which crews run on it.'
-	},
-	'/crewarchetypes/[name]': {
-		title: 'Crew Archetype',
-		scope: 'none',
-		term: TERMS.crewarchetypes,
-		purpose: 'Read the roles, phases, signals and files of this archetype, and the crews that run on it.'
-	},
 	'/mootarchetypes': {
 		title: 'Moot Archetypes',
 		scope: 'none',
@@ -336,6 +323,19 @@ export const PAGE_DEFINITIONS = {
 		scope: 'none',
 		term: TERMS.mootarchetypes,
 		purpose: 'Read the recruit limits and files of this archetype, and the Moots that run on it.'
+	},
+	'/crewarchetypes': {
+		title: 'Crew Archetypes',
+		scope: 'none',
+		menu: 'Crew archetypes',
+		term: TERMS.crewarchetypes,
+		purpose: 'Read how each archetype lets a crew deliberate, and see which crews run on it.'
+	},
+	'/crewarchetypes/[name]': {
+		title: 'Crew Archetype',
+		scope: 'none',
+		term: TERMS.crewarchetypes,
+		purpose: 'Read the roles, phases, signals and files of this archetype, and the crews that run on it.'
 	},
 	'/recruitments': {
 		title: 'Recruitments',
