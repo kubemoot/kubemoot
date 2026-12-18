@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
-	import { onMount } from 'svelte';
+	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { refreshTrigger } from '#lib/stores/index.js';
@@ -10,36 +9,18 @@
 	import { allowedCrewArchetypes, mootArchetypeOf } from '#lib/archetype-view.js';
 	import type { Moot } from '#lib/types/kubemoot.js';
 
-	let moot = $state<Moot | null>(null);
-	let loaded = false;
-	let loading = $state(true);
-	let error = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	const detail = new DetailLoader<Moot>('Moot');
+	const moot = $derived(detail.resource);
+	const loading = $derived(detail.loading);
+	const error = $derived(detail.error);
 
 	const name = $derived(page.params.name as string);
 
-	async function fetchMoot() {
-		loading = loadingOnStart(loaded);
-		error = null;
-		try {
-			const res = await fetch(resolve('/api/kubemoot/moots/[name]', { name }));
-			if (!res.ok) throw new Error('Moot not found, or your account may not read it');
-			moot = await res.json();
-		} catch (e) {
-			error = errorOnFailure(loaded, e, 'Failed to fetch Moot');
-		} finally {
-			loaded = loaded || error === null;
-			loading = false;
-		}
-	}
-
-	onMount(() => {
-		fetchMoot();
-	});
-
+	// A Moot has no watch stream of its own, so the page polls; an unchanged version assigns nothing.
 	$effect(() => {
-		name;
 		$refreshTrigger;
-		fetchMoot();
+		void detail.refresh(resolve('/api/kubemoot/moots/[name]', { name }));
 	});
 
 	const conditions = $derived(conditionViews(moot?.status?.conditions));

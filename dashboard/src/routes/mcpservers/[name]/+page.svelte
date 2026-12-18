@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
+	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { readinessStatus } from '#lib/resource-status.js';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
@@ -10,38 +9,19 @@
 	import { authDisplay } from '#lib/mcp-auth.js';
 	import type { MCPServer } from '#lib/types/kubemoot.js';
 
-	let server = $state<MCPServer | null>(null);
-	let loaded = false;
-	let loading = $state(true);
-	let error = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	const detail = new DetailLoader<MCPServer>('MCP server');
+	const server = $derived(detail.resource);
+	const loading = $derived(detail.loading);
+	const error = $derived(detail.error);
 
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
 
-	async function fetchServer() {
-		loading = loadingOnStart(loaded);
-		error = null;
-
-		try {
-			const res = await fetch(`${resolve('/api/kubemoot/mcpservers/[name]', { name })}?namespace=${ns}`);
-			if (!res.ok) throw new Error('MCP server not found');
-			server = await res.json();
-		} catch (e) {
-			error = errorOnFailure(loaded, e, 'Failed to fetch MCP server');
-		} finally {
-			loaded = loaded || error === null;
-			loading = false;
-		}
-	}
-
-	onMount(() => {
-		fetchServer();
-	});
-
+	$effect(() => detail.follow('mcpservers', name, ns));
 	$effect(() => {
-		ns;
 		$refreshTrigger;
-		fetchServer();
+		void detail.refresh(`${resolve('/api/kubemoot/mcpservers/[name]', { name })}?namespace=${ns}`);
 	});
 
 	const auth = $derived(authDisplay(server?.spec));

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
+	import { untrack } from 'svelte';
+	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { NO_VALUE, readinessStatus } from '#lib/resource-status.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -14,12 +15,13 @@
 	import { buildPromptView, type PromptData } from '#lib/prompt-layers.js';
 	import { PromptFiles } from '#lib/components/resources/index.js';
 
-	let agent = $state<Agent | null>(null);
+	// svelte-ignore state_referenced_locally
+	const detail = new DetailLoader<Agent>('agent');
+	const agent = $derived(detail.resource);
+	const loading = $derived(detail.loading);
+	const error = $derived(detail.error);
 	let heartbeat = $state<AgentHeartbeat | null>(null);
 	let replicas = $state<{ desired: number; ready: number } | null>(null);
-	let loaded = false;
-	let loading = $state(true);
-	let error = $state<string | null>(null);
 	let mcpServerTools = $state<Map<string, MCPTool[]>>(new Map());
 	let prompt = $state<PromptData | null>(null);
 	let promptConfigMapName = $state<string | null>(null);
@@ -28,42 +30,23 @@
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
 
-	async function fetchAgent() {
-		loading = loadingOnStart(loaded);
-		error = null;
-
-		try {
-			const res = await fetch(`${resolve('/api/kubemoot/agents/[name]', { name })}?namespace=${ns}`);
-			if (!res.ok) throw new Error('Agent not found');
-			agent = await res.json();
-			// The page shows the agent now; what comes from other sources fills in as it arrives.
-			loading = false;
-			void loadHeartbeat(name);
-			void loadReplicas(name);
-
-			// Fetch tools for each referenced MCP server
-			const serverNames = mcpServerNames(agent);
-			if (serverNames.length > 0) {
-				await fetchMCPServerTools(serverNames);
-			}
-
-			// Fetch assembled system prompt from the agent's policy ConfigMap
-			fetchAssembledPrompt();
-		} catch (e) {
-			error = errorOnFailure(loaded, e, 'Failed to fetch agent');
-		} finally {
-			loaded = loaded || error === null;
-			loading = false;
-		}
+	// What the page reads besides the Agent: the bus, the Deployment, the servers' tools and the prompt. It is
+	// read when the Agent changes version and on every poll tick; each part assigns only when it changed.
+	async function loadExtras(current: Agent) {
+		void loadHeartbeat(current, name);
+		void loadReplicas(name);
+		const serverNames = mcpServerNames(current);
+		if (serverNames.length > 0) await fetchMCPServerTools(serverNames);
+		await fetchAssembledPrompt();
 	}
 
 	// The heartbeat is extra detail from the bus: the page never waits for it, and shows none when it is slow or absent.
-	async function loadHeartbeat(agentName: string) {
+	async function loadHeartbeat(current: Agent, agentName: string) {
 		try {
 			const res = await fetch(resolve('/api/nats/kv'));
 			if (!res.ok) return;
 			const data = await res.json();
-			heartbeat = agentStateFor<AgentHeartbeat>(data.agents, agent?.metadata.namespace ?? ns, agentName) ?? null;
+			heartbeat = agentStateFor<AgentHeartbeat>(data.agents, current.metadata.namespace ?? ns, agentName) ?? null;
 		} catch {
 			heartbeat = null;
 		}
@@ -80,19 +63,17 @@
 	}
 
 	async function fetchAssembledPrompt() {
-		prompt = null;
-		promptConfigMapName = null;
-		promptError = null;
+		// The held prompt stays until the new one differs: nulling it first would unmount the file list and fold what is open.
 		try {
 			const res = await fetch(`${resolve('/api/kubemoot/agents/[name]/prompt', { name })}?namespace=${ns}`);
 			const data = await res.json();
+			promptConfigMapName = data.configMapName ?? null;
 			if (!res.ok) {
 				promptError = data.error ?? 'Failed to load assembled prompt';
-				promptConfigMapName = data.configMapName ?? null;
 				return;
 			}
-			promptConfigMapName = data.configMapName ?? null;
-			prompt = data;
+			promptError = null;
+			if (JSON.stringify(prompt) !== JSON.stringify(data)) prompt = data;
 		} catch (e) {
 			promptError = e instanceof Error ? e.message : 'Failed to load assembled prompt';
 		}
@@ -121,13 +102,18 @@
 				}
 			})
 		);
-		mcpServerTools = toolMap;
+		if (JSON.stringify([...toolMap]) !== JSON.stringify([...mcpServerTools])) mcpServerTools = toolMap;
 	}
 
+	$effect(() => detail.follow('agents', name, ns));
 	$effect(() => {
-		ns;
 		$refreshTrigger;
-		fetchAgent();
+		void detail.refresh(`${resolve('/api/kubemoot/agents/[name]', { name })}?namespace=${ns}`);
+	});
+	$effect(() => {
+		$refreshTrigger;
+		const current = agent;
+		if (current) untrack(() => void loadExtras(current));
 	});
 
 	const status = $derived(readinessStatus(agent?.status));

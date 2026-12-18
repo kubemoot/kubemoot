@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
+	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { readinessStatus } from '#lib/resource-status.js';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
@@ -9,38 +8,19 @@
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import type { RAGSource } from '#lib/types/kubemoot.js';
 
-	let source = $state<RAGSource | null>(null);
-	let loaded = false;
-	let loading = $state(true);
-	let error = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	const detail = new DetailLoader<RAGSource>('RAG source');
+	const source = $derived(detail.resource);
+	const loading = $derived(detail.loading);
+	const error = $derived(detail.error);
 
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
 
-	async function fetchSource() {
-		loading = loadingOnStart(loaded);
-		error = null;
-
-		try {
-			const res = await fetch(`${resolve('/api/kubemoot/ragsources/[name]', { name })}?namespace=${ns}`);
-			if (!res.ok) throw new Error('RAG source not found');
-			source = await res.json();
-		} catch (e) {
-			error = errorOnFailure(loaded, e, 'Failed to fetch RAG source');
-		} finally {
-			loaded = loaded || error === null;
-			loading = false;
-		}
-	}
-
-	onMount(() => {
-		fetchSource();
-	});
-
+	$effect(() => detail.follow('ragsources', name, ns));
 	$effect(() => {
-		ns;
 		$refreshTrigger;
-		fetchSource();
+		void detail.refresh(`${resolve('/api/kubemoot/ragsources/[name]', { name })}?namespace=${ns}`);
 	});
 
 	const status = $derived(readinessStatus(source?.status));

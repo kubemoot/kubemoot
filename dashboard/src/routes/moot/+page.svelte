@@ -98,6 +98,8 @@
 	}
 	.moot-card.chosen { border-color: var(--color-primary); }
 	.namespace { margin: 0; font-size: 0.8rem; color: var(--color-text-muted); }
+	.ns a { color: var(--color-primary); text-decoration: underline; text-underline-offset: 0.2em; }
+	.ns a:hover { text-decoration-thickness: 2px; }
 	.ns { margin: 0; font-family: var(--font-mono); font-size: 1.05rem; color: var(--color-primary); }
 	dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; font-size: 0.85rem; }
 	dt { color: var(--color-text-muted); }

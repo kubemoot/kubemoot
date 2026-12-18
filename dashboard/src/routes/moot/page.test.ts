@@ -34,6 +34,14 @@ describe('the Moot page', () => {
 		expect(card.textContent).not.toContain('ok');
 	});
 
+	it('links a found Moot to its page, and leaves a namespace with no Moot object plain', async () => {
+		serve([found, bare('empty', 'denied')]);
+		render(Page);
+		const card = await screen.findByRole('region', { name: 'Moot pilot' });
+		expect(card.querySelector('h2 a')?.getAttribute('href')).toBe('/moot/pilot');
+		expect(screen.getByRole('region', { name: 'Moot empty' }).querySelector('h2 a')).toBeNull();
+	});
+
 	it('says a Moot the person may not read, and one that could not be read, each in words, and never that a namespace has no Moot', async () => {
 		serve([bare('locked', 'denied'), bare('down', 'error')]);
 		const { container } = render(Page);

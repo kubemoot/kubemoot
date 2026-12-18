@@ -28,6 +28,12 @@
 	const shown = $derived(filterGroups(byPrecedence(view.groups), { replacedOnly: replacedOnly.value, name: nameFilter.value }));
 	const summary = $derived(promptSummary(view));
 
+	// What is open is held here by a stable id (layer and role, then the file), never by the data, so a refreshed
+	// object keeps every group and file as the person left it. A group not yet touched opens unless it is the base layer.
+	let groupOpen = $state<Record<string, boolean>>({});
+	let fileOpen = $state<Record<string, boolean>>({});
+	const groupKey = (g: PromptGroup) => `${g.layer}/${g.role ?? ''}`;
+
 	const heading = (g: PromptGroup) => (g.role ? `${LAYER_LABELS[g.layer]}, role ${g.role}` : LAYER_LABELS[g.layer]);
 
 	/** The module's own page; a module of a namespace the person may not read answers 404 there. */
@@ -82,8 +88,9 @@
 			/>
 		</div>
 		{#if shown.length === 0}<p class="empty">No file matches the filter.</p>{/if}
-		{#each shown as group (`${group.layer}/${group.role ?? ''}`)}
-			<details class="group" open={group.layer !== 'base'}>
+		{#each shown as group (groupKey(group))}
+			{@const gKey = groupKey(group)}
+			<details class="group" open={groupOpen[gKey] ?? group.layer !== 'base'} ontoggle={(e) => (groupOpen[gKey] = e.currentTarget.open)}>
 				<summary class="group-title">
 					{heading(group)}
 					<span class="count">{group.files.length}</span>
@@ -94,7 +101,8 @@
 				</summary>
 				{#each group.files as file (file.file)}
 					{@const replaced = replacedLine(file)}
-					<details class="file">
+					{@const fKey = `${gKey}/${file.file}`}
+					<details class="file" open={fileOpen[fKey] ?? false} ontoggle={(e) => (fileOpen[fKey] = e.currentTarget.open)}>
 						<summary>
 							<span class="file-name">{file.label}</span>
 							<span class="use use-{file.use}">{file.use}</span>

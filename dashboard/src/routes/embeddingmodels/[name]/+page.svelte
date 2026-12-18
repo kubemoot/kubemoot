@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
-	import { onMount } from 'svelte';
+	import { DetailLoader } from '#lib/client/detailLoader.svelte.js';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { namespace, refreshTrigger } from '#lib/stores/index.js';
@@ -8,38 +7,19 @@
 	import { Section, InfoRow, StatusBadge, PageTitle } from '#lib/components/common/index.js';
 	import type { EmbeddingModel } from '#lib/types/kubemoot.js';
 
-	let model = $state<EmbeddingModel | null>(null);
-	let loaded = false;
-	let loading = $state(true);
-	let error = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	const detail = new DetailLoader<EmbeddingModel>('embedding model');
+	const model = $derived(detail.resource);
+	const loading = $derived(detail.loading);
+	const error = $derived(detail.error);
 
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
 
-	async function fetchModel() {
-		loading = loadingOnStart(loaded);
-		error = null;
-
-		try {
-			const res = await fetch(`${resolve('/api/kubemoot/embeddingmodels/[name]', { name })}?namespace=${ns}`);
-			if (!res.ok) throw new Error('Embedding model not found');
-			model = await res.json();
-		} catch (e) {
-			error = errorOnFailure(loaded, e, 'Failed to fetch embedding model');
-		} finally {
-			loaded = loaded || error === null;
-			loading = false;
-		}
-	}
-
-	onMount(() => {
-		fetchModel();
-	});
-
+	$effect(() => detail.follow('embeddingmodels', name, ns));
 	$effect(() => {
-		ns;
 		$refreshTrigger;
-		fetchModel();
+		void detail.refresh(`${resolve('/api/kubemoot/embeddingmodels/[name]', { name })}?namespace=${ns}`);
 	});
 
 	const stateToStatus = {
