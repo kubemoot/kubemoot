@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,68 +49,123 @@ type reply struct {
 	body   []byte
 }
 
-// Place implements Placer. A 200 is the placement; a 409 is a no-fit with its kind; a 202 means
-// the service holds the call for capacity: onQueued is called once, and the client then follows
-// the wait URL until the service answers. A transport error or a 5xx is ErrUnavailable.
+// Place implements Placer. A 200 is the placement; a 409 is a no-fit with its kind; a 409 that says every
+// accelerator is busy is a call the client holds for capacity: onQueued is called once, and the client
+// then waits on the service's capacity counter and asks again until the call is placed or refused for
+// another reason. A transport error or a 5xx is ErrUnavailable.
 func (c *Client) Place(ctx context.Context, r Request, onQueued func(string)) (Reply, error) {
 	r.Wait = true
-	rep, err := c.do(ctx, http.MethodPost, "/placement/v1/place", r)
-	if err == nil && rep.status == http.StatusAccepted {
-		rep, err = c.follow(ctx, rep, onQueued)
+	rep, err := c.placeOnce(ctx, r)
+	if !isBusy(err) {
+		return rep, err
 	}
+	return c.waitForRoom(ctx, r, onQueued)
+}
+
+func (c *Client) placeOnce(ctx context.Context, r Request) (Reply, error) {
+	rep, err := c.do(ctx, http.MethodPost, routePlace, r.wire())
 	if err != nil {
 		return Reply{}, err
 	}
 	return decodePlace(rep)
 }
 
-// follow waits out a held call: it tells the owner once, then asks the wait URL until the service
-// answers with something other than "still waiting".
-func (c *Client) follow(ctx context.Context, rep reply, onQueued func(string)) (reply, error) {
-	notified := false
-	for rep.status == http.StatusAccepted {
-		var w struct {
-			WaitID string `json:"waitId"`
-			Reason string `json:"reason"`
-		}
-		if jerr := json.Unmarshal(rep.body, &w); jerr != nil || w.WaitID == "" {
-			return reply{}, &ErrUnavailable{Err: fmt.Errorf("a 202 without a waitId: %s", bytes.TrimSpace(rep.body))}
-		}
-		if !notified && onQueued != nil {
-			onQueued(CanonicalKind(w.Reason))
-		}
-		notified = true
-		if err := pause(ctx); err != nil {
-			return reply{}, err
-		}
-		var err error
-		if rep, err = c.do(ctx, http.MethodGet, "/placement/v1/wait/"+url.PathEscape(w.WaitID), nil); err != nil {
-			return reply{}, err
-		}
-		if rep.status == http.StatusNotFound || rep.status == http.StatusGone {
-			return reply{}, &ErrUnavailable{Err: fmt.Errorf("the placement service forgot the wait (%d)", rep.status)}
-		}
+// isBusy reports whether err is the service saying the call fits once capacity changes.
+func isBusy(err error) bool {
+	var nf *ErrNoFit
+	return errors.As(err, &nf) && nf.busy
+}
+
+// waitForRoom holds a call that found no room: it tells the owner once, tells the service a call waits,
+// then asks again each time the capacity counter changes. The wait ends on the answer or on ctx.
+func (c *Client) waitForRoom(ctx context.Context, r Request, onQueued func(string)) (Reply, error) {
+	if onQueued != nil {
+		onQueued(KindAcceleratorBusy)
 	}
-	return rep, nil
+	c.reportWait(ctx, r, true)
+	defer c.reportWait(context.WithoutCancel(ctx), r, false)
+	seen, err := c.capacity(ctx)
+	for err == nil {
+		rep, perr := c.placeOnce(ctx, r)
+		if !isBusy(perr) {
+			return rep, perr
+		}
+		if err = pause(ctx); err != nil {
+			break
+		}
+		seen, err = c.awaitChange(ctx, seen)
+	}
+	return Reply{}, err
+}
+
+// reportWait adds or removes this call in the service's view of waiting demand. It is best effort: the
+// view informs placement, and a lost report changes no answer.
+func (c *Client) reportWait(ctx context.Context, r Request, active bool) {
+	if len(r.Models) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	_, _ = c.do(ctx, http.MethodPost, routeWaits, waitBody{Namespace: r.Namespace, Crew: r.Crew, Agent: r.Agent,
+		Model: r.Models[0], Active: active})
+}
+
+// reportTimeout bounds a best-effort report; the normal path answers at once.
+const reportTimeout = 5 * time.Second
+
+// capacity reads the service's capacity change counter.
+func (c *Client) capacity(ctx context.Context) (int64, error) {
+	rep, err := c.do(ctx, http.MethodGet, routeCapacity, nil)
+	if err != nil {
+		return 0, err
+	}
+	return decodeVersion(http.MethodGet, routeCapacity, rep)
+}
+
+// awaitChange stays on the service's request until the counter differs from seen, and returns the counter.
+func (c *Client) awaitChange(ctx context.Context, seen int64) (int64, error) {
+	rep, err := c.do(ctx, http.MethodPost, routeAwait, awaitBody{Seen: seen})
+	if err != nil {
+		return 0, err
+	}
+	return decodeVersion(http.MethodPost, routeAwait, rep)
+}
+
+func decodeVersion(method, route string, rep reply) (int64, error) {
+	if rep.status != http.StatusOK {
+		return 0, statusError(method, route, rep)
+	}
+	var v capacityBody
+	if err := json.Unmarshal(rep.body, &v); err != nil {
+		return 0, &ErrUnavailable{Err: err}
+	}
+	return v.Version, nil
+}
+
+// statusError is the error of an answer the client cannot use: a 5xx is the service being unavailable.
+func statusError(method, route string, rep reply) error {
+	err := callError(method, route, rep.status, rep.body)
+	if rep.status >= http.StatusInternalServerError {
+		return &ErrUnavailable{Err: err}
+	}
+	return err
 }
 
 func decodePlace(rep reply) (Reply, error) {
-	switch {
-	case rep.status == http.StatusOK:
-		var out Reply
-		if err := json.Unmarshal(rep.body, &out); err != nil {
+	switch rep.status {
+	case http.StatusOK:
+		out, err := decodeReply(rep.body)
+		if err != nil {
 			return Reply{}, &ErrUnavailable{Err: err}
 		}
 		return out, nil
-	case rep.status == http.StatusConflict:
+	case http.StatusConflict:
 		if budget := parseBudget(rep.body); budget != nil {
 			return Reply{}, budget
 		}
 		return Reply{}, parseNoFit(rep.body)
-	case rep.status >= http.StatusInternalServerError:
-		return Reply{}, &ErrUnavailable{Err: fmt.Errorf("answered %d: %s", rep.status, bytes.TrimSpace(rep.body))}
 	default:
-		return Reply{}, fmt.Errorf("placement service answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
+		return Reply{}, statusError(http.MethodPost, routePlace, rep)
 	}
 }
 
@@ -131,20 +187,34 @@ func parseBudget(body []byte) *ErrBudgetExhausted {
 	return &ErrBudgetExhausted{Dimension: e.Dimension, Used: e.Used, Limit: e.Limit, ResetsAt: e.ResetsAt}
 }
 
-// parseNoFit reads a 409. The kind is the body's kind, or the reason when that is one of the kinds.
+// busyCodes are the refusal codes of a call that fits once capacity changes: the service's own code for
+// "every accelerator is busy", and the stand-aside kind of the same state, current and deprecated.
+var busyCodes = map[string]bool{codeNoFit: true, KindAcceleratorBusy: true, KindGPUBusyDeprecated: true}
+
+// codeNoFit is the refusal code of a call no server has room for now.
+const codeNoFit = "kubemoot_no_fit"
+
+// parseNoFit reads a 409. The kind is the body's kind, or the reason or the code when that is one of the
+// kinds. The refusal is busy when its kind is accelerator-busy, or it names no kind and carries the
+// service's busy code.
 func parseNoFit(body []byte) *ErrNoFit {
 	var e struct {
+		Code   string `json:"code"`
 		Kind   string `json:"kind"`
 		Reason string `json:"reason"`
 	}
 	_ = json.Unmarshal(body, &e)
 	out := &ErrNoFit{Kind: CanonicalKind(e.Kind), Reason: e.Reason}
-	if out.Kind == "" {
-		switch reason := CanonicalKind(e.Reason); reason {
+	for _, candidate := range []string{e.Reason, e.Code} {
+		if out.Kind != "" {
+			break
+		}
+		switch kind := CanonicalKind(candidate); kind {
 		case KindModelTooLarge, KindAcceleratorBusy, KindPromptTooLarge:
-			out.Kind = reason
+			out.Kind = kind
 		}
 	}
+	out.busy = out.Kind == KindAcceleratorBusy || (out.Kind == "" && busyCodes[e.Code])
 	return out
 }
 
@@ -153,36 +223,27 @@ func (c *Client) Release(ctx context.Context, r Release) error {
 	if r.Ticket == "" {
 		return nil
 	}
-	rep, err := c.do(ctx, http.MethodPost, "/placement/v1/release", r)
-	if err != nil {
-		return err
-	}
-	if rep.status >= http.StatusMultipleChoices {
-		return fmt.Errorf("release answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
-	}
-	return nil
+	return c.send(ctx, routeRelease, r)
 }
 
 // Report implements Reporter: the usage of a call that held no ticket.
 func (c *Client) Report(ctx context.Context, o Outcome) error {
-	rep, err := c.do(ctx, http.MethodPost, "/placement/v1/outcomes", o)
-	if err != nil {
-		return err
-	}
-	if rep.status >= http.StatusMultipleChoices {
-		return fmt.Errorf("outcome answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
-	}
-	return nil
+	return c.send(ctx, routeOutcomes, o)
 }
 
 // Plan implements Planner.
 func (c *Client) Plan(ctx context.Context, r PlanRequest) error {
-	rep, err := c.do(ctx, http.MethodPost, "/placement/v1/plans", r)
+	return c.send(ctx, fmt.Sprintf(routePlan, url.PathEscape(r.ThreadID)), r.wire())
+}
+
+// send posts a body to a route that answers a 2xx with nothing the caller reads.
+func (c *Client) send(ctx context.Context, route string, v any) error {
+	rep, err := c.do(ctx, http.MethodPost, route, v)
 	if err != nil {
 		return err
 	}
-	if rep.status >= http.StatusMultipleChoices {
-		return fmt.Errorf("plan answered %d: %s", rep.status, bytes.TrimSpace(rep.body))
+	if !isSuccess(rep.status) {
+		return callError(http.MethodPost, route, rep.status, rep.body)
 	}
 	return nil
 }

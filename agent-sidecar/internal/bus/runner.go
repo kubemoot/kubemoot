@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -265,8 +266,19 @@ func (r *Runner) plan(ctx context.Context, msg kbus.DiscussionMessage) {
 	err := r.Planner.Plan(ctx, placement.PlanRequest{Namespace: r.ID.Namespace, Crew: r.ID.Crew, Agent: r.ID.Agent,
 		ThreadID: msg.ThreadID, Phase: "EVALUATING", Models: r.Aliases["default"], MayUnload: true})
 	if err != nil {
-		r.Log.Debug("placement plan not made", "thread", msg.ThreadID, "error", err)
+		r.logPlanFailure(msg.ThreadID, err)
 	}
+}
+
+// logPlanFailure says at Warn that the plan was not made, with the route and the status the service
+// answered when it answered at all. The call is not held up: the first placement still runs.
+func (r *Runner) logPlanFailure(thread string, err error) {
+	var call *placement.ErrCall
+	if errors.As(err, &call) {
+		r.Log.Warn("placement plan not made", "thread", thread, "route", call.Route, "status", call.Status, "error", err)
+		return
+	}
+	r.Log.Warn("placement plan not made", "thread", thread, "error", err)
 }
 
 func (r *Runner) register(thread string, t *running) {

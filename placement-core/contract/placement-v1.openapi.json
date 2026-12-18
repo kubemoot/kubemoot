@@ -1,0 +1,967 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Kubemoot placement API",
+    "version": "1",
+    "description": "The routes the placement service serves, under /placement/v1. The service (PlacementResource) is the truth; the agent sidecar, the agent runtime and the service itself test against this file."
+  },
+  "servers": [
+    {
+      "url": "/placement/v1"
+    }
+  ],
+  "paths": {
+    "/place": {
+      "post": {
+        "operationId": "place",
+        "summary": "Place one call",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the call runs and the claimed ticket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request names no model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A refusal: no room now (kubemoot_no_fit or accelerator-busy), a refusal no wait cures, or budget_exhausted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/release": {
+      "post": {
+        "operationId": "release",
+        "summary": "Give a ticket back with the call's usage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Released, or a ticket this replica does not hold."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/threads/{threadId}/plan": {
+      "post": {
+        "operationId": "plan",
+        "summary": "Plan the first call of a thread when its agent is selected",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The plan is held for the thread."
+          },
+          "400": {
+            "description": "The request names no model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "budget_exhausted: the Moot's budget is used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/threads/{threadId}/take": {
+      "post": {
+        "operationId": "take",
+        "summary": "Take the plan of a thread for its first call",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Identity"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The planned placement.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceReply"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No plan is held for the thread."
+          },
+          "409": {
+            "description": "budget_exhausted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/threads/{threadId}": {
+      "delete": {
+        "operationId": "releaseThread",
+        "summary": "Release the plan of a thread",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "namespace",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "crew",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Released."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/threads/{threadId}/call-started": {
+      "post": {
+        "operationId": "callStarted",
+        "summary": "Add a started call to the shared demand view",
+        "parameters": [
+          {
+            "name": "threadId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallStartedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/waits": {
+      "post": {
+        "operationId": "waits",
+        "summary": "Add or remove a waiting call in the shared demand view",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/outcomes": {
+      "post": {
+        "operationId": "outcomes",
+        "summary": "Report the usage of a finished call",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Counted."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/failures": {
+      "post": {
+        "operationId": "failures",
+        "summary": "Report that a call to a server failed",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/residency": {
+      "post": {
+        "operationId": "residency",
+        "summary": "Report a model loaded on a server",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResidencyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recorded."
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/capacity": {
+      "get": {
+        "operationId": "capacity",
+        "summary": "The capacity change counter",
+        "responses": {
+          "200": {
+            "description": "The counter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityVersion"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/capacity/await": {
+      "post": {
+        "operationId": "capacityAwait",
+        "summary": "Stay open until the counter differs from seen",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapacityAwaitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The counter and whether it changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityAwaitReply"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/servers": {
+      "get": {
+        "operationId": "servers",
+        "summary": "The server-state documents the operator publishes",
+        "responses": {
+          "200": {
+            "description": "A JSON array of server-state documents.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tickets": {
+      "get": {
+        "operationId": "tickets",
+        "summary": "The tickets held now",
+        "responses": {
+          "200": {
+            "description": "A JSON array of key, revision and doc.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This replica is not the placement leader.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Identity": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "crew": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          }
+        }
+      },
+      "ModelNeed": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "footprintMiB": {
+            "type": "integer"
+          },
+          "kvMiB": {
+            "type": "integer"
+          }
+        }
+      },
+      "PlaceRequest": {
+        "type": "object",
+        "required": [
+          "models"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "crew": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "promptTokens": {
+            "type": "integer"
+          },
+          "mayUnload": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ModelNeed"
+            }
+          }
+        }
+      },
+      "PlanRequest": {
+        "type": "object",
+        "required": [
+          "models"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "crew": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "policy": {
+            "type": "string"
+          },
+          "promptTokens": {
+            "type": "integer"
+          },
+          "mayUnload": {
+            "type": "boolean"
+          },
+          "selectedAtMs": {
+            "type": "integer"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "models": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ModelNeed"
+            }
+          }
+        }
+      },
+      "Ticket": {
+        "type": "object",
+        "required": [
+          "ticketId"
+        ],
+        "properties": {
+          "ticketId": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "modelFootprintMiB": {
+            "type": "integer"
+          },
+          "holderId": {
+            "type": "string"
+          },
+          "claimedAt": {
+            "type": "string"
+          },
+          "kvCacheFootprintMiB": {
+            "type": "integer"
+          },
+          "modelName": {
+            "type": "string"
+          }
+        }
+      },
+      "Decision": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PlaceReply": {
+        "type": "object",
+        "required": [
+          "server",
+          "endpoint",
+          "model",
+          "ticket"
+        ],
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "footprintMiB": {
+            "type": "integer"
+          },
+          "queued": {
+            "type": "boolean"
+          },
+          "coldLoad": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "integer"
+          },
+          "evicted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/Ticket"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/Decision"
+          }
+        }
+      },
+      "Refusal": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "dimension": {
+            "type": "string"
+          },
+          "used": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "resetsAt": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ReleaseRequest": {
+        "type": "object",
+        "required": [
+          "ticket"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "promptTokens": {
+            "type": "integer"
+          },
+          "completionTokens": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "OutcomeRequest": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "promptTokens": {
+            "type": "integer"
+          },
+          "completionTokens": {
+            "type": "integer"
+          },
+          "durationMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "CallStartedRequest": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "crew": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "WaitRequest": {
+        "type": "object",
+        "required": [
+          "model",
+          "active"
+        ],
+        "properties": {
+          "namespace": {
+            "type": "string"
+          },
+          "crew": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ServerRequest": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          }
+        }
+      },
+      "ResidencyRequest": {
+        "type": "object",
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "footprintMiB": {
+            "type": "integer"
+          }
+        }
+      },
+      "CapacityVersion": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer"
+          }
+        }
+      },
+      "CapacityAwaitRequest": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "integer"
+          },
+          "maxWaitMs": {
+            "type": "integer"
+          }
+        }
+      },
+      "CapacityAwaitReply": {
+        "type": "object",
+        "required": [
+          "version",
+          "changed"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

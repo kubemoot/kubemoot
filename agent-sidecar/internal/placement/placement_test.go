@@ -6,17 +6,36 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
-// service is a fake placement service: handler answers each path.
+// service is a fake placement service held to the contract: handler answers each path, and a route, request
+// body, status or answer body the contract lacks fails the test.
 func service(t *testing.T, h http.HandlerFunc) *Client {
+	t.Helper()
+	return looseService(t, conforming(t, loadContract(t), h))
+}
+
+// looseService is a fake that answers anything, for the answers a broken service gives: one the contract
+// does not list.
+func looseService(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	return NewClient(srv.URL)
+}
+
+func decodeBody(r *http.Request, v any) { _ = json.NewDecoder(r.Body).Decode(v) }
+
+// placed is the body the service answers a placed call with.
+func placed(server, model, ticket string) map[string]any {
+	return map[string]any{"server": server, "endpoint": "http://e", "model": model, "queued": false, "coldLoad": false,
+		"evicted": []string{}, "ticket": map[string]any{"ticketId": ticket}, "decision": map[string]any{"reason": "warm"}}
+}
+
+// refusal is the 409 body the service answers a call it refuses with.
+func refusal(code, reason string) map[string]string {
+	return map[string]string{keyCode: code, keyReason: reason}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -28,10 +47,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 const (
 	aliasDefault = "default"
 	gpuOne       = "gpu1"
-	keyWaitID    = "waitId"
 	keyCode      = "code"
 	keyReason    = "reason"
-	codeNoFit    = "kubemoot_no_fit"
 	keyKind      = "kind"
 	aliasTriage  = "triage"
 	modelBig     = "big"
@@ -41,121 +58,54 @@ const (
 var request = Request{Crew: "c", Agent: "a", ThreadID: "t", Alias: aliasDefault, Models: []string{"m"}, MayUnload: true}
 
 func TestPlaceReturnsTheServicesPlacementAndSendsTheThread(t *testing.T) {
-	var got Request
+	var got placeBody
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/placement/v1/place" || r.Method != http.MethodPost {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&got)
-		writeJSON(w, 200, Reply{Server: gpuOne, Endpoint: "http://e", Model: "m", Ticket: "tk", Queued: true})
+		writeJSON(w, 200, placed(gpuOne, "m", "tk"))
 	})
 	rep, err := c.Place(context.Background(), request, nil)
-	if err != nil || rep.Ticket != "tk" || rep.Server != gpuOne || rep.Degraded {
+	if err != nil || rep.Ticket != "tk" || rep.Server != gpuOne || rep.Degraded || rep.Reason != "warm" {
 		t.Fatalf("%+v %v", rep, err)
 	}
-	if got.ThreadID != "t" || !got.Wait || got.Alias != "default" {
-		t.Errorf("the request must carry thread, alias and wait: %+v", got)
+	assertSentThreadAndModels(t, got)
+}
+
+func assertSentThreadAndModels(t *testing.T, got placeBody) {
+	t.Helper()
+	if got.ThreadID != "t" || len(got.Models) != 1 || got.Models[0].Name != "m" {
+		t.Errorf("the request must carry the thread and the models as the service reads them: %+v", got)
 	}
 }
 
 func TestANoFitCarriesItsKind(t *testing.T) {
-	for name, body := range map[string]map[string]string{
-		"a kind field":          {keyCode: codeNoFit, keyReason: "x", keyKind: KindModelTooLarge},
-		"a reason that is kind": {keyCode: codeNoFit, keyReason: KindPromptTooLarge},
-		"no kind":               {keyCode: codeNoFit, keyReason: "no server has room now"},
+	for name, tc := range map[string]struct {
+		body map[string]string
+		want string
+	}{
+		"a kind field":          {map[string]string{keyCode: codeNoFit, keyReason: "x", keyKind: KindModelTooLarge}, KindModelTooLarge},
+		"a reason that is kind": {map[string]string{keyCode: codeNoFit, keyReason: KindPromptTooLarge}, KindPromptTooLarge},
+		"a code that is kind":   {map[string]string{keyCode: KindModelTooLarge, keyReason: "x"}, KindModelTooLarge},
+		"no kind":               {map[string]string{keyCode: "no-server-has-model", keyReason: "no server has the model"}, ""},
 	} {
-		c := service(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 409, body) })
+		c := service(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 409, tc.body) })
 		_, err := c.Place(context.Background(), request, nil)
 		var nf *ErrNoFit
 		if !errors.As(err, &nf) {
 			t.Fatalf("%s: %v", name, err)
 		}
-		want := body[keyKind]
-		if want == "" && body[keyReason] == KindPromptTooLarge {
-			want = KindPromptTooLarge
+		if nf.Kind != tc.want {
+			t.Errorf("%s: kind %q, want %q", name, nf.Kind, tc.want)
 		}
-		if nf.Kind != want {
-			t.Errorf("%s: kind %q, want %q", name, nf.Kind, want)
-		}
-	}
-}
-
-func TestAHeldCallIsFollowedToItsAnswerAndTheOwnerHearsOnce(t *testing.T) {
-	var polls atomic.Int32
-	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost:
-			writeJSON(w, 202, map[string]string{keyWaitID: "w 1", keyReason: KindAcceleratorBusy})
-		case polls.Add(1) < 3:
-			writeJSON(w, 202, map[string]string{keyWaitID: "w 1"})
-		default:
-			writeJSON(w, 200, Reply{Server: gpuOne, Model: "m", Ticket: "tk"})
-		}
-	})
-	var heard []string
-	rep, err := c.Place(context.Background(), request, func(reason string) { heard = append(heard, reason) })
-	if err != nil || rep.Ticket != "tk" {
-		t.Fatalf("%+v %v", rep, err)
-	}
-	if len(heard) != 1 || heard[0] != KindAcceleratorBusy {
-		t.Errorf("the owner must hear of the wait once with its reason: %v", heard)
-	}
-}
-
-func TestAHeldCallThatEndsInNoFitIsANoFit(t *testing.T) {
-	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			writeJSON(w, 202, map[string]string{keyWaitID: "w"})
-			return
-		}
-		writeJSON(w, 409, map[string]string{keyKind: KindAcceleratorBusy, keyReason: "gave up"})
-	})
-	_, err := c.Place(context.Background(), request, nil)
-	var nf *ErrNoFit
-	if !errors.As(err, &nf) || nf.Kind != KindAcceleratorBusy {
-		t.Fatalf("%v", err)
-	}
-}
-
-func TestTheCallersDisconnectEndsTheWait(t *testing.T) {
-	released := make(chan struct{})
-	held := make(chan struct{})
-	c := service(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			writeJSON(w, 202, map[string]string{keyWaitID: "w"})
-			return
-		}
-		close(held)
-		<-r.Context().Done() // the service holds the call until the caller leaves
-		close(released)
-	})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, err := c.Place(ctx, request, nil)
-		done <- err
-	}()
-	<-held
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("want context.Canceled, got %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the wait did not end when the caller left")
-	}
-	select {
-	case <-released:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the service did not see the disconnect")
 	}
 }
 
 func TestAnUnreachableOrFailingServiceIsUnavailable(t *testing.T) {
 	down := NewClient("http://127.0.0.1:1")
-	failing := service(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 503, map[string]string{}) })
-	garbled := service(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{")) })
+	failing := service(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, 503, refusal("not_leader", "standby")) })
+	garbled := looseService(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{")) })
 	for name, c := range map[string]*Client{"down": down, "5xx": failing, "garbled 200": garbled} {
 		_, err := c.Place(context.Background(), request, nil)
 		var un *ErrUnavailable
@@ -167,7 +117,7 @@ func TestAnUnreachableOrFailingServiceIsUnavailable(t *testing.T) {
 
 func TestABadRequestIsNotAnExcuseToDegrade(t *testing.T) {
 	c := service(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 400, map[string]string{keyReason: "models is empty"})
+		writeJSON(w, 400, refusal("bad_request", "models is empty"))
 	})
 	_, err := c.Place(context.Background(), request, nil)
 	var un *ErrUnavailable
@@ -214,7 +164,7 @@ func TestFallbackRunsDegradedOnlyWhenTheServiceIsUnavailable(t *testing.T) {
 	}
 
 	noFit := service(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 409, map[string]string{keyKind: KindAcceleratorBusy})
+		writeJSON(w, 409, refusal(KindModelTooLarge, "no accelerator can hold it"))
 	})
 	f = Fallback{Primary: noFit, Bound: bound()}
 	_, err = f.Place(context.Background(), request, nil)
@@ -244,24 +194,32 @@ func TestReleaseReportsTheCall(t *testing.T) {
 	if err := c.Release(context.Background(), Release{}); err != nil {
 		t.Errorf("an empty ticket is nothing to release: %v", err)
 	}
-	bad := service(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
+	bad := looseService(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
 	if err := bad.Release(context.Background(), Release{Ticket: "x"}); err == nil {
 		t.Error("a failed release is reported")
 	}
 }
 
-func TestPlanSendsThePlan(t *testing.T) {
-	var planned PlanRequest
+func TestPlanSendsThePlanToTheThreadsRoute(t *testing.T) {
+	var planned planBody
+	var path string
 	c := service(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
 		_ = json.NewDecoder(r.Body).Decode(&planned)
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(http.StatusAccepted)
 	})
-	if err := c.Plan(context.Background(), PlanRequest{ThreadID: "t", Models: []string{"m"}}); err != nil || planned.ThreadID != "t" {
-		t.Errorf("%+v %v", planned, err)
+	if err := c.Plan(context.Background(), PlanRequest{Crew: "c", Agent: "a", ThreadID: "t 1", Models: []string{"m"}, MayUnload: true}); err != nil {
+		t.Fatal(err)
 	}
-	bad := service(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
+	if path != "/placement/v1/threads/t%201/plan" && path != "/placement/v1/threads/t 1/plan" {
+		t.Errorf("the thread is in the path: %q", path)
+	}
+	if planned.Crew != "c" || len(planned.Models) != 1 || planned.Models[0].Name != "m" || !planned.MayUnload {
+		t.Errorf("%+v", planned)
+	}
+	bad := looseService(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(404) })
 	if err := bad.Plan(context.Background(), PlanRequest{}); err == nil {
-		t.Error("a service without plans answers an error the caller may ignore")
+		t.Error("a service without the route answers an error the caller may ignore")
 	}
 }
 
@@ -304,7 +262,7 @@ func TestABudgetRefusalIsItsOwnError_neverANoFit(t *testing.T) {
 
 func TestAnotherConflictIsStillANoFit(t *testing.T) {
 	c := service(t, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 409, map[string]string{keyCode: codeNoFit, keyReason: "busy"})
+		writeJSON(w, 409, refusal("no-server-has-model", "none has it"))
 	})
 	_, err := c.Place(context.Background(), request, nil)
 	var nf *ErrNoFit
@@ -346,7 +304,7 @@ func TestAReportSendsTheOutcomeWithoutAServer(t *testing.T) {
 }
 
 func TestAReportTheServiceRefusesIsAnError(t *testing.T) {
-	c := service(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	c := looseService(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
 	if err := c.Report(context.Background(), Outcome{Namespace: "ns"}); err == nil {
 		t.Fatal("a failed report is an error the caller counts")
 	}
