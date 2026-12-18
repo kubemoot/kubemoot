@@ -269,7 +269,7 @@ func (h *Handler) postDiscussion(w http.ResponseWriter, r *http.Request) {
 	if !h.holdForAsk(w, r, conversationID) {
 		return
 	}
-	h.rememberAsker(r, conversationID, req.Incognito)
+	h.rememberAsker(r, scope, conversationID, req.Incognito)
 	h.queueDiscussion(w, r, scope, req, conversationID)
 }
 

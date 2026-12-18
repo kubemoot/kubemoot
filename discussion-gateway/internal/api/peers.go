@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
@@ -30,6 +32,7 @@ const (
 	reasonConversation = "the call names a conversation that is not the thread's"
 	reasonNoOwner      = "the conversation has no recorded owner to ask on behalf of"
 	reasonNoStanding   = "the door does not hold the person's standing for this conversation, so it cannot check access"
+	reasonRevoked      = "the person who asked no longer has access to the crew they asked"
 	reasonPerson       = "the person who asked may not ask that crew"
 	reasonNotServed    = "that crew does not exist or is not served"
 	reasonNotReady     = "that crew is not ready"
@@ -55,12 +58,27 @@ type PeerSettings struct {
 type peerSupport struct {
 	settings PeerSettings
 	askers   *askerBook
+	// standing is where the standing records are kept; nil means the owner bucket.
+	standing standingStore
+	// now is the time the door compares a token's expiry with; nil means the wall clock.
+	now func() time.Time
+	// follows are the consumers that follow the threads of the conversations whose standing is kept, by crew.
+	watchMu sync.Mutex
+	follows map[string]*crewFollow
+}
+
+// clock is the time a token's expiry is compared with.
+func (p *peerSupport) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
 }
 
 // WithPeers makes the door answer calls between crews. Without it POST /api/v1/peers/ask refuses, so a
 // door that was not set up for peers allows none.
 func (h *Handler) WithPeers(s PeerSettings) *Handler {
-	h.peers = &peerSupport{settings: s, askers: newAskerBook(maxAskers)}
+	h.peers = &peerSupport{settings: s, askers: newAskerBook(maxAskers), follows: map[string]*crewFollow{}}
 	return h
 }
 

@@ -130,6 +130,12 @@ func withPeers(ctx context.Context, handler *api.Handler, namespace string, log 
 		return
 	}
 	log.Info("Took up calls between crews that were running", "calls", taken)
+	standings, err := handler.ResumeStandings(ctx)
+	if err != nil {
+		log.Error(err, "Could not take up the standing of the conversations that were open")
+		return
+	}
+	log.Info("Took up the standing of conversations that were open", "conversations", standings)
 }
 
 // kubernetesClient is the in-cluster client the gateway checks tokens with.

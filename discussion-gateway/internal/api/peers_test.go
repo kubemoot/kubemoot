@@ -19,6 +19,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/kubemoot/kubemoot/discussion-gateway/internal/crewscope"
+	natsclient "github.com/kubemoot/kubemoot/discussion-gateway/internal/nats"
 )
 
 const (
@@ -48,6 +49,12 @@ func (crewVerifier) Review(_ context.Context, token string) (*identity.Identity,
 type peerSetup struct {
 	mootSetup
 	policy string
+	// h is the door, and the rest is what built it, so a test can start another door on the same bus.
+	h       *Handler
+	nc      *natsclient.Client
+	crews   CrewDirectory
+	authz   identity.Authorizer
+	recruit RecruitmentStore
 }
 
 func newPeerSetup(t *testing.T, policy peerpolicy.Policy) peerSetup {
@@ -63,6 +70,15 @@ func newPeerSetupWith(t *testing.T, policy peerpolicy.Policy, crews CrewDirector
 // newPeerSetupRecruiting is a peer setup whose door also knows the namespace's Recruitments (nil: it knows none).
 func newPeerSetupRecruiting(t *testing.T, policy peerpolicy.Policy, crews CrewDirectory, recruits RecruitmentStore) peerSetup {
 	t.Helper()
+	authz := refuses{inner: identity.OIDCAuthorizer{Crew: identity.CrewRef{Namespace: "ns", Name: identity.AnyCrew}}}
+	return newPeerSetupAuthorizing(t, policy, crews, recruits, authz)
+}
+
+// newPeerSetupAuthorizing is a peer setup whose door asks the given authorizer what a person may use.
+func newPeerSetupAuthorizing(
+	t *testing.T, policy peerpolicy.Policy, crews CrewDirectory, recruits RecruitmentStore, authz identity.Authorizer,
+) peerSetup {
+	t.Helper()
 	nc, js := jetStreamServer(t)
 	createConversationsBucket(t, js)
 	kv, err := js.KeyValue(context.Background(), ownersBucket)
@@ -71,18 +87,25 @@ func newPeerSetupRecruiting(t *testing.T, policy peerpolicy.Policy, crews CrewDi
 	}
 	file := filepath.Join(t.TempDir(), peerpolicy.FileName)
 	setPolicy(t, file, policy)
+	m := peerSetup{mootSetup: mootSetup{js: js, kv: kv}, policy: file, nc: nc, crews: crews, authz: authz, recruit: recruits}
+	return m.startDoor(t)
+}
+
+// startDoor is a new door on the setup's bus, with nothing in memory: what a restart leaves.
+func (m peerSetup) startDoor(t *testing.T) peerSetup {
+	t.Helper()
 	auth := identity.NewAuthenticator(identity.Hasher{Key: []byte("install-key")}, false, tokenVerifier{})
-	authz := refuses{inner: identity.OIDCAuthorizer{Crew: identity.CrewRef{Namespace: "ns", Name: identity.AnyCrew}}}
 	mux := http.NewServeMux()
-	h := NewHandler(nc, "ns").WithAccess(auth, authz).WithCrews(crews, identity.Restrictor{}).
-		WithPeers(PeerSettings{PolicyFile: file, Verifier: crewVerifier{}})
-	if recruits != nil {
-		h.WithRecruitments(recruits)
+	h := NewHandler(m.nc, "ns").WithAccess(auth, m.authz).WithCrews(m.crews, identity.Restrictor{}).
+		WithPeers(PeerSettings{PolicyFile: m.policy, Verifier: crewVerifier{}})
+	if m.recruit != nil {
+		h.WithRecruitments(m.recruit)
 	}
 	h.RegisterRoutes(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return peerSetup{mootSetup: mootSetup{srv: srv, js: js, kv: kv}, policy: file}
+	m.srv, m.h = srv, h
+	return m
 }
 
 func setPolicy(t *testing.T, file string, p peerpolicy.Policy) {
