@@ -35,6 +35,9 @@ type peerEffects interface {
 	save(ctx context.Context, rec lineage.Record) error
 	// stopCallee asks the callee's thread to stop.
 	stopCallee(ctx context.Context, rec lineage.Record) error
+	// dropQueued removes the call's question from the callee's request queue and says whether it is gone before the
+	// callee's coordinator took it, so the callee never starts it.
+	dropQueued(ctx context.Context, rec lineage.Record) (bool, error)
 	// answerCaller puts a peer_answer into the caller's thread.
 	answerCaller(ctx context.Context, rec lineage.Record, outcome, content string) error
 }
@@ -74,10 +77,25 @@ func (c *peerCall) resume(ctx context.Context) {
 		return
 	}
 	if c.rec.CalleeThread == "" {
-		c.cancelLocked(ctx)
+		c.endUnstartedLocked(ctx)
 		return
 	}
 	c.stopLocked(ctx)
+}
+
+// endUnstartedLocked ends a call whose caller closed before the callee's thread began: the question is taken out of
+// the callee's queue, and when it is gone the call is canceled at once, with nothing to wait for. A question the
+// callee's coordinator already took is not canceled here: its thread will begin, and the join stops it.
+func (c *peerCall) endUnstartedLocked(ctx context.Context) {
+	removed, err := c.fx.dropQueued(ctx, c.rec)
+	if err != nil {
+		handlerLog.Error(err, "Could not remove the queued question of a canceled peer call", "callee", c.rec.CalleeCrew)
+	}
+	if removed {
+		c.cancelLocked(ctx)
+		return
+	}
+	c.saveLocked(ctx)
 }
 
 // cancelLocked ends the call canceled, with no answer: its caller's thread is closed.
@@ -130,7 +148,7 @@ func (c *peerCall) join(ctx context.Context, m discussMsg) {
 // onCaller takes a message of the caller's thread. Its close ends the call. The stop is recorded first, so
 // a restarted door still knows the callee must stop, and the callee is asked to stop. The call is canceled
 // when the callee's thread has closed, and no answer is delivered to a thread that is closed. A call
-// whose callee never started a thread has nothing to wait for and is canceled at once.
+// whose callee never started a thread has its question taken out of the callee's queue and is canceled at once.
 func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -140,7 +158,7 @@ func (c *peerCall) onCaller(ctx context.Context, m discussMsg) {
 	c.callerClosed = true
 	c.rec.StopRequested = true
 	if c.rec.CalleeThread == "" {
-		c.cancelLocked(ctx)
+		c.endUnstartedLocked(ctx)
 		return
 	}
 	c.saveLocked(ctx)

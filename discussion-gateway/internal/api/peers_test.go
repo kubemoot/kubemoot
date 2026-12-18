@@ -602,3 +602,29 @@ func TestTheCalleeOfAnIncognitoConversationHasNoPersonScope(t *testing.T) {
 		}
 	}
 }
+
+// The order of a close: the call is queued, the caller's thread closes, the queued question is dropped, and nothing
+// of the callee runs.
+func TestACallerThatClosesFirstLeavesNothingQueuedAndNothingRunning(t *testing.T) {
+	m := newPeerSetup(t, policyAB())
+	m.openCallerThread(t)
+	if code, _ := m.call(t, tokenCrewA, callBody(crewB, callerTid)); code != http.StatusAccepted {
+		t.Fatalf("the call: %d", code)
+	}
+	if len(m.requestsOfB(t)) != 1 {
+		t.Fatal("the callee's question was not queued")
+	}
+	publish(t, m.js, "kubemoot.discuss.ns."+crewA+".broadcast."+callerTid,
+		mustJSON(t, msgOf(callerTid, callerTid+"-c", msgThreadClose, "")))
+	waitFor(t, func() bool { return len(m.requestsOfB(t)) == 0 })
+	waitFor(t, func() bool {
+		recs := recordsOf(t, m)
+		return len(recs) == 1 && recs[0].Outcome == lineage.OutcomeCanceled
+	})
+	if recs := recordsOf(t, m); recs[0].CalleeThread != "" {
+		t.Fatalf("a callee thread began: %+v", recs[0])
+	}
+	if got := controlsOf(t, m, crewB, callerTid); len(got) != 0 {
+		t.Fatalf("the callee was sent controls: %v", got)
+	}
+}

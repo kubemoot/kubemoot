@@ -81,6 +81,34 @@ func (w peerWorld) stopCallee(ctx context.Context, rec lineage.Record) error {
 	return w.h.sendControl(ctx, scope, thread, stopControl)
 }
 
+// dropQueued implements peerEffects: the call's question leaves the callee's request queue. It is gone when the
+// queue held it and no coordinator had taken it; a question the queue no longer holds was taken and answered.
+func (w peerWorld) dropQueued(ctx context.Context, rec lineage.Record) (bool, error) {
+	scope, err := crewscope.New(w.h.namespace, rec.CalleeCrew)
+	if err != nil {
+		return false, err
+	}
+	js, err := w.h.natsClient.JetStream()
+	if err != nil {
+		return false, err
+	}
+	queue, err := readRequestQueue(ctx, js, scope)
+	if err != nil {
+		return false, err
+	}
+	var mine []pendingQuestion
+	for _, q := range queue {
+		if q.req.RequestID == rec.RequestID {
+			mine = append(mine, q)
+		}
+	}
+	if len(mine) == 0 {
+		return false, nil
+	}
+	cancelled, _, err := cancelQueued(ctx, js, scope, mine)
+	return err == nil && cancelled == len(mine), err
+}
+
 // answerCaller implements peerEffects: a peer_answer in the caller's thread, from the door, saying what
 // became of the call and nothing a caller can forge.
 func (w peerWorld) answerCaller(ctx context.Context, rec lineage.Record, outcome, content string) error {

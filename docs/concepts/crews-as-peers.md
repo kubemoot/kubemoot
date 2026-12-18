@@ -55,7 +55,7 @@ The door writes a lineage record for each call in the namespace's owner bucket: 
 
 The door claims each call's slot by creating its record in the bucket, which fails when the slot exists, so calls made at the same moment from one thread admit exactly `maxCallsPerThread` of them, whatever the number of door replicas.
 
-No call has a time limit. A call lives exactly as long as the caller's thread. When the caller's thread settles or is stopped, the door records that a stop was requested and asks the callee's thread to stop, and records the outcome `canceled` once the callee's thread has closed. A call whose callee never started its thread is canceled at once. A restarted door finishes a stop its record says was requested. The other outcomes are `settled`, `refused`, `failed` and `unavailable`.
+No call has a time limit. A call lives exactly as long as the caller's thread. When the caller's thread settles or is stopped, the door records that a stop was requested and asks the callee's thread to stop, and records the outcome `canceled` once the callee's thread has closed. A call whose callee never started its thread has its question taken out of the callee's request queue by the caller's close message, so the callee never starts it, and the call is canceled at once. A question the callee's coordinator already took cannot be taken back: the call waits for the callee's thread to begin, stops it there, and ends canceled. A restarted door finishes a stop its record says was requested. The other outcomes are `settled`, `refused`, `failed` and `unavailable`.
 
 ## The answer is a message
 
