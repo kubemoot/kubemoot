@@ -341,8 +341,8 @@ export const KIND_VIEWS = {
 	busaccesses: busAccess,
 	crewschedulingpolicies: schedulingPolicy,
 	recruitments: recruitmentView,
-	crewarchetypes: crewArchetype,
-	mootarchetypes: mootArchetype
+	mootarchetypes: mootArchetype,
+	crewarchetypes: crewArchetype
 } satisfies Record<string, KindView>;
 
 /** The plural of a kind that has a view. */

@@ -176,6 +176,9 @@
 			<div class="detail-section">
 				<h2>Status</h2>
 				<table class="detail-table"><tbody>
+					{#if moot}
+						<tr><th>Moot</th><td>{moot}</td></tr>
+					{/if}
 					<tr><th>Phase</th><td>{crew.status?.phase ? crewPhaseLabel(crew.status.phase) : '-'}</td></tr>
 					<tr><th>Reconciled</th><td>{crew.status?.ready ? 'Yes' : 'No'}</td></tr>
 					{#if capacity}
@@ -184,9 +187,6 @@
 					<tr><th>Can answer</th><td>{crewCanAnswer(crew.status?.phase, crew.status?.ready) ? 'Yes' : 'No'}</td></tr>
 					<tr><th>Agents</th><td>{crew.status?.agentCount ?? '-'}</td></tr>
 					<tr><th>Coordinator</th><td class="mono">{crew.status?.coordinatorRef || '-'}</td></tr>
-					{#if moot}
-						<tr><th>Moot</th><td>{moot}</td></tr>
-					{/if}
 					<tr>
 						<th>Archetype</th>
 						<td>
