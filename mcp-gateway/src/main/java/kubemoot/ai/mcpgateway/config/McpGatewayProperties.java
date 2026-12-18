@@ -420,11 +420,13 @@ public class McpGatewayProperties {
     }
 
     /**
-     * Configuration for on-demand tool discovery via the mcp-catalog-discovery agent.
+     * Configuration for on-demand tool discovery: the crew asked, through the door of its Moot.
      */
     public static class Discovery {
         private boolean enabled = false;
-        private String agentEndpoint;
+        private String doorUrl;
+        private String crew;
+        private long timeoutSeconds = 300;
 
         public boolean isEnabled() {
             return enabled;
@@ -434,12 +436,28 @@ public class McpGatewayProperties {
             this.enabled = enabled;
         }
 
-        public String getAgentEndpoint() {
-            return agentEndpoint;
+        public String getDoorUrl() {
+            return doorUrl;
         }
 
-        public void setAgentEndpoint(String agentEndpoint) {
-            this.agentEndpoint = agentEndpoint;
+        public void setDoorUrl(String doorUrl) {
+            this.doorUrl = doorUrl;
+        }
+
+        public String getCrew() {
+            return crew;
+        }
+
+        public void setCrew(String crew) {
+            this.crew = crew;
+        }
+
+        public long getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+
+        public void setTimeoutSeconds(long timeoutSeconds) {
+            this.timeoutSeconds = timeoutSeconds;
         }
     }
 }
