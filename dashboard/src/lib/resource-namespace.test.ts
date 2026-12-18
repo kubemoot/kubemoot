@@ -1,3 +1,4 @@
+import { isDetailRoute, scopeOfRoute } from './page-definitions.js';
 import { describe, expect, it } from 'vitest';
 import {
 	catalogFor,
@@ -7,7 +8,6 @@ import {
 	namespaceInAddress,
 	resolveResourceScope,
 	sameScope,
-	showsNamespaceMenu,
 	withResourceNamespace,
 	type ResourceChoices
 } from './resource-namespace';
@@ -62,14 +62,15 @@ describe('the menu', () => {
 		expect(menuNamespaces(admin, 'infra')).toEqual(['team-a', 'team-b', 'infra']);
 	});
 
-	it('is on the list page of each resource kind only', () => {
-		expect(showsNamespaceMenu('/mcpservers')).toBe(true);
-		expect(showsNamespaceMenu('/fitness')).toBe(true);
-		expect(showsNamespaceMenu('/mcpservers/[name]')).toBe(false);
-		for (const crewPage of ['/', '/crews', '/agents', '/conversations', '/discussions', '/crew-memory', '/moot']) {
-			expect(showsNamespaceMenu(crewPage)).toBe(false);
+	it('is on the list page of each shared-infrastructure kind only', () => {
+		expect(scopeOfRoute('/models')).toBe('namespace');
+		expect(scopeOfRoute('/mcpgateways')).toBe('namespace');
+		expect(isDetailRoute('/models/[name]')).toBe(true);
+		expect(scopeOfRoute('/models/[name]')).toBe('namespace');
+		for (const crewPage of ['/', '/crews', '/agents', '/conversations', '/discussions', '/crew-memory', '/moot', '/fitness', '/skills']) {
+			expect(scopeOfRoute(crewPage)).not.toBe('namespace');
 		}
-		expect(showsNamespaceMenu(null)).toBe(false);
+		expect(scopeOfRoute(null)).toBe('none');
 	});
 });
 

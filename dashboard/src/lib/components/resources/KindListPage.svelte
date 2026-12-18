@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { resourceNamespace } from '#lib/stores/index.js';
+	import { crew, namespace, resourceNamespace } from '#lib/stores/index.js';
+	import { inMoot, narrowToCrew } from '#lib/crew-narrowing.js';
+	import { scopeOfRoute } from '#lib/page-definitions.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { KIND_VIEWS, type KindPlural } from '#lib/kind-views.js';
 	import type { DeclaredObject } from '#lib/types/kubemoot.js';
@@ -27,6 +29,13 @@
 	const view = $derived(KIND_VIEWS[plural]);
 	// svelte-ignore state_referenced_locally
 	const live = new LiveList<DeclaredObject>(plural);
+	// A crew page shows the chosen crew's objects and the shared ones, marked; a Moot page of a cluster-wide
+	// kind shows the objects that serve the chosen Moot.
+	const shown = $derived(
+		scopeOfRoute(route) === 'crew'
+			? narrowToCrew(plural, live.items, $crew)
+			: live.items.filter((item) => inMoot(plural, item, $namespace)).map((item) => ({ item, shared: false }))
+	);
 	const wide = $derived(clusterScoped || $resourceNamespace === '');
 
 	onMount(() => {
@@ -43,10 +52,10 @@
 	}
 </script>
 
-<ResourceList {route} count={live.items.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
+<ResourceList {route} count={shown.length} loading={live.loading} error={live.error} errorContext={live.errorContext}>
 	{#snippet children()}
-		{#each live.items as item ((item.metadata.namespace ?? '') + '/' + item.metadata.name)}
-			<KindCard resource={item} {view} href={hrefOf(item)} showNamespace={!clusterScoped && $resourceNamespace === ''} />
+		{#each shown as { item, shared } ((item.metadata.namespace ?? '') + '/' + item.metadata.name)}
+			<KindCard resource={item} {view} href={hrefOf(item)} showNamespace={!clusterScoped && $resourceNamespace === ''} {shared} />
 		{/each}
 	{/snippet}
 

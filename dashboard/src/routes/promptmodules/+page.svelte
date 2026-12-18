@@ -3,26 +3,40 @@
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { resourceNamespace } from '#lib/stores/index.js';
+	import { crew as crewChoice, resourceNamespace } from '#lib/stores/index.js';
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import { NO_VALUE } from '#lib/resource-status.js';
 	import { plainPreview } from '#lib/chat-view.js';
 	import { candidateOf, LAYERS, LAYER_LABELS, layerPhrase } from '#lib/prompt-layers.js';
 	import { oneOf, StickyChoice } from '#lib/sticky-choice.svelte.js';
 	import { splitFrontmatter } from '#lib/prompt-frontmatter.js';
-	import type { PromptModule } from '#lib/types/kubemoot.js';
+	import type { Agent, Crew, PromptModule } from '#lib/types/kubemoot.js';
 	import { LiveList } from '#lib/client/liveList.svelte.js';
 
 	const live = new LiveList<PromptModule>('promptmodules');
+	// A crew's modules are the ones its spec and its agents list; the crews and agents say which.
+	const crews = new LiveList<Crew>('crews');
+	const agents = new LiveList<Agent>('agents');
+	const narrowed = $derived(narrowToCrew('promptmodules', live.items, $crewChoice, { crews: crews.items, agents: agents.items }));
+	const sharedKeys = $derived(new Set(narrowed.filter((n) => n.shared).map((n) => `${n.item.metadata.namespace}/${n.item.metadata.name}`)));
 	// The layer shown stays as the viewer left it; the default is every layer.
 	const ALL = 'all';
 	const layerFilter = new StickyChoice<string>('prompt-layer', ALL, oneOf([ALL, ...LAYERS]));
 	onMount(() => {
 		layerFilter.restore();
 		live.start($resourceNamespace);
-		return () => live.stop();
+		crews.start($resourceNamespace);
+		agents.start($resourceNamespace);
+		return () => {
+			live.stop();
+			crews.stop();
+			agents.stop();
+		};
 	});
 	$effect(() => {
 		live.setNamespace($resourceNamespace);
+		crews.setNamespace($resourceNamespace);
+		agents.setNamespace($resourceNamespace);
 	});
 
 	// Local aliases so the template narrows null in {#if err && err.length} etc.
@@ -31,7 +45,8 @@
 
 	// Most general layer first, then the order the operator merges by, then the name.
 	const sortedModules = $derived(
-		[...live.items]
+		narrowed
+			.map((n) => n.item)
 			.filter((m) => layerFilter.value === ALL || candidateOf(m).layer === layerFilter.value)
 			.sort((a, b) => {
 				const al = LAYERS.indexOf(candidateOf(a).layer);
@@ -119,7 +134,8 @@
 						<a
 							class="mono name-link"
 							href="{resolve('/promptmodules/[name]', { name: m.metadata.name })}?namespace={m.metadata.namespace}"
-						>{m.metadata.name}</a>
+							>{m.metadata.name}</a>
+						{#if sharedKeys.has(`${m.metadata.namespace}/${m.metadata.name}`)}<span class="muted"> shared</span>{/if}
 					</td>
 					<td class="mono muted">{m.spec?.file ?? '(no file)'}</td>
 					<td class="col-use mono muted">{candidateOf(m).use}</td>

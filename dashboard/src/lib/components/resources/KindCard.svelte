@@ -8,9 +8,11 @@
 		view: KindView;
 		href: string;
 		showNamespace?: boolean;
+		/** Listed under every crew of its Moot: no one crew owns it. */
+		shared?: boolean;
 	}
 
-	let { resource, view, href, showNamespace = false }: Props = $props();
+	let { resource, view, href, showNamespace = false, shared = false }: Props = $props();
 
 	const badge = $derived(view.state(resource));
 	const facts = $derived(view.card(resource));
@@ -24,6 +26,7 @@
 	status={badge.status}
 	statusLabel={badge.label}
 	namespace={showNamespace ? resource.metadata.namespace : undefined}
+	{shared}
 >
 	{#snippet children()}
 		<div class="info">

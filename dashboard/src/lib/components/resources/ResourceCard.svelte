@@ -11,11 +11,13 @@
 		status: Status;
 		statusLabel?: string;
 		namespace?: string;
+		/** The object belongs to no one crew: it is listed under every crew of its Moot. */
+		shared?: boolean;
 		children?: Snippet;
 		footer?: Snippet;
 	}
 
-	let { name, kind, href, status, statusLabel, namespace, children, footer }: Props = $props();
+	let { name, kind, href, status, statusLabel, namespace, shared = false, children, footer }: Props = $props();
 </script>
 
 <a {href} class="card">
@@ -25,6 +27,9 @@
 				<span class="kind">{kind}</span>
 				{#if namespace}
 					<span class="namespace-badge">{namespace}</span>
+				{/if}
+				{#if shared}
+					<span class="namespace-badge">shared</span>
 				{/if}
 			</div>
 			<h3 class="name">{name}</h3>

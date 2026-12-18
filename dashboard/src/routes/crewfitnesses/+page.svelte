@@ -1,14 +1,17 @@
 <script lang="ts">
+	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { PageTitle } from '#lib/components/common/index.js';
 	import { errorOnFailure, loadingOnStart } from '#lib/client/refresh-state.js';
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { crewDirectory, resourceNamespace, refreshTrigger } from '#lib/stores/index.js';
+	import { crew as crewChoice, crewDirectory, resourceNamespace, refreshTrigger } from '#lib/stores/index.js';
 	import { crewLabel, crewTooltip } from '#lib/crew-display-name.js';
 	import type { CrewFitness } from '#lib/types/kubemoot.js';
 
 	let tests = $state<CrewFitness[]>([]);
+	// The chosen crew's tests; All lists every crew's.
+	const shownTests = $derived(narrowToCrew('crewfitnesses', tests, $crewChoice).map((n) => n.item));
 	let loaded = false;
 	let loading = $state(true);
 	let error = $state<string | null>(null);
@@ -56,14 +59,14 @@
 
 <div class="page-header">
 	<PageTitle route="/crewfitnesses" />
-	<span class="count">{tests.length}</span>
+	<span class="count">{shownTests.length}</span>
 </div>
 
 {#if loading}
 	<p class="status-msg">Loading fitness tests...</p>
 {:else if error}
 	<p class="status-msg error"><ErrorReport message={error} /></p>
-{:else if tests.length === 0}
+{:else if shownTests.length === 0}
 	<p class="status-msg">No CrewFitness CRs found{#if $resourceNamespace === ''} in any namespace{:else} in namespace <code>{$resourceNamespace}</code>{/if}.</p>
 {:else}
 	<table class="fitness-table">
@@ -79,7 +82,7 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each tests as test}
+			{#each shownTests as test}
 				{@const s = test.status}
 				{@const passed = s?.assertions?.filter(a => a.passed).length ?? 0}
 				{@const total = s?.assertions?.length ?? 0}

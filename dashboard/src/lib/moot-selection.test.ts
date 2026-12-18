@@ -56,3 +56,21 @@ describe('the choice in the address', () => {
 		expect(sameSelection({ namespace: 'a', crew: 'x' }, { namespace: 'a', crew: 'y' })).toBe(false);
 	});
 });
+
+describe('All, where a page offers it', () => {
+	const both = { allMoots: true, allCrews: true };
+
+	it('keeps All Moots and All crews when offered', () => {
+		expect(resolveSelection({ namespace: '', crew: '' }, crews, moots, both)).toEqual({ namespace: '', crew: '' });
+		expect(resolveSelection({ namespace: 'a', crew: '' }, crews, moots, both)).toEqual({ namespace: 'a', crew: '' });
+	});
+
+	it('chooses the first Moot and crew when All is not offered', () => {
+		expect(resolveSelection({ namespace: '', crew: '' }, crews, moots)).toEqual({ namespace: 'a', crew: 'alpha' });
+		expect(resolveSelection({ namespace: 'a', crew: '' }, crews, moots, { allMoots: true, allCrews: false })).toEqual({ namespace: 'a', crew: 'alpha' });
+	});
+
+	it('keeps a valid choice whether or not All is offered', () => {
+		expect(resolveSelection({ namespace: 'a', crew: 'beta' }, crews, moots, both)).toEqual({ namespace: 'a', crew: 'beta' });
+	});
+});
