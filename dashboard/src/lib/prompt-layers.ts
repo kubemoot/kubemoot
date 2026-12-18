@@ -55,6 +55,8 @@ export interface LayerSource {
 	use: PromptUse;
 	/** The discussion role a crew-archetype file is for; none for a file every role takes. */
 	role?: string;
+	/** The place of a system file in system.txt, from 1, as the operator recorded it; absent from an older operator's layers.json. */
+	position?: number;
 }
 
 /** layers.json read back: its entries in file-name order, and what was wrong with it, if anything. */
@@ -71,12 +73,19 @@ function isUse(value: unknown): value is PromptUse {
 	return typeof value === 'string' && (USES as readonly string[]).includes(value);
 }
 
+/** The position the operator recorded for a system file: a whole number from 1, else none. */
+function positionOf(raw: unknown): number | undefined {
+	return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
+}
+
 function sourceOf(file: string, raw: unknown): LayerSource | null {
 	if (typeof raw !== 'object' || raw === null) return null;
-	const { layer, module, use, role } = raw as Record<string, unknown>;
+	const { layer, module, use, role, position } = raw as Record<string, unknown>;
 	if (!isLayer(layer) || typeof module !== 'string' || module === '') return null;
 	const source: LayerSource = { file, layer, module, use: isUse(use) ? use : 'system' };
 	if (typeof role === 'string' && role !== '') source.role = role;
+	const at = positionOf(position);
+	if (at !== undefined) source.position = at;
 	return source;
 }
 
@@ -216,6 +225,8 @@ export interface PromptFileView {
 	format: TextFormat;
 	/** The files of lower layers this one replaced, nearest first. */
 	replaced: Replaced[];
+	/** The place in system.txt the operator recorded, for a system file of a newer operator. */
+	position?: number;
 }
 
 /** The files of one layer (and, in the crew-archetype layer, of one role). */
@@ -304,7 +315,8 @@ function viewOf(source: LayerSource, candidates: readonly PromptCandidate[], dat
 		marker: meta?.marker ?? [],
 		text,
 		format: source.file.endsWith('.json') ? 'json' : 'markdown',
-		replaced: replacedBy(source, candidates)
+		replaced: replacedBy(source, candidates),
+		position: source.position
 	};
 }
 

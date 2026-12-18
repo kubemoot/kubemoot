@@ -495,15 +495,16 @@
 			{#if signedIn && !erasure}
 				<div class="ask-bar" class:centred>
 					{#if centred && newScope}
-						<h2 class="ask-heading">Ask the {crewLabel($crewDirectory, newScope.namespace, newScope.crew)} crew</h2>
+						<h2 class="ask-heading" id="ask-heading">Ask the {crewLabel($crewDirectory, newScope.namespace, newScope.crew)} crew</h2>
 					{/if}
 					<AskBox
 						bind:this={askBox}
 						scope={selected ? selectedScopeOfThread : newScope}
 						conversationId={selectedConversationId}
 						bind:live
-						focus={starting || centred}
+						focus={starting}
 						large={centred}
+						labelledby={centred ? 'ask-heading' : undefined}
 						onAsked={asked}
 					/>
 					{#if centred && newScope}

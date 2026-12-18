@@ -38,7 +38,7 @@
 
 	const filter = $derived({ replacedOnly: replacedOnly.value, name: nameFilter.value, use: useChoice.value });
 	const shown = $derived(filterGroups(byPrecedence(view.groups), filter));
-	const everySent = $derived(asSent(view));
+	const everySent = $derived(asSent(view, systemPrompt));
 	const sent = $derived(filterSent(everySent, (f) => keepsFile(f, filter)));
 	const summary = $derived(promptSummary(view));
 	const totals = $derived(sentTotals(everySent));
@@ -158,7 +158,8 @@
 						<span class="count tokens">{tokensLabel(group.tokens)}</span>
 					</summary>
 					{#if group.note}<p class="meta note">{group.note}</p>{/if}
-					{#if group.use === 'system'}<p class="meta note">{group.files.length} {group.files.length === 1 ? 'file' : 'files'}, {group.characters.toLocaleString()} characters, {tokensLabel(group.tokens)}. Numbered in the order they are joined into the system prompt.</p>{/if}
+					{#if group.orderNote}<p class="meta note order-note">{group.orderNote}</p>{/if}
+					{#if group.use === 'system'}<p class="meta note">{group.files.length} {group.files.length === 1 ? 'file' : 'files'}, {group.characters.toLocaleString()} characters, {tokensLabel(group.tokens)}.{group.orderNote ? "" : " Numbered in the order they are joined into the system prompt."}</p>{/if}
 					{#each group.files as row (row.file.file)}
 						{@render fileRow(row.file, `${gKey}/${row.file.file}`, row)}
 					{/each}
