@@ -73,7 +73,7 @@
 					<span class="namespace-badge">{agent.metadata.namespace}</span>
 				{/if}
 			</div>
-			<h3 class="name">{agent.metadata.name}</h3>
+			<h3 class="name token">{agent.metadata.name}</h3>
 		</div>
 		<div class="status-indicators">
 			{#if liveness !== 'unknown'}
@@ -164,7 +164,6 @@
 		font-weight: 600;
 		color: var(--color-text);
 		margin-top: 0.25rem;
-		word-break: break-word;
 	}
 
 	.status-indicators {

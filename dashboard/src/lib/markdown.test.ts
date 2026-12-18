@@ -145,3 +145,35 @@ describe('escapeHtml', () => {
 		expect(escapeHtml(`<a href="x" b='y'>&`)).toBe('&lt;a href=&quot;x&quot; b=&#39;y&#39;&gt;&amp;');
 	});
 });
+
+describe('the one tag an agent may write', () => {
+	const table = (cell: string) => `| a | b |\n|---|---|\n| ${cell} | x |`;
+
+	it.each(['<br>', '<br/>', '<br />'])('shows %s in a table cell as a line break', (tag) => {
+		const cell = new DOMParser().parseFromString(renderMarkdown(table(`one${tag}two`)), 'text/html').querySelector('td');
+		expect(cell?.querySelectorAll('br')).toHaveLength(1);
+		expect(cell?.textContent).toBe('onetwo');
+	});
+
+	it.each(['<br onclick=x>', '<br style="x:y">', '<br class=a/>', '<BR onerror=1 >'])('keeps %s as text', (tag) => {
+		const html = renderMarkdown(table(`one${tag}two`));
+		const cell = new DOMParser().parseFromString(html, 'text/html').querySelector('td');
+		expect(cell?.querySelector('br')).toBeNull();
+		expect(html).toContain('&lt;');
+	});
+
+	it('still shows every other tag as text, and an image as its alt text', () => {
+		const html = renderMarkdown(table('<b>x</b> ![alt](https://e.test/i.png)'));
+		expect(html).toContain('&lt;b&gt;');
+		expect(html).not.toContain('<img');
+		expect(html).toContain('alt');
+	});
+
+	it('is safe in inline mode: a javascript link and raw HTML come out as text', () => {
+		const html = renderMarkdown('[x](javascript:alert(1)) <img src=x onerror=alert(1)> <script>1</script> ok<br>next', { inline: true });
+		expect(html).not.toContain('<a ');
+		expect(html).not.toMatch(/<(img|script)/);
+		expect(html).toContain('&lt;script&gt;');
+		expect(html.match(/<br>/g)).toHaveLength(1);
+	});
+});

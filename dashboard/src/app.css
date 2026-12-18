@@ -169,3 +169,8 @@ pre {
 .km-tip-quiet {
 	color: var(--color-text-muted);
 }
+
+/* The one wrapping convention: prose breaks between words; a long token (an id, a path, an address) may break inside itself. */
+.token {
+	overflow-wrap: anywhere;
+}
