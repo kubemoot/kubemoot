@@ -64,11 +64,6 @@ spec:
           spec:
             description: MCPCatalogSpec defines the desired state of MCPCatalog
             properties:
-              agentRef:
-                description: |-
-                  AgentRef references a ReAct Agent CR for discovery (required for type: agent)
-                  The agent navigates the catalog, extracts server info, and finds GitHub links
-                type: string
               auth:
                 description: Auth configures authentication for the catalog API
                 properties:
@@ -77,6 +72,26 @@ spec:
                       SecretRef references a secret containing auth credentials
                       Expected keys depend on auth type: "token", "api-key", "username", "password"
                     type: string
+                type: object
+              crewRef:
+                description: |-
+                  CrewRef names the crew the operator asks to discover servers (required for type: agent).
+                  The operator asks through the door of the crew's Moot; the crew navigates the catalog,
+                  extracts server info, and finds GitHub links.
+                properties:
+                  name:
+                    description: Name is the crew's name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  namespace:
+                    description: |-
+                      Namespace is the crew's namespace, which holds the Moot whose door is asked. Empty means
+                      the namespace of the object that names the crew.
+                    maxLength: 63
+                    type: string
+                required:
+                - name
                 type: object
               maxServers:
                 default: 100
@@ -121,6 +136,9 @@ spec:
             - type
             - url
             type: object
+            x-kubernetes-validations:
+            - message: crewRef is required for type agent
+              rule: self.type != 'agent' || has(self.crewRef)
           status:
             description: MCPCatalogStatus defines the observed state of MCPCatalog
             properties:

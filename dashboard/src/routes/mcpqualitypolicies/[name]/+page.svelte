@@ -70,9 +70,11 @@
 					<InfoRow label="AI Evaluation" value={aiEnabled ? 'Enabled' : 'Disabled'} />
 					{#if policy.spec.considering}
 						<InfoRow label="Fallback Action" value={policy.spec.considering.fallbackAction || 'deny'} />
-						<InfoRow label="Agent Ref" value={policy.spec.considering.agentRef} mono />
+						{#if policy.spec.considering.crewRef}
+							<InfoRow label="Crew" value={policy.spec.considering.crewRef.namespace ? `${policy.spec.considering.crewRef.namespace}/${policy.spec.considering.crewRef.name}` : policy.spec.considering.crewRef.name} mono />
+						{/if}
 						<InfoRow label="Confidence Threshold" value={policy.spec.considering.confidenceThreshold || '0.7'} />
-						<InfoRow label="Timeout" value={policy.spec.considering.timeoutSeconds ? `${policy.spec.considering.timeoutSeconds}s` : '30s'} />
+						<InfoRow label="Timeout" value={policy.spec.considering.timeoutSeconds ? `${policy.spec.considering.timeoutSeconds}s` : '300s'} />
 					{/if}
 				</Section>
 

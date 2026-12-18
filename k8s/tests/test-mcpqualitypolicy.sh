@@ -41,7 +41,6 @@ spec:
       reason: "Known bad actor"
   considering:
     enabled: false
-    agentRef: ""
     fallbackAction: deny
 EOF
 
@@ -141,7 +140,8 @@ spec:
   # AI evaluation for everything else
   considering:
     enabled: false
-    agentRef: "quality-evaluator"
+    crewRef:
+      name: "quality-crew"
     confidenceThreshold: "0.7"
     timeoutSeconds: 30
     fallbackAction: deny

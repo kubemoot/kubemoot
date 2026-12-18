@@ -47,6 +47,7 @@ const (
 )
 
 // MCPCatalogSpec defines the desired state of MCPCatalog
+// +kubebuilder:validation:XValidation:rule="self.type != 'agent' || has(self.crewRef)",message="crewRef is required for type agent"
 type MCPCatalogSpec struct {
 	// Type specifies the catalog type and discovery mechanism
 	// +kubebuilder:validation:Enum=official-registry;smithery;glama;docker;npm;agent
@@ -59,10 +60,11 @@ type MCPCatalogSpec struct {
 	// +kubebuilder:validation:Required
 	URL string `json:"url"`
 
-	// AgentRef references a ReAct Agent CR for discovery (required for type: agent)
-	// The agent navigates the catalog, extracts server info, and finds GitHub links
+	// CrewRef names the crew the operator asks to discover servers (required for type: agent).
+	// The operator asks through the door of the crew's Moot; the crew navigates the catalog,
+	// extracts server info, and finds GitHub links.
 	// +optional
-	AgentRef string `json:"agentRef,omitempty"`
+	CrewRef *AskedCrewRef `json:"crewRef,omitempty"`
 
 	// Queries specifies capabilities to search for (optional)
 	// e.g., ["kubernetes", "database", "filesystem"]

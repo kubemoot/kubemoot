@@ -51,6 +51,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/crewask"
 	kubemootnats "github.com/kubemoot/kubemoot/operator/internal/nats"
 )
 
@@ -70,9 +71,12 @@ type MCPGatewayReconciler struct {
 	Recorder events.EventRecorder
 	client.Client
 	// APIReader reads straight from the API server, bypassing the cache (admin token Secret)
-	APIReader     client.Reader
-	Scheme        *runtime.Scheme
-	HTTPClient    *http.Client
+	APIReader  client.Reader
+	Scheme     *runtime.Scheme
+	HTTPClient *http.Client
+	// Crews asks the crew a quality policy names. Nil asks through the door client under the
+	// operator's ServiceAccount.
+	Crews         crewask.Asker
 	ConfigCache   *ConfigCache
 	NATSPublisher *kubemootnats.Publisher
 	// NetPol narrows the gateway's tool port to the crew's namespace when the network
@@ -2209,7 +2213,7 @@ func (r *MCPGatewayReconciler) qualityAgentMessage(ctx context.Context, policy *
 		serverJSON, criteria), nil
 }
 
-// consultQualityAgent calls the dogfooded Agent for AI evaluation
+// consultQualityAgent asks the policy's crew, through its Moot door, for the AI evaluation
 func (r *MCPGatewayReconciler) consultQualityAgent(
 	ctx context.Context,
 	policy *kubemootv1alpha1.MCPQualityPolicy,
@@ -2220,49 +2224,18 @@ func (r *MCPGatewayReconciler) consultQualityAgent(
 		return PolicyDecision{}, fmt.Errorf("considering config is nil")
 	}
 
-	// Get Agent endpoint (in same namespace or kubemoot-system)
-	agentRef := considering.AgentRef
-	agentNamespace := policy.Namespace
-	if agentNamespace == "" {
-		agentNamespace = "kubemoot-system"
-	}
-
-	agentURL := fmt.Sprintf("http://%s.%s:8080/chat", agentRef, agentNamespace)
-
 	message, err := r.qualityAgentMessage(ctx, policy, server)
 	if err != nil {
 		return PolicyDecision{}, err
 	}
-	reqBody, err := json.Marshal(map[string]string{jsonKeyMessage: message})
-	if err != nil {
-		return PolicyDecision{}, err
-	}
 
-	timeout := qualityAgentTimeout(considering)
-
-	ctxWithTimeout, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, qualityAgentTimeout(considering))
 	defer cancel()
 
-	httpClient := r.HTTPClient
-	if httpClient == nil {
-		httpClient = &http.Client{Timeout: timeout}
-	}
-
-	req, err := http.NewRequestWithContext(ctxWithTimeout, http.MethodPost, agentURL, bytes.NewReader(reqBody))
+	reply, err := askCrew(ctx, r.Crews, considering.CrewRef, policy.Namespace, message)
+	recordEvaluatorReachable(ctx, r.Client, policy, err)
 	if err != nil {
-		return PolicyDecision{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return PolicyDecision{}, fmt.Errorf("agent call failed: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	reply, err := readQualityAgentReply(resp)
-	if err != nil {
-		return PolicyDecision{}, err
+		return PolicyDecision{}, fmt.Errorf("crew call failed: %w", err)
 	}
 	return parseAgentDecision(reply)
 }
@@ -2273,22 +2246,6 @@ func qualityAgentTimeout(considering *kubemootv1alpha1.ConsideringConfig) time.D
 		return time.Duration(considering.TimeoutSeconds) * time.Second
 	}
 	return 30 * time.Second
-}
-
-// readQualityAgentReply returns the "response" field of the quality agent's JSON
-// reply, or an error carrying the body when the agent did not answer 200.
-func readQualityAgentReply(resp *http.Response) (string, error) {
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("agent returned %d: %s", resp.StatusCode, string(body))
-	}
-	var agentResp struct {
-		Response string `json:"response"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&agentResp); err != nil {
-		return "", fmt.Errorf("failed to parse agent response: %w", err)
-	}
-	return agentResp.Response, nil
 }
 
 // parseAgentDecision extracts a PolicyDecision from an agent's text response.

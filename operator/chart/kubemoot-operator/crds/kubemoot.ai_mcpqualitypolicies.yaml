@@ -147,14 +147,30 @@ spec:
                   Considering config - AI-based evaluation for MCPs not in allowing/blocking
                   This is the DEFAULT behavior for all MCPs not explicitly allowed or blocked
                 properties:
-                  agentRef:
-                    description: AgentRef references the quality evaluator Agent CR
-                    type: string
                   confidenceThreshold:
                     default: "0.7"
                     description: ConfidenceThreshold minimum confidence to accept
                       AI decision (0.0-1.0)
                     type: string
+                  crewRef:
+                    description: |-
+                      CrewRef names the crew the operator asks to judge each server, through the door of the
+                      crew's Moot. Required while enabled is true.
+                    properties:
+                      name:
+                        description: Name is the crew's name.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      namespace:
+                        description: |-
+                          Namespace is the crew's namespace, which holds the Moot whose door is asked. Empty means
+                          the namespace of the object that names the crew.
+                        maxLength: 63
+                        type: string
+                    required:
+                    - name
+                    type: object
                   criteria:
                     description: Criteria inline evaluation criteria (alternative
                       to ConfigMap)
@@ -181,20 +197,24 @@ spec:
                     type: boolean
                   fallbackAction:
                     default: deny
-                    description: FallbackAction if AI unavailable, disabled, or below
-                      confidence threshold
+                    description: FallbackAction if the crew refuses, cannot be reached,
+                      gives no answer, disabled, or below confidence threshold
                     enum:
                     - allow
                     - deny
                     type: string
                   timeoutSeconds:
-                    default: 30
-                    description: TimeoutSeconds for AI evaluation
+                    default: 300
+                    description: |-
+                      TimeoutSeconds is the safety net for one question to the crew. The crew's answer, not the
+                      clock, ends a question; this bounds one that never ends.
                     type: integer
                 required:
-                - agentRef
                 - enabled
                 type: object
+                x-kubernetes-validations:
+                - message: crewRef is required while enabled is true
+                  rule: '!self.enabled || has(self.crewRef)'
               tested:
                 description: |-
                   Tested config - evaluation based on MCPServerReport trial history
@@ -227,7 +247,11 @@ spec:
             description: MCPQualityPolicyStatus defines the observed state of MCPQualityPolicy
             properties:
               conditions:
-                description: Conditions represent the current state
+                description: |-
+                  Conditions represent the current state. EvaluatorReachable is True with the reason
+                  Answered while the crew in considering.crewRef answers, and False with Refused (the door or
+                  the crew's rule refused the operator), Unreachable (no door or no crew) or NoAnswer (the
+                  crew ended the question without one); the fallback action applies while it is False.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.

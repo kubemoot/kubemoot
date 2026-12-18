@@ -1534,9 +1534,11 @@ crd-field	MCPCatalog.apiVersion
 crd-field	MCPCatalog.kind
 crd-field	MCPCatalog.metadata
 crd-field	MCPCatalog.spec
-crd-field	MCPCatalog.spec.agentRef
 crd-field	MCPCatalog.spec.auth
 crd-field	MCPCatalog.spec.auth.secretRef
+crd-field	MCPCatalog.spec.crewRef
+crd-field	MCPCatalog.spec.crewRef.name
+crd-field	MCPCatalog.spec.crewRef.namespace
 crd-field	MCPCatalog.spec.maxServers
 crd-field	MCPCatalog.spec.qualityPolicyRef
 crd-field	MCPCatalog.spec.queries
@@ -1705,8 +1707,10 @@ crd-field	MCPQualityPolicy.spec.blocking.name.value
 crd-field	MCPQualityPolicy.spec.blocking.reason
 crd-field	MCPQualityPolicy.spec.blocking.version
 crd-field	MCPQualityPolicy.spec.considering
-crd-field	MCPQualityPolicy.spec.considering.agentRef
 crd-field	MCPQualityPolicy.spec.considering.confidenceThreshold
+crd-field	MCPQualityPolicy.spec.considering.crewRef
+crd-field	MCPQualityPolicy.spec.considering.crewRef.name
+crd-field	MCPQualityPolicy.spec.considering.crewRef.namespace
 crd-field	MCPQualityPolicy.spec.considering.criteria
 crd-field	MCPQualityPolicy.spec.considering.criteriaFromConfigMap
 crd-field	MCPQualityPolicy.spec.considering.criteriaFromConfigMap.key

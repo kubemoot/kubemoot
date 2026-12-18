@@ -19,7 +19,8 @@ This page describes what ships today, how to enable it, and what is not automate
 | Documentation subscriber (`RtfmSubscriber`) | Agent runtime, active when `KUBEMOOT_RTFM_MODE=true` | Ships; listens for an onboarding-deployed event |
 | Internal MCP servers and quality policy | Operator Helm chart (`internalAgents`) | Ships, opt-in |
 | `MCPCatalog` | Operator Helm chart | Rendered only when `onboardingAgent.enabled` is set |
-| Onboarding, RTFM, and quality-evaluator `Agent` resources | Not deployed by the chart | You declare them yourself |
+| Onboarding and RTFM `Agent` resources | Not deployed by the chart | You declare them yourself |
+| The crew that judges MCP servers | Not deployed by the chart | A quality policy names it in `considering.crewRef` and the operator asks it through its Moot's door; see [Asking a crew](../../reference/mcpgateway-guide/#asking-a-crew) |
 | Automatic Tooler creation from an onboarded server | Not implemented | You create the `Agent` yourself |
 
 The operator chart's `internalAgents` values deploy the `kubernetes-mcp` and `fetch-mcp` servers (`github-mcp` is opt-in) and an `MCPQualityPolicy`. An `MCPCatalog` is rendered only when `onboardingAgent.enabled` is set. Both `onboardingAgent` and `rtfmAgent` default to off, and neither creates an `Agent`. Check the chart's `values.yaml` for the current default of `internalAgents.enabled`.

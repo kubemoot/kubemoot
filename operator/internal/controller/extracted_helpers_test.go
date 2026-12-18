@@ -184,20 +184,9 @@ func TestQualityAgentTimeout(t *testing.T) {
 	}
 }
 
-func TestReadQualityAgentReply(t *testing.T) {
-	reply := func(code int, body string) *http.Response {
-		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}
-	}
-	if got, err := readQualityAgentReply(reply(http.StatusOK, `{"response":"looks safe"}`)); err != nil || got != "looks safe" {
-		t.Errorf("ok reply = %q, %v", got, err)
-	}
-	if _, err := readQualityAgentReply(reply(http.StatusBadGateway, "upstream down")); err == nil || !strings.Contains(err.Error(), "upstream down") {
-		t.Errorf("non-200 reply error = %v, want the body in it", err)
-	}
-	if _, err := readQualityAgentReply(reply(http.StatusOK, "not json")); err == nil {
-		t.Error("expected a parse error")
-	}
-}
+// Removes: TestReadQualityAgentReply (replaced by TestAskMapsAFailureToItsReason in internal/crewask).
+// Jonathan decided on 2026-12-18 that the quality policy asks a crew through its door, not an Agent's
+// /chat endpoint, so readQualityAgentReply no longer exists.
 
 func TestInvalidScheduleMessage(t *testing.T) {
 	r := &RAGSourceReconciler{}
