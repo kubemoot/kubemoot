@@ -66,15 +66,11 @@ func (r *CrewSchedulingPolicyReconciler) Reconcile(ctx context.Context, req ctrl
 			problems = append(problems, msg)
 		}
 	}
+	// An archetype that is not installed cannot validate phase strings, so the policy is accepted
+	// for its crews until it exists; the problems found against the other crews' archetypes stay.
 	if len(missing) > 0 {
-		// If an archetype isn't installed yet, leave the policy permissive.
-		// We can't validate phase strings without it.
-		policy.Status.ValidationError = fmt.Sprintf("CrewArchetype %q not found; accepting policy permissively until it exists", strings.Join(missing, ", "))
-		policy.Status.LastValidated = nowPtr()
-		r.applyCatalogConditions(ctx, policy)
-		return ctrl.Result{}, r.Status().Update(ctx, policy)
+		problems = append(problems, fmt.Sprintf("CrewArchetype %q not found; accepting policy permissively until it exists", strings.Join(missing, ", ")))
 	}
-
 	policy.Status.ValidationError = strings.Join(problems, "; ")
 	policy.Status.LastValidated = nowPtr()
 	r.applyCatalogConditions(ctx, policy)

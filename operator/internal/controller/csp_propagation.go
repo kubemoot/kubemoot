@@ -24,10 +24,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 )
+
+// policySpecChanged passes a policy's creation and deletion and a change to its spec: the
+// policy controller writes its status on every validation, which no crew or agent reads.
+var policySpecChanged = predicate.GenerationChangedPredicate{}
 
 // enqueueAgentsOnCSPChange returns an event handler that enqueues every Agent
 // of the crews that name a changed CrewSchedulingPolicy in spec.schedulingPolicyRef (same

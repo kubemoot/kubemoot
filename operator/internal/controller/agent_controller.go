@@ -1514,6 +1514,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&kubemootv1alpha1.CrewSchedulingPolicy{},
 			enqueueAgentsOnCSPChange(mgr.GetClient()),
+			builder.WithPredicates(policySpecChanged),
 		).
 		// Re-reconcile the coordinators when a CrewArchetype changes so an edited
 		// review block reaches the crews that use it. See agent_env_review.go.

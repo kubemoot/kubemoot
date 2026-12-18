@@ -471,7 +471,8 @@ func (r *CrewReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// A CrewSchedulingPolicy appearing, changing or going changes the SchedulingPolicyResolved
 		// condition of the crews that name it (the field index on spec.schedulingPolicyRef).
-		Watches(&kubemootv1alpha1.CrewSchedulingPolicy{}, enqueueCrewsOnCSPChange(mgr.GetClient())).
+		Watches(&kubemootv1alpha1.CrewSchedulingPolicy{}, enqueueCrewsOnCSPChange(mgr.GetClient()),
+			builder.WithPredicates(policySpecChanged)).
 		// Re-reconcile every Crew when KubemootConfig changes, so a rotated image pull secret
 		// list reaches each crew namespace.
 		Watches(

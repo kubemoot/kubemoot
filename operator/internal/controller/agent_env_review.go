@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/promptlayers"
 )
 
 const (
@@ -67,22 +68,27 @@ func (r *AgentReconciler) resolveCrewArchetype(ctx context.Context, agent *kubem
 	return archetype, err
 }
 
-// enqueueAgentsOnArchetypeChange re-reconciles every agent when a CrewArchetype
-// changes, so an edited block reaches the crews that use it: the coordinators read
+// enqueueAgentsOnArchetypeChange re-reconciles the agents of the crews that run on a
+// CrewArchetype when it changes, so an edited block reaches the crews that use it: the coordinators read
 // review, ratify and recheck, and every agent reads the declared signals. A
 // CrewArchetype is cluster-scoped.
 func enqueueAgentsOnArchetypeChange(cli client.Client) handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		if _, ok := obj.(*kubemootv1alpha1.CrewArchetype); !ok {
-			return nil
-		}
-		agents := &kubemootv1alpha1.AgentList{}
-		if err := cli.List(ctx, agents); err != nil {
-			logf.FromContext(ctx).Error(err, "CrewArchetype propagation: list agents failed", "archetype", obj.GetName())
-			return nil
-		}
-		return agentRequests(agents.Items)
+		return mapArchetypeToAgents(ctx, cli, obj)
 	})
+}
+
+// mapArchetypeToAgents is the mapping enqueueAgentsOnArchetypeChange applies; a non-archetype maps to none.
+func mapArchetypeToAgents(ctx context.Context, cli client.Reader, obj client.Object) []reconcile.Request {
+	if _, ok := obj.(*kubemootv1alpha1.CrewArchetype); !ok {
+		return nil
+	}
+	agents := &kubemootv1alpha1.AgentList{}
+	if err := cli.List(ctx, agents); err != nil {
+		logf.FromContext(ctx).Error(err, "CrewArchetype propagation: list agents failed", "archetype", obj.GetName())
+		return nil
+	}
+	return agentsOnArchetype(ctx, cli, agents.Items, string(promptlayers.LayerCrewArchetype), obj.GetName())
 }
 
 // agentRequests is a reconcile request for each of agents.

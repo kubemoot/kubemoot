@@ -10,8 +10,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/yaml"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -60,7 +62,7 @@ func resolveClient(t *testing.T, objs ...client.Object) client.Client {
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).
 		WithIndex(&kubemootv1alpha1.Crew{}, crewSchedulingPolicyRefIndex, crewPolicyRefValue).
-		WithObjects(objs...).Build()
+		WithStatusSubresource(&kubemootv1alpha1.CrewSchedulingPolicy{}).WithObjects(objs...).Build()
 }
 
 func crewOnArchetype(name, policy string) *kubemootv1alpha1.Crew {
@@ -301,5 +303,60 @@ func TestThePanelArchetypeCarriesTheSharedSchedulingDefault(t *testing.T) {
 	if mulling.Phase != phaseMulling || mulling.Require.MatchLabels["capability/tool-calling"] != "true" ||
 		triage.Phase != phaseTriage || triage.PreferFaster != 50 {
 		t.Errorf("rules %+v", sched.Rules)
+	}
+}
+
+func TestAStatusOnlyPolicyUpdateEnqueuesNothingAndASpecChangeDoes(t *testing.T) {
+	old := policyWithBias(resolvePolicy, resolveNS, "0.5")
+	old.Generation = 1
+	statusOnly := old.DeepCopy()
+	statusOnly.Status.ValidationError = "checked again"
+	if policySpecChanged.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: statusOnly}) {
+		t.Error("a status write of the policy must not requeue the crews and agents that name it")
+	}
+	edited := old.DeepCopy()
+	edited.Generation = 2
+	if !policySpecChanged.Update(event.UpdateEvent{ObjectOld: old, ObjectNew: edited}) {
+		t.Error("a spec change must pass")
+	}
+	cli := resolveClient(t, crewOnArchetype(resolveCrew, resolvePolicy), crewOnArchetype("bystander", ""))
+	if got := mapCSPToCrewRequests(context.Background(), cli, edited); len(got) != 1 || got[0].Name != resolveCrew {
+		t.Errorf("a spec change enqueues the naming crews, got %v", got)
+	}
+}
+
+func TestAnArchetypeChangeEnqueuesOnlyTheAgentsOfItsCrews(t *testing.T) {
+	cli := propagationCluster(t)
+	got := namesOfRequests(mapArchetypeToAgents(context.Background(), cli, &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archChoir}}))
+	if len(got) != 1 || got[0] != "a-other" {
+		t.Errorf("agents on choir = %v, want only a-other", got)
+	}
+	got = namesOfRequests(mapArchetypeToAgents(context.Background(), cli, &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archPanel}}))
+	if len(got) != 2 {
+		t.Errorf("agents on panel = %v, want the two", got)
+	}
+}
+
+// A crew whose archetype is not installed does not hide what the other crews' archetypes found.
+func TestAMissingArchetypeKeepsTheProblemsFoundForOtherCrews(t *testing.T) {
+	pol := policyWithBias(resolvePolicy, resolveNS, "0.5")
+	pol.Spec.Rules = []kubemootv1alpha1.SchedulingRule{{Phase: "debate"}}
+	panel := &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: resolveArchetype},
+		Spec: kubemootv1alpha1.CrewArchetypeSpec{Phases: []kubemootv1alpha1.ArchetypePhase{{Name: phaseMulling}}}}
+	gone := crewOnArchetype("other", resolvePolicy)
+	gone.Spec.Archetype.Name = "not-installed"
+	cli := resolveClient(t, pol, panel, crewOnArchetype(resolveCrew, resolvePolicy), gone)
+	r := &CrewSchedulingPolicyReconciler{Client: cli}
+	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(pol)}); err != nil {
+		t.Fatal(err)
+	}
+	got := &kubemootv1alpha1.CrewSchedulingPolicy{}
+	if err := cli.Get(context.Background(), client.ObjectKeyFromObject(pol), got); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`not in archetype "resolve-panel" vocabulary: debate`, `CrewArchetype "not-installed" not found`} {
+		if !strings.Contains(got.Status.ValidationError, want) {
+			t.Errorf("validationError %q lacks %q", got.Status.ValidationError, want)
+		}
 	}
 }
