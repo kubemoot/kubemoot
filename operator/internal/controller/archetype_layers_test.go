@@ -64,6 +64,7 @@ func archetypeFixture(t *testing.T, extra ...client.Object) *AgentReconciler {
 	objs = append(objs,
 		archetypeCrew(archBallot),
 		ballotArchetype(roleConductor),
+		&kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype}},
 		layered(testOpNS, "base-careful", "base", "careful.md", "base careful"),
 		archetypeModule("commons-asking", layerMootArchetype, fallbackMootArchetype, "", "asking.md", "moot archetype asking"),
 		layered(layerNS, "moot-rules", "moot", "moot.md", "moot rules"),
@@ -179,6 +180,8 @@ func TestAnAgentWithNoRoleOrNoArchetypeGetsNoRoleCondition(t *testing.T) {
 func TestAnAgentWithNoCrewTakesTheInstallDefaults(t *testing.T) {
 	bare := layerAgentObj()
 	r := layerReconciler(t, bare,
+		&kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype}},
+		&kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackCrewArchetype}},
 		archetypeModule("commons-asking", layerMootArchetype, fallbackMootArchetype, "", "asking.md", "moot archetype asking"),
 		archetypeModule("panel-part", layerCrewArchetype, fallbackCrewArchetype, "", "part.md", "panel part"),
 	)
@@ -188,5 +191,21 @@ func TestAnAgentWithNoCrewTakesTheInstallDefaults(t *testing.T) {
 	}
 	if want := "moot archetype asking\n\npanel part"; got[keySystemTxt] != want {
 		t.Fatalf("system.txt = %q, want %q", got[keySystemTxt], want)
+	}
+}
+
+func TestAnArchetypeThatIsNotInstalledAddsNoFilesWhateverModulesCarryItsName(t *testing.T) {
+	agent := archetypeAgent(roleConductor)
+	// The crew names a CrewArchetype and the default MootArchetype has no resource; modules labelled with both names exist.
+	r := layerReconciler(t, agent, archetypeCrew(archBallot),
+		archetypeModule("commons-asking", layerMootArchetype, fallbackMootArchetype, "", "asking.md", "moot archetype asking"),
+		archetypeModule("ballot-part", layerCrewArchetype, archBallot, "", "part.md", "crew archetype part"),
+		layered(layerNS, "crew-persona", "crew", "persona.md", "crew persona"))
+	got, err := r.assemblePolicyPrompts(context.Background(), agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "crew persona"; got[keySystemTxt] != want {
+		t.Fatalf("system.txt = %q, want %q: the archetype files must not reach the agent", got[keySystemTxt], want)
 	}
 }

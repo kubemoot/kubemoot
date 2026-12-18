@@ -165,6 +165,20 @@ func TestCrewRecordsTheArchetypeItRunsOn(t *testing.T) {
 	}
 }
 
+func TestARefusedCrewReportsTheMootsInstalledDefaultInStatus(t *testing.T) {
+	r := reviewTestReconciler(t, ballotArchetype(), &kubemootv1alpha1.CrewArchetype{ObjectMeta: metav1.ObjectMeta{Name: archListed}})
+	crew := crewNaming(archNamed)
+	if err := (&CrewReconciler{Client: r.Client}).reconcileArchetype(context.Background(), crew, mootNaming("", archListed)); err != nil {
+		t.Fatal(err)
+	}
+	if c := findCondition(crew.Status.Conditions); c == nil || c.Reason != reasonArchetypeNotAllowed {
+		t.Fatalf("a refused crew is told so: %+v", c)
+	}
+	if crew.Status.Archetype != archListed {
+		t.Errorf("a refused crew reports the Moot's default that applies, %q: %q", archListed, crew.Status.Archetype)
+	}
+}
+
 func TestMootRecordsTheArchetypeItRunsOn(t *testing.T) {
 	r := reviewTestReconciler(t, &kubemootv1alpha1.MootArchetype{ObjectMeta: metav1.ObjectMeta{Name: fallbackMootArchetype}})
 	moot := mootNaming("")

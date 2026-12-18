@@ -149,22 +149,41 @@ func (r *AgentReconciler) archetypeLayerModules(ctx context.Context, agent *kube
 	if err != nil {
 		return nil, err
 	}
-	out, err := archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, chooseMootArchetype(moot).Name)
+	// An archetype that is not installed adds no files, whatever PromptModules carry its name: the
+	// ArchetypeResolved condition says "no archetype files reach the agents", and this keeps it true.
+	mootArch, mootChoice, err := mootArchetypeWith(ctx, r.Client, moot)
 	if err != nil {
 		return nil, err
+	}
+	var out []kubemootv1alpha1.PromptModule
+	if mootArch != nil {
+		if out, err = archetypeModules(ctx, r.Client, promptlayers.LayerMootArchetype, mootChoice.Name); err != nil {
+			return nil, err
+		}
 	}
 	crew, err := crewOfAgent(ctx, r.Client, agent)
 	if err != nil {
 		return nil, err
 	}
-	choice := chooseCrewArchetype(crew, moot)
-	crewFiles, err := archetypeModules(ctx, r.Client, promptlayers.LayerCrewArchetype, choice.Name)
+	crewFiles, err := r.crewArchetypeFiles(ctx, crew, moot, agent.Spec.DiscussRole)
+	return append(out, crewFiles...), err
+}
+
+// crewArchetypeFiles is the files of the crew's CrewArchetype that name no role or the given role; none when the
+// archetype is not installed.
+func (r *AgentReconciler) crewArchetypeFiles(ctx context.Context, crew *kubemootv1alpha1.Crew, moot *kubemootv1alpha1.Moot, role string) ([]kubemootv1alpha1.PromptModule, error) {
+	arch, choice, err := crewArchetypeWith(ctx, r.Client, crew, moot)
+	if err != nil || arch == nil {
+		return nil, err
+	}
+	files, err := archetypeModules(ctx, r.Client, promptlayers.LayerCrewArchetype, choice.Name)
 	if err != nil {
 		return nil, err
 	}
-	for i := range crewFiles {
-		if role := crewFiles[i].Labels[annoRole]; role == "" || role == agent.Spec.DiscussRole {
-			out = append(out, crewFiles[i])
+	out := make([]kubemootv1alpha1.PromptModule, 0, len(files))
+	for i := range files {
+		if own := files[i].Labels[annoRole]; own == "" || own == role {
+			out = append(out, files[i])
 		}
 	}
 	return out, nil
