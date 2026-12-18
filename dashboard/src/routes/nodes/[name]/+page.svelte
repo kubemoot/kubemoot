@@ -38,7 +38,7 @@
 			const res = await fetch(resolve('/api/nodes/[name]', { name }));
 			const body = await res.json();
 			if (!res.ok) throw new Error(body.error ?? 'Node not found');
-			node = body.node;
+			if (node?.metadata.resourceVersion === undefined || node.metadata.resourceVersion !== body.node?.metadata?.resourceVersion) node = body.node;
 			metrics = body.metrics;
 			pods = body.pods;
 		} catch (e) {

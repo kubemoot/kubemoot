@@ -12,31 +12,34 @@
 		agentLabel?: (agent: string) => string;
 	}
 
-	let { state, elapsed = '', summary = null, agentLabel }: Props = $props();
+	let { state: answer, elapsed = '', summary = null, agentLabel }: Props = $props();
+
+	// Held here, so a new answer state from the live stream keeps the section as the person left it.
+	let madeOpen = $state(false);
 
 	const hasSummary = $derived(!!summary && (!!summary.endedAt || summary.participants.length > 0));
 </script>
 
-<section class="answer" class:pending={state.kind !== 'answered'} aria-label="Answer">
-	{#if state.kind === 'answered'}
+<section class="answer" class:pending={answer.kind !== 'answered'} aria-label="Answer">
+	{#if answer.kind === 'answered'}
 		<div class="answer-head">
 			<h2>Answer</h2>
 			{#if elapsed}<span class="elapsed">{elapsed}</span>{/if}
 		</div>
-		<div class="answer-body markdown"><Markdown bare breaks source={state.text} /></div>
-		{#if state.note}<p class="sources-note" role="note">{state.note}</p>{/if}
+		<div class="answer-body markdown"><Markdown bare breaks source={answer.text} /></div>
+		{#if answer.note}<p class="sources-note" role="note">{answer.note}</p>{/if}
 		{#if hasSummary && summary}
-			<details class="made">
+			<details class="made" open={madeOpen} ontoggle={(e) => (madeOpen = e.currentTarget.open)}>
 				<summary>How this answer was made</summary>
 				<ThreadSummaryPanel {summary} {agentLabel} />
 			</details>
 		{/if}
-	{:else if state.kind === 'working'}
+	{:else if answer.kind === 'working'}
 		<p class="status">No answer yet. The crew is still working on it.</p>
-	{:else if state.kind === 'stopped'}
+	{:else if answer.kind === 'stopped'}
 		<p class="status">No answer. This conversation was stopped.</p>
 	{:else}
-		<p class="status failed">No answer. It failed: {state.reason}</p>
+		<p class="status failed">No answer. It failed: {answer.reason}</p>
 	{/if}
 </section>
 

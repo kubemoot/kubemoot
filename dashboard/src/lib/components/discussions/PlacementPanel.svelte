@@ -16,6 +16,10 @@
 
 	const summary = $derived(placementSummaryLine(summarizePlacement(calls)));
 	const rows = $derived(calls.map(placementRow));
+
+	// Which alternatives lists are open, held here by the call's position (a thread's calls only append),
+	// so new data from the live stream keeps what a person opened.
+	let alternativesOpen = $state<Record<number, boolean>>({});
 </script>
 
 <section class="placement" aria-label="Placement">
@@ -47,7 +51,7 @@
 						{/if}
 					</div>
 					{#if row.alternatives.length > 0}
-						<details>
+						<details open={alternativesOpen[i] ?? false} ontoggle={(e) => (alternativesOpen[i] = e.currentTarget.open)}>
 							<summary>{row.alternatives.length} {row.alternatives.length === 1 ? 'alternative' : 'alternatives'} considered</summary>
 							<ul class="alternatives">
 								{#each row.alternatives as alt, j (j)}

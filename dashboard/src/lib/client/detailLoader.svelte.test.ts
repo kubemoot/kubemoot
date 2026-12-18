@@ -50,3 +50,101 @@ describe('DetailLoader', () => {
 		expect(d.error).toBe('network down');
 	});
 });
+
+const versioned = (resourceVersion: string, name = 'x') => ({ metadata: { name, resourceVersion } });
+
+describe('DetailLoader refreshes', () => {
+	it('never sets the loading state on a refresh once the object has loaded', async () => {
+		vi.stubGlobal('fetch', answer(versioned('1')));
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		await d.load('/api/x');
+		const seen: boolean[] = [];
+		const refresh = d.load('/api/x');
+		seen.push(d.loading);
+		await refresh;
+		seen.push(d.loading);
+		expect(seen).toEqual([false, false]);
+	});
+
+	it('assigns nothing when the resourceVersion is unchanged, and the new object when it changed', async () => {
+		vi.stubGlobal('fetch', answer(versioned('1')));
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		await d.load('/api/x');
+		const held = d.resource;
+		await d.load('/api/x');
+		expect(d.resource).toBe(held);
+		vi.stubGlobal('fetch', answer(versioned('2')));
+		await d.load('/api/x');
+		expect(d.resource).not.toBe(held);
+		expect(d.resource?.metadata.resourceVersion).toBe('2');
+	});
+
+	it('polls through refresh only while no watch is open', async () => {
+		const fetchMock = answer(versioned('1'));
+		vi.stubGlobal('fetch', fetchMock);
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		await d.refresh('/api/x');
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		d.watching = true;
+		await d.refresh('/api/x');
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+});
+
+class FakeSource {
+	static last: FakeSource;
+	onmessage: ((e: { data: string }) => void) | null = null;
+	listeners: Record<string, (() => void)[]> = {};
+	closed = false;
+	constructor(public url: string) {
+		FakeSource.last = this;
+	}
+	addEventListener(type: string, fn: () => void) {
+		(this.listeners[type] ??= []).push(fn);
+	}
+	fire(type: string) {
+		for (const fn of this.listeners[type] ?? []) fn();
+	}
+	send(type: string, object: unknown) {
+		this.onmessage?.({ data: JSON.stringify({ kind: 'Skill', type, object }) });
+	}
+	close() {
+		this.closed = true;
+	}
+}
+
+describe('DetailLoader follow', () => {
+	it('folds the watch events for its object in place and ignores others', () => {
+		vi.stubGlobal('EventSource', FakeSource);
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		const stop = d.follow('skills', 'x', 'ns');
+		FakeSource.last.fire('open');
+		expect(d.watching).toBe(true);
+		FakeSource.last.send('MODIFIED', versioned('5', 'other'));
+		expect(d.resource).toBeNull();
+		FakeSource.last.send('MODIFIED', versioned('5'));
+		expect(d.resource?.metadata.resourceVersion).toBe('5');
+		const held = d.resource;
+		FakeSource.last.send('MODIFIED', versioned('5'));
+		expect(d.resource).toBe(held);
+		FakeSource.last.fire('error');
+		expect(d.watching).toBe(false);
+		stop();
+		expect(FakeSource.last.closed).toBe(true);
+	});
+
+	it('says the object was deleted', () => {
+		vi.stubGlobal('EventSource', FakeSource);
+		const d = new DetailLoader<ReturnType<typeof versioned>>('skill');
+		d.follow('skills', 'x', 'ns');
+		FakeSource.last.send('DELETED', versioned('6'));
+		expect(d.error).toBe('The skill was deleted');
+	});
+
+	it('stays unwatched without EventSource', () => {
+		vi.stubGlobal('EventSource', undefined);
+		const d = new DetailLoader('skill');
+		d.follow('skills', 'x', 'ns')();
+		expect(d.watching).toBe(false);
+	});
+});

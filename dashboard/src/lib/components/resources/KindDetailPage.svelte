@@ -34,11 +34,12 @@
 	const name = $derived(page.params.name as string);
 	const ns = $derived(page.url.searchParams.get('namespace') || $namespace);
 
+	$effect(() => detail.follow(plural, name, clusterScoped ? '' : ns));
 	$effect(() => {
 		ns;
 		$refreshTrigger;
 		const url = resolve(`/api/kubemoot/${plural}/[name]` as '/api/kubemoot/skills/[name]', { name });
-		void detail.load(clusterScoped ? url : `${url}?namespace=${ns}`);
+		void detail.refresh(clusterScoped ? url : `${url}?namespace=${ns}`);
 		onReload?.();
 	});
 
