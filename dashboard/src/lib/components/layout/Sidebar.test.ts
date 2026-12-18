@@ -90,7 +90,7 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 	it('puts the Rerankers with the models, and the Notification sinks and Bus access with the system', () => {
 		const groups = sections();
 		expect(groups.Models).toContain('Rerankers');
-		expect(groups.System).toEqual(expect.arrayContaining(['Notification sinks', 'Bus access']));
+		expect(groups.System).toEqual(expect.arrayContaining(['Notification sinks', 'Bus accesses']));
 	});
 
 	it('draws the two archetype kinds with different icons', () => {
@@ -111,7 +111,7 @@ describe('Sidebar groups the pages of the declared kinds', () => {
 			Scheduling: '/crewschedulingpolicies',
 			Rerankers: '/rerankmodels',
 			'Notification sinks': '/notificationsinks',
-			'Bus access': '/busaccesses'
+			'Bus accesses': '/busaccesses'
 		});
 	});
 });
