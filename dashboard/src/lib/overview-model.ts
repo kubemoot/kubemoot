@@ -119,6 +119,8 @@ interface Judged {
 	finding?: Finding;
 	/** Not serving right now by design (a server whose node is off): shown as offline, never counted as healthy. */
 	offline?: boolean;
+	/** A model no Ready server serves: shown as "not served", never counted as healthy. */
+	notServed?: boolean;
 	/** The operator's words for why it is offline, when it gave any. */
 	why?: string;
 }
@@ -163,14 +165,15 @@ function summaryLine(judged: readonly Judged[], allWell: string, idleLabel?: str
 		count('degraded') > 0 ? `${count('degraded')} degraded` : '',
 		count('unknown') > 0 ? `${count('unknown')} unknown` : '',
 		idleLabel && count('idle') > 0 ? `${count('idle')} ${idleLabel}` : '',
-		offlineText(judged)
+		offlineText(judged),
+		judged.some((j) => j.notServed) ? `${judged.filter((j) => j.notServed).length} not served` : ''
 	].filter(Boolean);
 	return parts.length > 0 ? parts.join(', ') : allWell;
 }
 
 /** A tile counting judged things: healthy (or idle) of all, in the worst state beneath it. */
 function countTile(key: string, label: string, link: Link, judged: readonly Judged[], extra: Partial<Tile> = {}, idleLabel?: string): Tile {
-	const well = judged.filter((j) => !j.offline && (j.health === 'healthy' || j.health === 'idle')).length;
+	const well = judged.filter((j) => !j.offline && !j.notServed && (j.health === 'healthy' || j.health === 'idle')).length;
 	return {
 		key,
 		label,
@@ -327,21 +330,32 @@ function modelResource(m: Model): Named {
 	return { metadata: m.metadata, status: { ready: m.status?.ready, phase: m.status?.state, message: m.status?.message } };
 }
 
-/** A catalog entry a server lists as not available right now is degraded; one only offline servers list is offline. */
+const serverKey = (namespace: string | undefined, name: string) => `${namespace ?? 'kubemoot'}/${name}`;
+
+/**
+ * A model is served only when a Ready model server lists it present (the operator's rule for selection;
+ * any other phase, or no status, is not serving). A present entry on a server that is not Ready is "not
+ * served" unless a Ready server also serves the model, and is counted once per model. An entry a Ready
+ * server marks present:false is degraded; one on a server that is not Ready says nothing more.
+ */
 function judgeCatalog(servers: ModelServer[]): Judged[] {
-	const offline = new Set(servers.filter((s) => isModelServerUnavailable(s.status)).map((s) => s.metadata.name));
-	const servedNow = new Set(catalogEntries(servers.filter((s) => !offline.has(s.metadata.name))).map((e) => e.model.name));
-	return catalogEntries(servers).flatMap((e) => {
-		if (offline.has(e.server)) return servedNow.has(e.model.name) ? [] : [offlineModel(servers, e.server)];
-		if (e.model.present !== false) return [OK];
-		const search = `?model=${encoded(e.model.name)}&server=${encoded(e.server)}`;
-		return [problem('degraded', `Model ${e.model.name}`, `Not available on ${e.server}`, { path: '/models', search })];
+	const ready = new Set(servers.filter((s) => s.status?.ready === true).map((s) => serverKey(s.metadata.namespace, s.metadata.name)));
+	const entries = catalogEntries(servers).map((e) => ({ e, ready: ready.has(serverKey(e.namespace, e.server)) }));
+	const served = new Set(entries.filter((x) => x.ready && x.e.model.present !== false).map((x) => x.e.model.name));
+	const unserved = new Set<string>();
+	return entries.flatMap(({ e, ready: isReady }) => {
+		if (e.model.present === false) return isReady ? [absentModel(e)] : [];
+		if (isReady) return [OK];
+		if (served.has(e.model.name) || unserved.has(e.model.name)) return [];
+		unserved.add(e.model.name);
+		return [{ health: 'idle' as const, notServed: true }];
 	});
 }
 
-/** A model whose only servers are offline: not available now, and no finding. */
-function offlineModel(servers: ModelServer[], server: string): Judged {
-	return { health: 'idle', offline: true, why: servers.find((s) => s.metadata.name === server)?.status?.message };
+/** A model a Ready server lists as not present: degraded, with the page that shows it. */
+function absentModel(e: ReturnType<typeof catalogEntries>[number]): Judged {
+	const search = `?model=${encoded(e.model.name)}&server=${encoded(e.server)}`;
+	return problem('degraded', `Model ${e.model.name}`, `Not available on ${e.server}`, { path: '/models', search });
 }
 
 /**
