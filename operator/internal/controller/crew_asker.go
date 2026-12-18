@@ -62,13 +62,16 @@ func askCrew(ctx context.Context, asker crewask.Asker, ref *kubemootv1alpha1.Ask
 	return asker.Ask(ctx, crew, question)
 }
 
-// qualityAgentTimeout is the policy's safety net for one question to its crew; the door client's
-// default when unset.
+// defaultQualitySafetyNet is the safety net of a question to a policy's crew when the policy sets
+// none: the 300 seconds the CRD default, the chart and the docs name.
+const defaultQualitySafetyNet = 300 * time.Second
+
+// qualityAgentTimeout is the policy's safety net for one question to its crew, 300s when unset.
 func qualityAgentTimeout(considering *kubemootv1alpha1.ConsideringConfig) time.Duration {
 	if considering.TimeoutSeconds > 0 {
 		return time.Duration(considering.TimeoutSeconds) * time.Second
 	}
-	return crewask.DefaultSafetyNet
+	return defaultQualitySafetyNet
 }
 
 // askQualityCrew asks the policy's crew one question under a child context that carries the
