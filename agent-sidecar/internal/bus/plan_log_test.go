@@ -27,7 +27,7 @@ func planLog(t *testing.T, err error) string {
 }
 
 func TestAFailedPlanIsLoggedAtWarnWithTheRouteAndTheStatus(t *testing.T) {
-	// the sidecar logs at Warn level only, so a Debug line would leave this empty
+	// the logger here takes Warn and above, so a Debug line would leave this empty
 	got := planLog(t, &placement.ErrUnavailable{Err: &placement.ErrCall{Method: "POST", Route: "/placement/v1/threads/t1/plan", Status: 503}})
 	for _, want := range []string{"level=WARN", "placement plan not made", "route=/placement/v1/threads/t1/plan", "status=503", "thread=t1"} {
 		if !strings.Contains(got, want) {

@@ -137,7 +137,7 @@ public class PlacementResource {
                 return refused.get();
             }
             PlaceRequest request = new PlaceRequest(base.identity(), threadId, base.phase(), base.policy(),
-                    base.models(), base.promptTokens(), base.mayUnload());
+                    base.models(), base.promptTokens(), base.mayUnload(), base.maxOutputTokens());
             List<String> candidates = new ArrayList<>();
             body.path("candidates").forEach(c -> candidates.add(c.asText()));
             engine.plan(request, body.path("selectedAtMs").asLong(System.currentTimeMillis()), candidates);

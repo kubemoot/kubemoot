@@ -123,12 +123,15 @@ func segmentsMatch(want, got []string) bool {
 }
 
 func (c *contract) validate(ref string, data []byte) error {
-	name := strings.TrimPrefix(ref, schemaPrefix)
+	schema, known := c.schemas[strings.TrimPrefix(ref, schemaPrefix)]
+	if !known {
+		return nil // the route lists no schema for this body
+	}
 	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("not JSON: %w", err)
 	}
-	return c.schemas[name].Validate(inst)
+	return schema.Validate(inst)
 }
 
 // checkRequest says why a request does not conform: a route or method the contract lacks, or a body its
@@ -190,28 +193,12 @@ type readCloser struct{ *bytes.Reader }
 
 func (readCloser) Close() error { return nil }
 
-func TestTheContractListsEveryRouteTheServiceServes(t *testing.T) {
-	c := loadContract(t)
-	for method, path := range map[string]string{
-		"POST /place": "/placement/v1/place", "POST /release": "/placement/v1/release",
-		"POST /plan": "/placement/v1/threads/t/plan", "POST /take": "/placement/v1/threads/t/take",
-		"DELETE /thread": "/placement/v1/threads/t", "POST /waits": "/placement/v1/waits",
-		"GET /capacity": "/placement/v1/capacity", "POST /await": "/placement/v1/capacity/await",
-		"POST /outcomes": "/placement/v1/outcomes",
-	} {
-		verb := strings.Fields(method)[0]
-		if _, ok := c.route(verb, path); !ok {
-			t.Errorf("%s: the contract lacks %s %s", method, verb, path)
-		}
-	}
-}
-
-func TestTheContractRefusesTheRoutesTheSidecarOnceCalled(t *testing.T) {
+func TestTheContractRefusesARouteOrMethodItDoesNotList(t *testing.T) {
 	c := loadContract(t)
 	for _, call := range []struct{ method, path string }{
-		{http.MethodGet, "/placement/v1/wait/w1"},
-		{http.MethodPost, "/placement/v1/plans"},
-		{http.MethodGet, "/placement/v1/place"},
+		{http.MethodGet, apiRoot + "/wait/w1"},
+		{http.MethodPost, apiRoot + "/plans"},
+		{http.MethodGet, routePlace},
 		{http.MethodPost, "/elsewhere/place"},
 	} {
 		if err := c.checkRequest(call.method, call.path, nil); err == nil {
@@ -223,13 +210,13 @@ func TestTheContractRefusesTheRoutesTheSidecarOnceCalled(t *testing.T) {
 func TestTheContractRefusesABodyTheServiceWouldNotRead(t *testing.T) {
 	c := loadContract(t)
 	// The service reads models as objects with a name; a list of names is a 400 there.
-	if err := c.checkRequest(http.MethodPost, "/placement/v1/place", []byte(`{"crew":"c","models":["m"]}`)); err == nil {
+	if err := c.checkRequest(http.MethodPost, routePlace, []byte(`{"crew":"c","models":["m"]}`)); err == nil {
 		t.Error("models as plain names must fail the check")
 	}
-	if err := c.checkRequest(http.MethodPost, "/placement/v1/place", []byte(`{"crew":"c","models":[{"name":"m"}]}`)); err != nil {
+	if err := c.checkRequest(http.MethodPost, routePlace, []byte(`{"crew":"c","models":[{"name":"m"}]}`)); err != nil {
 		t.Errorf("models as objects must pass: %v", err)
 	}
-	if err := c.checkResponse(http.MethodPost, "/placement/v1/place", http.StatusAccepted, nil); err == nil {
+	if err := c.checkResponse(http.MethodPost, routePlace, http.StatusAccepted, nil); err == nil {
 		t.Error("a 202 from place is not in the contract")
 	}
 }

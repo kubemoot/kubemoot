@@ -35,8 +35,9 @@ func (e *ErrCall) Error() string {
 	return fmt.Sprintf("%s %s answered %d: %s", e.Method, e.Route, e.Status, e.Body)
 }
 
-// wireModel is one acceptable model as the service reads it. The sidecar knows the name only; the service
-// takes a footprint of zero as "unknown".
+// wireModel is one acceptable model as the service reads it. The sidecar names the model only: the
+// service resolves the footprint from its servers' state and the KV need from the request's prompt and
+// output token counts, so the sidecar holds no copy of that computation.
 type wireModel struct {
 	Name string `json:"name"`
 }
@@ -51,19 +52,21 @@ func wireModels(names []string) []wireModel {
 
 // placeBody is the body of POST /place, the fields the service reads.
 type placeBody struct {
-	Namespace    string      `json:"namespace,omitempty"`
-	Crew         string      `json:"crew"`
-	Agent        string      `json:"agent"`
-	ThreadID     string      `json:"threadId,omitempty"`
-	Phase        string      `json:"phase,omitempty"`
-	Models       []wireModel `json:"models"`
-	PromptTokens int64       `json:"promptTokens,omitempty"`
-	MayUnload    bool        `json:"mayUnload"`
+	Namespace       string      `json:"namespace,omitempty"`
+	Crew            string      `json:"crew"`
+	Agent           string      `json:"agent"`
+	ThreadID        string      `json:"threadId,omitempty"`
+	Phase           string      `json:"phase,omitempty"`
+	Models          []wireModel `json:"models"`
+	PromptTokens    int64       `json:"promptTokens,omitempty"`
+	MaxOutputTokens int64       `json:"maxOutputTokens,omitempty"`
+	MayUnload       bool        `json:"mayUnload"`
 }
 
 func (r Request) wire() placeBody {
 	return placeBody{Namespace: r.Namespace, Crew: r.Crew, Agent: r.Agent, ThreadID: r.ThreadID, Phase: r.Phase,
-		Models: wireModels(r.Models), PromptTokens: r.PromptTokens, MayUnload: r.MayUnload}
+		Models: wireModels(r.Models), PromptTokens: r.PromptTokens, MaxOutputTokens: r.MaxOutputTokens,
+		MayUnload: r.MayUnload}
 }
 
 // planBody is the body of POST /threads/{id}/plan; the thread is in the path.
