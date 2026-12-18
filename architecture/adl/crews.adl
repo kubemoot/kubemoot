@@ -281,3 +281,16 @@ NEVER [agent-runtime-holds-no-prompt-prose/sentence-in-model-text-builder] a pro
 ASSERT [agent-runtime-holds-no-prompt-prose/person-facing-allowed] a line marked with the comment person-facing holds a message for the person who asked, and an exception text, a log line and a metric description are for people as well: none of them is model text, so none is judged by the cases second-person-sentence-in-code and sentence-in-model-text-builder, while the other cases still judge them
 ASSERT [agent-runtime-holds-no-prompt-prose/mcp-tool-contract-allowed] the name, the description and the parameter descriptions of an MCP tool live in the code of the tool server, because they are the tool contract that any client reads and an adopted server cannot move them, while an instruction a tool returns in its result is model text and lives in a prompt file; a tool server outside the agent runtime is never judged by the cases above
 WHEN the tree holds no PromptFiles.java, the reader of the prompt files, THEN [agent-runtime-holds-no-prompt-prose/nothing-read] the rule fails with this case, because nothing was checked
+
+DEFINE COMPONENT work-asked-of-a-crew
+DESCRIPTION Work the operator needs done is asked of a crew through its Moot's door, never of an Agent by name
+# A resource that names one Agent welds itself to that agent, bypasses the crew's consensus and its door, and goes around two decisions: resolve work by declared capability and not by name, and let crews be asked through the Moot's door. A quality policy and an agent catalog name a crew in crewRef; the operator asks it under its own identity and the crew's asker rule decides whether it answers.
+DEFINE FILE API types AS operator/api/v1alpha1
+DEFINE FILE operator chart AS operator/chart
+DEFINE FILE operator code AS operator/internal operator/cmd
+NEVER [work-asked-of-a-crew] a Kubemoot resource names an Agent for the operator to call: the operator sends work to a crew through its Moot's door and never to an Agent's own endpoint
+NEVER [work-asked-of-a-crew/type-names-agent] a Go type of the API types declares a field called agentRef or AgentRef, so a resource can name one Agent to be called
+NEVER [work-asked-of-a-crew/chart-names-agent] a template or a values file of the operator chart sets a key called agentRef, so an installed resource names one Agent to be called
+NEVER [work-asked-of-a-crew/operator-calls-an-agent] production code of the operator reads the Status.Endpoint of an Agent object to send it a request, so it reaches an agent without its crew's door
+ASSERT [work-asked-of-a-crew/agent-publishes-its-endpoint] the Agent controller setting the Status.Endpoint of the Agent it reconciles is allowed: it publishes where that agent runs and calls nobody
+WHEN the tree holds no mcpqualitypolicy_types.go, the policy types, THEN [work-asked-of-a-crew/nothing-read] the rule fails with this case, because nothing was checked
