@@ -266,7 +266,7 @@ func (h *Handler) queuePeerRequest(ctx context.Context, d *peerDecision, questio
 	if err != nil {
 		return err
 	}
-	owner, err := h.ownerOf(ctx, rec.Conversation)
+	owner, err := h.ownerOf(ctx, rec.Conversation, d.incognito)
 	if err != nil {
 		return err
 	}
@@ -284,8 +284,9 @@ func (h *Handler) queuePeerRequest(ctx context.Context, d *peerDecision, questio
 }
 
 // ownerOf is the principal the callee's request is made for, with the assertion the Moot's store checks. A
-// door that verifies no one has none.
-func (h *Handler) ownerOf(ctx context.Context, conversation string) (*bus.Principal, error) {
+// door that verifies no one has none. An incognito conversation's callee gets no assertion, so its runtime has no
+// person scope and reads and writes nothing about the person in memory.
+func (h *Handler) ownerOf(ctx context.Context, conversation string, incognito bool) (*bus.Principal, error) {
 	if !h.enforcing() {
 		return nil, nil
 	}
@@ -301,6 +302,8 @@ func (h *Handler) ownerOf(ctx context.Context, conversation string) (*bus.Princi
 	if err != nil || !found {
 		return nil, errors.Join(err, errors.New(reasonNoOwner))
 	}
-	owner.Assertion = h.assertionFor(owner, conversation)
+	if !incognito {
+		owner.Assertion = h.assertionFor(owner, conversation)
+	}
 	return &owner, nil
 }

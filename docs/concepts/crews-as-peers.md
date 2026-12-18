@@ -43,7 +43,7 @@ The record ends with the conversation's threads: the door deletes it when the la
 
 A door that restarts reads the records again: a call in flight goes on from the standing the door kept, a conversation with no open thread is cleaned up, and a door with no records behaves as a door that was never given any: the call is refused until the person asks again.
 
-A conversation asked incognito is incognito on the callee: the door carries the flag onto the callee's request. The flag is carried only; what a crew does for an incognito conversation is the incognito feature's to say.
+A conversation asked incognito is incognito on the callee: the door carries the flag onto the callee's request. The door also gives the callee's request no person assertion, so the callee's runtime has no person scope in the Moot's store and reads and writes nothing about the person in memory. The call's lineage record holds crew names, thread ids and depth, and no person.
 
 ## Limits come from the lineage, never a clock
 
