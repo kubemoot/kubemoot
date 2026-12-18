@@ -59,6 +59,10 @@ type modelSource struct {
 	// Models are the candidates: the crew's own Models, or one in-memory Model per
 	// available catalog entry. A catalog Model lives in its server's namespace.
 	Models []aiv1alpha1.Model
+	// Offline counts, per server that is not Ready, the candidates in Models it
+	// advertises. Selection never picks them (candidateFeasible needs a Ready
+	// server); the count lets the no-match message say how many are not served now.
+	Offline map[string]int
 }
 
 // modelSource decides the crew's mode and lists its candidate models. A crew that
@@ -72,8 +76,8 @@ func (r *AgentReconciler) modelSource(ctx context.Context, namespace string) (mo
 	if catalogModeFor(local) == catalogModeCrewLocal {
 		return modelSource{Mode: catalogModeCrewLocal, Models: local}, nil
 	}
-	models, err := r.catalogCandidates(ctx, namespace)
-	return modelSource{Mode: catalogModeCluster, Models: models}, err
+	models, offline, err := r.catalogCandidates(ctx, namespace)
+	return modelSource{Mode: catalogModeCluster, Models: models, Offline: offline}, err
 }
 
 // catalogModeFor is the mode of a crew whose own Models are local: CrewLocal when it
@@ -107,22 +111,28 @@ func crewLocalModels(ctx context.Context, c client.Reader, namespace string) ([]
 
 // catalogCandidates turns the entries of the servers a crew can use (those in its
 // own namespace and in the operator's) into candidate Models: only models the
-// server has now, and not ones calibration found do not fit.
-func (r *AgentReconciler) catalogCandidates(ctx context.Context, namespace string) ([]aiv1alpha1.Model, error) {
+// server has now, and not ones calibration found do not fit. It also returns, per
+// server that is not Ready, how many of the candidates it advertises.
+func (r *AgentReconciler) catalogCandidates(ctx context.Context, namespace string) ([]aiv1alpha1.Model, map[string]int, error) {
 	var out []aiv1alpha1.Model
+	offline := map[string]int{}
 	for _, ns := range catalogNamespaces(namespace) {
 		servers := &aiv1alpha1.ModelServerList{}
 		if err := r.List(ctx, servers, client.InNamespace(ns)); err != nil {
-			return nil, fmt.Errorf("listing ModelServers: %w", err)
+			return nil, nil, fmt.Errorf("listing ModelServers: %w", err)
 		}
 		for i := range servers.Items {
-			out = append(out, serverCandidates(&servers.Items[i])...)
+			cands := serverCandidates(&servers.Items[i])
+			if !servers.Items[i].Status.Ready && len(cands) > 0 {
+				offline[servers.Items[i].Name] += len(cands)
+			}
+			out = append(out, cands...)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Namespace+"/"+out[i].Name < out[j].Namespace+"/"+out[j].Name
 	})
-	return out, nil
+	return out, offline, nil
 }
 
 // catalogNamespaces are the namespaces whose servers a crew in namespace may
@@ -335,7 +345,36 @@ func noMatchReason(phase string, rule *aiv1alpha1.SchedulingRule, src modelSourc
 	if len(src.Models) == 0 {
 		return fmt.Sprintf("the cluster's model catalog has no available model for phase=%s: no ModelServer in namespace %s or %s reports one", phase, namespace, operatorNamespace())
 	}
+	if offline := src.offlineModels(); offline > 0 {
+		return fmt.Sprintf("no model in the cluster catalog meets the requirements of phase=%s%s: %d of %d catalog models are served now; %d are on model servers that are offline (%s)",
+			phase, describeRequire(rule), len(src.Models)-offline, len(src.Models), offline, src.offlineServerNames())
+	}
 	return fmt.Sprintf("no model in the cluster catalog (%d available) meets the requirements of phase=%s%s", len(src.Models), phase, describeRequire(rule))
+}
+
+// maxOfflineNamed caps the offline servers a message names.
+const maxOfflineNamed = 3
+
+// offlineModels is how many candidates sit on servers that are not Ready.
+func (s modelSource) offlineModels() int {
+	n := 0
+	for _, c := range s.Offline {
+		n += c
+	}
+	return n
+}
+
+// offlineServerNames lists the offline servers sorted, at most maxOfflineNamed, then "and N more".
+func (s modelSource) offlineServerNames() string {
+	names := make([]string, 0, len(s.Offline))
+	for name := range s.Offline {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) <= maxOfflineNamed {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:maxOfflineNamed], ", "), len(names)-maxOfflineNamed)
 }
 
 // describeRequire renders a rule's hard constraints for a message.
