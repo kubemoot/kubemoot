@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { byPrecedence, filterGroups, LAYER_LABELS, LAYER_OWNERS, promptSummary, USE_MEANINGS, type PromptFileView, type PromptGroup, type PromptView } from '#lib/prompt-layers.js';
+	import { byPrecedence, filterGroups, keepsFile, LAYER_LABELS, LAYER_OWNERS, promptSummary, USE_MEANINGS, type PromptFileView, type PromptGroup, type PromptView } from '#lib/prompt-layers.js';
+	import { asSent, ESTIMATE_NOTE, fileTokens, filterSent, layerOfFile, sentTotals, tokensLabel, USE_FILTERS, type SentFile, type UseFilter } from '#lib/prompt-sent.js';
 	import { onMount } from 'svelte';
-	import { isFlag, isText, StickyChoice } from '#lib/sticky-choice.svelte.js';
+	import { isFlag, isText, oneOf, StickyChoice } from '#lib/sticky-choice.svelte.js';
 	import InfoPopover from '../common/InfoPopover.svelte';
 	import PromptText from './PromptText.svelte';
 
@@ -15,24 +16,39 @@
 
 	let { view, systemPrompt, configMapName }: Props = $props();
 
-	let showAssembled = $state(false);
+	// The views: the order the files are sent, the layers most specific first, and the assembled system prompt.
+	const VIEWS = [
+		{ id: 'sent', label: 'As sent' },
+		{ id: 'layer', label: 'By layer' },
+		{ id: 'assembled', label: 'Assembled system prompt' }
+	] as const;
+	type ViewId = (typeof VIEWS)[number]['id'];
 
-	// What a viewer filters by stays as they left it; the defaults show everything.
+	// What a viewer chooses stays as they left it; the defaults show everything, as sent.
+	const viewChoice = new StickyChoice<ViewId>('prompt-view', 'sent', oneOf(VIEWS.map((v) => v.id)));
+	const useChoice = new StickyChoice<UseFilter>('prompt-use', 'all', oneOf(USE_FILTERS));
 	const replacedOnly = new StickyChoice('prompt-replaced-only', false, isFlag);
 	const nameFilter = new StickyChoice('prompt-file-name', '', isText);
 	onMount(() => {
+		viewChoice.restore();
+		useChoice.restore();
 		replacedOnly.restore();
 		nameFilter.restore();
 	});
 
-	const shown = $derived(filterGroups(byPrecedence(view.groups), { replacedOnly: replacedOnly.value, name: nameFilter.value }));
+	const filter = $derived({ replacedOnly: replacedOnly.value, name: nameFilter.value, use: useChoice.value });
+	const shown = $derived(filterGroups(byPrecedence(view.groups), filter));
+	const everySent = $derived(asSent(view));
+	const sent = $derived(filterSent(everySent, (f) => keepsFile(f, filter)));
 	const summary = $derived(promptSummary(view));
+	const totals = $derived(sentTotals(everySent));
 
-	// What is open is held here by a stable id (layer and role, then the file), never by the data, so a refreshed
-	// object keeps every group and file as the person left it. A group not yet touched opens unless it is the base layer.
+	// What is open is held here by a stable id (the view, the group, then the file), never by the data, so a
+	// refreshed object keeps every group and file as the person left it. The system group and every layer but the
+	// base start open.
 	let groupOpen = $state<Record<string, boolean>>({});
 	let fileOpen = $state<Record<string, boolean>>({});
-	const groupKey = (g: PromptGroup) => `${g.layer}/${g.role ?? ''}`;
+	const groupKey = (g: PromptGroup) => `layer/${g.layer}/${g.role ?? ''}`;
 
 	const heading = (g: PromptGroup) => (g.role ? `${LAYER_LABELS[g.layer]}, role ${g.role}` : LAYER_LABELS[g.layer]);
 
@@ -46,12 +62,47 @@
 		const tail = more.length > 0 ? ` and ${more.length} more below it` : '';
 		return `Replaced ${first.module} of the ${layer} layer${tail}`;
 	}
+
+	const pickView = (event: Event) => viewChoice.set((event.currentTarget as HTMLSelectElement).value as ViewId);
+	const pickUse = (event: Event) => useChoice.set((event.currentTarget as HTMLSelectElement).value as UseFilter);
 </script>
 
+{#snippet fileRow(file: PromptFileView, key: string, row: SentFile | null)}
+	{@const replaced = replacedLine(file)}
+	<details class="file" open={fileOpen[key] ?? false} ontoggle={(e) => (fileOpen[key] = e.currentTarget.open)}>
+		<summary>
+			{#if row?.number}<span class="number">{row.number}.</span>{/if}
+			<span class="file-name">{file.label}</span>
+			{#if row}<span class="use layer-chip">{layerOfFile(file)}</span>{/if}
+			{#if row?.turnKind}<span class="use">turn: {row.turnKind}</span>{:else if !row}<span class="use use-{file.use}">{file.use}</span>{/if}
+			{#if file.legacy}<span class="use">legacy module</span>{/if}
+			{#if file.replaced[0]}<span class="use replaces">replaces {file.replaced[0].module}</span>{/if}
+			<span class="use tokens">{tokensLabel(fileTokens(file))}</span>
+		</summary>
+		<div class="file-body">
+			<p class="meta">
+				From module <a class="mono" href={moduleHref(file)}>{file.module}</a>
+				{#if replaced}<span class="replaced">{replaced}.</span>{/if}
+			</p>
+			{#if file.description}<p class="meta">{file.description}</p>{/if}
+			{#if file.placeholders.length > 0}<p class="meta">Placeholders: <code>{file.placeholders.join(', ')}</code></p>{/if}
+			{#if file.marker.length > 0}<p class="meta">Markers the runtime matches: <code>{file.marker.join(', ')}</code></p>{/if}
+			{#if file.text === null}
+				<p class="empty">The text of this file could not be read.</p>
+			{:else}
+				<PromptText text={file.text} json={file.format === 'json'} />
+			{/if}
+		</div>
+	</details>
+{/snippet}
+
 <div class="prompt-files">
-	<div class="switch" role="group" aria-label="Prompt view">
-		<button type="button" class="seg" class:on={!showAssembled} aria-pressed={!showAssembled} onclick={() => (showAssembled = false)}>Files by layer</button>
-		<button type="button" class="seg" class:on={showAssembled} aria-pressed={showAssembled} onclick={() => (showAssembled = true)}>Assembled system prompt</button>
+	<div class="switch">
+		<label class="pick">View
+			<select value={viewChoice.value} onchange={pickView} aria-label="Prompt view">
+				{#each VIEWS as v (v.id)}<option value={v.id}>{v.label}</option>{/each}
+			</select>
+		</label>
 		<InfoPopover
 			label="About the prompt files"
 			lines={[
@@ -65,7 +116,7 @@
 		<p class="problem">{problem}</p>
 	{/each}
 
-	{#if showAssembled}
+	{#if viewChoice.value === 'assembled'}
 		{#if systemPrompt !== null}
 			<p class="source">From ConfigMap <code>{configMapName}</code>, key <code>system.txt</code>: the files whose use is system, joined in layer order ({systemPrompt.length.toLocaleString()} characters).</p>
 			<pre class="assembled system-text">{systemPrompt}</pre>
@@ -75,9 +126,18 @@
 	{:else if view.groups.length === 0}
 		<p class="empty">The agent's ConfigMap records no prompt files, so there is nothing to group by layer.</p>
 	{:else}
-		<p class="summary">{summary}</p>
+		{#if viewChoice.value === 'sent'}
+			<p class="totals">{totals} <InfoPopover label="About the token estimates" lines={[ESTIMATE_NOTE]} /></p>
+		{:else}
+			<p class="summary">{summary}</p>
+		{/if}
 		<div class="filters">
 			<label class="check"><input type="checkbox" checked={replacedOnly.value} onchange={(e) => replacedOnly.set(e.currentTarget.checked)} /> Replaced only</label>
+			<label class="pick">Use
+				<select value={useChoice.value} onchange={pickUse} aria-label="Use">
+					{#each USE_FILTERS as u (u)}<option value={u}>{u === 'all' ? 'All' : u}</option>{/each}
+				</select>
+			</label>
 			<input
 				class="name-filter"
 				type="search"
@@ -87,52 +147,52 @@
 				oninput={(e) => nameFilter.set(e.currentTarget.value)}
 			/>
 		</div>
-		{#if shown.length === 0}<p class="empty">No file matches the filter.</p>{/if}
-		{#each shown as group (groupKey(group))}
-			{@const gKey = groupKey(group)}
-			<details class="group" open={groupOpen[gKey] ?? group.layer !== 'base'} ontoggle={(e) => (groupOpen[gKey] = e.currentTarget.open)}>
-				<summary class="group-title">
-					{heading(group)}
-					<span class="count">{group.files.length}</span>
-					<!-- The help icon must not fold the group it sits in. -->
-					<span role="presentation" onclick={(e) => e.preventDefault()}>
-						<InfoPopover label="About the {heading(group)} layer" lines={[LAYER_OWNERS[group.layer]]} />
-					</span>
-				</summary>
-				{#each group.files as file (file.file)}
-					{@const replaced = replacedLine(file)}
-					{@const fKey = `${gKey}/${file.file}`}
-					<details class="file" open={fileOpen[fKey] ?? false} ontoggle={(e) => (fileOpen[fKey] = e.currentTarget.open)}>
-						<summary>
-							<span class="file-name">{file.label}</span>
-							<span class="use use-{file.use}">{file.use}</span>
-							{#if file.legacy}<span class="use">legacy module</span>{/if}
-							{#if file.replaced[0]}<span class="use replaces">replaces {file.replaced[0].module}</span>{/if}
-						</summary>
-						<div class="file-body">
-							<p class="meta">
-								From module <a class="mono" href={moduleHref(file)}>{file.module}</a>
-								{#if replaced}<span class="replaced">{replaced}.</span>{/if}
-							</p>
-							{#if file.description}<p class="meta">{file.description}</p>{/if}
-							{#if file.placeholders.length > 0}<p class="meta">Placeholders: <code>{file.placeholders.join(', ')}</code></p>{/if}
-							{#if file.marker.length > 0}<p class="meta">Markers the runtime matches: <code>{file.marker.join(', ')}</code></p>{/if}
-							{#if file.text === null}
-								<p class="empty">The text of this file could not be read.</p>
-							{:else}
-								<PromptText text={file.text} json={file.format === 'json'} />
-							{/if}
-						</div>
-					</details>
-				{/each}
-			</details>
-		{/each}
+		{#if (viewChoice.value === 'sent' ? sent : shown).length === 0}<p class="empty">No file matches the filter.</p>{/if}
+		{#if viewChoice.value === 'sent'}
+			{#each sent as group (group.use)}
+				{@const gKey = `sent/${group.use}`}
+				<details class="group sent-group" open={groupOpen[gKey] ?? group.use === 'system'} ontoggle={(e) => (groupOpen[gKey] = e.currentTarget.open)}>
+					<summary class="group-title">
+						{group.title}
+						<span class="count">{group.files.length}</span>
+						<span class="count tokens">{tokensLabel(group.tokens)}</span>
+					</summary>
+					{#if group.note}<p class="meta note">{group.note}</p>{/if}
+					{#if group.use === 'system'}<p class="meta note">{group.files.length} {group.files.length === 1 ? 'file' : 'files'}, {group.characters.toLocaleString()} characters, {tokensLabel(group.tokens)}. Numbered in the order they are joined into the system prompt.</p>{/if}
+					{#each group.files as row (row.file.file)}
+						{@render fileRow(row.file, `${gKey}/${row.file.file}`, row)}
+					{/each}
+				</details>
+			{/each}
+		{:else}
+			{#each shown as group (groupKey(group))}
+				{@const gKey = groupKey(group)}
+				<details class="group" open={groupOpen[gKey] ?? group.layer !== 'base'} ontoggle={(e) => (groupOpen[gKey] = e.currentTarget.open)}>
+					<summary class="group-title">
+						{heading(group)}
+						<span class="count">{group.files.length}</span>
+						<!-- The help icon must not fold the group it sits in. -->
+						<span role="presentation" onclick={(e) => e.preventDefault()}>
+							<InfoPopover label="About the {heading(group)} layer" lines={[LAYER_OWNERS[group.layer]]} />
+						</span>
+					</summary>
+					{#each group.files as file (file.file)}
+						{@render fileRow(file, `${gKey}/${file.file}`, null)}
+					{/each}
+				</details>
+			{/each}
+		{/if}
 	{/if}
 </div>
 
 <style>
 	.prompt-files { display: flex; flex-direction: column; gap: 0.75rem; }
 	.switch { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+	.pick { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.8rem; }
+	.pick select { font: inherit; font-size: 0.8rem; padding: 0.25rem 0.5rem; border: 1px solid var(--color-border); border-radius: 0.375rem; background: var(--color-bg-secondary); color: var(--color-text); }
+	.totals { margin: 0; font-size: 0.85rem; font-weight: 500; }
+	.note { margin: 0 0 0.4rem 0.5rem; }
+	.number { font-family: var(--font-mono); font-size: 0.8rem; color: var(--color-text-muted); }
 	.seg {
 		font: inherit;
 		font-size: 0.8rem;
