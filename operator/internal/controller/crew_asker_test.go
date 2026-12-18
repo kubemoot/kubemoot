@@ -158,21 +158,20 @@ func TestGatewayEvaluatorFailureAppliesTheFallbackAndSaysWhy(t *testing.T) {
 			if got.Action != policyActionAllow || !strings.Contains(got.Reason, "AI unavailable") {
 				t.Errorf("decision = %+v, want the allow fallback", got)
 			}
-			expectFallbackCondition(t, cli, askErr)
+			if c := reachable(t, cli); c != nil {
+				t.Errorf("condition = %+v, want none: the catalog controller is its one writer", c)
+			}
 		})
 	}
 }
 
-func TestGatewayEvaluatorAsksTheCrewAndTheConditionRecovers(t *testing.T) {
+func TestGatewayEvaluatorAsksTheCrewInTheReferencedNamespace(t *testing.T) {
 	policy := askPolicy("crews-ns")
 	cli := askClient(t, policy)
 	crew := &fakeCrew{err: fmt.Errorf("%w: down", crewask.ErrUnreachable)}
 	r := &MCPGatewayReconciler{Client: cli, Crews: crew}
 
 	r.evaluateConsideringTier(context.Background(), policy, MCPServerMetadata{Name: "srv"})
-	if c := reachable(t, cli); c == nil || c.Reason != crewask.ReasonUnreachable {
-		t.Fatalf("condition = %+v, want Unreachable", c)
-	}
 	crew.err, crew.reply = nil, askTestAllowGW
 	got := r.evaluateConsideringTier(context.Background(), policy, MCPServerMetadata{Name: "srv"})
 	if got.Action != policyActionAllow {
@@ -181,17 +180,60 @@ func TestGatewayEvaluatorAsksTheCrewAndTheConditionRecovers(t *testing.T) {
 	if crew.asked[len(crew.asked)-1].Namespace != "crews-ns" {
 		t.Errorf("asked = %v, want the crew of the namespace the reference names", crew.asked)
 	}
-	if c := reachable(t, cli); c == nil || c.Status != metav1.ConditionTrue {
-		t.Errorf("condition = %+v, want True after the crew answered", c)
+}
+
+// The safety net ends the question; the outcome is still written, on the live parent context.
+func TestQualityCrewTimeoutRecordsNoAnswerOnALiveContext(t *testing.T) {
+	policy := askPolicy("")
+	policy.Spec.Considering.TimeoutSeconds = 1
+	cli := askClient(t, policy)
+	waiting := askerFunc(func(ctx context.Context, _ crewask.Ref, _ string) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	})
+	_, err := askQualityCrew(context.Background(), waiting, policy, "q", func(ctx context.Context, askErr error) {
+		if ctx.Err() != nil {
+			t.Error("recorded on the expired context")
+		}
+		recordEvaluatorReachable(ctx, cli, nil, policy, askErr)
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want the safety net's deadline", err)
+	}
+	if c := reachable(t, cli); c == nil || c.Status != metav1.ConditionFalse || c.Reason != crewask.ReasonNoAnswer {
+		t.Errorf("condition = %+v, want False NoAnswer", c)
+	}
+}
+
+type askerFunc func(context.Context, crewask.Ref, string) (string, error)
+
+func (f askerFunc) Ask(ctx context.Context, crew crewask.Ref, q string) (string, error) {
+	return f(ctx, crew, q)
+}
+
+// The condition message is one per reason: a changing detail never rewrites it.
+func TestEvaluatorConditionMessageIsStablePerReason(t *testing.T) {
+	policy := askPolicy("")
+	cli := askClient(t, policy)
+	recordEvaluatorReachable(context.Background(), cli, nil, policy, fmt.Errorf("%w: the door answered 403", crewask.ErrRefused))
+	first := reachable(t, cli)
+	recordEvaluatorReachable(context.Background(), cli, nil, policy, fmt.Errorf("%w: the door answered 401", crewask.ErrRefused))
+	second := reachable(t, cli)
+	if first.Message != second.Message || strings.Contains(first.Message, "403") || second.LastTransitionTime != first.LastTransitionTime {
+		t.Errorf("messages %q then %q, want one stable message and no rewrite", first.Message, second.Message)
+	}
+	recordEvaluatorReachable(context.Background(), cli, nil, policy, fmt.Errorf("%w: no file", crewask.ErrTokenUnreadable))
+	if c := reachable(t, cli); c.Reason != crewask.ReasonTokenUnreadable || c.Status != metav1.ConditionFalse {
+		t.Errorf("condition = %+v, want False TokenUnreadable", c)
 	}
 }
 
 func TestEvaluatorWritesTheConditionOncePerChange(t *testing.T) {
 	policy := askPolicy("")
 	cli := askClient(t, policy)
-	recordEvaluatorReachable(context.Background(), cli, policy, nil)
+	recordEvaluatorReachable(context.Background(), cli, nil, policy, nil)
 	first := reachable(t, cli).LastTransitionTime
-	recordEvaluatorReachable(context.Background(), cli, policy, nil)
+	recordEvaluatorReachable(context.Background(), cli, nil, policy, nil)
 	if got := reachable(t, cli).LastTransitionTime; got != first {
 		t.Error("an unchanged condition was written again")
 	}

@@ -149,6 +149,58 @@ func TestAskMapsAFailureToItsReason(t *testing.T) {
 	}
 }
 
+// doorFixture is the table of door responses both the operator's and the gateway's clients are
+// tested against (testdata/door-responses.json): what each door response must become.
+type doorFixture struct {
+	Cases []struct {
+		Name string `json:"name"`
+		Post struct {
+			Status int             `json:"status"`
+			Body   json.RawMessage `json:"body"`
+		} `json:"post"`
+		Streams []struct {
+			Status int      `json:"status"`
+			Events []string `json:"events"`
+		} `json:"streams"`
+		State string `json:"state"`
+		Want  struct {
+			Reason string `json:"reason"`
+			Answer string `json:"answer"`
+		} `json:"want"`
+	} `json:"cases"`
+}
+
+func TestAskFollowsTheSharedDoorResponses(t *testing.T) {
+	raw, err := os.ReadFile("testdata/door-responses.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture doorFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			f := &fakeDoor{state: stateIs(tc.State)}
+			f.post = func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.Post.Status)
+				_, _ = w.Write(tc.Post.Body)
+			}
+			for _, s := range tc.Streams {
+				if s.Status != http.StatusOK {
+					f.streams = append(f.streams, status(s.Status))
+					continue
+				}
+				f.streams = append(f.streams, events(s.Events...))
+			}
+			got, err := ask(t, f)
+			if reason := ReasonOf(err); reason != tc.Want.Reason || got != tc.Want.Answer {
+				t.Fatalf("got %q with reason %s (%v), want %q with %s", got, reason, err, tc.Want.Answer, tc.Want.Reason)
+			}
+		})
+	}
+}
+
 func TestAskUnreachableWhenNothingListens(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	c := clientFor(srv)
@@ -196,12 +248,29 @@ func TestAskSafetyNetEndsAQuestionThatNeverEnds(t *testing.T) {
 	}
 }
 
-func TestAskWithoutATokenAsksAnonymously(t *testing.T) {
+// Removes: TestAskWithoutATokenAsksAnonymously (replaced by TestAskReportsAnUnreadableToken and
+// TestAskWithAnEmptyTokenAsksAnonymously), Jonathan's 2026-12-18 decision: an unreadable token is its own reason.
+func TestAskReportsAnUnreadableToken(t *testing.T) {
 	f := &fakeDoor{post: status(http.StatusUnauthorized)}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	c := clientFor(srv)
-	c.Token = func() (string, error) { return "", errors.New("no token file") }
+	c.Token = func() (string, error) { return "", errors.New("open /token: no such file") }
+	_, err := c.Ask(context.Background(), Ref{Namespace: "ns", Name: "pilot"}, "q")
+	if !errors.Is(err, ErrTokenUnreadable) || errors.Is(err, ErrRefused) || ReasonOf(err) != ReasonTokenUnreadable {
+		t.Fatalf("error = %v, want TokenUnreadable and not a refusal", err)
+	}
+	if len(f.auth) != 0 {
+		t.Errorf("the door saw %d calls, want none when the token cannot be read", len(f.auth))
+	}
+}
+
+func TestAskWithAnEmptyTokenAsksAnonymously(t *testing.T) {
+	f := &fakeDoor{post: status(http.StatusUnauthorized)}
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+	c := clientFor(srv)
+	c.Token = func() (string, error) { return "", nil }
 	_, err := c.Ask(context.Background(), Ref{Namespace: "ns", Name: "pilot"}, "q")
 	if !errors.Is(err, ErrRefused) || f.auth[0] != "" {
 		t.Fatalf("error = %v, auth = %q, want a refusal asked without a token", err, f.auth)

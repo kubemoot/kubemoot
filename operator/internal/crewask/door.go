@@ -21,6 +21,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 const (
@@ -37,11 +39,17 @@ const (
 	headerAuth      = "Authorization"
 	headerType      = "Content-Type"
 	mimeJSON        = "application/json"
-	// retryWait paces a re-opened stream, so a door that closes at once is never hit in a tight loop.
-	retryWait = time.Second
+	// retryWait paces a re-opened stream, so a door that closes at once is never hit in a tight loop;
+	// each re-opening that finds nothing new doubles it, up to retryWaitMax.
+	retryWait    = time.Second
+	retryWaitMax = 16 * time.Second
 )
 
 // DoorClient is the Asker that speaks the door's protocol over HTTP.
+//
+// The gateway's Java client (mcp-gateway DoorCrewAsker) speaks the same protocol and must stay in
+// step with this one: both are tested against testdata/door-responses.json, so a change to how a
+// door response maps to an answer or a reason changes that file and both suites.
 type DoorClient struct {
 	// DoorURL is the base URL of the door of a namespace, without a trailing slash.
 	DoorURL func(namespace string) string
@@ -72,9 +80,9 @@ func (c *DoorClient) Ask(ctx context.Context, crew Ref, question string) (string
 	defer cancel()
 
 	base := strings.TrimSuffix(c.DoorURL(crew.Namespace), "/") + pathDiscussions + url.PathEscape(crew.Name)
-	token := ""
-	if c.Token != nil {
-		token, _ = c.Token()
+	token, err := c.bearer(ctx)
+	if err != nil {
+		return "", err
 	}
 	call := &doorCall{client: c.httpClient(), base: base, token: token}
 	posted, err := call.post(ctx, question)
@@ -82,6 +90,20 @@ func (c *DoorClient) Ask(ctx context.Context, crew Ref, question string) (string
 		return "", err
 	}
 	return call.follow(ctx, posted)
+}
+
+// bearer reads the token for one question. A token that cannot be read is reported as such and
+// logged without its value; no question is sent, so the door is never blamed for it.
+func (c *DoorClient) bearer(ctx context.Context) (string, error) {
+	if c.Token == nil {
+		return "", nil
+	}
+	token, err := c.Token()
+	if err != nil {
+		logf.FromContext(ctx).Error(err, "The ServiceAccount token could not be read")
+		return "", tokenUnreadable("%v", err)
+	}
+	return token, nil
 }
 
 func (c *DoorClient) httpClient() *http.Client {
@@ -177,6 +199,7 @@ type outcome struct {
 // is asked about its state: a turn still running or queued is followed again, any other ends the call.
 func (d *doorCall) follow(ctx context.Context, p posted) (string, error) {
 	var answer, lastID string
+	wait := retryWait
 	for {
 		out, err := d.readStream(ctx, p, lastID)
 		if err != nil {
@@ -200,8 +223,9 @@ func (d *doorCall) follow(ctx context.Context, p posted) (string, error) {
 		select {
 		case <-ctx.Done():
 			return "", noAnswer("the safety net ended the wait")
-		case <-time.After(retryWait):
+		case <-time.After(wait):
 		}
+		wait = min(wait*2, retryWaitMax)
 	}
 }
 

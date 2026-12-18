@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -45,6 +46,9 @@ type MCPCatalogReconciler struct {
 	// Crews asks the crews the catalog and its quality policy name, through their Moot's door.
 	// Nil asks through the door client under the operator's ServiceAccount.
 	Crews crewask.Asker
+	// Recorder puts the detail of an unanswered question on the quality policy as an Event; the
+	// policy's condition keeps one stable message per reason. Nil writes the log only.
+	Recorder events.EventRecorder
 }
 
 // OfficialRegistryServerWrapper represents a server entry from the official MCP registry
@@ -610,8 +614,9 @@ func (r *MCPCatalogReconciler) invokeQualityEvaluator(ctx context.Context, polic
 
 	prompt := fmt.Sprintf("Evaluate this MCP server for quality and trust:\n\n%s", string(requestJSON))
 
-	response, err := r.askQualityCrew(ctx, policy, prompt)
-	recordEvaluatorReachable(ctx, r.Client, policy, err)
+	response, err := askQualityCrew(ctx, r.Crews, policy, prompt, func(ctx context.Context, askErr error) {
+		recordEvaluatorReachable(ctx, r.Client, r.Recorder, policy, askErr)
+	})
 	if err != nil {
 		return PolicyDecision{}, fmt.Errorf("failed to ask the quality crew: %w", err)
 	}
@@ -624,13 +629,6 @@ func (r *MCPCatalogReconciler) invokeQualityEvaluator(ctx context.Context, polic
 	}
 
 	return decision, nil
-}
-
-// askQualityCrew asks the policy's crew a question within the policy's safety net.
-func (r *MCPCatalogReconciler) askQualityCrew(ctx context.Context, policy *aiv1alpha1.MCPQualityPolicy, prompt string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, qualityAgentTimeout(policy.Spec.Considering))
-	defer cancel()
-	return askCrew(ctx, r.Crews, policy.Spec.Considering.CrewRef, policy.Namespace, prompt)
 }
 
 // parseQualityEvaluatorResponse parses the Quality Evaluator Agent's response

@@ -264,9 +264,12 @@ func (r *MCPGatewayReconciler) reconcileDeployment(ctx context.Context, gateway 
 	return deployment, nil
 }
 
-// addAccessToDeployment adds what depends on other objects: the admin token hash, and the
+// addAccessToDeployment adds what depends on other objects: the gateway's own ServiceAccount, the admin token hash, and the
 // credential broker of a gateway that leases people's tokens.
 func (r *MCPGatewayReconciler) addAccessToDeployment(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, d *appsv1.Deployment) error {
+	if err := r.ensureGatewayAccount(ctx, gateway); err != nil {
+		return fmt.Errorf("gateway account: %w", err)
+	}
 	if err := r.stampAdminTokenHash(ctx, gateway, d); err != nil {
 		return fmt.Errorf("admin access: %w", err)
 	}
@@ -359,7 +362,8 @@ func (r *MCPGatewayReconciler) buildDeployment(gateway *kubemootv1alpha1.MCPGate
 						RunAsNonRoot:   &runAsNonRoot,
 						SeccompProfile: &seccompProfile,
 					},
-					ImagePullSecrets: imagePullSecrets,
+					ImagePullSecrets:   imagePullSecrets,
+					ServiceAccountName: gatewayAccountName(gateway),
 				},
 			},
 		},
@@ -2233,23 +2237,13 @@ func (r *MCPGatewayReconciler) consultQualityAgent(
 		return PolicyDecision{}, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, qualityAgentTimeout(considering))
-	defer cancel()
-
-	reply, err := askCrew(ctx, r.Crews, considering.CrewRef, policy.Namespace, message)
-	recordEvaluatorReachable(ctx, r.Client, policy, err)
+	// The policy's EvaluatorReachable condition has one writer, the catalog controller; this
+	// evaluation asks within the same safety net and leaves the condition to it.
+	reply, err := askQualityCrew(ctx, r.Crews, policy, message, nil)
 	if err != nil {
 		return PolicyDecision{}, fmt.Errorf("crew call failed: %w", err)
 	}
 	return parseAgentDecision(reply)
-}
-
-// qualityAgentTimeout is the policy's agent call timeout, 30s when unset.
-func qualityAgentTimeout(considering *kubemootv1alpha1.ConsideringConfig) time.Duration {
-	if considering.TimeoutSeconds > 0 {
-		return time.Duration(considering.TimeoutSeconds) * time.Second
-	}
-	return 30 * time.Second
 }
 
 // parseAgentDecision extracts a PolicyDecision from an agent's text response.

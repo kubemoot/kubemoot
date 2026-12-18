@@ -45,6 +45,9 @@ var (
 	ErrUnreachable = errors.New("the crew's door is unreachable")
 	// ErrNoAnswer means the question was accepted and the crew ended it without an answer.
 	ErrNoAnswer = errors.New("the crew gave no answer")
+	// ErrTokenUnreadable means the asker's own ServiceAccount token could not be read, so no question
+	// was sent. It is not a refusal: the door never saw the asker.
+	ErrTokenUnreadable = errors.New("the asker's token could not be read")
 )
 
 // Reasons are the condition reasons for the three failures, and the reason of an answered question.
@@ -53,6 +56,8 @@ const (
 	ReasonRefused     = "Refused"
 	ReasonUnreachable = "Unreachable"
 	ReasonNoAnswer    = "NoAnswer"
+	// ReasonTokenUnreadable is the reason when the asker's token could not be read.
+	ReasonTokenUnreadable = "TokenUnreadable"
 )
 
 // ReasonOf is the condition reason for the error an Asker returned: Answered for nil.
@@ -62,6 +67,8 @@ func ReasonOf(err error) string {
 		return ReasonAnswered
 	case errors.Is(err, ErrRefused):
 		return ReasonRefused
+	case errors.Is(err, ErrTokenUnreadable):
+		return ReasonTokenUnreadable
 	case errors.Is(err, ErrUnreachable):
 		return ReasonUnreachable
 	default:
@@ -75,6 +82,10 @@ func refused(format string, args ...any) error {
 
 func unreachable(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrUnreachable, fmt.Sprintf(format, args...))
+}
+
+func tokenUnreadable(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrTokenUnreadable, fmt.Sprintf(format, args...))
 }
 
 func noAnswer(format string, args ...any) error {

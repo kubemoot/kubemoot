@@ -715,6 +715,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"MCPCatalog", (&controller.MCPCatalogReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
+			Recorder: mgr.GetEventRecorder("mcpcatalog-controller"),
 		}).SetupWithManager},
 		{"MCPServerReport", (&controller.MCPServerReportReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), NATSPublisher: natsPublisher,

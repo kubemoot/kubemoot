@@ -7,10 +7,12 @@ import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolSearchResult;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -111,7 +113,7 @@ class MetaToolsServiceTest {
     void anEmptySearchWithDiscoveryAsksTheCrewAndTellsTheAgentToRetry() throws Exception {
         properties.getMetaTools().getDiscovery().setEnabled(true);
         when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
-        List<String> asked = new java.util.ArrayList<>();
+        List<String> asked = new ArrayList<>();
         CrewAsker crew = question -> {
             asked.add(question);
             return new CompletableFuture<>();
@@ -151,6 +153,41 @@ class MetaToolsServiceTest {
         assertEquals("unavailable", out.get("status").asText());
         assertEquals("NoAnswer", out.get("reason").asText());
         assertEquals("searching", run(service, "search_tools", Map.of("query", "x")).get("status").asText());
+    }
+
+    @Test
+    void repeatedEmptySearchesJoinTheQuestionInFlightInsteadOfAskingAgain() throws Exception {
+        properties.getMetaTools().getDiscovery().setEnabled(true);
+        when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
+        AtomicInteger asked = new AtomicInteger();
+        CompletableFuture<String> pending = new CompletableFuture<>();
+        MetaToolsService service = service(search, question -> {
+            asked.incrementAndGet();
+            return pending;
+        });
+        for (String query : List.of("find x", "find x", "  Find   X ")) {
+            assertEquals("searching", run(service, "search_tools", Map.of("query", query)).get("status").asText());
+        }
+        assertEquals(1, asked.get(), "one in-flight question per normalized query");
+        assertEquals("searching", run(service, "search_tools", Map.of("query", "other")).get("status").asText());
+        assertEquals(2, asked.get(), "another query is its own question");
+
+        pending.complete("done");
+        run(service, "search_tools", Map.of("query", "find x"));
+        assertEquals(3, asked.get(), "a finished question is asked again");
+    }
+
+    @Test
+    void aFailureIsRememberedPerQueryNotOnce() throws Exception {
+        properties.getMetaTools().getDiscovery().setEnabled(true);
+        when(search.searchTools(anyString(), anyInt())).thenReturn(List.of());
+        Map<String, CompletableFuture<String>> byQuestion = new HashMap<>();
+        MetaToolsService service = service(search, question -> byQuestion.computeIfAbsent(question, q -> new CompletableFuture<>()));
+        run(service, "search_tools", Map.of("query", "a"));
+        run(service, "search_tools", Map.of("query", "b"));
+        byQuestion.values().forEach(f -> f.completeExceptionally(failure(CrewAsker.Reason.NO_ANSWER)));
+        assertEquals("unavailable", run(service, "search_tools", Map.of("query", "a")).get("status").asText());
+        assertEquals("unavailable", run(service, "search_tools", Map.of("query", "b")).get("status").asText());
     }
 
     @Test

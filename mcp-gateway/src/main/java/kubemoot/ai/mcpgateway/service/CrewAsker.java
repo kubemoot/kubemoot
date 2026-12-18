@@ -12,7 +12,8 @@ public interface CrewAsker {
     enum Reason {
         REFUSED("Refused"),
         UNREACHABLE("Unreachable"),
-        NO_ANSWER("NoAnswer");
+        NO_ANSWER("NoAnswer"),
+        TOKEN_UNREADABLE("TokenUnreadable");
 
         private final String label;
 

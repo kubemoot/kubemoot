@@ -14,9 +14,12 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -59,19 +62,60 @@ func askCrew(ctx context.Context, asker crewask.Asker, ref *kubemootv1alpha1.Ask
 	return asker.Ask(ctx, crew, question)
 }
 
+// qualityAgentTimeout is the policy's safety net for one question to its crew; the door client's
+// default when unset.
+func qualityAgentTimeout(considering *kubemootv1alpha1.ConsideringConfig) time.Duration {
+	if considering.TimeoutSeconds > 0 {
+		return time.Duration(considering.TimeoutSeconds) * time.Second
+	}
+	return crewask.DefaultSafetyNet
+}
+
+// askQualityCrew asks the policy's crew one question under a child context that carries the
+// policy's safety net, and hands the outcome to record on the parent context. The outcome of a
+// question the safety net ended is therefore recorded on a live context, never on the expired one.
+// record may be nil for a caller that leaves the policy's condition to its one writer.
+func askQualityCrew(
+	ctx context.Context,
+	asker crewask.Asker,
+	policy *kubemootv1alpha1.MCPQualityPolicy,
+	question string,
+	record func(ctx context.Context, askErr error),
+) (string, error) {
+	askCtx, cancel := context.WithTimeout(ctx, qualityAgentTimeout(policy.Spec.Considering))
+	defer cancel()
+	reply, err := askCrew(askCtx, asker, policy.Spec.Considering.CrewRef, policy.Namespace, question)
+	if record != nil {
+		record(ctx, err)
+	}
+	return reply, err
+}
+
+// reachableMessages are the stable messages of the EvaluatorReachable condition: one per reason, so
+// a changing detail never rewrites the condition. The detail goes to the log and an Event.
+var reachableMessages = map[string]string{
+	crewask.ReasonAnswered:        "the crew answered",
+	crewask.ReasonRefused:         "the crew's door refused the operator",
+	crewask.ReasonUnreachable:     "the crew's door could not be reached",
+	crewask.ReasonNoAnswer:        "the crew gave no answer",
+	crewask.ReasonTokenUnreadable: "the operator's ServiceAccount token could not be read",
+}
+
 // recordEvaluatorReachable puts what the last question to the policy's crew found on the policy's
 // status, once per change. An unchanged condition writes nothing, so a policy asked a thousand
-// times is written once.
-func recordEvaluatorReachable(ctx context.Context, c client.Client, policy *kubemootv1alpha1.MCPQualityPolicy, askErr error) {
+// times is written once. The catalog controller is the one writer of this condition.
+func recordEvaluatorReachable(ctx context.Context, c client.Client, recorder events.EventRecorder, policy *kubemootv1alpha1.MCPQualityPolicy, askErr error) {
+	reason := crewask.ReasonOf(askErr)
 	condition := metav1.Condition{
 		Type:               conditionTypeEvaluatorReachable,
 		Status:             metav1.ConditionTrue,
-		Reason:             crewask.ReasonOf(askErr),
-		Message:            "the crew answered",
+		Reason:             reason,
+		Message:            reachableMessages[reason],
 		ObservedGeneration: policy.Generation,
 	}
 	if askErr != nil {
-		condition.Status, condition.Message = metav1.ConditionFalse, askErr.Error()
+		condition.Status = metav1.ConditionFalse
+		logf.FromContext(ctx).Info("The quality policy's crew did not answer", "policy", policy.Name, "reason", reason, "detail", askErr.Error())
 	}
 	base := policy.DeepCopy()
 	if !meta.SetStatusCondition(&policy.Status.Conditions, condition) {
@@ -79,5 +123,9 @@ func recordEvaluatorReachable(ctx context.Context, c client.Client, policy *kube
 	}
 	if err := c.Status().Patch(ctx, policy, client.MergeFrom(base)); err != nil {
 		logf.FromContext(ctx).Error(err, "Failed to record the evaluator's reachability", "policy", policy.Name)
+		return
+	}
+	if askErr != nil && recorder != nil {
+		recorder.Eventf(policy, nil, corev1.EventTypeWarning, reason, "AskCrew", "%s", askErr.Error())
 	}
 }
