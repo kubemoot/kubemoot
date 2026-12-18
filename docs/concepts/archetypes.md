@@ -71,7 +71,7 @@ ASSERT the checker compares each claim in the draft with what the drafter's sour
 
 The webhook refuses a behavior file that lists a signal its archetype does not declare in `ARCHETYPE.md`.
 
-The chart renders every `.md` into a `PromptModule` in the operator's namespace. The overview file is named `moot-archetype-<name>.md` or `crew-archetype-<name>.md`. Each module carries the labels `kubemoot.ai/layer` (`moot-archetype` or `crew-archetype`), `kubemoot.ai/archetype` (the name), and for a role file `kubemoot.ai/role`. The status of the archetype resource lists the files it resolved.
+The chart renders every `.md` into a `PromptModule` in the operator's namespace. An archetype that is not installed (no `MootArchetype` or `CrewArchetype` resource of its name) adds none of them. The overview file is named `moot-archetype-<name>.md` or `crew-archetype-<name>.md`. Each module carries the labels `kubemoot.ai/layer` (`moot-archetype` or `crew-archetype`), `kubemoot.ai/archetype` (the name), and for a role file `kubemoot.ai/role`. The status of the archetype resource lists the files it resolved.
 
 ## Layers
 
