@@ -14,9 +14,9 @@
 	const bars = $derived([summary.cpu, summary.memory, summary.pods].filter((b) => b !== undefined));
 </script>
 
-<a class="card" href={resolve('/nodes/[name]', { name: summary.name })} data-testid="node-{summary.name}">
+<div class="card card-stretch" data-testid="node-{summary.name}">
 	<header class="header">
-		<h3 class="name">{summary.name}</h3>
+		<h3 class="name"><a class="stretched-link" href={resolve('/nodes/[name]', { name: summary.name })}>{summary.name}</a></h3>
 		<HealthBadge health={summary.health} />
 	</header>
 
@@ -41,7 +41,7 @@
 	{#if summary.accelerator}
 		<AcceleratorSection status={summary.accelerator} />
 	{/if}
-</a>
+</div>
 
 <style>
 	.card {

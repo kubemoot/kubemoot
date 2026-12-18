@@ -42,6 +42,29 @@ describe('the Moot page', () => {
 		expect(screen.getByRole('region', { name: 'Moot empty' }).querySelector('h2 a')).toBeNull();
 	});
 
+	it('opens a found Moot from a click anywhere on its card, and sends a crew link to the crew', async () => {
+		serve([found, bare('empty', 'denied')]);
+		render(Page);
+		const card = await screen.findByRole('region', { name: 'Moot pilot' });
+		expect(card.classList.contains('card-stretch')).toBe(true);
+		const title = card.querySelector('h2 a.stretched-link');
+		expect(title?.getAttribute('href')).toBe('/moot/pilot');
+		const crew = [...card.querySelectorAll('a.crew')];
+		expect(crew.length).toBeGreaterThan(0);
+		for (const link of crew) {
+			expect(link.classList.contains('card-inner')).toBe(true);
+			expect(link.getAttribute('href')).toMatch(/^\/crews\//);
+		}
+	});
+
+	it('gives a Moot that has no page no overlay and no link', async () => {
+		serve([bare('empty', 'denied')]);
+		render(Page);
+		const card = await screen.findByRole('region', { name: 'Moot empty' });
+		expect(card.classList.contains('card-stretch')).toBe(false);
+		expect(card.querySelector('h2 a')).toBeNull();
+	});
+
 	it('says a Moot the person may not read, and one that could not be read, each in words, and never that a namespace has no Moot', async () => {
 		serve([bare('locked', 'denied'), bare('down', 'error')]);
 		const { container } = render(Page);

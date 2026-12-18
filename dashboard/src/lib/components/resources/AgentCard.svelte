@@ -62,7 +62,7 @@
 	});
 </script>
 
-<a href="{resolve('/agents/[name]', { name: agent.metadata.name })}?namespace={agent.metadata.namespace}" class="card" style="--role-color: {roleColors[role]}">
+<div class="card card-stretch" style="--role-color: {roleColors[role]}">
 	<header class="header">
 		<div class="title-section">
 			<div class="meta-row">
@@ -73,7 +73,7 @@
 					<span class="namespace-badge">{agent.metadata.namespace}</span>
 				{/if}
 			</div>
-			<h3 class="name token">{agent.metadata.name}</h3>
+			<h3 class="name token"><a class="stretched-link" href="{resolve('/agents/[name]', { name: agent.metadata.name })}?namespace={agent.metadata.namespace}">{agent.metadata.name}</a></h3>
 		</div>
 		<div class="status-indicators">
 			{#if liveness !== 'unknown'}
@@ -100,7 +100,7 @@
 			</span>
 		</div>
 	</footer>
-</a>
+</div>
 
 <style>
 	.card {

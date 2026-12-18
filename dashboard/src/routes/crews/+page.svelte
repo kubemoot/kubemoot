@@ -51,10 +51,10 @@
 			{@const version = chartVersion(crew.metadata.labels)}
 			{@const technical = crewTechnicalHint(crew)}
 			<div class="crew-item">
-			<a href="{resolve('/crews/[name]', { name: crew.metadata.name })}?namespace={crew.metadata.namespace}" class="crew-card" class:ready class:discussing>
+			<div class="crew-card card-stretch" class:ready class:discussing>
 				<div class="card-top">
 					<div class="crew-names">
-						<div class="crew-name" title={technical}>{crewDisplayName(crew)}</div>
+						<div class="crew-name" title={technical}><a class="stretched-link" href="{resolve('/crews/[name]', { name: crew.metadata.name })}?namespace={crew.metadata.namespace}">{crewDisplayName(crew)}</a></div>
 						{#if technical}
 							<div class="crew-technical-name">{technical}</div>
 						{/if}
@@ -96,7 +96,7 @@
 						<span class="discuss-off">Discussion Disabled</span>
 					{/if}
 				</div>
-			</a>
+			</div>
 			<div class="crew-menu">
 				<CrewActions {crew} {signedIn} canDelete={!isDeleting(crew)} openHref="{resolve('/crews/[name]', { name: crew.metadata.name })}?namespace={crew.metadata.namespace}" ondeleted={(c) => (deleting = new Set([...deleting, keyOf(c)]))} />
 			</div>
