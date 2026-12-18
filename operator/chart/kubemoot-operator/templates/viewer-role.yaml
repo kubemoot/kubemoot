@@ -37,6 +37,5 @@ rules:
       - promptmodules
       - ragsources
       - recruitments
-      - rerankmodels
       - skills
     verbs: ["get", "list", "watch"]

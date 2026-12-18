@@ -60,7 +60,12 @@ const (
 	rerankProtocolTEI  = "tei"
 
 	rerankReasonNotServed = "NotServed"
-	rerankReasonPython    = "PythonEngine"
+	rerankReasonServed    = "Served"
+
+	// The conditions of the earlier RerankModel API, removed on every reconcile.
+	conditionRerankReadyLegacy       = "RerankReady"
+	conditionRerankUnsupportedLegacy = "RerankUnsupported"
+	rerankReasonPython               = "PythonEngine"
 )
 
 // RerankGate is the operator-wide reranking switch. The zero value is off.
@@ -155,6 +160,8 @@ func (r *RAGSourceReconciler) registryRerank(ctx context.Context, rs *kubemootv1
 	if !r.Rerank.Applies(rs.Namespace, rs.Name) {
 		return nil
 	}
+	// A lookup error drops reranking from this entry (vector order) and is not returned: the
+	// RerankResolved condition, set by setRerankConditions in the same reconcile, carries the error.
 	rr, _ := r.resolveRerank(ctx, rs.Namespace)
 	return rr
 }
@@ -162,6 +169,8 @@ func (r *RAGSourceReconciler) registryRerank(ctx context.Context, rs *kubemootv1
 // setRerankConditions records whether the gate's reranker is served, on the status the reconcile
 // writes. Off, or not applying to this source, it leaves no condition.
 func (r *RAGSourceReconciler) setRerankConditions(ctx context.Context, rs *kubemootv1alpha1.RAGSource) {
+	meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankReadyLegacy)
+	meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankUnsupportedLegacy)
 	if !r.Rerank.Applies(rs.Namespace, rs.Name) {
 		meta.RemoveStatusCondition(&rs.Status.Conditions, conditionRerankResolved)
 		return
@@ -179,7 +188,7 @@ func (r *RAGSourceReconciler) setRerankConditions(ctx context.Context, rs *kubem
 		setRerankCondition(rs, metav1.ConditionFalse, rerankReasonNotServed,
 			fmt.Sprintf("No ready ModelServer serves the rerank model %s; searches are served in vector order", r.Rerank.Model))
 	default:
-		setRerankCondition(rs, metav1.ConditionTrue, "Served", fmt.Sprintf("Searches are reranked by %s", rr.Model))
+		setRerankCondition(rs, metav1.ConditionTrue, rerankReasonServed, fmt.Sprintf("Searches are reranked by %s", rr.Model))
 	}
 }
 

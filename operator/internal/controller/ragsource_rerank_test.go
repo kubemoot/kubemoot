@@ -142,7 +142,7 @@ func TestGateOnWithAServedModelReranks(t *testing.T) {
 		t.Fatalf("rerank = %+v", got)
 	}
 	r.setRerankConditions(context.Background(), rs)
-	if c := meta.FindStatusCondition(rs.Status.Conditions, conditionRerankResolved); c == nil || c.Status != metav1.ConditionTrue {
+	if c := meta.FindStatusCondition(rs.Status.Conditions, conditionRerankResolved); c == nil || c.Status != metav1.ConditionTrue || c.Reason != rerankReasonServed {
 		t.Errorf("RerankResolved = %+v", c)
 	}
 }
@@ -194,5 +194,33 @@ func TestAServerChangeWakesTheListedSources(t *testing.T) {
 	reqs := r.ragSourcesOfRerankServer(context.Background(), nil)
 	if len(reqs) != 1 || reqs[0].Namespace != rrNS || reqs[0].Name != rrDocs {
 		t.Errorf("requests = %+v", reqs)
+	}
+}
+
+func TestMalformedAndZeroCandidatesFallBackToTheDefault(t *testing.T) {
+	for _, v := range []string{"", "many", "0", "-3", "1.5"} {
+		env := map[string]string{EnvRerankEnabled: "true", EnvRerankCandidates: v}
+		if got := RerankGateFromEnv(func(k string) string { return env[k] }); got.Candidates != defaultRerankCandidates {
+			t.Errorf("candidates %q = %d, want the default", v, got.Candidates)
+		}
+	}
+}
+
+func TestTheLegacyRerankConditionsAreRemovedWithTheGateOnAndOff(t *testing.T) {
+	off := gateOn()
+	off.Enabled = false
+	for name, gate := range map[string]RerankGate{"on": gateOn(), "off": off} {
+		t.Run(name, func(t *testing.T) {
+			r, rs := rerankReconciler(t, gate, goEngineCache(), rrServer(rrNS, true, true, rrModel))
+			for _, kind := range []string{conditionRerankReadyLegacy, conditionRerankUnsupportedLegacy} {
+				meta.SetStatusCondition(&rs.Status.Conditions, metav1.Condition{Type: kind, Status: metav1.ConditionTrue, Reason: "Old", Message: "seeded"})
+			}
+			r.setRerankConditions(context.Background(), rs)
+			for _, kind := range []string{conditionRerankReadyLegacy, conditionRerankUnsupportedLegacy} {
+				if meta.FindStatusCondition(rs.Status.Conditions, kind) != nil {
+					t.Errorf("legacy condition %s survived", kind)
+				}
+			}
+		})
 	}
 }
