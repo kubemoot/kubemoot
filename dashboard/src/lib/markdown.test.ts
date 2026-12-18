@@ -72,9 +72,9 @@ describe('renderMarkdown against the ways a script gets through a filter', () =>
 		expect(html).toContain('click');
 	});
 
-	// What a browser holds as the address after it decodes the attribute once.
+	// What a browser holds as the address after it decodes the attribute once; &amp; is decoded last, so an escaped entity stays one.
 	const addressesOf = (html: string): string[] =>
-		[...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>'));
+		[...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
 	const runsScript = (address: string) => {
 		const bare = [...address].filter((c) => (c.codePointAt(0) ?? 0) > 0x20).join('');
 		return /^(javascript|vbscript|data):/i.test(bare);
