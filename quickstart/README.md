@@ -75,7 +75,7 @@ They ship with each release as `installer-manifests.tar.gz` beside a signed `che
 ```bash
 kubectl get modelservers,models -n kubemoot
 kubectl get agents,crew -n hello
-kubectl edit promptmodule hello-guide-system -n hello   # change a rule, ask again
+kubectl edit promptmodule hello-guide -n hello   # change a rule, ask again
 ```
 
 The starter crew carries the annotation `kubemoot.ai/example-questions` on its Crew: a literal block with one question per line, the questions a new user can try first. `kubectl kmoot` reads it and picks one at random after the install; a crew without it suggests none.
