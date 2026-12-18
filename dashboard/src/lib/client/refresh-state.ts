@@ -26,3 +26,16 @@ export interface ErrorContext {
 	path: string;
 	status?: number;
 }
+
+/**
+ * GETs a url and records what the error report needs about it: the method, the route path (given without
+ * its query) and, once the server answers, the status. `record` hands the context to the caller before
+ * the call, so a network failure still leaves the path.
+ */
+export async function fetchRecorded(url: string, path: string, record: (context: ErrorContext) => void): Promise<Response> {
+	const context: ErrorContext = { method: 'GET', path };
+	record(context);
+	const res = await fetch(url);
+	context.status = res.status;
+	return res;
+}

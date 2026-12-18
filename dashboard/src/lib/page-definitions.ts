@@ -465,5 +465,5 @@ export function isDetailRoute(routeId: string | null): boolean {
  */
 export function listsObjects(routeId: string | null): boolean {
 	const section = (routeId ?? '').split('/').find((part) => part !== '') ?? '';
-	return section === 'fitness' || section in KUBEMOOT_KINDS;
+	return section === 'fitness' || Object.hasOwn(KUBEMOOT_KINDS, section);
 }

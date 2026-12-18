@@ -1,6 +1,7 @@
 import { writable, derived } from 'svelte/store';
 import { browser } from '$app/env';
 import { resolve } from '$app/paths';
+import { trackWatch } from './connection.js';
 import { compareCodeUnits } from '#lib/text-utils.js';
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
 import {
@@ -231,6 +232,7 @@ function startStream() {
 	// so messages published while the page was closed are not shown here.
 	const streamUrl = `${resolve('/api/nats/subscribe')}?subject=${encodeURIComponent(DISCUSS_ALL)}`;
 	eventSource = new EventSource(streamUrl);
+	trackWatch(eventSource, resolve('/api/nats/subscribe'));
 
 	eventSource.onopen = () => {
 		connected.set(true);

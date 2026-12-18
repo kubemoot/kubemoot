@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { trackWatch } from '#lib/stores/connection.js';
 	import { narrowToCrew } from '#lib/crew-narrowing.js';
 	import ErrorReport from '#lib/components/common/ErrorReport.svelte';
 	import { tooltip } from '#lib/tooltip.js';
@@ -320,6 +321,7 @@
 	function connectWatch() {
 		closeWatch();
 		es = new EventSource(`${resolve('/api/kubemoot/fitness/watch')}?namespace=${$resourceNamespace}`);
+		trackWatch(es, resolve('/api/kubemoot/fitness/watch'));
 		es.onmessage = (e) => {
 			try {
 				const ev = JSON.parse(e.data);

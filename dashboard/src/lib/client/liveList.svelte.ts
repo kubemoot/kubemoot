@@ -1,5 +1,6 @@
 import { resolve } from '$app/paths';
-import type { ErrorContext } from '#lib/client/refresh-state.js';
+import { trackWatch } from '#lib/stores/connection.js';
+import { fetchRecorded, type ErrorContext } from '#lib/client/refresh-state.js';
 
 /** The CRD list endpoints under /api/kubemoot that a LiveList can read and watch. */
 export type LivePlural =
@@ -70,10 +71,7 @@ export class LiveList<T extends K8sObj> {
 		if (!silent) this.loading = true;
 		try {
 			const listPath = resolve(`/api/kubemoot/${this.#plural}`);
-			const context: ErrorContext = { method: 'GET', path: listPath };
-			this.errorContext = context;
-			const res = await fetch(`${listPath}?namespace=${this.#ns}`);
-			context.status = res.status;
+			const res = await fetchRecorded(`${listPath}?namespace=${this.#ns}`, listPath, (c) => (this.errorContext = c));
 			const data = await res.json();
 			if (!res.ok) {
 				// A refusal (403: not permitted, 401: sign in again) is said plainly in the view, never shown as an empty list.
@@ -96,6 +94,7 @@ export class LiveList<T extends K8sObj> {
 		this.#es = new EventSource(
 			`${resolve('/api/kubemoot/watch/[plural]', { plural: this.#plural })}?namespace=${this.#ns}`
 		);
+		trackWatch(this.#es, resolve('/api/kubemoot/watch/[plural]', { plural: this.#plural }));
 		this.#es.onmessage = (e) => {
 			try {
 				this.#apply(JSON.parse(e.data));
