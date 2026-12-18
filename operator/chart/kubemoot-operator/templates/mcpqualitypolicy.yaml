@@ -36,9 +36,10 @@ spec:
     blockBroken: true
   # Considering tier: the operator asks a crew, through its Moot's door, to judge servers that
   # are not allowed or blocked. This default policy names no crew, so it asks none and applies
-  # the fallback; a policy that names a crew in considering.crewRef turns the question on.
+  # its fallback, which is allow: servers it does not block are allowed, as this policy always
+  # did. A policy that names a crew in considering.crewRef turns the question on.
   considering:
     enabled: false
     confidenceThreshold: "0.7"
-    fallbackAction: deny
+    fallbackAction: allow
 {{- end }}
