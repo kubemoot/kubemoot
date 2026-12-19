@@ -61,7 +61,9 @@ enable it once per clone with `pre-commit install --hook-type pre-push` (install
 
 The operator's verify also runs `scripts/check-go-tidy.sh`, which runs `go mod tidy -diff` in every
 directory that holds a `go.mod` (not only the modules you changed) and names each module whose
-`go.mod` or `go.sum` has drifted; fix one with `go mod tidy` in that directory.
+`go.mod` or `go.sum` has drifted; fix one with `go mod tidy` in that directory. When `go` itself
+fails without a diff (an offline module cache, an old Go), it reports "could not check" and exits 2
+instead of calling the module untidy.
 
 **Operator** (`operator/`):
 
