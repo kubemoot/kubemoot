@@ -7,15 +7,24 @@ namespace; when objects remain it logs their count and skips (exit 0), so user d
 Its ServiceAccount, ClusterRole and binding are hook resources, and the role names exactly the listed
 CRDs (resourceNames) and lists only their kinds: no wildcards.
 */ -}}
-{{- if .Values.retiredCRDs }}
-{{- $name := printf "%s-retired-crds" (include "kubemoot-operator.fullname" . | trunc 48 | trimSuffix "-") }}
-{{- $policy := "before-hook-creation,hook-succeeded" }}
-{{- $hooks := "post-install,post-upgrade" }}
+{{- /*
+Only the listed CRDs that exist on the cluster are rendered (lookup reads the cluster at install and upgrade). A
+fresh install holds none, so it renders nothing and needs no test-runner image; an upgraded cluster that still holds
+a retired CRD gets the cleanup. helm template has no cluster, so it renders nothing either.
+*/ -}}
+{{- $present := list }}
 {{- range .Values.retiredCRDs }}
 {{- if not (hasSuffix ".kubemoot.ai" .) }}
 {{- fail (printf "retiredCRDs entry %q must be a CRD of the kubemoot.ai group (<plural>.kubemoot.ai)" .) }}
 {{- end }}
+{{- if or (has . $.Values.retiredCRDsPresent) (lookup "apiextensions.k8s.io/v1" "CustomResourceDefinition" "" .) }}
+{{- $present = append $present . }}
 {{- end }}
+{{- end }}
+{{- if $present }}
+{{- $name := printf "%s-retired-crds" (include "kubemoot-operator.fullname" . | trunc 48 | trimSuffix "-") }}
+{{- $policy := "before-hook-creation,hook-succeeded" }}
+{{- $hooks := "post-install,post-upgrade" }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -44,13 +53,13 @@ rules:
   - apiGroups: ["apiextensions.k8s.io"]
     resources: ["customresourcedefinitions"]
     resourceNames:
-      {{- range .Values.retiredCRDs }}
+      {{- range $present }}
       - {{ . | quote }}
       {{- end }}
     verbs: ["get", "list", "delete"]
   - apiGroups: ["kubemoot.ai"]
     resources:
-      {{- range .Values.retiredCRDs }}
+      {{- range $present }}
       - {{ trimSuffix ".kubemoot.ai" . | quote }}
       {{- end }}
     verbs: ["list"]
@@ -112,7 +121,7 @@ spec:
             - name: HOME
               value: /tmp
             - name: RETIRED_CRDS
-              value: {{ join " " .Values.retiredCRDs | quote }}
+              value: {{ join " " $present | quote }}
           # No command: the test-runner image's entrypoint is bash, so the args are its own.
           args:
             - -c
