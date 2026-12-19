@@ -22,6 +22,7 @@ ASSERT [every-kind-has-a-view/renamed-routes] a kind found under the route the m
 
 # A dashboard behavior people rely on is kept by a browser test that says which behavior it proves. The test carries the behavior's id as a Playwright tag, test('title', { tag: '@<id>' }, ...), and test-retention (tests-no-silent-removal) then guards that test from a silent removal, so the behavior cannot leave without a recorded decision.
 # The behaviors are the DEFINE BEHAVIOR lines of this component. A new kept behavior is one more line here and one tagged test, in the same pull request.
+# A removed behavior is read from the pull request diff, with ARCH_BASE as test-retention does; with no base it is not read.
 # The function reads the behaviors from this file, so a tree under fixtures or healthy holds only the end-to-end tests.
 DEFINE COMPONENT dashboard-behaviors-tested
 DESCRIPTION Every kept dashboard behavior has a browser test tagged with its id
@@ -33,9 +34,12 @@ DEFINE BEHAVIOR one-filter-per-page AS each page shows the one filter its scope 
 DEFINE BEHAVIOR every-kind-has-a-view AS every kind the operator defines opens as a list page and a detail page that offers its YAML
 DEFINE BEHAVIOR copy-report-scrubbed AS the report that Copy report puts on the clipboard holds no token, no context name and no server address
 NEVER [dashboard-behaviors-tested] a dashboard behavior defined in this component has no Playwright test in the end-to-end tests that carries its id as a tag
-NEVER [dashboard-behaviors-tested/no-tagged-test] a defined behavior is named by no tag on any test: the id is missing, or it appears only in a comment, a title or a string that is not a tag
-NEVER [dashboard-behaviors-tested/tagged-test-skipped] every test that carries a defined behavior's tag is declared skipped or fixme, so the behavior is tagged and never proven
+NEVER [dashboard-behaviors-tested/no-tagged-test] a defined behavior is named by no tag on any test: the id is missing, or it appears only in a comment (a whole line or the end of a line), a title or a string that is not a tag
+NEVER [dashboard-behaviors-tested/tagged-test-skipped] every test that carries a defined behavior's tag is declared skipped or fixme, directly or inside a describe block declared skipped or fixme, so the behavior is tagged and never proven
+NEVER [dashboard-behaviors-tested/removed-behavior] a pull request removes a DEFINE BEHAVIOR line of the ADL, and no commit says feat!, BREAKING CHANGE or a Removes line; a behavior whose line comes back in the same pull request, moved or reworded, is not removed
 WHEN the tree holds no end-to-end test file THEN [dashboard-behaviors-tested/nothing-read] the rule fails with this case alone, because nothing was checked
 ASSERT [dashboard-behaviors-tested/tag-in-a-list] a test that lists several tags, one of them a behavior's id, carries that behavior
 ASSERT [dashboard-behaviors-tested/unknown-tag] a tag that names no defined behavior is allowed, because a test may carry a tag for another purpose; the tag belongs to no behavior and is not read
+ASSERT [dashboard-behaviors-tested/tag-on-describe] a tag on a describe block carries the behavior for the tests inside it
+ASSERT [dashboard-behaviors-tested/removal-with-decision] a behavior removed in a pull request whose commit says feat!, BREAKING CHANGE or a Removes line is allowed, because the removal is a recorded decision
 ASSERT [dashboard-behaviors-tested/tagged-loop] one test declared inside a loop over pages or kinds carries the tag for all of its runs, so a single declaration proves the behavior
