@@ -1,0 +1,123 @@
+# One declaration of every other kind the dashboard lists (but a Recruitment, which only the operator creates), so the browser suite opens a detail page of each. They are
+# declarations only: no model server answers, no tool server runs, no webhook is called, and nothing here is asked
+# a question. All live in the Moot's namespace except the cluster-scoped BusAccess.
+apiVersion: kubemoot.ai/v1alpha1
+kind: ModelServer
+metadata:
+  name: browser-server
+  namespace: browser
+spec:
+  type: ollama
+  endpoint: http://browser-server.browser.svc.cluster.local:11434
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Model
+metadata:
+  name: browser-model
+  namespace: browser
+spec:
+  model: browser-model:1b
+  serverRef: browser-server
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServer
+metadata:
+  name: browser-tools
+  namespace: browser
+spec:
+  description: "A tool server declaration for the browser test; nothing runs it."
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPGateway
+metadata:
+  name: browser-gateway
+  namespace: browser
+spec: {}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPCatalog
+metadata:
+  name: browser-catalog
+  namespace: browser
+spec:
+  type: official-registry
+  url: https://registry.invalid/browser-test
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPQualityPolicy
+metadata:
+  name: browser-quality
+  namespace: browser
+spec: {}
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServerReport
+metadata:
+  name: browser-tools
+  namespace: browser
+spec:
+  serverName: browser-tools
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Skill
+metadata:
+  name: browser-skill
+  namespace: browser
+spec:
+  description: "A skill declaration for the browser test."
+  content: "Say nothing; this skill exists so its page renders."
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: CrewSchedulingPolicy
+metadata:
+  name: browser-scheduling
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+spec:
+  rules:
+    - phase: mulling
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: NotificationSink
+metadata:
+  name: browser-sink
+  namespace: browser
+spec:
+  webhook:
+    url: https://hooks.invalid/browser-test
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: CrewFitnessSuite
+metadata:
+  name: browser-suite
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+spec:
+  crewRef: alpha
+  iterations: 1
+  suspend: true
+  scripts:
+    - testRef: browser-test
+      testContent: "ASSERT the browser test declares this script and never runs it"
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: CrewFitness
+metadata:
+  name: browser-fitness
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+spec:
+  crewRef: alpha
+  testRef: browser-test
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: BusAccess
+metadata:
+  name: browser-access
+spec:
+  namespace: browser
+  reason: "The browser test opens the page of a bus access."
+  duration: 15m

@@ -34,8 +34,6 @@ build_go_image() {
 # first, the image tag IMAGE_TAG from build_go_image. It waits for the operator and not for helm's
 # --wait, which would also wait for the placement service: its image is not loaded and its NATS
 # credentials are made only once a crew exists. The tests need the operator.
-# retiredCRDs is emptied: its post-install hook Job runs the test-runner image, which exists only at a
-# released version (the chart stamps it), and a fresh cluster has no retired CRD to remove.
 install_operator() {
   local values="$1"; shift
   local chart="$ROOT/operator/chart/kubemoot-operator"
@@ -43,6 +41,6 @@ install_operator() {
   kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
   helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot --create-namespace \
     --values "$values" --set "nats.bus.defaultStorageCap=2GiB" \
-    --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" --set retiredCRDs=null "$@" >/dev/null
+    --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" "$@" >/dev/null
   kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
 }

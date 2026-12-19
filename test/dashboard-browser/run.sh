@@ -83,7 +83,7 @@ build_dashboard_image() {
 apply_fixtures() {
   kubectl apply -f "$HERE/fixtures/moot.yaml" >/dev/null
   wait_until "the Moot's namespace" 120 moot_namespace_exists
-  kubectl apply -f "$HERE/fixtures/promptmodules.yaml" -f "$HERE/fixtures/crews.yaml" -f "$HERE/fixtures/agents.yaml" >/dev/null
+  kubectl apply -f "$HERE/fixtures/promptmodules.yaml" -f "$HERE/fixtures/crews.yaml" -f "$HERE/fixtures/agents.yaml" -f "$HERE/fixtures/declarations.yaml" >/dev/null
   kubectl apply -f "$HERE/fixtures/user-rbac.yaml" >/dev/null
 }
 
