@@ -11,7 +11,7 @@ async function clickBody(card: Locator): Promise<void> {
 	await card.click({ position: { x: box.width - 12, y: box.height / 2 } });
 }
 
-test('a click on the body of a Moot card opens the Moot', async ({ page }) => {
+test('a click on the body of a Moot card opens the Moot', { tag: '@whole-card-link' }, async ({ page }) => {
 	await openLoaded(page, pagePath('/moot'));
 	await clickBody(page.getByRole('region', { name: `Moot ${NAMESPACE}` }));
 	await expect(page).toHaveURL((url) => url.pathname === `${BASE_PATH}/moot/${NAMESPACE}`);
@@ -27,14 +27,14 @@ for (const crew of CREWS) {
 	});
 }
 
-test('a click on the body of a Crew card opens the crew', async ({ page }) => {
+test('a click on the body of a Crew card opens the crew', { tag: '@whole-card-link' }, async ({ page }) => {
 	await openLoaded(page, pagePath('/crews', { namespace: NAMESPACE }));
 	const card = page.locator('.crew-card', { has: page.getByRole('link', { name: CREWS[0], exact: true }) });
 	await clickBody(card);
 	await expect(page).toHaveURL((url) => url.pathname === `${BASE_PATH}/crews/${CREWS[0]}`);
 });
 
-test('a click on the body of an Agent card opens the agent', async ({ page }) => {
+test('a click on the body of an Agent card opens the agent', { tag: '@whole-card-link' }, async ({ page }) => {
 	await openLoaded(page, pagePath('/agents', { namespace: NAMESPACE }));
 	const card = page.locator('.card-stretch', { has: page.getByRole('link', { name: COORDINATOR, exact: true }) });
 	await clickBody(card);

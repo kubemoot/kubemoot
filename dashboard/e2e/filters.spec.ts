@@ -22,7 +22,7 @@ function filter(page: Page, name: Filter) {
 }
 
 for (const [route, definition] of LIST_PAGES) {
-	test(`${route} shows ${SHOWN[definition.scope].join(' and ') || 'no filter'}`, async ({ page }) => {
+	test(`${route} shows ${SHOWN[definition.scope].join(' and ') || 'no filter'}`, { tag: '@one-filter-per-page' }, async ({ page }) => {
 		await openLoaded(page, pagePath(route));
 		for (const name of FILTERS) {
 			if (SHOWN[definition.scope].includes(name)) await expect(filter(page, name)).toBeVisible();

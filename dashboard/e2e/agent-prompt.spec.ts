@@ -14,7 +14,7 @@ const systemGroup = (page: Page) => page.locator('details.sent-group', { hasText
 /** The text of a file's body as the person reads it. */
 const bodyText = async (file: Locator) => ((await file.locator('.file-body pre, .file-body .markdown').first().textContent()) ?? '').trim();
 
-test('As sent numbers the system files in the order of the agent system.txt', async ({ page }) => {
+test('As sent numbers the system files in the order of the agent system.txt', { tag: '@prompt-order-from-operator' }, async ({ page }) => {
 	await openAgent(page, COORDINATOR);
 	const files = systemGroup(page).locator('details.file');
 	await expect(files.first()).toBeVisible();
@@ -35,7 +35,7 @@ test('As sent numbers the system files in the order of the agent system.txt', as
 	expect(squeezed(texts.join('\n\n'))).toBe(squeezed(policy));
 });
 
-test('an open prompt file stays open when the agent changes under the page', async ({ page }) => {
+test('an open prompt file stays open when the agent changes under the page', { tag: '@expanded-file-survives' }, async ({ page }) => {
 	await openAgent(page, GUIDE);
 	const file = page.locator('details.file', { hasText: 'AGENT.md' }).first();
 	await file.locator('summary').click();
