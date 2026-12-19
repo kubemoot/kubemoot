@@ -124,7 +124,7 @@
 				<div class="table-row card-stretch" class:expanded={expandedReport === report.metadata.name}>
 					<div class="row-main">
 						<span class="col-name">
-							<a class="stretched-link" href="{resolve('/mcpreports/[name]', { name: report.metadata.name })}?namespace={encodeURIComponent(report.metadata.namespace)}">{report.spec?.serverName || report.metadata.name}</a>
+							<a class="stretched-link" href="{resolve('/mcpreports/[name]', { name: report.metadata.name })}?namespace={encodeURIComponent(report.metadata.namespace ?? '')}">{report.spec?.serverName || report.metadata.name}</a>
 						</span>
 						<span class="col-verdict">
 							<span class="verdict-badge" style="background: {verdictColor(report.status?.verdict || 'untested')}">
