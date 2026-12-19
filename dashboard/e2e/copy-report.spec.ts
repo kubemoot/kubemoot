@@ -16,7 +16,7 @@ function secrets(): Record<string, string> {
 	};
 }
 
-test('the copied report of an error holds no token, context name or server address', async ({ page }) => {
+test('the copied report of an error holds no token, context name or server address', { tag: '@copy-report-scrubbed' }, async ({ page }) => {
 	// A page for an object that does not exist: the dashboard shows the error and offers its report.
 	await openLoaded(page, pagePath('/agents/no-such-agent', { namespace: NAMESPACE }));
 	await page.getByRole('button', { name: 'Copy report' }).click();

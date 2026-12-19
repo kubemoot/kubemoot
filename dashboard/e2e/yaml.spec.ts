@@ -14,7 +14,7 @@ const DETAIL_ROUTES = Object.keys(PAGE_DEFINITIONS).filter((route) => route.ends
 
 for (const detail of DETAIL_ROUTES) {
 	const list = detail.replace('/[name]', '');
-	test(`a ${list} detail page offers YAML with its kind and name`, async ({ page }) => {
+	test(`a ${list} detail page offers YAML with its kind and name`, { tag: '@every-kind-has-a-view' }, async ({ page }) => {
 		await openLoaded(page, pagePath(list));
 		const links = page.locator(`main a[href^="${BASE_PATH}${list}/"]`);
 		await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
