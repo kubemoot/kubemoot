@@ -17,6 +17,9 @@
 #   isolation       the bus isolation test on kind: the operator signs a NATS account per namespace, and
 #                   two same-named crews in two namespaces and two crews in one namespace must read,
 #                   list, watch, consume, write and forge nothing of each other
+#   browser         the dashboard browser test on kind: the operator and the dashboard built from the commit, a Moot with
+#                   two crews, and Playwright driving the dashboard in Chromium (cards, filters, YAML, the agent
+#                   prompt, the error report, Conversations, the menu), the checks jsdom cannot make
 #   install         the real `kubectl kmoot install` of the release candidate that carries the staged commit,
 #                   on a hosted runner and a kind cluster (quickstart.yaml, candidate mode): a chart or manifest
 #                   change that breaks the install is seen here, once per release wave, and not first in
@@ -27,7 +30,7 @@
 # All are selected by default: that is the full run. Every check can be run alone, for a branch
 # or a tag, by turning the others off:
 #   gh workflow run staging.yaml --ref agent/x -f codeql=true -f lint=false -f medium_tests=false \
-#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false -f isolation=false -f install=false
+#     -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false -f identity=false -f isolation=false -f browser=false -f install=false
 # The result is recorded on the commit as a commit status. A full run records "staging", the
 # one Publish Release requires on the commit it publishes (require-staging.sh); a run of only
 # some checks records "staging/partial", which never satisfies the release.
@@ -85,6 +88,10 @@ on:
         description: Bus isolation test on kind (a NATS account per namespace, three crews)
         type: boolean
         default: true
+      browser:
+        description: Dashboard browser test on kind (Playwright in Chromium, a Moot with two crews)
+        type: boolean
+        default: true
       install:
         description: The real kubectl kmoot install of the staged commit's release candidate on kind
         type: boolean
@@ -117,7 +124,7 @@ jobs:
       - name: Resolve the commit and the run kind
         id: resolve
         env:
-          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }} ${{ inputs.identity }} ${{ inputs.isolation }} ${{ inputs.install }}
+          SELECTED: ${{ inputs.lint }} ${{ inputs.medium_tests }} ${{ inputs.long_tests }} ${{ inputs.envtest }} ${{ inputs.fuzz }} ${{ inputs.codeql }} ${{ inputs.sonar }} ${{ inputs.crew_smoke }} ${{ inputs.identity }} ${{ inputs.isolation }} ${{ inputs.browser }} ${{ inputs.install }}
           LANGUAGES: ${{ inputs.codeql_languages }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -525,6 +532,68 @@ jobs:
       - name: Bus isolation test
         run: bash test/isolation/two-crews.sh
 
+  # Builds the operator and the dashboard from the commit, installs them on kind with a Moot of two crews
+  # and drives the dashboard in Chromium with Playwright (dashboard/e2e, test/dashboard-browser/run.sh):
+  # what the jsdom component tests cannot see, such as a card that is clickable only on its title or a page
+  # that folds when its live data refreshes. It needs no model and no accelerator, so a hosted runner runs it.
+  browser:
+    name: browser
+    needs: plan
+    if: inputs.browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: ./.github/actions/setup-go-cached
+        with:
+          go-version-file: operator/go.mod
+
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: 'v3.14.0'
+
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: dashboard/.nvmrc
+          cache: 'npm'
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install the dashboard's packages
+        working-directory: dashboard
+        run: npm ci
+
+      # The browser is the version that goes with the pinned @playwright/test; --with-deps adds the system
+      # libraries Chromium needs on the runner.
+      - name: Install Chromium
+        working-directory: dashboard
+        run: npx playwright install --with-deps chromium
+
+      - name: Dashboard browser test
+        run: bash test/dashboard-browser/run.sh
+
+      # The report and the traces of the failed tests, to open with `npx playwright show-report`.
+      - name: Keep the Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            dashboard/playwright-report
+            dashboard/test-results
+          if-no-files-found: warn
+          retention-days: 7
+
   # The Grok Build end to end test (test/e2e/grok-build.sh): a long test that needs a live crew, so it
   # runs here, under crew_smoke, and nowhere else (the architecture rule grok-e2e-staging-only). It
   # installs the pinned Grok Build with its checksum verified, points its model at a model server in the
@@ -665,7 +734,7 @@ jobs:
 
   # Records the verdict on the commit. A full run records "staging"; a subset "staging/partial".
   record:
-    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, multiarch, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, grok-build, install-plan, install-candidate, install, public-safety]
+    needs: [plan, operator, go-modules, java, dashboard, chart, release-scripts, multiarch, shell-tests, fuzz, codeql, sonar, crew-smoke, identity, isolation, browser, grok-build, install-plan, install-candidate, install, public-safety]
     if: always()
     runs-on: ubuntu-latest
     permissions:
