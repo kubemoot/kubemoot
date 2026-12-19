@@ -8,7 +8,8 @@
 #   all          every project
 #
 # Projects and what each runs (the matching CI workflow is .github/workflows/ci-<project>.yaml):
-#   operator          make -C operator verify: tidy check, lint, short tests, generated files
+#   operator          make -C operator verify: tidy check, lint, short tests, generated files;
+#                     then scripts/check-go-tidy.sh, the tidy check of every Go module of the tree
 #   Go modules        accelerator-mcp agent-sidecar code-sandbox crew-liaison
 #                     discussion-gateway fitness-runner harness-shim mcp-bridge moot-store
 #                     query-service-go scheduling-mcp workspace-access:
@@ -91,6 +92,8 @@ release_actions_dir() {
 
 verify_operator() {
   make -C operator verify
+  # Every Go module of the tree, not only the changed ones: an operator change can leave another module's go.sum stale.
+  scripts/check-go-tidy.sh
 }
 
 # verify_go_module MODULE: the short CI steps of a Go module's test job.
@@ -178,7 +181,9 @@ verify_release_scripts() {
   scripts/check-neutral-names.test.sh
   # The local kind trial loop (fakes for ko, kind and kubectl).
   scripts/dev-load.test.sh
-  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
+  # Every Go module of the tree is tidy (the check itself runs with the operator).
+  scripts/check-go-tidy.test.sh
+  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/check-go-tidy.sh scripts/check-go-tidy.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
   bash .github/scripts/check-release-paths.sh
   # Every hosted arm64 job holds no secret, and every image workflow has its arm64 half and index.
   bash .github/scripts/check-arm64-jobs.sh
