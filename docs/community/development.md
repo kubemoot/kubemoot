@@ -59,6 +59,10 @@ the same command, so local and CI cannot drift. A pre-push hook runs `make verif
 enable it once per clone with `pre-commit install --hook-type pre-push` (install
 [pre-commit](https://pre-commit.com) with `pipx install pre-commit`). CI stays the authority.
 
+The operator's verify also runs `scripts/check-go-tidy.sh`, which runs `go mod tidy -diff` in every
+directory that holds a `go.mod` (not only the modules you changed) and names each module whose
+`go.mod` or `go.sum` has drifted; fix one with `go mod tidy` in that directory.
+
 **Operator** (`operator/`):
 
 ```bash
