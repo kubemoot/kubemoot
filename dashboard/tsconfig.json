@@ -4,6 +4,6 @@
 		"sourceMap": true,
 		"strict": true
 	},
-	"include": ["src", "vitest-mocks", "vite.config.ts", "vitest.config.ts"],
+	"include": ["src", "e2e", "vitest-mocks", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],
 	"exclude": ["src/service-worker"]
 }

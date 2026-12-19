@@ -39,7 +39,7 @@ const notInSonarWay = [
 ];
 
 export default [
-	{ ignores: ['.svelte-kit/', 'build/', 'node_modules/', 'coverage/'] },
+	{ ignores: ['.svelte-kit/', 'build/', 'node_modules/', 'coverage/', 'test-results/', 'playwright-report/'] },
 
 	js.configs.recommended,
 	...ts.configs.recommended,
@@ -102,7 +102,7 @@ export default [
 
 	{
 		name: 'dashboard/sonar-way-src',
-		files: ['src/**/*.ts', 'src/**/*.svelte'],
+		files: ['src/**/*.ts', 'src/**/*.svelte', 'e2e/**/*.ts', 'playwright.config.ts'],
 		languageOptions: {
 			parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname }
 		},
