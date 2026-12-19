@@ -19,3 +19,23 @@ WHEN the tree holds no CRD definition THEN [every-kind-has-a-view/nothing-read] 
 ASSERT [every-kind-has-a-view/singleton-one-page] the KubemootConfig is one object for the cluster, so its one page under config counts as both its list page and its detail page
 ASSERT [every-kind-has-a-view/cluster-scoped-needs-pages] a kind that is not namespaced needs the same two pages as one that is, so its scope exempts it from nothing
 ASSERT [every-kind-has-a-view/renamed-routes] a kind found under the route the map of renamed routes gives, such as the MCP server report under mcpreports, has its pages, and is not missing for lack of a directory named for its plural
+
+# A dashboard behavior people rely on is kept by a browser test that says which behavior it proves. The test carries the behavior's id as a Playwright tag, test('title', { tag: '@<id>' }, ...), and test-retention (tests-no-silent-removal) then guards that test from a silent removal, so the behavior cannot leave without a recorded decision.
+# The behaviors are the DEFINE BEHAVIOR lines of this component. A new kept behavior is one more line here and one tagged test, in the same pull request.
+# The function reads the behaviors from this file, so a tree under fixtures or healthy holds only the end-to-end tests.
+DEFINE COMPONENT dashboard-behaviors-tested
+DESCRIPTION Every kept dashboard behavior has a browser test tagged with its id
+DEFINE FILE end-to-end tests AS dashboard/e2e
+DEFINE BEHAVIOR whole-card-link AS a click anywhere on a resource card opens that resource's page
+DEFINE BEHAVIOR expanded-file-survives AS an expanded prompt file stays open through a live update of its agent
+DEFINE BEHAVIOR prompt-order-from-operator AS the numbering of the As sent prompt joins the operator's system.txt, and no part of the dashboard computes the order
+DEFINE BEHAVIOR one-filter-per-page AS each page shows the one filter its scope calls for and no other
+DEFINE BEHAVIOR every-kind-has-a-view AS every kind the operator defines opens as a list page and a detail page that offers its YAML
+DEFINE BEHAVIOR copy-report-scrubbed AS the report that Copy report puts on the clipboard holds no token, no context name and no server address
+NEVER [dashboard-behaviors-tested] a dashboard behavior defined in this component has no Playwright test in the end-to-end tests that carries its id as a tag
+NEVER [dashboard-behaviors-tested/no-tagged-test] a defined behavior is named by no tag on any test: the id is missing, or it appears only in a comment, a title or a string that is not a tag
+NEVER [dashboard-behaviors-tested/tagged-test-skipped] every test that carries a defined behavior's tag is declared skipped or fixme, so the behavior is tagged and never proven
+WHEN the tree holds no end-to-end test file THEN [dashboard-behaviors-tested/nothing-read] the rule fails with this case alone, because nothing was checked
+ASSERT [dashboard-behaviors-tested/tag-in-a-list] a test that lists several tags, one of them a behavior's id, carries that behavior
+ASSERT [dashboard-behaviors-tested/unknown-tag] a tag that names no defined behavior is allowed, because a test may carry a tag for another purpose; the tag belongs to no behavior and is not read
+ASSERT [dashboard-behaviors-tested/tagged-loop] one test declared inside a loop over pages or kinds carries the tag for all of its runs, so a single declaration proves the behavior
