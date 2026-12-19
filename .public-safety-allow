@@ -18,3 +18,5 @@ testdata/redact-cases.json|aws-access-key|a test fixture: a fake credential that
 testdata/redact-cases.json|github-fine-grained-token|a test fixture: a fake credential that the redaction or screening code must catch
 testdata/redact-cases.json|github-token|a test fixture: a fake credential that the redaction or screening code must catch
 testdata/redact-cases.json|private-key|a test fixture: a fake credential that the redaction or screening code must catch
+moot-store/conformance/checks_memory.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
+moot-store/conformance/checks_records.go|github-token|a test fixture: a fake credential that the redaction or screening code must catch
