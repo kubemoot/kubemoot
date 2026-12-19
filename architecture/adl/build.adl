@@ -54,3 +54,15 @@ NEVER [quickstart-models-survive-restart/models-on-emptydir] the volume mounted 
 ASSERT [quickstart-models-survive-restart/scratch-emptydir] an emptyDir mounted at another path, such as /tmp, holds no models and is allowed beside the models volume
 NEVER [quickstart-models-survive-restart/wrong-path] the container mounts no volume at /root/.ollama, where the Ollama image keeps its models
 NEVER [quickstart-models-survive-restart/rolling-update] the Deployment strategy is not Recreate, so a rollout would start a new pod while the old one still holds the volume
+
+# Ten chart render tests once never ran in CI because verify kept a list of them by hand and nobody added the new files to it. A test that CI does not run proves nothing.
+# The one local command is scripts/verify.sh, and CI's chart job calls it. Reading the pattern in it is enough: a pattern finds every file, a list finds the ones someone remembered.
+# The function reads the shell-scripts source of adl/sources.adl, restricted to the verify script.
+DEFINE COMPONENT chart-tests-all-run
+DESCRIPTION The verify script runs every operator chart render test it finds, and keeps no list of them
+DEFINE FILE verify script AS scripts/verify.sh
+NEVER [chart-tests-all-run] the verify script runs the operator chart render tests from a list kept by hand: it must run every file of the operator chart directory whose name starts with test- and ends in .sh, found by a pattern with a wildcard
+NEVER [chart-tests-all-run/hand-kept-list] a line of the verify script holds the path of an operator chart test with a name or a variable in place of the wildcard, so a test runs only when someone adds it to the list
+NEVER [chart-tests-all-run/no-pattern] the verify script has no line that holds the path of the operator chart directory followed by test- and a wildcard, so no pattern finds the tests
+WHEN the tree holds no verify script THEN [chart-tests-all-run/nothing-read] the rule fails with this case alone, because nothing was checked
+ASSERT [chart-tests-all-run/other-chart-named] a chart test outside the operator chart directory, such as the one of the vllm chart, may be named in the verify script, because the rule covers the operator chart tests only
