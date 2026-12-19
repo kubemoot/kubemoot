@@ -433,7 +433,7 @@ The crew's page lists its agents with a **Context** column: the characters of th
 
 ### Reports
 
-MCPServerReport quality verdicts (`use`, `caution`, `avoid`) with the evaluation history, and any verdict an administrator pinned. Pinning and unpinning a verdict is `kubectl kmoot mcp report pin REPORT --verdict use|caution|avoid` and `kubectl kmoot mcp report unpin REPORT`; both run with your credentials, so they need `patch` on `mcpserverreports`.
+MCPServerReport quality verdicts (`use`, `caution`, `avoid`) with the evaluation history, and any verdict an administrator pinned. One card per report links to the report's page (`/mcpreports/<name>`), which shows its status and spec and offers Description, YAML, JSON and KYAML; the **+** button on a card still expands its summary and trial history in place. Pinning and unpinning a verdict is `kubectl kmoot mcp report pin REPORT --verdict use|caution|avoid` and `kubectl kmoot mcp report unpin REPORT`; both run with your credentials, so they need `patch` on `mcpserverreports`.
 
 ### Fitness
 
