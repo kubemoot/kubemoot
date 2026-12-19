@@ -7,6 +7,13 @@ import { toKyaml } from '#lib/kyaml.js';
 import { toYaml } from '#lib/yaml.js';
 import { page, setPageUrl } from '../../vitest-mocks/app-state.svelte.js';
 
+// The first page a test opens loads the shared component barrels, a cold transform of most of the dashboard that
+// took 1.7 s alone and over the 5 s limit while docker and kind were busy. Loading them here, at collection time,
+// keeps that cost out of the first test: the tests then measure the page, not the import.
+import '#lib/components/common/index.js';
+import '#lib/components/layout/index.js';
+import '#lib/components/resources/index.js';
+
 // Every Kubemoot kind a person can open on its own page (a Kubernetes node is not one; its page has its own test). A new detail page has to be
 // added here and show the Description, YAML and JSON views, and every kind has to be here: there is no list of kinds that go
 // without a page, because every declared object is readable in the dashboard.
