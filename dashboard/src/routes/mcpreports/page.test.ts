@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPageUrl } from '../../../vitest-mocks/app-state.svelte.js';
 import Page from './+page.svelte';
 
+const GITHUB = 'https://github.com/example/fetch';
+
 const report = (name: string, serverName?: string) => ({
 	apiVersion: 'kubemoot.ai/v1alpha1',
 	kind: 'MCPServerReport',
 	metadata: { name, namespace: 'team-a' },
-	spec: serverName ? { serverName } : {},
+	spec: serverName ? { serverName, githubUrl: GITHUB } : {},
 	status: { verdict: 'use' }
 });
 
@@ -41,6 +43,14 @@ describe('the MCP reports list', () => {
 		toggle.click();
 		await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
 		expect(screen.getByText('Trial History (0)')).toBeTruthy();
+	});
+
+	it('keeps the server GitHub link in the expanded summary', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer({ items: [report('fetch-report', 'fetch')] })));
+		render(Page);
+		expect(document.querySelector(`a[href="${GITHUB}"]`)).toBeNull();
+		(await screen.findByRole('button', { name: 'Show the summary of fetch' })).click();
+		await waitFor(() => expect(document.querySelectorAll(`a[href="${GITHUB}"]`).length).toBeGreaterThan(0));
 	});
 
 	it('shows the error and no cards when the list cannot be read', async () => {
