@@ -17,5 +17,8 @@ NEVER [tests-no-silent-removal/removed-cases-from-a-file] a pull request removes
 NEVER [tests-no-silent-removal/removed-table-row] a pull request removes a named row of a table-driven Go test from a file that stays
 NEVER [tests-no-silent-removal/deleted-shell-test-file] a pull request deletes a shell test file, and no shell test file of the same name is added
 NEVER [tests-no-silent-removal/removed-shell-case] a pull request removes a check "<name>" case from a shell test file that stays, and the same name is added nowhere else
+NEVER [tests-no-silent-removal/commented-out-test] a pull request comments out a test, a table row or a shell case, so that its name stays on a line that is a comment and the test no longer runs, because a name in a comment is not added back
+NEVER [tests-no-silent-removal/removed-suite-method] a pull request removes a test method of a Go testify suite, a function with a receiver whose name starts with Test, from a test file that stays
+NEVER [tests-no-silent-removal/removed-each-table-case] a pull request removes an it.each or test.each table test, named by the string that follows the each call, from a test file that stays
 ASSERT [tests-no-silent-removal/moved-shell-case] a shell case whose name is added again in the same pull request, in the same file, another file or a renamed file, is a move, so it needs no recorded decision
 ASSERT [tests-no-silent-removal/removal-with-decision] a removal that a commit records with a Removes line, a feat! or BREAKING CHANGE marker, or by naming the removed test is allowed, for a shell case as for any other test
