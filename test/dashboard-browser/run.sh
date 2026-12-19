@@ -87,6 +87,42 @@ apply_fixtures() {
   kubectl apply -f "$HERE/fixtures/user-rbac.yaml" >/dev/null
 }
 
+# retired_hook_manifest: the retired-CRDs template of a server-side dry run of the chart. A dry run pulls no image;
+# the template's lookup reads the CRDs of the cluster. Empty when the template renders nothing.
+retired_hook_manifest() {
+  helm upgrade --install kubemoot-operator "$ROOT/operator/chart/kubemoot-operator" --namespace kubemoot \
+    --dry-run=server --values "$ROOT/test/identity/operator-values.yaml" --values "$HERE/operator-values.yaml" \
+    --set "dashboard.auth.origin=$URL" |
+    awk '/^# Source: .*retired-crds.yaml/ {on=1; next} /^# Source:/ {on=0} on'
+}
+
+retired_fail() { echo "dashboard-browser: $1" >&2; return 1; }
+
+# check_retired_crds_lookup: a cluster without the retired CRD renders no hook; with it, the chart renders the Job and a
+# ClusterRole whose resourceNames are exactly that CRD.
+check_retired_crds_lookup() {
+  local retired=rerankmodels.kubemoot.ai manifest
+  kubectl apply --server-side --force-conflicts -f "$ROOT/operator/chart/kubemoot-operator/crds" >/dev/null
+  manifest="$(retired_hook_manifest)"
+  [ -z "$manifest" ] || retired_fail "a cluster without $retired renders the retired-CRDs hook"
+  kubectl apply -f - >/dev/null <<YAML
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: {name: $retired}
+spec:
+  group: kubemoot.ai
+  names: {kind: RerankModel, plural: rerankmodels, singular: rerankmodel}
+  scope: Namespaced
+  versions:
+  - {name: v1alpha1, served: true, storage: true, schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}}
+YAML
+  manifest="$(retired_hook_manifest)" || { kubectl delete crd "$retired" >/dev/null; return 1; }
+  kubectl delete crd "$retired" >/dev/null
+  grep -q '^kind: Job$' <<<"$manifest" || retired_fail "with $retired present the chart renders no retired-CRDs Job"
+  [ "$(yq -N 'select(.kind == "ClusterRole") | .rules[0].resourceNames | join(",")' <<<"$manifest")" = "$retired" ] \
+    || retired_fail "the retired-CRDs ClusterRole does not name exactly $retired"
+}
+
 step "cluster"
 if $OWN_CLUSTER; then
   command -v kind >/dev/null 2>&1 || { echo "dashboard-browser: missing tool: kind" >&2; exit 2; }
@@ -105,6 +141,9 @@ install_nats_operator_mode "$ROOT" "$work/image/app" "$work"
 # cross-site request.
 install_operator "$ROOT/test/identity/operator-values.yaml" \
   --values "$HERE/operator-values.yaml" --set "dashboard.auth.origin=$URL"
+
+step "the retired-CRDs hook renders only when a listed CRD exists"
+check_retired_crds_lookup
 
 step "the Moot, its crews and agents"
 apply_fixtures
