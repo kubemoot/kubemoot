@@ -10,9 +10,14 @@ helm dependency build "$chart" >/dev/null
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 render() { helm template k "$chart" --namespace km "$@"; }
+# helm template has no cluster, so the hook renders for a CRD only when retiredCRDsPresent names it.
+hooks() { yq -N 'select(.metadata.annotations."helm.sh/hook" == "post-install,post-upgrade") | .kind' | grep -c . || true; }
+[ "$(render | hooks)" = 0 ] || fail "a fresh install (no listed CRD on the cluster) renders hook objects"
+[ "$(render --set 'retiredCRDs=null' --set 'retiredCRDsPresent={}' | hooks)" = 0 ] || fail "an empty list renders hook objects"
+present=(--set 'retiredCRDsPresent={rerankmodels.kubemoot.ai}')
 hook() { yq -N "select(.metadata.annotations.\"helm.sh/hook\" == \"post-install,post-upgrade\" and .kind == \"$2\")" <<<"$1"; }
 
-out="$(render)"
+out="$(render "${present[@]}")"
 for kind in ServiceAccount ClusterRole ClusterRoleBinding Job; do
   [ "$(hook "$out" "$kind" | yq -N '.kind' | grep -c .)" = 1 ] || fail "no single $kind hook by default"
 done
@@ -27,10 +32,10 @@ job="$(hook "$out" Job)"
 [ "$(yq -N '.spec.template.spec.containers[0].resources.limits.memory' <<<"$job")" != null ] || fail "no resource limits"
 yq -N '.spec.template.spec.containers[0].image' <<<"$job" | grep -q 'test-runner' || fail "not the chart's kubectl image"
 
-out="$(render --set 'retiredCRDs={a.kubemoot.ai,b.kubemoot.ai}')"
+out="$(render --set 'retiredCRDs={a.kubemoot.ai,b.kubemoot.ai}' --set 'retiredCRDsPresent={a.kubemoot.ai,b.kubemoot.ai}')"
 [ "$(hook "$out" ClusterRole | yq -N '.rules[0].resourceNames | join(",")')" = "a.kubemoot.ai,b.kubemoot.ai" ] || fail "resourceNames is not exactly the list"
 
-[ "$(render --set 'retiredCRDs=null' | yq -N 'select(.metadata.annotations."helm.sh/hook" == "post-install,post-upgrade") | .kind' | grep -c .)" = 0 ] \
+[ "$(render --set 'retiredCRDs=null' --set 'retiredCRDsPresent={rerankmodels.kubemoot.ai}' | hooks)" = 0 ] \
   || fail "an empty list still renders hook objects"
 render --set 'retiredCRDs={crews.example.com}' >/dev/null 2>&1 && fail "a CRD outside kubemoot.ai is accepted"
 echo "ok"
