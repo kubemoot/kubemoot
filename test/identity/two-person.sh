@@ -29,6 +29,9 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 source "$HERE/lib.sh"
 # shellcheck source=../lib-nats.sh
 source "$HERE/../lib-nats.sh"
+# shellcheck source=../lib-kind.sh
+source "$HERE/../lib-kind.sh"
+export KIND_TEST=two-person
 
 NS=identity-test
 CREW=door-test
@@ -38,7 +41,7 @@ OWN_CLUSTER=true
 TTL=20s
 # nats-box, by digest: the client the test reads the bus with.
 NATS_BOX="natsio/nats-box:0.20.2@sha256:5162fca0f56ebe6f78e612e1ded143ce978e088393476033020e6251358dba6f"
-IMAGE_TAG=ci
+export IMAGE_TAG=ci
 
 for t in kubectl helm docker go curl jq openssl; do identity_need "$t"; done
 work="$(mktemp -d)"
@@ -60,24 +63,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-step() { printf '\n== %s ==\n' "$*"; }
-
 # pass/fail NAME [MESSAGE]: one line per assertion, the failure says what was expected.
 pass() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; failures=$((failures + 1)); }
 
 # busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
 busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
-
-# wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
-wait_until() {
-  local label="$1" budget="$2"; shift 2
-  local deadline=$(( $(date +%s) + budget ))
-  until "$@" >/dev/null 2>&1; do
-    [ "$(date +%s)" -lt "$deadline" ] || { echo "two-person: $label not ready after ${budget}s" >&2; return 1; }
-    sleep 3
-  done
-}
 
 # forward NAMESPACE SERVICE LOCALPORT REMOTEPORT: a port-forward that stays up for the run.
 forward() {
@@ -96,32 +87,15 @@ kubectl get nodes -o name
 
 # --- images from this checkout -------------------------------------------------------------
 step "images built from this checkout"
-mkdir -p "$work/image"
-cp /etc/ssl/certs/ca-certificates.crt "$work/image/ca-certificates.crt"
-printf 'FROM scratch\nCOPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\nCOPY app /app\nUSER 65532:65532\nENTRYPOINT ["/app"]\n' >"$work/image/Dockerfile"
-build_image() { # NAME MODULE PACKAGE
-  (cd "$ROOT/$2" && "$ROOT/.github/scripts/go-build-static.sh" "$work/image/app" "$3")
-  docker build -q -t "ghcr.io/kubemoot/$1:$IMAGE_TAG" "$work/image" >/dev/null
-  kind load docker-image --name "$CLUSTER" "ghcr.io/kubemoot/$1:$IMAGE_TAG" >/dev/null
-}
-build_image kubemoot-operator operator ./cmd/
+build_go_image kubemoot-operator operator ./cmd/
 cp "$work/image/app" "$work/operator-app"
-build_image discussion-gateway discussion-gateway .
+build_go_image discussion-gateway discussion-gateway .
 
 # --- NATS, the operator, Dex ---------------------------------------------------------------
 step "NATS and the operator"
 install_nats_operator_mode "$ROOT" "$work/operator-app" "$work"
-chart="$ROOT/operator/chart/kubemoot-operator"
-helm dependency build "$chart" >/dev/null
-kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
-helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot --create-namespace \
-  --values "$HERE/operator-values.yaml" \
-  --set "nats.bus.defaultStorageCap=2GiB" \
-  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" \
-  --set "kubemootConfig.images.discussionGateway=discussion-gateway:$IMAGE_TAG" >/dev/null
-# Not helm --wait: it would also wait for the placement service, whose image this test does not
-# load and whose NATS credentials the operator makes only once a crew exists. The test needs the operator.
-kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
+install_operator "$HERE/operator-values.yaml" \
+  --set "kubemootConfig.images.discussionGateway=discussion-gateway:$IMAGE_TAG"
 
 step "Dex"
 state="${IDENTITY_STATE_DIR:-$work/identity}"

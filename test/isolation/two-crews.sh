@@ -29,9 +29,12 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 CLUSTER="${ISOLATION_KIND_CLUSTER:-kubemoot-isolation-$$}"
 OWN_CLUSTER=true
 [ -z "${ISOLATION_KIND_CLUSTER:-}" ] || OWN_CLUSTER=false
-IMAGE_TAG=ci
+export IMAGE_TAG=ci
 # shellcheck source=../lib-nats.sh
 source "$HERE/../lib-nats.sh"
+# shellcheck source=../lib-kind.sh
+source "$HERE/../lib-kind.sh"
+export KIND_TEST=isolation
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "isolation: missing tool: $1" >&2; exit 2; }; }
 for t in kubectl helm docker go python3; do need "$t"; done
@@ -53,20 +56,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-step() { printf '\n== %s ==\n' "$*"; }
-
 # busaccess_active NAME: the access has a credential (the command is evaluated on every poll).
 busaccess_active() { [ "$(kubectl get busaccess "$1" -o jsonpath='{.status.phase}')" = Active ]; }
-
-# wait_until LABEL SECONDS COMMAND...: poll until COMMAND succeeds. The budget is a safety net.
-wait_until() {
-  local label="$1" budget="$2"; shift 2
-  local deadline=$(( $(date +%s) + budget ))
-  until "$@" >/dev/null 2>&1; do
-    [ "$(date +%s)" -lt "$deadline" ] || { echo "isolation: $label not ready after ${budget}s" >&2; return 1; }
-    sleep 3
-  done
-}
 
 step "cluster"
 if $OWN_CLUSTER; then
@@ -77,27 +68,13 @@ fi
 kubectl get nodes -o name
 
 step "the operator image, built from this checkout"
-mkdir -p "$work/image"
-cp /etc/ssl/certs/ca-certificates.crt "$work/image/ca-certificates.crt"
-printf 'FROM scratch\nCOPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\nCOPY app /app\nUSER 65532:65532\nENTRYPOINT ["/app"]\n' >"$work/image/Dockerfile"
-(cd "$ROOT/operator" && "$ROOT/.github/scripts/go-build-static.sh" "$work/image/app" ./cmd/)
-docker build -q -t "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" "$work/image" >/dev/null
-kind load docker-image --name "$CLUSTER" "ghcr.io/kubemoot/kubemoot-operator:$IMAGE_TAG" >/dev/null
+build_go_image kubemoot-operator operator ./cmd/
 
 step "the trust (bus-init) and NATS in operator mode"
 install_nats_operator_mode "$ROOT" "$work/image/app" "$work"
 
 step "the operator"
-chart="$ROOT/operator/chart/kubemoot-operator"
-helm dependency build "$chart" >/dev/null
-kubectl apply --server-side --force-conflicts -f "$chart/crds" >/dev/null
-helm upgrade --install kubemoot-operator "$chart" --namespace kubemoot \
-  --values "$ROOT/test/identity/operator-values.yaml" \
-  --set "nats.bus.defaultStorageCap=2GiB" \
-  --set "image.tag=$IMAGE_TAG" --set "image.pullPolicy=IfNotPresent" >/dev/null
-# Not helm --wait: it would also wait for the placement service, whose image this test does not
-# load and whose NATS credentials the operator makes only once a crew exists. The test needs the operator.
-kubectl -n kubemoot rollout status deploy/kubemoot-operator --timeout=300s
+install_operator "$ROOT/test/identity/operator-values.yaml"
 
 step "two namespaces, three crews, one agent each"
 for spec in team-a:alpha:scout team-a:bravo:ranger team-b:alpha:scout; do
