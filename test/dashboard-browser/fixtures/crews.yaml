@@ -1,0 +1,29 @@
+# Two crews in the one Moot, so a Moot card has two inner crew links. Neither has a model: no agent
+# answers, and the suite never asks a question.
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: alpha
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+spec:
+  description: "Browser test crew alpha: a coordinator and a guide."
+  archetype:
+    name: panel
+  discussion:
+    enabled: true
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: Crew
+metadata:
+  name: bravo
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: bravo
+spec:
+  description: "Browser test crew bravo: one coordinator."
+  archetype:
+    name: panel
+  discussion:
+    enabled: true

@@ -1,0 +1,13 @@
+# The Moot the browser suite looks at: one door, one namespace (browser), two crews. The Moot makes
+# its namespace, so the crews and prompt modules below wait for it.
+apiVersion: kubemoot.ai/v1alpha1
+kind: Moot
+metadata:
+  name: browser
+spec:
+  namespacePattern: "*"
+  archetype:
+    name: commons
+  door:
+    access:
+      allowAnonymous: true

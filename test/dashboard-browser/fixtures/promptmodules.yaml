@@ -1,0 +1,119 @@
+# The crews' own prompt modules (layers crew and agent). Each holds one file; the operator merges them with the
+# base and archetype modules into the agent's system prompt.
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: alpha
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+    kubemoot.ai/layer: crew
+spec:
+  file: CREW.md
+  order: 10
+  content: |
+    ---
+    name: alpha
+    description: "Browser test module alpha"
+    use: system
+    ---
+
+    DEFINE DOMAIN alpha
+    DESCRIPTION Browser test module alpha
+
+    ASSERT this module belongs to the browser test fixtures and says nothing a crew acts on
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: alpha-coordinator
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+    kubemoot.ai/layer: agent
+    kubemoot.ai/agent: alpha-coordinator
+spec:
+  file: AGENT.md
+  order: 50
+  content: |
+    ---
+    name: alpha-coordinator
+    description: "Browser test module alpha-coordinator"
+    use: system
+    ---
+
+    DEFINE DOMAIN alpha-coordinator
+    DESCRIPTION Browser test module alpha-coordinator
+
+    ASSERT this module belongs to the browser test fixtures and says nothing a crew acts on
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: alpha-guide
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: alpha
+    kubemoot.ai/layer: agent
+    kubemoot.ai/agent: alpha-guide
+spec:
+  file: AGENT.md
+  order: 50
+  content: |
+    ---
+    name: alpha-guide
+    description: "Browser test module alpha-guide"
+    use: system
+    ---
+
+    DEFINE DOMAIN alpha-guide
+    DESCRIPTION Browser test module alpha-guide
+
+    ASSERT this module belongs to the browser test fixtures and says nothing a crew acts on
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: bravo
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: bravo
+    kubemoot.ai/layer: crew
+spec:
+  file: CREW.md
+  order: 10
+  content: |
+    ---
+    name: bravo
+    description: "Browser test module bravo"
+    use: system
+    ---
+
+    DEFINE DOMAIN bravo
+    DESCRIPTION Browser test module bravo
+
+    ASSERT this module belongs to the browser test fixtures and says nothing a crew acts on
+---
+apiVersion: kubemoot.ai/v1alpha1
+kind: PromptModule
+metadata:
+  name: bravo-coordinator
+  namespace: browser
+  labels:
+    kubemoot.ai/crew: bravo
+    kubemoot.ai/layer: agent
+    kubemoot.ai/agent: bravo-coordinator
+spec:
+  file: AGENT.md
+  order: 50
+  content: |
+    ---
+    name: bravo-coordinator
+    description: "Browser test module bravo-coordinator"
+    use: system
+    ---
+
+    DEFINE DOMAIN bravo-coordinator
+    DESCRIPTION Browser test module bravo-coordinator
+
+    ASSERT this module belongs to the browser test fixtures and says nothing a crew acts on

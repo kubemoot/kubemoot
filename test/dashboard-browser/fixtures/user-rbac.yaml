@@ -1,0 +1,22 @@
+# The person the browser signs in as, the way dashboards.sh signs in: a short-lived token of a
+# ServiceAccount (kubectl create token kubemoot-dashboard-user -n kubemoot --duration=1h). The
+# ClusterRole is the dashboard chart's own read-only one (get, list and watch of named resources,
+# no wildcard); the dashboard makes every call with this token, so this is what the person sees.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubemoot-dashboard-user
+  namespace: kubemoot
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubemoot-dashboard-user
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubemoot-dashboard-reader
+subjects:
+  - kind: ServiceAccount
+    name: kubemoot-dashboard-user
+    namespace: kubemoot
