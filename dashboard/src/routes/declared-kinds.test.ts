@@ -3,6 +3,13 @@ import type { Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page, setPageUrl } from '../../vitest-mocks/app-state.svelte.js';
 
+// The first page a test opens loads the shared component barrels, a cold transform of most of the dashboard that
+// took 1.7 s alone and over the 5 s limit while docker and kind were busy. Loading them here, at collection time,
+// keeps that cost out of the first test: the tests then measure the page, not the import.
+import '#lib/components/common/index.js';
+import '#lib/components/layout/index.js';
+import '#lib/components/resources/index.js';
+
 // The pages of the kinds that had none (and the archetype pages): each list loads its kind and links to the
 // detail page, each detail page shows what the kind declares, and what a person wrote into a field is shown as
 // text, never run.
