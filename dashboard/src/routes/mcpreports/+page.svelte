@@ -6,6 +6,8 @@
 	import { refreshTrigger, resourceNamespace } from '#lib/stores/index.js';
 	import { ResourceList } from '#lib/components/layout/index.js';
 	import { InfoPopover } from '#lib/components/common/index.js';
+	import { tooltip } from '#lib/tooltip.js';
+	import { ACTIONS } from '#lib/action-definitions.js';
 	import type { MCPServerReport } from '#lib/types/kubemoot.js';
 
 	let reports = $state<MCPServerReport[]>([]);
@@ -147,7 +149,7 @@
 								auto
 							{/if}
 						</span>
-						<button class="expand-toggle card-inner" aria-expanded={expandedReport === report.metadata.name} aria-label="Show the summary of {report.spec?.serverName || report.metadata.name}" onclick={() => toggleExpand(report.metadata.name)}>{expandedReport === report.metadata.name ? '-' : '+'}</button>
+						<button use:tooltip={ACTIONS.reportSummary(expandedReport === report.metadata.name)} class="expand-toggle card-inner" aria-expanded={expandedReport === report.metadata.name} aria-label="Show the summary of {report.spec?.serverName || report.metadata.name}" onclick={() => toggleExpand(report.metadata.name)}>{expandedReport === report.metadata.name ? '-' : '+'}</button>
 					</div>
 
 					{#if expandedReport === report.metadata.name}

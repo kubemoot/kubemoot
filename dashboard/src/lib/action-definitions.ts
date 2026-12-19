@@ -39,6 +39,8 @@ export const ACTIONS = {
 			? 'Reply: sends your follow-up in this conversation as you; the crew answers in it'
 			: 'Ask: sends your question to the crew as you and starts a new conversation',
 	dismissNotice: 'Dismiss: closes this message; nothing is changed',
+	reportSummary: (open: boolean) =>
+		open ? 'Hide the summary and trial history' : 'Show the summary and trial history here; the name opens the full report',
 	exportMemory: 'Export: downloads this crew\'s memory as an OMPI zip, one JSON file per fact with who learned it and when. Credential facts are left out.',
 	exportMootMemory: 'Export Moot: downloads the facts every crew of this Moot shares as an OMPI zip, one JSON file per fact. Credential facts are left out.',
 	importMemory: 'Import: adds the facts of an OMPI export to this crew\'s memory. You see the counts first, then confirm.',
