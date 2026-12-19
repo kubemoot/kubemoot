@@ -57,7 +57,6 @@ it as skipped:
 | Kind | Why it is skipped |
 |------|-------------------|
 | Recruitment (`/recruitments`) | Only the operator creates one, on a crew's request over the bus (an admission policy refuses everyone else); the suite has no crew that asks. |
-| MCPServerReport (`/mcpreports`) | The Reports list expands a row in place and links to no detail page (the page exists at `/mcpreports/<name>` but no list reaches it); the fixtures still declare one. |
 
 ## Adding a test
 

@@ -7,8 +7,7 @@ import { BASE_PATH, openLoaded, pagePath } from './support.js';
 // (test/dashboard-browser/fixtures), so a list with no object FAILS. A kind that cannot exist on kind goes in
 // CANNOT_EXIST with its reason: it then reports as skipped, never as passed.
 const CANNOT_EXIST: Readonly<Record<string, string>> = {
-	'/recruitments': 'only the operator creates a Recruitment, on a crew\'s request over the bus; the suite has no crew that asks',
-	'/mcpreports': 'the Reports list expands a row in place and links to no detail page, so none is reached from the list'
+	'/recruitments': 'only the operator creates a Recruitment, on a crew\'s request over the bus; the suite has no crew that asks'
 };
 const DETAIL_ROUTES = Object.keys(PAGE_DEFINITIONS).filter((route) => route.endsWith('/[name]'));
 

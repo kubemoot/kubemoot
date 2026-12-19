@@ -117,19 +117,14 @@
 				<span class="col-admin">
 					Admin <InfoPopover label="About Admin" lines={["auto = verdict computed from trial history. pinned = admin manually set the verdict override."]} />
 				</span>
+				<span class="col-toggle"></span>
 			</div>
 
 			{#each filteredReports as report (report.metadata.namespace + '/' + report.metadata.name)}
-				<div class="table-row" class:expanded={expandedReport === report.metadata.name}>
-					<button class="row-main" onclick={() => toggleExpand(report.metadata.name)}>
+				<div class="table-row card-stretch" class:expanded={expandedReport === report.metadata.name}>
+					<div class="row-main">
 						<span class="col-name">
-							{#if report.spec?.githubUrl}
-								<a href={report.spec.githubUrl} target="_blank" rel="noopener" class="server-link" onclick={(e) => e.stopPropagation()}>
-									{report.spec?.serverName || report.metadata.name}
-								</a>
-							{:else}
-								{report.spec?.serverName || report.metadata.name}
-							{/if}
+							<a class="stretched-link" href="{resolve('/mcpreports/[name]', { name: report.metadata.name })}?namespace={report.metadata.namespace}">{report.spec?.serverName || report.metadata.name}</a>
 						</span>
 						<span class="col-verdict">
 							<span class="verdict-badge" style="background: {verdictColor(report.status?.verdict || 'untested')}">
@@ -152,10 +147,11 @@
 								auto
 							{/if}
 						</span>
-					</button>
+						<button class="expand-toggle card-inner" aria-expanded={expandedReport === report.metadata.name} aria-label="Show the summary of {report.spec?.serverName || report.metadata.name}" onclick={() => toggleExpand(report.metadata.name)}>{expandedReport === report.metadata.name ? '-' : '+'}</button>
+					</div>
 
 					{#if expandedReport === report.metadata.name}
-						<div class="row-detail">
+						<div class="row-detail card-inner">
 							<div class="detail-sections">
 								<div class="detail-section">
 									<h3>Summary</h3>
@@ -264,8 +260,8 @@
 
 	.table-header {
 		display: grid;
-		min-width: 710px;
-		grid-template-columns: minmax(180px, 3fr) minmax(100px, 1fr) minmax(80px, 1fr) minmax(90px, 1fr) minmax(90px, 1fr) 70px;
+		min-width: 750px;
+		grid-template-columns: minmax(180px, 3fr) minmax(100px, 1fr) minmax(80px, 1fr) minmax(90px, 1fr) minmax(90px, 1fr) 70px 2rem;
 		column-gap: 0.75rem;
 		padding: 0.5rem 1rem;
 		font-size: 0.7rem;
@@ -291,15 +287,14 @@
 
 	.row-main {
 		display: grid;
-		grid-template-columns: minmax(180px, 3fr) minmax(100px, 1fr) minmax(80px, 1fr) minmax(90px, 1fr) minmax(90px, 1fr) 70px;
+		grid-template-columns: minmax(180px, 3fr) minmax(100px, 1fr) minmax(80px, 1fr) minmax(90px, 1fr) minmax(90px, 1fr) 70px 2rem;
 		column-gap: 0.75rem;
 		width: 100%;
-		min-width: 710px;
+		min-width: 750px;
 		padding: 0.65rem 1rem;
 		background: none;
 		border: none;
 		color: var(--color-text);
-		cursor: pointer;
 		font-size: 0.85rem;
 		text-align: left;
 		align-items: center;
@@ -312,15 +307,18 @@
 		white-space: nowrap;
 	}
 
-	.row-main:hover { background: var(--color-bg-tertiary); }
+	.table-row:hover .row-main { background: var(--color-bg-tertiary); }
 
-	.server-link {
-		color: var(--color-primary);
-		text-decoration: none;
-	}
+	.col-name .stretched-link { color: var(--color-primary); }
 
-	.server-link:hover {
-		text-decoration: underline;
+	.expand-toggle {
+		background: none;
+		border: 1px solid var(--color-border);
+		border-radius: 4px;
+		color: var(--color-text);
+		cursor: pointer;
+		line-height: 1;
+		padding: 0.15rem 0;
 	}
 
 	.verdict-badge {
