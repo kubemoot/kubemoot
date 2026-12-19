@@ -302,6 +302,18 @@ when it is slower than the short tier allows, tag it:
   `grok-build` job of the Staging workflow (under `crew_smoke`, skipped with a notice until the secret `GROK_E2E_LIAISON_TOKEN` exists) runs it (the rule `grok-e2e-staging-only` keeps it so). Its
   helpers run in the short tier (`.github/scripts/test-grok-build-e2e.sh`, against streams recorded from a
   real run).
+- **The dashboard browser suite** (`dashboard/e2e/*.spec.ts`, Playwright in Chromium) is a medium test. The
+  dashboard's component tests run in jsdom, which computes no layout and has no live data, so they miss a card
+  that is clickable only on its title, a prompt file that folds when the page refreshes, or a filter on the
+  wrong page. The suite drives the real dashboard against a real Kubemoot on kind (the operator and the
+  dashboard built from the checkout, a Moot with two crews whose agents have prompt modules, no model) and
+  checks one user action and one state each: card clicks, the filter each page scope shows, YAML on every
+  detail page, the numbered "As sent" prompt against the agent's `system.txt`, a Copy report with no token,
+  context or server address, the new-conversation screen and the menu order. The `browser` job of the Staging
+  workflow runs it, never a pull request. Every UI fix adds a browser test beside its unit test
+  (`dashboard/e2e/`, one file per area; `test/dashboard-browser/README.md` says how). Run it by hand with
+  `bash test/dashboard-browser/run.sh` (kind, kubectl, helm, docker, go and the Node of `dashboard/.nvmrc`;
+  `run.sh -g filters` runs the matching tests, `KEEP_CLUSTER=1` keeps the cluster).
 - **Fuzz** targets (`func FuzzXxx`) run in Staging and in the nightly Fuzz workflow, never on a
   pull request. Their seed corpora run as plain tests in the short tier.
 
@@ -320,16 +332,16 @@ gh workflow run staging.yaml --ref main
 # only CodeQL, for two languages, on a branch
 gh workflow run staging.yaml --ref agent/x -f lint=false -f medium_tests=false \
   -f long_tests=false -f envtest=false -f fuzz=false -f sonar=false -f crew_smoke=false \
-  -f identity=false -f install=false -f codeql_languages=go,actions
+  -f identity=false -f isolation=false -f browser=false -f install=false -f codeql_languages=go,actions
 
 # only the operator envtest suite
 gh workflow run staging.yaml --ref agent/x -f lint=false -f medium_tests=false \
   -f long_tests=false -f fuzz=false -f codeql=false -f sonar=false -f crew_smoke=false -f identity=false \
-  -f install=false
+  -f isolation=false -f browser=false -f install=false
 ```
 
 The inputs are `lint`, `medium_tests`, `long_tests`, `envtest`, `fuzz`, `codeql`,
-`codeql_languages`, `sonar`, `crew_smoke`, `install` (the real `kubectl kmoot install` of the release candidate that carries the staged commit, on a hosted runner and a kind cluster through `quickstart.yaml` in candidate mode: `install-plan` decides the candidate from the state of the release runs with `.github/scripts/install-candidate.sh`, waits for a component or chart release that is still building and fails, naming the run, when one failed; a homelab runner exports the candidate from Harbor; `quickstart.yaml` checks the release out in its own `release/` path, so a root checkout cannot delete the shared scripts, which `check-workflow-checkouts.sh` keeps true), `isolation` (the bus isolation test on kind: the operator signs a NATS account per namespace, and crews of one namespace and same-named crews of two namespaces must read, list, watch, consume, write and forge nothing of each other; `test/isolation/two-crews.sh` runs it by hand) and `identity` (the two-person test on kind: the operator, a crew whose door verifies the reference Dex's ID tokens, and alice and bob, who must not see each other's conversations; `test/identity/two-person.sh` runs it by hand). `codeql.yaml`, `quality.yaml` (SonarQube) and
+`codeql_languages`, `sonar`, `crew_smoke`, `install` (the real `kubectl kmoot install` of the release candidate that carries the staged commit, on a hosted runner and a kind cluster through `quickstart.yaml` in candidate mode: `install-plan` decides the candidate from the state of the release runs with `.github/scripts/install-candidate.sh`, waits for a component or chart release that is still building and fails, naming the run, when one failed; a homelab runner exports the candidate from Harbor; `quickstart.yaml` checks the release out in its own `release/` path, so a root checkout cannot delete the shared scripts, which `check-workflow-checkouts.sh` keeps true), `isolation` (the bus isolation test on kind: the operator signs a NATS account per namespace, and crews of one namespace and same-named crews of two namespaces must read, list, watch, consume, write and forge nothing of each other; `test/isolation/two-crews.sh` runs it by hand), `identity` (the two-person test on kind: the operator, a crew whose door verifies the reference Dex's ID tokens, and alice and bob, who must not see each other's conversations; `test/identity/two-person.sh` runs it by hand) and `browser` (the dashboard browser suite above, on kind in Chromium; `test/dashboard-browser/run.sh` runs it by hand). `codeql.yaml`, `quality.yaml` (SonarQube) and
 `fuzz.yaml` also run alone (`gh workflow run codeql.yaml --ref agent/x -f languages=go`). A full
 run records the commit status `staging`; a run of only some checks records `staging/partial`,
 which never satisfies the release. Publish Release refuses a commit without a green `staging`
