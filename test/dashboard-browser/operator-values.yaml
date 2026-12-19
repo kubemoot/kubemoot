@@ -1,0 +1,21 @@
+# Added to test/identity/operator-values.yaml (the smallest install: no model server, no agents running) for the
+# browser suite: the dashboard, which reads as the signed-in person, and the reports API the dashboard lists Moots
+# through (a self-signed serving certificate, so no cert-manager; every signed-in person may call it, and the
+# operator then checks what each may see).
+dashboard:
+  enabled: true
+  image:
+    tag: ci
+    pullPolicy: IfNotPresent
+  serviceAccount:
+    name: kubemoot-dashboard
+  rbac:
+    clusterRole:
+      name: kubemoot-dashboard-reader
+reportsAPI:
+  enabled: true
+  tls:
+    certManager:
+      enabled: false
+  rbac:
+    bindAuthenticated: true
