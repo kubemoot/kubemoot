@@ -12,15 +12,25 @@ arch_init tests-no-silent-removal "${1:-}"
 code_files='([_]test[.]go|[.]test[.]ts|[.]spec[.]ts|Test[.]java|IT[.]java|(^|/)test_[^/]*[.]py)$'
 shell_files='([.]test[.]sh|(^|/)test-[^/]*[.]sh)$'
 
-# The awk program that reads a diff and prints one line per test name on a changed line: sign, name, case id.
+# The awk program that reads a diff and prints one line per test name on a changed line: sign, name, case id, file name.
 # The case id says which way the name would be removed: the whole file deleted, a table row, a case of a file that stays.
 names_program() {
   cat <<'AWK'
 function basename(path,    parts, n) { n = split(path, parts, "/"); return parts[n] }
-function emit(sign, name, kind) { if (name != "") print sign "\t" name "\t" kind }
+function emit(sign, name, kind) { if (name == "") return; if (sign == "-" && deleted) named++; print sign "\t" name "\t" kind "\t" basename(file) }
+function flush() { if (file != "" && deleted && code && named == 0) emit("-", basename(file), "deleted-test-file") }
+function skipped(line) {
+  if (line ~ /(^|[^A-Za-z0-9_])(it|test|describe)\.(skip|fixme)\(/ || line ~ /(^|[^A-Za-z0-9_.])x(it|describe|test)\(/) return 1
+  if (file ~ /_test\.go$/ && line ~ /\.Skip(f|Now)?\(/) return 1
+  return (line ~ /@Disabled/ || line ~ /@pytest\.mark\.skip([^A-Za-z]|$)/ || line ~ /@unittest\.skip([^A-Za-z]|$)/)
+}
+function skipname(line) {
+  if (file ~ /[.](ts|js)$/ && match(line, "[(][\"" q "`][^\"" q "`]+[\"" q "`]")) return substr(line, RSTART + 2, RLENGTH - 3)
+  return basename(file)
+}
 function quoted(s,    rest) { rest = substr(s, index(s, "\"") + 1); return substr(rest, 1, index(rest, "\"") - 1) }
-function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ shellRe); intest = code || shell; deleted = 0; annot = 0 }
-/^diff --git / { f = $4; sub(/^b\//, "", f); remember(f); next }
+function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ shellRe); intest = code || shell; deleted = 0; annot = 0; named = 0 }
+/^diff --git / { flush(); f = $4; sub(/^b\//, "", f); remember(f); next }
 /^deleted file mode/ { deleted = 1; if (shell) emit("-", basename(file), "deleted-shell-test-file"); next }
 /^new file mode/ { if (shell) emit("+", basename(file), "moved-shell-case"); next }
 /^(---|\+\+\+) / { annot = 0; next }
@@ -31,7 +41,8 @@ function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ s
   sign = substr($0, 1, 1); line = substr($0, 2)
   # A commented line is no test: a removed one was none, and an added one is the test parked, never added back (sign ~).
   if (line ~ /^[[:space:]]*(\/\/|#|\/\*|\*)/) { if (sign == "-") next; sign = "~" }
-  if (shell) { if (!deleted && match(line, /^[[:space:]]*(#[[:space:]]*)?check[[:space:]]+"[^"]+"/)) emit(sign, quoted(substr(line, RSTART, RLENGTH)), "removed-shell-case"); next }
+  if (shell) { if (!deleted && match(line, /^[[:space:]]*(#[[:space:]]*)?(check|expect)[[:space:]]+"[^"]+"/)) emit(sign, quoted(substr(line, RSTART, RLENGTH)), "removed-shell-case"); next }
+  if (sign != "~" && skipped(line)) { emit(sign == "+" ? "s" : "S", skipname(line), "skipped-test"); next }
   kind = deleted ? "deleted-test-file" : "removed-cases-from-a-file"
   eachkind = deleted ? "deleted-test-file" : "removed-each-table-case"
   if (match(line, /func (\([^)]*\) )?(Test|Fuzz)[A-Za-z0-9_]*/)) {
@@ -55,12 +66,14 @@ function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ s
   }
   else if (match(line, /def test_[A-Za-z0-9_]+/)) emit(sign, substr(line, RSTART + 4, RLENGTH - 4), kind)
 }
+END { flush() }
 AWK
 }
 
-# changed_names <base>: the sign (- removed, + added, ~ added only in a comment), name and case id of every test name the pull request changes.
+# changed_names <base>: the sign (- removed, + added, ~ added only in a comment, s skipped, S no longer skipped), name, case id and file name of every test name the pull request changes.
 changed_names() {
-  git diff -M -U0 --no-color "$1...HEAD" 2>/dev/null |
+  # The fixture and healthy trees of the architecture hold sample tests, skipped ones among them; they are not read.
+  git diff -M -U0 --no-color "$1...HEAD" -- . ':(exclude)architecture/fixtures' ':(exclude)architecture/healthy' 2>/dev/null |
     awk -v q="'" -v codeRe="${code_files}" -v shellRe="${shell_files}" -f <(names_program)
 }
 
@@ -69,8 +82,19 @@ removed_names() {
   local names
   names="$(changed_names "$1")"
   # A name added again is a move; a name that only a comment holds again is a test commented out.
-  awk -F'\t' 'NR == FNR { if ($1 == "+") added[$2] = 1; else if ($1 == "~") parked[$2] = 1; next }
-    $1 == "-" && !($2 in added) && !done[$2]++ { print (($2 in parked) ? "commented-out-test" : $3) "\t" $2 }' <(printf '%s\n' "${names}") <(printf '%s\n' "${names}")
+  # A skipped test is reported once, as skipped, whether its line was changed or added; a skip removed again cancels.
+  awk -F'\t' 'NR == FNR { if ($1 == "+") added[$2] = 1; else if ($1 == "~") parked[$2] = 1; else if ($1 == "s") skip[$2] = 1; else if ($1 == "S") unskip[$2] = 1; next }
+    $1 == "-" && !($2 in added) && !($2 in skip) && !done[$2]++ { print (($2 in parked) ? "commented-out-test" : $3) "\t" $2 "\t" $4 }
+    $1 == "s" && !($2 in unskip) && !done[$2]++ { print $3 "\t" $2 "\t" $4 }' <(printf '%s\n' "${names}") <(printf '%s\n' "${names}")
+}
+
+# named_in_commits <case> <name> <file> <messages>: a commit names the test, or names the file of a deleted test file.
+named_in_commits() {
+  grep -qwF -- "$2" <<<"$4" && return 0
+  case "$1" in
+    deleted-test-file | deleted-shell-test-file) grep -qwF -- "$3" <<<"$4" ;;
+    *) return 1 ;;
+  esac
 }
 
 # Applies to a pull request: ARCH_BASE names the base. A removed name needs a recorded decision:
@@ -82,10 +106,11 @@ else
   removed="$(removed_names "${base}")"
   if [ -n "${removed}" ] && ! arch_has_marker "${base}"; then
     msgs="$(arch_commit_messages "${base}")"
-    while IFS=$'\t' read -r kind name; do
+    while IFS=$'\t' read -r kind name filebase; do
       [ -n "${name}" ] || continue
-      # tests-no-silent-removal/removal-with-decision: a commit that names the removed test records the decision.
-      grep -qwF -- "${name}" <<<"${msgs}" ||
+      # tests-no-silent-removal/removal-with-decision: a commit that names the removed test records the decision,
+      # and so does one that names the deleted file the test was in.
+      named_in_commits "${kind}" "${name}" "${filebase}" "${msgs}" ||
         arch_fail "${kind}" "removes the test '${name}' and no commit says feat!, BREAKING CHANGE, a 'Removes:' line, or names it"
     done <<<"${removed}"
   fi
