@@ -29,9 +29,17 @@ function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ s
 !/^[-+]/ { next }
 {
   sign = substr($0, 1, 1); line = substr($0, 2)
-  if (shell) { if (!deleted && match(line, /^[[:space:]]*check[[:space:]]+"[^"]+"/)) emit(sign, quoted(substr(line, RSTART, RLENGTH)), "removed-shell-case"); next }
+  # A commented line is no test: a removed one was none, and an added one is the test parked, never added back (sign ~).
+  if (line ~ /^[[:space:]]*(\/\/|#|\/\*|\*)/) { if (sign == "-") next; sign = "~" }
+  if (shell) { if (!deleted && match(line, /^[[:space:]]*(#[[:space:]]*)?check[[:space:]]+"[^"]+"/)) emit(sign, quoted(substr(line, RSTART, RLENGTH)), "removed-shell-case"); next }
   kind = deleted ? "deleted-test-file" : "removed-cases-from-a-file"
-  if (match(line, /func (Test|Fuzz)[A-Za-z0-9_]*/)) emit(sign, substr(line, RSTART + 5, RLENGTH - 5), kind)
+  eachkind = deleted ? "deleted-test-file" : "removed-each-table-case"
+  if (match(line, /func (\([^)]*\) )?(Test|Fuzz)[A-Za-z0-9_]*/)) {
+    name = substr(line, RSTART, RLENGTH); sub(/^func (\([^)]*\) )?/, "", name)
+    emit(sign, name, (line ~ /func \(/ && !deleted) ? "removed-suite-method" : kind)
+  }
+  else if (line ~ /(it|test|describe)\.each/ && match(line, "[)][(][\"" q "`][^\"" q "`]+[\"" q "`]")) emit(sign, substr(line, RSTART + 3, RLENGTH - 4), eachkind)
+  else if (match(line, "^[[:space:]]*(\\]\\)|`)[(][\"" q "`][^\"" q "`]+[\"" q "`]")) { name = substr(line, RSTART, RLENGTH); sub(/^[^(]*\(./, "", name); emit(sign, substr(name, 1, length(name) - 1), eachkind) }
   else if (match(line, /t\.Run\("[^"]+"/)) emit(sign, substr(line, RSTART + 7, RLENGTH - 8), kind)
   else if (match(line, "(^|[^A-Za-z0-9_.])(it|test|describe)([.][a-z]+)*[(][" q "\"`][^" q "\"`]+[" q "\"`]")) {
     s = substr(line, RSTART, RLENGTH); sub("^[^" q "\"`]*[" q "\"`]", "", s); sub("[" q "\"`]$", "", s); emit(sign, s, kind)
@@ -50,7 +58,7 @@ function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ s
 AWK
 }
 
-# changed_names <base>: the sign, name and case id of every test name the pull request adds or removes.
+# changed_names <base>: the sign (- removed, + added, ~ added only in a comment), name and case id of every test name the pull request changes.
 changed_names() {
   git diff -M -U0 --no-color "$1...HEAD" 2>/dev/null |
     awk -v q="'" -v codeRe="${code_files}" -v shellRe="${shell_files}" -f <(names_program)
@@ -58,10 +66,11 @@ changed_names() {
 
 # removed_names <base>: the case id and name of every name removed and added back nowhere (a move or a rename keeps its name).
 removed_names() {
-  local names added
+  local names
   names="$(changed_names "$1")"
-  added="$(awk -F'\t' '$1 == "+" { print $2 }' <<<"${names}" | LC_ALL=C sort -u)"
-  awk -F'\t' 'NR == FNR { seen[$0] = 1; next } $1 == "-" && !($2 in seen) && !done[$2]++ { print $3 "\t" $2 }' <(printf '%s\n' "${added}") <(printf '%s\n' "${names}")
+  # A name added again is a move; a name that only a comment holds again is a test commented out.
+  awk -F'\t' 'NR == FNR { if ($1 == "+") added[$2] = 1; else if ($1 == "~") parked[$2] = 1; next }
+    $1 == "-" && !($2 in added) && !done[$2]++ { print (($2 in parked) ? "commented-out-test" : $3) "\t" $2 }' <(printf '%s\n' "${names}") <(printf '%s\n' "${names}")
 }
 
 # Applies to a pull request: ARCH_BASE names the base. A removed name needs a recorded decision:
