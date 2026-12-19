@@ -579,8 +579,8 @@ uninstallCleanup:
 # Empty the list to render no Job.
 retiredCRDs:
   - rerankmodels.kubemoot.ai
-# Names treated as present without asking the cluster, so a render test (helm template has no cluster) sees the
-# hook. Leave empty: the hook then runs only for a listed CRD that exists.
+# Internal render-test switch, not for users: names treated as present without asking the cluster, so a render test
+# (helm template has no cluster) sees the hook. Leave empty: the hook then runs only for a listed CRD that exists.
 retiredCRDsPresent: []
 
 # Verification feature - allows triggering verification jobs via dashboard
