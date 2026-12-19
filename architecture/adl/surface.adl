@@ -6,5 +6,16 @@ NEVER [surface-no-silent-removal] a pull request removes an inventoried route, t
 
 DEFINE COMPONENT test-retention
 DESCRIPTION A test is a kept decision: deleting one is itself a decision
-PATHS operator dashboard agent-runtime
+# Builder agents have removed tests without saying so. A removal is allowed when it is recorded: a commit says feat!, BREAKING CHANGE or a Removes line, or names the removed test.
+# A test name that is removed and added again anywhere in the same pull request is a move or a rename, never a removal.
+# A shell test file is a file named with a .test.sh ending or starting with test- and ending in .sh. Its cases are the lines that call check with a quoted name, written check "<name>".
+# With no pull request base (no ARCH_BASE) there is no diff to read, so the function says so and checks nothing; the gate runs on pull requests.
+PATHS .github accelerator-mcp agent-runtime agent-sidecar architecture code-sandbox crew-liaison dashboard discussion-gateway fitness-runner harness-shim indexer k8s mcp-bridge mcp-gateway moot-store operator placement-core placement-service query-service query-service-go quickstart scheduling-mcp scripts test vllm workspace-access
 NEVER [tests-no-silent-removal] a pull request deletes a test, or removes test cases from a file that stays, unless a commit says feat!, BREAKING CHANGE or Removes, or names the removed test
+NEVER [tests-no-silent-removal/deleted-test-file] a pull request deletes a Go, TypeScript, Java or Python test file, and its tests are not added back under the same names in another file
+NEVER [tests-no-silent-removal/removed-cases-from-a-file] a pull request removes a test function, a subtest, or a named it, test or describe block from a Go, TypeScript, Java or Python test file that stays
+NEVER [tests-no-silent-removal/removed-table-row] a pull request removes a named row of a table-driven Go test from a file that stays
+NEVER [tests-no-silent-removal/deleted-shell-test-file] a pull request deletes a shell test file, and no shell test file of the same name is added
+NEVER [tests-no-silent-removal/removed-shell-case] a pull request removes a check "<name>" case from a shell test file that stays, and the same name is added nowhere else
+ASSERT [tests-no-silent-removal/moved-shell-case] a shell case whose name is added again in the same pull request, in the same file, another file or a renamed file, is a move, so it needs no recorded decision
+ASSERT [tests-no-silent-removal/removal-with-decision] a removal that a commit records with a Removes line, a feat! or BREAKING CHANGE marker, or by naming the removed test is allowed, for a shell case as for any other test
