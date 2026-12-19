@@ -17,8 +17,30 @@ shell_files='([.]test[.]sh|(^|/)test-[^/]*[.]sh)$'
 names_program() {
   cat <<'AWK'
 function basename(path,    parts, n) { n = split(path, parts, "/"); return parts[n] }
-function emit(sign, name, kind) { if (name == "") return; if (sign == "-" && deleted) named++; print sign "\t" name "\t" kind "\t" basename(file) }
-function flush() { if (file != "" && deleted && code && named == 0) emit("-", basename(file), "deleted-test-file") }
+function put(sign, name, kind) { print sign "\t" name "\t" kind "\t" basename(file) }
+function emit(sign, name, kind) {
+  if (name == "") return
+  if (sign == "-" && deleted) named++
+  if (isdecl && sign == "+") hadd[name] = 1
+  if (isdecl && sign == "-") hdel[name] = 1
+  put(sign, name, kind)
+}
+# tests-no-silent-removal/skip-in-new-test: the skips of one hunk are decided at its end. A skip in a file the pull request adds, or in a test function it adds, is
+# no removal (the test never ran); a skip on a named test is new unless the hunk also removes that name. A new subtest
+# inside an existing test function is not a new test, so a skip in it is a disabled test.
+function hunk_has_new_test(   n) { for (n in hadd) if (!(n in hdel)) return 1; return 0 }
+function flush_hunk(   i, fresh) {
+  for (i = 1; i <= nsk; i++) {
+    if (sk_sign[i] == "S") { put("S", sk_name[i], "skipped-test"); continue }
+    fresh = newfile || (sk_named[i] ? !(sk_name[i] in hdel) : hunk_has_new_test())
+    if (!fresh) put("s", sk_name[i], "skipped-test")
+  }
+  nsk = 0; delete hadd; delete hdel
+}
+function add_skip(sign, line,    nm) {
+  nm = skipname(line); nsk++; sk_sign[nsk] = (sign == "+") ? "s" : "S"; sk_name[nsk] = nm; sk_named[nsk] = (nm != basename(file))
+}
+function flush() { flush_hunk(); if (file != "" && deleted && code && named == 0) emit("-", basename(file), "deleted-test-file") }
 function skipped(line) {
   if (line ~ /(^|[^A-Za-z0-9_])(it|test|describe)\.(skip|fixme)\(/ || line ~ /(^|[^A-Za-z0-9_.])x(it|describe|test)\(/) return 1
   if (file ~ /_test\.go$/ && line ~ /\.Skip(f|Now)?\(/) return 1
@@ -29,42 +51,42 @@ function skipname(line) {
   return basename(file)
 }
 function quoted(s,    rest) { rest = substr(s, index(s, "\"") + 1); return substr(rest, 1, index(rest, "\"") - 1) }
-function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ shellRe); intest = code || shell; deleted = 0; annot = 0; named = 0 }
+function remember(path) { file = path; code = (path ~ codeRe); shell = (path ~ shellRe); intest = code || shell; deleted = 0; annot = 0; named = 0; newfile = 0 }
 /^diff --git / { flush(); f = $4; sub(/^b\//, "", f); remember(f); next }
 /^deleted file mode/ { deleted = 1; if (shell) emit("-", basename(file), "deleted-shell-test-file"); next }
-/^new file mode/ { if (shell) emit("+", basename(file), "moved-shell-case"); next }
+/^new file mode/ { newfile = 1; if (shell) emit("+", basename(file), "moved-shell-case"); next }
 /^(---|\+\+\+) / { annot = 0; next }
-/^@@/ { annot = 0; next }
+/^@@/ { flush_hunk(); annot = 0; next }
 !intest { next }
 !/^[-+]/ { next }
 {
-  sign = substr($0, 1, 1); line = substr($0, 2)
+  sign = substr($0, 1, 1); line = substr($0, 2); isdecl = 0
   # A commented line is no test: a removed one was none, and an added one is the test parked, never added back (sign ~).
   if (line ~ /^[[:space:]]*(\/\/|#|\/\*|\*)/) { if (sign == "-") next; sign = "~" }
   if (shell) { if (!deleted && match(line, /^[[:space:]]*(#[[:space:]]*)?(check|expect)[[:space:]]+"[^"]+"/)) emit(sign, quoted(substr(line, RSTART, RLENGTH)), "removed-shell-case"); next }
-  if (sign != "~" && skipped(line)) { emit(sign == "+" ? "s" : "S", skipname(line), "skipped-test"); next }
+  if (sign != "~" && skipped(line)) { add_skip(sign, line); next }
   kind = deleted ? "deleted-test-file" : "removed-cases-from-a-file"
   eachkind = deleted ? "deleted-test-file" : "removed-each-table-case"
   if (match(line, /func (\([^)]*\) )?(Test|Fuzz)[A-Za-z0-9_]*/)) {
-    name = substr(line, RSTART, RLENGTH); sub(/^func (\([^)]*\) )?/, "", name)
+    name = substr(line, RSTART, RLENGTH); sub(/^func (\([^)]*\) )?/, "", name); isdecl = 1
     emit(sign, name, (line ~ /func \(/ && !deleted) ? "removed-suite-method" : kind)
   }
   else if (line ~ /(it|test|describe)\.each/ && match(line, "[)][(][\"" q "`][^\"" q "`]+[\"" q "`]")) emit(sign, substr(line, RSTART + 3, RLENGTH - 4), eachkind)
   else if (match(line, "^[[:space:]]*(\\]\\)|`)[(][\"" q "`][^\"" q "`]+[\"" q "`]")) { name = substr(line, RSTART, RLENGTH); sub(/^[^(]*\(./, "", name); emit(sign, substr(name, 1, length(name) - 1), eachkind) }
   else if (match(line, /t\.Run\("[^"]+"/)) emit(sign, substr(line, RSTART + 7, RLENGTH - 8), kind)
   else if (match(line, "(^|[^A-Za-z0-9_.])(it|test|describe)([.][a-z]+)*[(][" q "\"`][^" q "\"`]+[" q "\"`]")) {
-    s = substr(line, RSTART, RLENGTH); sub("^[^" q "\"`]*[" q "\"`]", "", s); sub("[" q "\"`]$", "", s); emit(sign, s, kind)
+    s = substr(line, RSTART, RLENGTH); sub("^[^" q "\"`]*[" q "\"`]", "", s); sub("[" q "\"`]$", "", s); isdecl = 1; emit(sign, s, kind)
   }
   else if (line ~ /@(Test|ParameterizedTest|RepeatedTest)([^A-Za-z]|$)/ && line !~ /void /) annot = 1
   else if (match(line, /void [A-Za-z0-9_]+\(/) && file ~ /(Test|IT)\.java$/) {
-    if (annot || line ~ /@(Test|ParameterizedTest|RepeatedTest)/) emit(sign, substr(line, RSTART + 5, RLENGTH - 6), kind)
+    if (annot || line ~ /@(Test|ParameterizedTest|RepeatedTest)/) { isdecl = 1; emit(sign, substr(line, RSTART + 5, RLENGTH - 6), kind) }
     annot = 0
   }
   else if (file ~ /_test\.go$/ && match(line, /(name|desc|description|title):[[:space:]]*"[^"]+"/)) {
     name = substr(line, RSTART, RLENGTH); sub(/^[a-z]+:[[:space:]]*"/, "", name); sub(/"$/, "", name)
     emit(sign, name, deleted ? "deleted-test-file" : "removed-table-row")
   }
-  else if (match(line, /def test_[A-Za-z0-9_]+/)) emit(sign, substr(line, RSTART + 4, RLENGTH - 4), kind)
+  else if (match(line, /def test_[A-Za-z0-9_]+/)) { isdecl = 1; emit(sign, substr(line, RSTART + 4, RLENGTH - 4), kind) }
 }
 END { flush() }
 AWK
