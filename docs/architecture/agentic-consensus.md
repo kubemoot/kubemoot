@@ -235,15 +235,15 @@ is a broken MCP server, the dashboard would show "agent declined" when the truth
 categories) so downstream consumers can branch on root cause instead of parsing
 free-form error text.
 
-The coordinator classifies a discussion's outcome into one of three gap types when no
-agent agreed (four with the gather gap):
+The coordinator classifies a discussion's outcome into one of four gap types when no
+agent agreed:
 
 | Gap type | Trigger | What it tells the reader |
 |---|---|---|
-| Tool gap | Zero agrees, one or more agents named a missing tool | The crew has the right domain expertise but lacks a specific capability. |
-| Infrastructure gap | Zero agrees, at least one `failure` shows a broken tool, backend or model server, or carries no evidence of its cause | An agent exists for this domain, but its tools or model are broken right now. |
-| Gather gap | Zero agrees, every `failure` is the agents' own | The agents reached their tools and could not get a usable answer from them: the backend refused the query (HTTP 400, 404, invalid arguments) or the agents ran out of turns or data. Nothing is broken. |
-| Specialist gap | Zero agrees, only `stand_aside` signals | No agent on the crew has relevant expertise at all. |
+| `TOOL_GAP` | Zero agrees, one or more agents named a missing tool | The crew has the right domain expertise but lacks a specific capability. |
+| `INFRASTRUCTURE_GAP` | Zero agrees, at least one `failure` shows a broken tool, backend or model server, or carries no proof of its cause | An agent exists for this domain, but its tools or model are broken right now. |
+| `GATHER_GAP` | Zero agrees, every `failure` carries proof that a working backend answered and refused the request | The agents reached their tools and could not get a usable answer: the backend refused the query (HTTP 400, 404, invalid arguments, a missing resource). Nothing is broken. |
+| `TOOLER_GAP` | Zero agrees, only `stand_aside` signals | No agent on the crew has relevant expertise at all. |
 
 An agent whose declared tools are not available is a failure too. When the gateway cannot
 be reached, or its tool list lacks a tool the agent's spec enables, the agent publishes
@@ -261,30 +261,35 @@ names, agent names, addresses, or error text, because an end user does not see t
 mechanics; an agent with no description adds nothing to the note. Operators find the agent,
 the tool names, the gateway address and the error in the failure signal's fields, the logs, and the dashboard.
 
-Each `failure` is judged by its `failureType` and its last tool error. `gather_failed` and
-`iterations_exhausted` are the agent's own, and so are `same_tool_repeated` and
-`too_many_tool_failures` when the last error shows the backend answered and refused the request
-(400, 404, 405, 409, 410, 413 to 416, 422, "bad request", "not found", "invalid"). Everything else is
-infrastructure: `tools_unavailable`, `loop_time_exceeded` (the loop ran past its wall-clock cap,
-which points at a slow model or tool server, and the signal names no tool error), `context_exceeded`
-(the prompt did not fit the chosen server's window, a model-server sizing matter), model-server
-causes such as `server_unreachable`, and any tool error showing a connection failure, timeout,
-5xx, 401, 403, 429 or MCP transport error. A failure of unknown type or with no evidence counts as
-infrastructure, so nothing broken is hidden. When the failures are mixed, the gap is an
-infrastructure gap and the closing note lists both groups.
+Each `failure` is judged by its `failureType` and its last tool error (or the signal text when
+there is none). A failure is the agent's own only on positive proof that a working backend
+answered and refused the request. For `same_tool_repeated`, `too_many_tool_failures`,
+`gather_failed` and `iterations_exhausted` that proof is a refusal marker in the text: an
+HTTP status in HTTP context (`400 Client Error`, `status 404`, `HTTP/1.1 422`, `code: 404`,
+`404 Not Found`; never a bare number, a port, an id or a URL part), `bad_data`, `parse error`,
+`unknown metric`, `bad request`, `invalid argument`, `invalid parameter`, `invalid query`, or a
+Kubernetes `NotFound` or `nodes "rig1" not found`. A sign of a broken backend in the same text
+overrides it: a connection failure, `no such host`, a timeout or `deadline exceeded`, EOF, TLS or
+certificate errors, 5xx, 401, 403, 429, an MCP transport error, `-32601`, `page not found`,
+`tool not found`, `invalid token`. Everything else is infrastructure: no evidence, a paraphrase
+such as "the tool returned an error", ambiguous text, and every other `failureType` (`tools_unavailable`,
+`loop_time_exceeded`, which is the loop's wall-clock cap and names no tool error, `context_exceeded`,
+a model-server sizing matter, and model-server causes such as `server_unreachable`). A failure
+published before a coordinator restart has no recorded evidence and counts as infrastructure. When
+the failures are mixed, the gap is `INFRASTRUCTURE_GAP` and the closing note lists both groups.
 
-For a gather gap the note reads "Some sources were reached but gave no usable answer (affected: ...)",
+For a `GATHER_GAP` the note reads "Some sources were reached but gave no usable answer (affected: ...)",
 the coordinator logs at info which failure type each tooler reported, and no operator guidance
 or onboarding suggestion is produced. The `gap_detected` signal carries `gapType` `GATHER_GAP`,
 and the onboarding agent ignores it because no capability is missing.
 
-An infrastructure gap adds nothing else to the answer: no onboarding suggestion, since a
+An `INFRASTRUCTURE_GAP` adds nothing else to the answer: no onboarding suggestion, since a
 broken tool server needs fixing, not a new tooler, and no instruction to the reader about
 logs or servers. What an operator should check is written to the runtime log. The
 `gap_detected` signal carries `gapType` `INFRASTRUCTURE_GAP` and the failure signals carry each
 failure's cause, both visible in the dashboard timeline.
 
-An infrastructure gap and a specialist gap call for opposite responses - fix a broken
+An `INFRASTRUCTURE_GAP` and a `TOOLER_GAP` call for opposite responses - fix a broken
 MCP server versus onboard a new specialist - so keeping them distinct is the point.
 
 ## Not Robert's Rules: consent, not majority

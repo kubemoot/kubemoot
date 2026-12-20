@@ -211,14 +211,11 @@ public class OnboardingSubscriber {
         }
     }
 
-    /** The gapType of a gap the agents caused themselves; it never asks for onboarding. */
-    private static final String GATHER_GAP = "GATHER_GAP";
-
     private void handleGapDetected(String subject, String threadId,
                                    com.fasterxml.jackson.databind.JsonNode msg) {
         String userQuery = extractUserQuery(msg);
         if (userQuery.isEmpty()) return;
-        if (GATHER_GAP.equals(msg.path(FIELD_METADATA).path("gapType").asText(""))) {
+        if (MetaKeys.GAP_GATHER.equals(msg.path(FIELD_METADATA).path(MetaKeys.GAP_TYPE).asText(""))) {
             // The agents reached their tools and could not get an answer: no capability is missing.
             log.info("Coordinator signaled a gather gap for thread {} - nothing to onboard", threadId);
             return;

@@ -4825,7 +4825,7 @@ public class DiscussionOrchestrator {
             // as TOOLER_GAP in both the log AND the gap_detected
             // metadata — confusing dashboards and downstream consumers.
             var metadata = new HashMap<String, Object>();
-            metadata.put("gapType", gapType.name());
+            metadata.put(MetaKeys.GAP_TYPE, gapType.name());
             metadata.put(FIELD_REASON, gapReason(gapType));
             if (gapType == GapType.TOOL_GAP && concerns != null && !concerns.isEmpty()) {
                 metadata.put("toolGapConcerns", concerns);
