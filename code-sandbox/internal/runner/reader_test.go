@@ -58,6 +58,21 @@ func TestReaderWithoutToolsDirKeepsPath(t *testing.T) {
 	}
 }
 
+func TestValidateEnvNames(t *testing.T) {
+	if err := ValidateEnvNames([]string{"LOKI_URL", "_X1", "TEMPO_URL"}); err != nil {
+		t.Fatalf("valid names refused: %v", err)
+	}
+	if err := ValidateEnvNames(nil); err != nil {
+		t.Fatalf("no names refused: %v", err)
+	}
+	for _, bad := range []string{"PATH", "HOME", "LD_PRELOAD", "LD_LIBRARY_PATH", "KUBERNETES_X", "A=B", "loki_url",
+		"1ABC", "A B", "PYTHONUNBUFFERED"} {
+		if err := ValidateEnvNames([]string{"OK_NAME", bad}); err == nil {
+			t.Errorf("ValidateEnvNames accepted %q", bad)
+		}
+	}
+}
+
 func TestParseEnvNames(t *testing.T) {
 	if got := ParseEnvNames(""); len(got) != 0 {
 		t.Errorf("empty list = %v", got)
@@ -88,16 +103,29 @@ func TestReaderProgramSeesToolsAndVariables(t *testing.T) {
 	}
 }
 
-// The image's tools directory holds the three tools; unit tests run without it, so a missing
-// directory skips the test (CI's image build runs scripts/build-sandbox-tools.sh first).
+// readerTools are the CLI programs the image carries for reader mode, each with arguments that make it
+// run once and exit 0 without a cluster or a network.
+var readerTools = map[string][]string{
+	"kubectl": {"version", "--client"},
+	"jq":      {"-n", "1"},
+	"ht":      {"--version"},
+}
+
+// The tools directory holds the three tools and each one runs: a broken static binary fails here. Unit
+// tests on a machine without the directory skip; CI builds it and sets SANDBOX_TOOLS_DIR.
 func TestToolsDirHoldsTheReaderTools(t *testing.T) {
 	dir := os.Getenv("SANDBOX_TOOLS_DIR")
 	if dir == "" {
 		t.Skip("SANDBOX_TOOLS_DIR is not set; the tools are built by .github/scripts/build-sandbox-tools.sh")
 	}
-	for _, name := range Tools {
-		if _, err := exec.LookPath(filepath.Join(dir, name)); err != nil {
+	for name, args := range readerTools {
+		path := filepath.Join(dir, name)
+		if _, err := exec.LookPath(path); err != nil {
 			t.Errorf("tool %s: %v", name, err)
+			continue
+		}
+		if out, err := exec.CommandContext(t.Context(), path, args...).CombinedOutput(); err != nil {
+			t.Errorf("%s %v: %v\n%s", name, args, err, out)
 		}
 	}
 }

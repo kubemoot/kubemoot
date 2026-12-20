@@ -101,7 +101,11 @@ The sandbox runs code a model wrote, so every run is locked down.
 
 - **No credentials and no Kubernetes access** (compute mode, the default; see
   [reader mode](#reader-mode-a-sandboxed-shell-that-reads-the-cluster) for the other). The pod holds no secrets and no service
-  account token. It only computes over data already handed to it. The `execute_code`
+  account token: the operator sets `automountServiceAccountToken: false` on an MCPServer pod that names no
+  ServiceAccount (or the namespace `default`), and leaves the Kubernetes default, a mounted token, on a pod
+  that names one. A compute-mode sandbox therefore names no ServiceAccount; if you name one, also set
+  `automountServiceAccountToken: false` on it, or the token is in the pod even though compute mode never uses it.
+  The sandbox only computes over data already handed to it. The `execute_code`
   description tells the model so: no cluster API and no kubectl, so a crew that needs live
   data selects the agents that fetch it.
 - **Limited egress.** With [network policies](../network-policies/) on, the crew's policy
@@ -143,11 +147,15 @@ the environment of a program are as before.
   an account whose RBAC is read-only (`get`, `list`, `watch`) and has **no access to Secrets**. The
   sandbox reads whatever the account may read and nothing more, and a write is refused by the API server.
   Kubemoot creates no account for it.
+- A Python program in reader mode has the same access as bash: it can run `kubectl` and read the same
+  token, so the account's RBAC is the only limit for both languages.
 - The pod still runs under `runtimeClassName: gvisor`, as a non-root user, with resource limits and the
   execution timeout, and each program is still confined to the calling discussion's workspace.
 - A program inherits only these variables: `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
   `PROMETHEUS_URL`, and any named in `SANDBOX_READER_ENV` (comma separated, for example `LOKI_URL`).
-  The server's other environment stays out of reach.
+  The server's other environment stays out of reach. `SANDBOX_READER_ENV` is operator-trusted: it must
+  never name a variable that holds a secret. A name that is not an upper-case variable name, one the base
+  environment already sets (`PATH`, `HOME`, ...), and any `KUBERNETES_*` or `LD_*` name stops the server at start.
 - Egress is the pod's network policy: allow the API server and the services the crew reads, and nothing else.
 
 **Enable it** on the MCPServer:

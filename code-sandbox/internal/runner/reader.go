@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -24,8 +26,30 @@ var ReaderEnv = []string{"KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT", "
 // DefaultToolsDir is where the image puts the reader tools.
 const DefaultToolsDir = "/workspace/reader-bin"
 
-// Tools are the CLI programs the image carries for reader mode.
-var Tools = []string{"kubectl", "jq", "ht"}
+// envName is a plain upper-case variable name: no "=", no lower case.
+var envName = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// ValidateEnvNames refuses a name SANDBOX_READER_ENV may not list: one that is not a plain upper-case
+// variable name, one the base environment already sets (PATH, HOME, ...), one of the in-cluster
+// KUBERNETES_* variables (ReaderEnv carries those) and any LD_* variable (a loader setting such as
+// LD_PRELOAD would load code into every program). The list is operator-trusted: never name a secret.
+func ValidateEnvNames(names []string) error {
+	base := map[string]bool{"LD_LIBRARY_PATH": true}
+	for _, kv := range environment("") {
+		base[strings.SplitN(kv, "=", 2)[0]] = true
+	}
+	for _, n := range names {
+		switch {
+		case !envName.MatchString(n):
+			return fmt.Errorf("SANDBOX_READER_ENV names %q, which is not an upper-case variable name", n)
+		case base[n]:
+			return fmt.Errorf("SANDBOX_READER_ENV names %q, which the program environment already sets", n)
+		case strings.HasPrefix(n, "KUBERNETES_") || strings.HasPrefix(n, "LD_"):
+			return fmt.Errorf("SANDBOX_READER_ENV may not name %q (KUBERNETES_* and LD_* are reserved)", n)
+		}
+	}
+	return nil
+}
 
 // ParseEnvNames splits a comma separated list of variable names, dropping blanks.
 func ParseEnvNames(list string) []string {

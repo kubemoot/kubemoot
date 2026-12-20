@@ -55,11 +55,11 @@ func main() {
 		TempSize:      tempSize(),
 		RequireProc:   os.Getenv("SANDBOX_REQUIRE_PROC") != "",
 	}
-	reader, err := parseMode(os.Getenv("SANDBOX_MODE"))
+	reader, rc, err := readerSetup(os.Getenv("SANDBOX_MODE"))
 	if err != nil {
 		fatal(err)
 	}
-	r.Reader = readerConfig(reader)
+	r.Reader = rc
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if !r.Unconfined {
@@ -93,6 +93,20 @@ func parseMode(v string) (bool, error) {
 		return true, nil
 	}
 	return false, fmt.Errorf("SANDBOX_MODE=%q is not %q or %q", v, modeCompute, modeReader)
+}
+
+// readerSetup is the mode and the reader configuration SANDBOX_MODE and the reader variables ask for;
+// the configuration is nil in compute mode, and a name SANDBOX_READER_ENV may not list is an error.
+func readerSetup(mode string) (bool, *runner.Reader, error) {
+	reader, err := parseMode(mode)
+	if err != nil {
+		return false, nil, err
+	}
+	rc := readerConfig(reader)
+	if rc != nil {
+		err = runner.ValidateEnvNames(rc.Env)
+	}
+	return reader, rc, err
 }
 
 // readerConfig is the runner's reader configuration: nil in compute mode. The tools directory is
