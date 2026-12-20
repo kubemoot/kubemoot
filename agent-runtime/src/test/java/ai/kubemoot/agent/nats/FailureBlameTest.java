@@ -144,6 +144,22 @@ class FailureBlameTest {
         assertEquals(Blame.AGENT, FailureBlame.of(GATHER_FAILED, error, ""), error);
     }
 
+    /** A very long error that nearly matches the resource-not-found wording is judged at once, with no stack growth. */
+    @Test
+    void aVeryLongNearMatchIsJudgedQuickly() {
+        String[] inputs = {
+                "a".repeat(200_000),
+                "nodes" + ".a-b".repeat(50_000) + " \"rig1\" nope",
+                "pods \"" + "a.".repeat(100_000),
+                "x".repeat(100_000) + " \"rig1\" not found" };
+        for (String input : inputs) {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+                    () -> FailureBlame.of(SAME_TOOL, input, ""));
+        }
+        assertEquals(Blame.AGENT, FailureBlame.of(SAME_TOOL, "nodes" + ".a-b".repeat(5_000) + " \"rig1\" not found", ""));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(SAME_TOOL, "s \"rig1\" not found", ""));
+    }
+
     /** A number is not an HTTP status unless it sits in HTTP context. */
     @ParameterizedTest
     @ValueSource(strings = {"GET /api/404", "dial 10.0.0.5:400", "trace 404", "id 410", "http://host:4040/q",

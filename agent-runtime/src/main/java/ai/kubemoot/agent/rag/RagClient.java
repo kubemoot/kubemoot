@@ -90,6 +90,7 @@ public class RagClient {
 
     /** The prompt file that holds the headings of the context. */
     private static final String CONTEXT_FILE = "context-blocks.md";
+    private static final String SOURCE = "source";
 
     public record RagResult(String source, String content, double score, Map<String, Object> metadata) {}
 
@@ -249,7 +250,7 @@ public class RagClient {
             stored.fields().forEachRemaining(field -> metadata.put(field.getKey(), mapper.convertValue(field.getValue(), Object.class)));
         }
         if (metadata.isEmpty()) {
-            if (passage.hasNonNull("source")) metadata.put("file_path", passage.get("source").asText());
+            if (passage.hasNonNull(SOURCE)) metadata.put("file_path", passage.get(SOURCE).asText());
             if (passage.hasNonNull("link")) metadata.put("link", passage.get("link").asText());
         }
         return metadata;
@@ -340,7 +341,7 @@ public class RagClient {
         for (var result : results) {
             if (!result.source().equals(currentSource)) {
                 currentSource = result.source();
-                sb.append(PromptFiles.render(CONTEXT_FILE, "rag-source", Map.of("source", currentSource))).append("\n\n");
+                sb.append(PromptFiles.render(CONTEXT_FILE, "rag-source", Map.of(SOURCE, currentSource))).append("\n\n");
             }
             String label = ChunkLabel.of(result.metadata());
             if (!label.isEmpty()) sb.append(label).append("\n");

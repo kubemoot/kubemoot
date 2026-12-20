@@ -78,6 +78,6 @@ final class ToolResultCompaction {
     static String note(String toolName, long tokens) {
         return ToolResultBudget.errorJson(PromptFiles.renderHolding(ToolResultBudget.FILE, "compacted", "${marker}",
                 Map.of("tool", toolName, "tokens", String.valueOf(tokens),
-                "marker", PromptFiles.section(ToolResultBudget.FILE, MARKER_SECTION))));
+                MARKER_SECTION, PromptFiles.section(ToolResultBudget.FILE, MARKER_SECTION))));
     }
 }

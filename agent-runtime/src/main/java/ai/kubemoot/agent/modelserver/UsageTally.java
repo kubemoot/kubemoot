@@ -33,25 +33,25 @@ public final class UsageTally {
         return new CallUsage(prompt.get(), completion.get());
     }
 
-    private void add(ChatResponse response) {
-        TokenUsage usage = response == null ? null : response.tokenUsage();
-        if (usage == null) {
-            return;
-        }
-        if (usage.inputTokenCount() != null) {
-            prompt.addAndGet(Math.max(0, usage.inputTokenCount()));
-        }
-        if (usage.outputTokenCount() != null) {
-            completion.addAndGet(Math.max(0, usage.outputTokenCount()));
-        }
-    }
-
     private final class Counting implements ChatModel {
 
         private final ChatModel delegate;
 
         Counting(ChatModel delegate) {
             this.delegate = delegate;
+        }
+
+        private void add(ChatResponse response) {
+            TokenUsage usage = response == null ? null : response.tokenUsage();
+            if (usage == null) {
+                return;
+            }
+            if (usage.inputTokenCount() != null) {
+                prompt.addAndGet(Math.max(0, usage.inputTokenCount()));
+            }
+            if (usage.outputTokenCount() != null) {
+                completion.addAndGet(Math.max(0, usage.outputTokenCount()));
+            }
         }
 
         @Override

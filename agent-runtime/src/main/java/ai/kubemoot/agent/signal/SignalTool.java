@@ -32,6 +32,7 @@ public final class SignalTool {
     static final String DOUBTED = "doubted";
     static final String CONTRADICTION = "contradiction";
     static final String DOMAINS = "domains";
+    private static final String KINDS = "kinds";
 
     /** The most domains kept on one call. */
     static final int MAX_DOMAINS = 5;
@@ -70,7 +71,7 @@ public final class SignalTool {
         String kind = arg(args, KIND);
         DeclaredSignal declared = signals.find(kind);
         if (declared == null) {
-            return new Outcome(error(text("error-kind", Map.of("kinds", names(), "kind", kind))), null);
+            return new Outcome(error(text("error-kind", Map.of(KINDS, names(), "kind", kind))), null);
         }
         String to = arg(args, TO);
         if (declared.addressed() && to.isEmpty() && declared.effect() != SignalEffect.CONCERN) {
@@ -139,7 +140,7 @@ public final class SignalTool {
 
     private static void appendKinds(StringBuilder text, String section, List<String> kinds) {
         if (!kinds.isEmpty()) {
-            text.append(' ').append(text(section, Map.of("kinds", String.join(", ", kinds))));
+            text.append(' ').append(text(section, Map.of(KINDS, String.join(", ", kinds))));
         }
     }
 
@@ -187,7 +188,7 @@ public final class SignalTool {
         if (!touching.isEmpty()) {
             parameters.addProperty(DOMAINS, JsonArraySchema.builder()
                     .items(new JsonStringSchema())
-                    .description(text(DOMAINS, Map.of("kinds", String.join(", ", touching))))
+                    .description(text(DOMAINS, Map.of(KINDS, String.join(", ", touching))))
                     .build());
         }
         if (!addressed.isEmpty() || !named.isEmpty() || !rechecking.isEmpty()) {
