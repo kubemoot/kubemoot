@@ -23,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The scope of each caller of the gateway's search and load tools. With no caller header configured
@@ -55,7 +56,7 @@ public class CallerScopes {
     private final Path file;
     private final ObjectMapper mapper;
     private final byte[] operatorDigest;
-    private volatile Snapshot snapshot = Snapshot.EMPTY;
+    private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(Snapshot.EMPTY);
 
     public CallerScopes(McpGatewayProperties properties, ObjectMapper mapper) {
         this(properties, mapper, "");
@@ -149,7 +150,7 @@ public class CallerScopes {
         if (file == null) {
             return Snapshot.EMPTY;
         }
-        Snapshot seen = snapshot;
+        Snapshot seen = snapshot.get();
         try {
             Path real = file.toRealPath();
             FileTime modified = Files.getLastModifiedTime(real);
@@ -167,8 +168,9 @@ public class CallerScopes {
     }
 
     private synchronized Snapshot reload(Path real, FileTime modified, long size) throws IOException {
-        if (snapshot.matches(real, modified, size)) {
-            return snapshot;
+        Snapshot held = snapshot.get();
+        if (held.matches(real, modified, size)) {
+            return held;
         }
         Map<String, Set<String>> parsed = new HashMap<>();
         try {
@@ -179,12 +181,12 @@ public class CallerScopes {
             parsed.clear();
         }
         Snapshot next = new Snapshot(real, modified, size, parsed);
-        snapshot = next;
+        snapshot.set(next);
         return next;
     }
 
     private synchronized Snapshot replace(Snapshot next) {
-        snapshot = next;
+        snapshot.set(next);
         return next;
     }
 
