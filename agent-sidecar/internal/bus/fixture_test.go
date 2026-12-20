@@ -12,6 +12,7 @@ import (
 
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/nats-io/nats.go"
+	dto "github.com/prometheus/client_model/go"
 
 	kbus "github.com/kubemoot/kubemoot/operator/pkg/bus"
 	"github.com/kubemoot/kubemoot/operator/pkg/mesh"
@@ -160,17 +161,21 @@ func (p *pod) counter(t *testing.T, name, label, value string) float64 {
 			continue
 		}
 		for _, m := range f.GetMetric() {
-			if label == "" {
+			if label == "" || hasLabel(m.GetLabel(), label, value) {
 				return m.GetCounter().GetValue()
-			}
-			for _, l := range m.GetLabel() {
-				if l.GetName() == label && l.GetValue() == value {
-					return m.GetCounter().GetValue()
-				}
 			}
 		}
 	}
 	return 0
+}
+
+func hasLabel(labels []*dto.LabelPair, name, value string) bool {
+	for _, l := range labels {
+		if l.GetName() == name && l.GetValue() == value {
+			return true
+		}
+	}
+	return false
 }
 
 // awaitState polls an observable condition until it holds. The deadline is a safety net for a
