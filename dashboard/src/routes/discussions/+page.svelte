@@ -56,6 +56,14 @@
 	// carry the namespace from their subject, so the list filters by namespace and
 	// same-named crews in other namespaces stay out of view.
 	const selectedScope = $derived<CrewScope | null>($chosenScope);
+	const selectedCrew = $derived(selectedScope?.crew ?? null);
+	// Where the empty list is empty, in words: the chosen crew, else the chosen Moot, else nothing.
+	function whereWords(crewName: string | null, ns: string): string {
+		if (crewName) return ` in the ${crewLabel($crewDirectory, ns, crewName)} crew`;
+		if (ns) return ` in the ${ns} Moot`;
+		return '';
+	}
+	const emptyWhere = $derived(whereWords(selectedCrew, $namespace));
 
 	// The filters and the search are the Conversations page's, in the URL like its own, so a link
 	// reproduces the list; the open thread stays in ?thread=.
@@ -348,7 +356,7 @@
 					{#if emptyBecauseOfFilter(filter, 'discussions')}
 						{emptyBecauseOfFilter(filter, 'discussions')}
 					{:else}
-						No discussions since this page opened. Earlier ones are on the <a href={resolve('/conversations')}>Conversations</a> page, for the same Moot and crew.
+						No discussions{emptyWhere} since this page opened. Earlier ones are on the <a href={resolve('/conversations')}>Conversations</a> page, for the same Moot and crew.
 					{/if}
 				</div>
 			{:else}

@@ -209,12 +209,23 @@ describe('opening a thread from a link', () => {
 	});
 });
 
+describe('the empty list names the Moot inside the sentence', () => {
+	it('says the Moot in plain words, with no parenthesis', async () => {
+		namespace.set('oguide');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions in the oguide Moot since this page opened.'));
+		expect(container.querySelector('.empty-state')?.textContent).not.toContain('(');
+		namespace.set('');
+	});
+
+});
+
 describe('the empty list', () => {
 	it('says only the live feed is empty and links to the earlier conversations', async () => {
 		namespace.set('oguide');
 		crew.set('');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions since this page opened.'));
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions in the oguide Moot since this page opened.'));
 		const link = container.querySelector('.empty-state a');
 		expect(link?.textContent).toBe('Conversations');
 		expect(link?.getAttribute('href')).toContain('/conversations');
@@ -226,7 +237,7 @@ describe('the empty list', () => {
 		namespace.set('oguide');
 		crew.set('quiet');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions since this page opened.'));
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions in the oguide Moot since this page opened.'));
 		const link = container.querySelector('.empty-state a') as HTMLAnchorElement;
 		expect(link.getAttribute('href')).toMatch(/\/conversations$/);
 		await fireEvent.click(link);
