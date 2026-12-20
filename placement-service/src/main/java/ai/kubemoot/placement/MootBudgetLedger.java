@@ -96,7 +96,7 @@ final class MootBudgetLedger {
      * Adds a finished call's use. A figure the model server did not report is passed as 0 and adds nothing.
      * An unmetered namespace is not written. A conflict is retried against the newer value.
      */
-    void record(String namespace, long tokens, long acceleratorMs, long nowMs) throws IOException {
+    void addUse(String namespace, long tokens, long acceleratorMs, long nowMs) throws IOException {
         Optional<Limits> limits = limits(namespace);
         if (limits.isEmpty()) {
             return;
@@ -130,7 +130,8 @@ final class MootBudgetLedger {
             if (written) {
                 return;
             }
-            // callers that lost the race step aside for different times so they do not collide again
+            // callers that lost the race step aside for different times so they do not collide again; the
+            // random value only spreads the waits (jitter) and protects nothing, so a predictable generator is safe
             java.util.concurrent.locks.LockSupport.parkNanos(java.util.concurrent.ThreadLocalRandom.current()
                     .nextLong(BACKOFF_STEP_NANOS * (attempt + 1)));
         }
