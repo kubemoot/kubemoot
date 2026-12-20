@@ -79,6 +79,15 @@ type Bridge struct {
 	// MCP handshake completes (not on any random pass-through response).
 	pendingInits sync.Map // string|float64 (JSON-RPC ID) -> struct{}
 
+	// The result of the server's initialize handshake, kept so a client that connects later is
+	// answered by the bridge: a stdio server takes one initialize per process, and the bridge
+	// has already sent it. Cleared with initialized when the server process changes.
+	initResult atomic.Pointer[json.RawMessage]
+
+	// Sessions whose initialize went to the server because it arrived before the server's
+	// handshake completed; their notifications/initialized is forwarded, not dropped.
+	forwardedInits sync.Map // session id -> struct{}
+
 	// Current stdin pipe writer (protected by pipeMu)
 	pipeMu sync.Mutex
 	stdin  io.WriteCloser
@@ -220,11 +229,7 @@ func (b *Bridge) pipeSession(ctx context.Context) error {
 	// initialization (if any, before a restart) belonged to the old
 	// process; the new one needs its own handshake before /readyz
 	// returns 200.
-	b.initialized.Store(false)
-	b.pendingInits.Range(func(k, _ any) bool {
-		b.pendingInits.Delete(k)
-		return true
-	})
+	b.resetHandshake()
 
 	// Bridge-driven initialize handshake - closes the chicken-and-egg
 	// deadlock with /readyz-based readiness probes. The first /readyz =>
@@ -234,9 +239,10 @@ func (b *Bridge) pipeSession(ctx context.Context) error {
 	// first MCP client: send `initialize` now, observe the response via
 	// the readStdoutPipe loop (which calls maybeMarkInitialized to flip
 	// the flag), then send the notifications/initialized notification to
-	// complete the handshake per MCP protocol. Idempotent: real clients
-	// connecting later may send their own initialize too; servers like
-	// FastMCP handle re-initialize gracefully (treat as no-op).
+	// complete the handshake per MCP protocol. A server takes one
+	// initialize per process, so the bridge answers the initialize of
+	// every client that connects later from this handshake's result
+	// (answerHandshake) instead of passing a second one to the server.
 	go b.sendBridgeInitialize()
 	log.Printf("MCP server connected via pipes; bridge initiating MCP handshake")
 
@@ -442,6 +448,7 @@ func (b *Bridge) handleSSE(w http.ResponseWriter, r *http.Request) {
 		delete(b.clients, sessionID)
 		b.clientMu.Unlock()
 		b.router.forget(sessionID)
+		b.forwardedInits.Delete(sessionID)
 	}()
 
 	ctx := r.Context()
@@ -490,7 +497,12 @@ func (b *Bridge) handleMessage(w http.ResponseWriter, r *http.Request) {
 	// Give a request an id unique across sessions so its reply returns to this
 	// session only; then track outgoing `initialize` requests (by that id) so
 	// readStdoutPipe can match the response and flip `initialized`.
-	body = b.router.outbound(r.URL.Query().Get("sessionId"), body)
+	session := r.URL.Query().Get("sessionId")
+	if b.answerHandshake(session, body) {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	body = b.router.outbound(session, body)
 	b.trackOutgoingInitialize(body)
 
 	b.pipeMu.Lock()
@@ -601,6 +613,8 @@ func (b *Bridge) maybeMarkInitialized(line []byte) {
 	if _, ok := b.pendingInits.LoadAndDelete(idStr); !ok {
 		return
 	}
+	result := append(json.RawMessage(nil), rpc.Result...)
+	b.initResult.Store(&result)
 	b.initialized.Store(true)
 	log.Printf("MCP server initialize handshake complete - /readyz now returns 200")
 	// Complete the protocol handshake when the response was OURS.
@@ -609,6 +623,79 @@ func (b *Bridge) maybeMarkInitialized(line []byte) {
 	if idStr == "\""+bridgeInitID+"\"" {
 		go b.sendBridgeInitializedNotification()
 	}
+}
+
+// resetHandshake forgets the handshake of the previous server process: a new process needs its
+// own before /readyz returns 200, and its result is the one later clients are answered with.
+func (b *Bridge) resetHandshake() {
+	b.initialized.Store(false)
+	b.initResult.Store(nil)
+	b.forwardedInits.Clear()
+	b.pendingInits.Range(func(k, _ any) bool {
+		b.pendingInits.Delete(k)
+		return true
+	})
+}
+
+// answerHandshake answers a session's part of the MCP handshake once the server has completed
+// its own: an initialize gets the server's initialize result under the client's id, and the
+// client's notifications/initialized is dropped. Both would reach a server that has already
+// been initialized, and a server that takes one initialize per process refuses the second.
+// A session whose own initialize went to the server (it arrived before the server's handshake
+// completed) has its notifications/initialized forwarded, since that handshake may be the one
+// the server accepted. Without a subscribed session to answer, or before the server's handshake
+// completes, it does nothing and the message goes to the server as before. It reports whether
+// it handled the message.
+func (b *Bridge) answerHandshake(session string, body []byte) bool {
+	if session == "" || !b.subscribed(session) {
+		return false
+	}
+	var rpc struct {
+		Method string          `json:"method"`
+		ID     json.RawMessage `json:"id"`
+	}
+	if json.Unmarshal(body, &rpc) != nil {
+		return false
+	}
+	result := b.initResult.Load()
+	switch rpc.Method {
+	case "initialize":
+		if result == nil {
+			b.forwardedInits.Store(session, struct{}{})
+			return false
+		}
+		return b.answerInitialize(session, rpc.ID, *result)
+	case "notifications/initialized":
+		if _, forwarded := b.forwardedInits.LoadAndDelete(session); forwarded {
+			return false
+		}
+		return result != nil
+	default:
+		return false
+	}
+}
+
+// answerInitialize sends the session the server's initialize result under the client's id.
+func (b *Bridge) answerInitialize(session string, id, result json.RawMessage) bool {
+	if len(id) == 0 || string(id) == "null" {
+		return false
+	}
+	reply, err := json.Marshal(map[string]json.RawMessage{
+		"jsonrpc": json.RawMessage(`"2.0"`), "id": id, "result": result,
+	})
+	if err != nil {
+		return false
+	}
+	b.deliver(session, reply)
+	return true
+}
+
+// subscribed reports whether a session has an open SSE stream to answer on.
+func (b *Bridge) subscribed(session string) bool {
+	b.clientMu.Lock()
+	defer b.clientMu.Unlock()
+	_, ok := b.clients[session]
+	return ok
 }
 
 // bridgeInitID is the JSON-RPC ID used for the bridge's own initialize

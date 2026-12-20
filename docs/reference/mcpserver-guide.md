@@ -99,6 +99,21 @@ The bridge exposes two endpoints to distinguish "alive" from "ready":
   so a restarted MCP server appears un-ready until it completes a fresh handshake. An
   error response to `initialize` does not flip readiness.
 
+The bridge makes that handshake itself, as soon as the server's pipes connect, so a
+stdio server is initialized once per process however many clients connect. Every client
+that connects later (the MCP gateway, or the same gateway after a restart) is answered
+by the bridge: its `initialize` gets the server's own result under the client's id, and
+its `notifications/initialized` is not forwarded, because many servers refuse a second
+`initialize`. Two consequences follow:
+
+- The answer carries the protocol version the bridge negotiated (`2024-11-05`), not the
+  one the client asked for; a client that cannot use it disconnects.
+- The client's capabilities (sampling, roots, elicitation) do not reach the server, so a
+  stdio server cannot send the client requests that depend on them.
+
+A client whose `initialize` reaches the server before the bridge's handshake completes
+makes the handshake itself, and its `notifications/initialized` is forwarded.
+
 Together with `replicas: 2` (the default), the probes give layered handling of MCP
 transience:
 
