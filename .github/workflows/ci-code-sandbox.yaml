@@ -55,8 +55,8 @@ jobs:
         working-directory: code-sandbox
         run: ../.github/scripts/go-build-static.sh code-sandbox ./cmd/code-sandbox/
 
-      # Reader mode's CLI tools (kubectl, jq, ht), pinned by code-sandbox/tools/go.sum, built static
-      # beside the server; the image packages them under reader-bin/.
+      # Reader mode's CLI tools (kubectl, jq, ht, curl), pinned by code-sandbox/tools/go.sum and
+      # curl.pin (sha256), built or fetched static beside the server; the image packages them under reader-bin/.
       - name: Build the reader tools
         run: .github/scripts/build-sandbox-tools.sh code-sandbox/reader-bin
 
@@ -102,7 +102,7 @@ jobs:
       name: code-sandbox
       context: code-sandbox/image
       artifact: code-sandbox-binary
-      executables: code-sandbox reader-bin/kubectl reader-bin/jq reader-bin/ht
+      executables: code-sandbox reader-bin/kubectl reader-bin/jq reader-bin/ht reader-bin/curl
       builder: builder
       run_image: run-base
       arm64_stage: .github/scripts/stage-code-sandbox-image.sh
