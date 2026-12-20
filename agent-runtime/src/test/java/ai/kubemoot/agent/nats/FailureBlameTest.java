@@ -4,11 +4,13 @@ import ai.kubemoot.agent.nats.FailureBlame.Blame;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -77,10 +79,8 @@ class FailureBlameTest {
                 "{\"error\": \"HTTP 400 Bad Request after Connection refused retry\"}", ""));
     }
 
-    /** Real error strings of backends that are broken or misrouted: infrastructure, never the agent's own. */
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "dial tcp: lookup prometheus on 10.96.0.10:53: no such host",
+    static Stream<String> brokenBackendErrors() {
+        return Stream.of("dial tcp: lookup prometheus on 10.96.0.10:53: no such host",
             "Get \"http://prometheus:9090/api/v1/query\": context deadline exceeded",
             "Get \"http://prometheus:9090/api/v1/query\": dial tcp 10.0.0.5:9090: connect: connection refused",
             "404 page not found",
@@ -108,17 +108,20 @@ class FailureBlameTest {
             "page \"x\" not found", "{\"error\": \"tool \\\"query\\\" not found\"}",
             "upstream connect error: no healthy upstream", "Connection aborted.", "Error: ECONNREFUSED 127.0.0.1:9090",
             "503 service temporarily unavailable", "stream closed before the response", "dial tcp 10.0.0.5:9090: i/o error",
-            "404 Not Found", "HTTP 404", "status 404", "code: 404"})
+            "404 Not Found", "HTTP 404", "status 404", "code: 404");
+    }
+
+    /** Real error strings of backends that are broken or misrouted: infrastructure, never the agent's own. */
+    @ParameterizedTest
+    @MethodSource("brokenBackendErrors")
     void realBrokenBackendErrors_areInfrastructureForEveryToolResultType(String error) {
         for (String type : List.of(SAME_TOOL, TOO_MANY, GATHER_FAILED, ITERATIONS)) {
             assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, error, ""), type + ": " + error);
         }
     }
 
-    /** Real refusals from a working backend: the agent's own failure. */
-    @ParameterizedTest
-    @ValueSource(strings = {
-            "requests.exceptions.HTTPError: 400 Client Error: Bad Request for url: http://prom:9090/api/v1/query?query=x",
+    static Stream<String> backendRefusals() {
+        return Stream.of("requests.exceptions.HTTPError: 400 Client Error: Bad Request for url: http://prom:9090/api/v1/query?query=x",
             "{\"status\":\"error\",\"errorType\":\"bad_data\",\"error\":\"invalid parameter \\\"query\\\"\"}",
             "parse error: unexpected character in promql",
             "Error from server (NotFound): nodes \"rig1\" not found",
@@ -130,7 +133,12 @@ class FailureBlameTest {
             "status 422",
             "HTTP/1.1 400",
             "invalid argument: namespace is required",
-            "invalid query"})
+            "invalid query");
+    }
+
+    /** Real refusals from a working backend: the agent's own failure. */
+    @ParameterizedTest
+    @MethodSource("backendRefusals")
     void realRefusals_areTheAgentsOwn(String error) {
         assertEquals(Blame.AGENT, FailureBlame.of(SAME_TOOL, error, ""), error);
         assertEquals(Blame.AGENT, FailureBlame.of(GATHER_FAILED, error, ""), error);
