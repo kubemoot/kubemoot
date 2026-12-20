@@ -120,7 +120,7 @@ func (h *Handler) controlHandler(c controlOf) http.HandlerFunc {
 		threads, err := threadsOfConversation(ctx, js, scope, id)
 		if err != nil {
 			handlerLog.Error(err, "Could not read the conversation's threads", "crew", scope.Crew)
-			httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+			httpError(w, http.StatusServiceUnavailable, errReadStream)
 			return
 		}
 		if len(threads) == 0 {
@@ -140,7 +140,7 @@ func (h *Handler) controlConversation(
 	peerOpen, err := h.peerOpenThreads(ctx, js, scope, id)
 	if err != nil {
 		handlerLog.Error(err, "Could not read the conversation's threads in other crews", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	if len(open) == 0 && len(peerOpen) == 0 {
@@ -209,7 +209,7 @@ func (h *Handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	threads, err := threadsOfConversation(ctx, js, scope, id)
 	if err != nil {
 		handlerLog.Error(err, "Could not read the conversation's threads", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	if !h.endRunningBeforeDelete(ctx, w, r, js, scope, id, threads) {
@@ -240,7 +240,7 @@ func (h *Handler) endRunningBeforeDelete(
 	peerOpen, err := h.peerOpenThreads(ctx, js, scope, id)
 	if err != nil {
 		handlerLog.Error(err, "Could not read the conversation's threads in other crews", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return false
 	}
 	open := running(threads)

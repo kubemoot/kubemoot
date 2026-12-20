@@ -138,14 +138,14 @@ func (h *Handler) streamConversationEvents(w http.ResponseWriter, r *http.Reques
 	start, err := eventsStart(r.Context(), js, scope, resume)
 	if err != nil {
 		handlerLog.Error(err, "Could not open the conversation event stream", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	cfg := eventsConsumerConfig(scope, start)
 	consumer, err := js.CreateOrUpdateConsumer(r.Context(), scope.DiscussStream(), cfg)
 	if err != nil {
 		handlerLog.Error(err, "Could not open the conversation event stream", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	emit, ok := h.conversationEventEmitter(w, r)
