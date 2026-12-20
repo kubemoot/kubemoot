@@ -200,7 +200,7 @@ check "wait_for_scaled passes the scaled timeout" "Model to be available|450" \
 smoke="$(<"${here}/test-smoke.sh")"
 check "the smoke test resolves the scale at its start" "1" "$(grep -c '^resolve_time_scale$' <<<"${smoke}")"
 check "the smoke test scales each crew answer wait" "1" "$(grep -c 'scale_wait "\$ASK_TIMEOUT" ask_wait' <<<"${smoke}")"
-check "the smoke test gives ask_crew the scaled wait" "1" "$(grep -c '"\$NATS_URL" "\$ask_wait"' <<<"${smoke}")"
+check "the smoke test gives the door ask the scaled wait" "1" "$(grep -c '"\$SA_TOKEN_FILE" "\$ask_wait"' <<<"${smoke}")"
 workflow="$(<"${here}/../../.github/workflows/integration-test.yaml")"
 check "the workflow sizes its wait from the smoke test's reference" "1" "$(grep -c 'scale_wait "\${SMOKE_ASK_REFERENCE}" ask_wait' <<<"${workflow}")"
 check "the smoke test defaults to the same reference" "1" "$(grep -c 'ASK_TIMEOUT:-\$SMOKE_ASK_REFERENCE' <<<"${smoke}")"
