@@ -1,6 +1,6 @@
 module github.com/kubemoot/kubemoot/code-sandbox/tools
 
-go 1.27.4
+go 1.27.5
 
 require (
 	k8s.io/component-base v0.37.4
