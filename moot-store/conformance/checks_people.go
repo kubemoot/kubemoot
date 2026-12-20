@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// textTerse is the fact the person checks write.
+const textTerse = "alice likes terse answers"
+
 // personWrite is a write into a person's scope.
 func personWrite(who, id, text string) obj {
 	return obj{kScope: personScope(who), kFact: obj{kID: id, kText: text, kSource: obj{kPrin: who}}}
@@ -15,10 +18,10 @@ func checkPersonAssertion(t testing.TB, r *rig) {
 	a := r.cfg.CrewA
 	alice, bob := r.name("alice"), r.name("bob")
 	// No assertion: a runtime that names a person gets nothing, for reads and writes alike.
-	r.want(http.StatusForbidden, a.Token, pathWrite, personWrite(alice, r.name("p1"), "alice likes terse answers"))
+	r.want(http.StatusForbidden, a.Token, pathWrite, personWrite(alice, r.name("p1"), textTerse))
 	r.want(http.StatusForbidden, a.Token, pathRecall, recallBody(personScope(alice), "terse", 5))
 	r.asserting(alice)
-	r.want(http.StatusOK, a.Token, pathWrite, personWrite(alice, r.name("p1"), "alice likes terse answers"))
+	r.want(http.StatusOK, a.Token, pathWrite, personWrite(alice, r.name("p1"), textTerse))
 	r.wantIDs(a.Token, personScope(alice), "a person reads their own", r.name("p1"))
 	// Alice's assertion names Alice: it opens no one else's scope and links no fact to anyone else.
 	r.want(http.StatusForbidden, a.Token, pathRecall, recallBody(personScope(bob), "terse", 5))
@@ -39,7 +42,7 @@ func checkPersonDoor(t testing.TB, r *rig) {
 	a, gw, op := r.cfg.CrewA, r.cfg.Gateway, r.cfg.Operator
 	alice := r.name("alice")
 	r.asserting(alice)
-	r.want(http.StatusOK, a.Token, pathWrite, personWrite(alice, r.name("p1"), "alice likes terse answers"))
+	r.want(http.StatusOK, a.Token, pathWrite, personWrite(alice, r.name("p1"), textTerse))
 	r.assertion = ""
 	person := obj{kScope: personScope(alice)}
 	for _, token := range []string{a.Token, op} {
