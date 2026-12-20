@@ -27,6 +27,11 @@ out="$(render --set verify.enabled=true)"
 [ "$(rules_with "$out" ClusterRole kubemoot-verify-runner pods)" = 1 ] || fail "the ClusterRole lost its pod rule"
 [ "$(rules_with "$out" ClusterRole kubemoot-verify-runner configmaps)" = 1 ] || fail "the ClusterRole lost its ConfigMap rule"
 
+# The smoke test gets its bus credential as a BusAccess: create, read and delete, nothing wider.
+[ "$(rules_with "$out" ClusterRole kubemoot-verify-runner busaccesses)" = 1 ] || fail "the ClusterRole has no BusAccess rule"
+bus_verbs="$(yq -N 'select(.kind == "ClusterRole" and .metadata.name == "kubemoot-verify-runner") | .rules[] | select(.resources[] == "busaccesses") | .verbs[]' <<<"$out" | sort | paste -sd, -)"
+[ "$bus_verbs" = "create,delete,get" ] || fail "the BusAccess verbs are '$bus_verbs', want create,delete,get"
+
 # A Role in the release namespace carries the Secret read, read-only.
 role=kubemoot-verify-runner-secrets
 [ "$(names "$out" Role | grep -c "^kubemoot-verify-runner" || true)" = 1 ] || fail "want exactly one verify runner Role"

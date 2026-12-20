@@ -68,7 +68,8 @@ you use the internal MCP servers, and bind any Kubernetes-facing MCP server to a
 
 The chart's `verify` value, when enabled, creates the `kubemoot-verify-runner` service
 account with a `ClusterRole` that has full access to Kubemoot resources and create and
-delete on Jobs. It reads Secrets only in the release namespace, through a `Role`, not
+delete on Jobs, and may create, read and delete a `BusAccess`, which the smoke test uses to get a
+short-lived bus credential for the one crew's namespace it asks. It reads Secrets only in the release namespace, through a `Role`, not
 cluster-wide. Leave it disabled unless you run the verify jobs.
 
 The reference crews in the `crews` repository bind tools with cluster-wide read access,

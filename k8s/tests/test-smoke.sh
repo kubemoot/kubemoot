@@ -128,14 +128,21 @@ else
     read -r CREW_NS CREW_NAME <<<"$CREW_TARGET"
     log_info "Asking crew $CREW_NS/$CREW_NAME over $NATS_URL"
     ask_wait=""
-    for how in bus queue; do
-        scale_wait "$ASK_TIMEOUT" ask_wait
-        if result=$(ask_crew "$how" "$CREW_NS" "$CREW_NAME" "$NATS_URL" "$ask_wait"); then
-            log_ok "Crew $CREW_NS/$CREW_NAME answered a question by the $how: $result"
-        else
-            log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question by the $how: $result"
-        fi
-    done
+    NATS_CREDS=$(mktemp)
+    export NATS_CREDS  # the nats CLI reads its credential from here
+    trap 'revoke_bus_access "$SMOKE_BUS_ACCESS"; rm -f "$NATS_CREDS"' EXIT
+    if ! grant_bus_access "$SMOKE_BUS_ACCESS" "$CREW_NS" "$NATS_CREDS"; then
+        log_fail "Crew $CREW_NS/$CREW_NAME: the operator did not issue a bus credential for namespace $CREW_NS (BusAccess $SMOKE_BUS_ACCESS)"
+    else
+        for how in bus queue; do
+            scale_wait "$ASK_TIMEOUT" ask_wait
+            if result=$(ask_crew "$how" "$CREW_NS" "$CREW_NAME" "$NATS_URL" "$ask_wait"); then
+                log_ok "Crew $CREW_NS/$CREW_NAME answered a question by the $how: $result"
+            else
+                log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question by the $how: $result"
+            fi
+        done
+    fi
 fi
 
 fi

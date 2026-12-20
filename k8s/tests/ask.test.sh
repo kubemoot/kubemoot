@@ -92,5 +92,38 @@ ask_crew bus ns1 c1 nats://x 1 >/dev/null && r=0 || r=$?
 check "no cleanup when the publish itself failed" "3" "$r"
 rm -f "$pubs"
 
+# The bus credential: a BusAccess for the crew's namespace only, issued by the operator.
+check "BusAccess names the crew's namespace and writes" "BusAccess smoke-ask ns1 true" \
+  "$(bus_access_json smoke-ask ns1 | jq -r '[.kind,.metadata.name,.spec.namespace,.spec.write]|join(" ")')"
+check "BusAccess duration is within the operator's hour" "60m" "$(bus_access_json smoke-ask ns1 | jq -r .spec.duration)"
+check "BusAccess reason is long enough for the CRD" "true" "$(bus_access_json smoke-ask ns1 | jq '.spec.reason|length >= 10')"
+calls=$(mktemp)
+creds=$(mktemp)
+kubectl() {
+  echo "$*" >>"$calls"
+  case "$1" in
+    create) cat >/dev/null ;;
+    get)
+      case "$*" in
+        *secretNamespace*) printf 'kubemoot' ;;
+        *secretName*) printf 'busaccess-smoke-ask' ;;
+        *) printf '%s' "$(printf 'CRED' | base64)" ;;
+      esac ;;
+  esac
+}
+grant_bus_access smoke-ask ns1 "$creds" && r=0 || r=$?
+check "grant succeeds" "0" "$r"
+check "grant writes the credential" "CRED" "$(cat "$creds")"
+check "grant waits for the Active phase" "1" "$(grep -c "wait --for=jsonpath={.status.phase}=Active busaccess/smoke-ask" "$calls")"
+check "grant reads the secret the status names" "1" "$(grep -c "get secret busaccess-smoke-ask -n kubemoot" "$calls")"
+kubectl() { case "$1" in create) cat >/dev/null ;; wait) return 1 ;; esac; }
+grant_bus_access smoke-ask ns1 "$creds" && r=0 || r=$?
+check "grant fails when the access never becomes Active" "1" "$r"
+: >"$calls"
+kubectl() { echo "$*" >>"$calls"; }
+revoke_bus_access smoke-ask
+check "revoke deletes the access" "delete busaccess smoke-ask --ignore-not-found" "$(cat "$calls")"
+rm -f "$calls" "$creds"
+
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

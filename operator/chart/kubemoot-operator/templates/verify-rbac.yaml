@@ -27,6 +27,11 @@ rules:
   - apiGroups: ["kubemoot.ai"]
     resources: ["agents", "agents/status", "crews", "crews/status", "crewfitnesses", "crewfitnesses/status", "embeddingmodels", "kubemootconfigs", "kubemootconfigs/status", "mcpcatalogs", "mcpgateways", "mcpgateways/status", "mcpqualitypolicies", "mcpservers", "mcpservers/status", "mcpserverreports", "mcpserverreports/status", "models", "modelservers", "modelservers/status", "promptmodules", "ragsources", "ragsources/status"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # A short-lived bus credential for the one namespace a smoke test asks a crew in (BusAccess); the
+  # operator issues it and revokes it when the test deletes it. It opens no account that was not named.
+  - apiGroups: ["kubemoot.ai"]
+    resources: ["busaccesses"]
+    verbs: ["get", "create", "delete"]
   # Core resources - read for verification
   - apiGroups: [""]
     resources: ["pods", "pods/log", "services", "configmaps", "namespaces"]

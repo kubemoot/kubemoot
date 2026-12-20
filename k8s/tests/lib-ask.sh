@@ -34,6 +34,42 @@ pick_crew() {
     fi
 }
 
+# The bus is in operator mode: every connection needs a credential of the account it works in, and
+# an anonymous or foreign one is refused. The smoke test asks the way a person troubleshooting a
+# namespace gets in: a short-lived BusAccess for the one crew's namespace, which the operator mints
+# as a user of that namespace's account (docs/operating/bus-accounts.md, Break-glass access). It
+# opens no other account, and the test deletes it when it is done.
+SMOKE_BUS_ACCESS="${SMOKE_BUS_ACCESS:-smoke-ask}"
+
+# The BusAccess that lets the smoke test publish and read in one namespace's account. It publishes
+# the crew's question, so it writes; the longest duration the operator allows covers both questions.
+# Args: name namespace
+bus_access_json() {
+    jq -cn --arg n "$1" --arg ns "$2" \
+        '{apiVersion: "kubemoot.ai/v1alpha1", kind: "BusAccess", metadata: {name: $n},
+          spec: {namespace: $ns, duration: "60m", write: true,
+                 reason: "the smoke test asks a crew a question on the bus and reads its answer"}}'
+}
+
+# Make the BusAccess, wait until the operator has issued it (phase Active, a state, not a delay;
+# the timeout is only the safety net), and write its credential to a file. Args: name namespace file
+grant_bus_access() {
+    local name="$1" ns="$2" file="$3" secret secret_ns
+    kubectl delete busaccess "$name" --ignore-not-found >/dev/null 2>&1 || true
+    bus_access_json "$name" "$ns" | kubectl create -f - >/dev/null || return 1
+    kubectl wait --for=jsonpath='{.status.phase}'=Active "busaccess/$name" \
+        --timeout="${BUS_ACCESS_TIMEOUT:-120}s" >/dev/null || return 1
+    secret=$(kubectl get busaccess "$name" -o jsonpath='{.status.secretName}') || return 1
+    secret_ns=$(kubectl get busaccess "$name" -o jsonpath='{.status.secretNamespace}') || return 1
+    kubectl get secret "$secret" -n "$secret_ns" -o jsonpath='{.data.nats\.creds}' | base64 -d >"$file" || return 1
+    [ -s "$file" ]
+}
+
+# End the access: the operator revokes the user and removes the Secret. Args: name
+revoke_bus_access() {
+    kubectl delete busaccess "$1" --ignore-not-found >/dev/null 2>&1 || true
+}
+
 # The message the dashboard's Stop button sends. Args: threadId namespace crew
 stop_json() {
     jq -cn --arg t "$1" --arg m "stop-$RANDOM$RANDOM" \
