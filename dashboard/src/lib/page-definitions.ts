@@ -441,7 +441,7 @@ export function scopeOfRoute(routeId: string | null): PageScope {
 
 /** Whether a route is a detail page: it names one object and never filters itself. */
 export function isDetailRoute(routeId: string | null): boolean {
-	return routeId !== null && routeId.includes('[');
+	return routeId?.includes('[') ?? false;
 }
 
 /**

@@ -37,7 +37,7 @@ export function readEveryoneView(user: string | undefined): EveryoneView | null 
 	if (!user) return null;
 	try {
 		const kept = parse(store()?.getItem(EVERYONE_KEY) ?? null);
-		return kept && kept.user === user ? kept.view : null;
+		return kept?.user === user ? kept.view : null;
 	} catch {
 		return null;
 	}
