@@ -17,14 +17,14 @@ final class TicketOwners {
     private final Map<String, String> owners = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
-            return size() > MAX_OWNERS;
+            return super.size() > MAX_OWNERS;
         }
     };
 
     private final Map<String, Boolean> gone = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
-            return size() > MAX_OWNERS;
+            return super.size() > MAX_OWNERS;
         }
     };
 

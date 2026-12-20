@@ -63,6 +63,7 @@ import java.util.function.Supplier;
 @Produces(MediaType.APPLICATION_JSON)
 public class PlacementResource {
 
+    private static final String OP_PLACE = "place";
     private static final Duration MAX_AWAIT = Duration.ofSeconds(30);
 
     private final PlacementEngine engine;
@@ -89,14 +90,14 @@ public class PlacementResource {
     @POST
     @Path("/place")
     public Response place(JsonNode body) {
-        return timed("place", () -> {
-            Optional<Response> refused = budgetRefusal("place", body.path(WireFields.NAMESPACE).asText(""));
+        return timed(OP_PLACE, () -> {
+            Optional<Response> refused = budgetRefusal(OP_PLACE, body.path(WireFields.NAMESPACE).asText(""));
             if (refused.isPresent()) {
                 return refused.get();
             }
             PlaceRequest request = parse(body);
             Result result = engine.place(request);
-            count("place", result.reply() != null ? "placed" : result.refusal().code());
+            count(OP_PLACE, result.reply() != null ? "placed" : result.refusal().code());
             if (result.reply() != null) {
                 owners.claimed(result.reply().ticket().ticketId(), request.identity().namespace());
                 return Response.ok(PlacementWire.replyJson(mapper, result.reply())).build();
@@ -300,7 +301,7 @@ public class PlacementResource {
 
     /** Adds the usage in a call report (the server's token counts and the call's duration) to the namespace's budget. */
     private void recordUsage(String namespace, JsonNode report) {
-        budget.record(namespace,
+        budget.addUse(namespace,
                 Math.max(0L, report.path(WireFields.PROMPT_TOKENS).asLong(0L))
                         + Math.max(0L, report.path(WireFields.COMPLETION_TOKENS).asLong(0L)),
                 Math.max(0L, report.path("durationMs").asLong(0L)));

@@ -132,7 +132,7 @@ class MootBudgetMeterTest {
         };
         var meter = new MootBudgetMeter(() -> stuck, M, () -> f.now[0], registry);
 
-        meter.record("crew-ns", 5, 5);
+        meter.addUse("crew-ns", 5, 5);
 
         assertEquals(1.0, registry.get("kubemoot_moot_budget_dropped_writes_total").counter().count());
     }
