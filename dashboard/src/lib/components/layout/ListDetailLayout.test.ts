@@ -28,6 +28,20 @@ describe('ListDetailLayout', () => {
 		expect(withActions.container.querySelector('.header-actions')?.textContent).toContain('Connected');
 	});
 
+	it('puts a title action beside the title, and none when there is none', () => {
+		const without = render(ListDetailLayout, { route: '/conversations', list: text('l'), detail: text('d') });
+		expect(without.container.querySelector('.title')?.textContent).not.toContain('plus');
+		without.unmount();
+		const withTitle = render(ListDetailLayout, { route: '/conversations', titleActions: text('plus'), list: text('l'), detail: text('d') });
+		expect(withTitle.container.querySelector('.title')?.textContent).toContain('plus');
+	});
+
+	it('adds no page padding of its own: the content area gives every page the same margin', () => {
+		const css = readFileSync('src/lib/components/layout/ListDetailLayout.svelte', 'utf8');
+		const rule = /\.list-detail \{([^}]*)\}/.exec(css)?.[1] ?? '';
+		expect(rule).not.toMatch(/padding/);
+	});
+
 	it('stacks the list above the open item on a narrow screen', () => {
 		const css = readFileSync('src/lib/components/layout/ListDetailLayout.svelte', 'utf8');
 		const narrow = /@media \(max-width: 1100px\) \{[\s\S]*\}/.exec(css)?.[0] ?? '';

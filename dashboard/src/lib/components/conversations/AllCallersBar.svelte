@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The audited cross-person view of the Conversations list. It is offered only to a person who
+	// The audited cross-person view of the Conversations list (Everyone's conversations). It is offered only to a person who
 	// holds `list` on `crews/conversations` in the namespace; the door checks that right again on
 	// every call, and records the reason the person types. Nothing here widens what the door allows.
 	import { MAX_REASON_LENGTH, validReason } from '#lib/access-reason.js';
@@ -40,13 +40,13 @@
 		<button type="button" class="link" onclick={onclear}>Back to mine</button>
 	{:else if asking}
 		<form onsubmit={apply}>
-			<label for="all-callers-reason">Reason (recorded in the audit log)</label>
+			<label for="all-callers-reason">Reason (this read is logged in the audit log)</label>
 			<input id="all-callers-reason" type="text" bind:value={draft} maxlength={MAX_REASON_LENGTH} autocomplete="off" aria-invalid={invalid} />
 			{#if invalid}<p class="invalid" role="alert">A reason of 1 to {MAX_REASON_LENGTH} characters is required.</p>{/if}
 			<span class="buttons"><button type="submit" class="go">Show all callers</button><button type="button" class="link" onclick={cancel}>Cancel</button></span>
 		</form>
 	{:else}
-		<button type="button" class="link" onclick={() => (asking = true)}>All callers</button>
+		<button type="button" class="link" onclick={() => (asking = true)}>Everyone's conversations</button>
 	{/if}
 </div>
 

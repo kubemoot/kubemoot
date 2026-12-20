@@ -24,7 +24,7 @@
 
 <div class="row has-hover-actions">
 	{#if leading}{@render leading()}{/if}
-	<button type="button" class="card" class:selected onclick={onopen}>
+	<button type="button" class="card" class:selected aria-current={selected ? 'true' : undefined} onclick={onopen}>
 		{#if head}<div class="head">{@render head()}</div>{/if}
 		<div class="query">{@render children()}</div>
 		{#if foot}<div class="foot">{@render foot()}</div>{/if}
@@ -40,7 +40,7 @@
 		transition: all 0.15s; color: var(--color-text); font-family: inherit; font-size: inherit;
 	}
 	.card:hover { border-color: var(--color-primary); }
-	.card.selected { border-color: var(--color-primary); background: rgba(59, 130, 246, 0.1); }
+	.card.selected { border-color: var(--color-primary); background: rgba(59, 130, 246, 0.2); box-shadow: inset 4px 0 0 var(--color-primary); }
 	.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.4rem; margin-bottom: 0.5rem; }
 	.query {
 		font-size: 0.8rem; color: var(--color-text); margin-bottom: 0.5rem; overflow-wrap: anywhere;

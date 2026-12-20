@@ -41,6 +41,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+	sessionStorage.clear();
 	namespace.set('');
 	crewDirectory.set([{ namespace: 'crew-demo', crew: 'demo', displayName: 'Demo' }] as never);
 	setPage('/dashboard/conversations', { user: { username: 'alice' } });
@@ -232,7 +233,7 @@ describe('starting a conversation', () => {
 	});
 
 	it('shows no ask field and no New conversation button to a visitor who is not signed in', () => {
-		setPage('/dashboard/conversations', {});
+		setPage('/dashboard/conversations?q=matches-nothing', {});
 		render(Page);
 		expect(screen.queryByRole('button', { name: 'New conversation' })).toBeNull();
 		expect(screen.queryByLabelText('Your question')).toBeNull();
@@ -243,6 +244,7 @@ describe('starting a conversation', () => {
 describe('the new-conversation screen', () => {
 	it('centres the question box under the crew heading, says it starts a conversation, and keeps the old hint away', async () => {
 		namespace.set('crew-demo');
+		setPage('/dashboard/conversations?q=matches-nothing', { user: { username: 'alice' } });
 		const { container } = render(Page);
 		expect(await screen.findByRole('heading', { name: 'Ask the Demo crew' })).toBeTruthy();
 		expect(screen.getByText('Your question starts a new conversation.')).toBeTruthy();
@@ -298,6 +300,7 @@ describe('the page heading', () => {
 		render(Page);
 		await fireEvent.click(screen.getByRole('button', { name: 'About Conversations' }));
 		expect(screen.getByRole('dialog').textContent).not.toMatch(/Mine/);
+		await fireEvent.click(screen.getByRole('button', { name: /^Filters/ }));
 		expect(screen.queryByRole('button', { name: /About Mine/ })).toBeNull();
 		const label = screen.getByText('Mine').closest('label') as HTMLElement;
 		expect(document.getElementById(label.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Only conversations you started');
@@ -523,5 +526,63 @@ describe('a stand-in for a question just asked', () => {
 		handleMessage(msg('t-ghost', 'demo-coordinator', 'thread_start', 'Ghost question?', '23:59:00', { timestamp: new Date().toISOString(), metadata: { crew: 'demo', conversationId: 'c-ghost' } }), subject);
 		await waitFor(() => expect(container.querySelector('.card.selected')).toBeTruthy());
 		expect(titles(container).filter((t) => t === 'Ghost question?')).toHaveLength(1);
+	});
+});
+
+describe('the newest conversation opens when nothing is chosen', () => {
+	it('selects the newest conversation, shows its turns and highlights its card', async () => {
+		namespace.set('crew-demo');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.card.selected')).toBeTruthy());
+		const newest = container.querySelector('.card .query')?.textContent;
+		expect(container.querySelector('.card.selected .query')?.textContent).toBe(newest);
+		expect(container.querySelector('.card.selected')?.getAttribute('aria-current')).toBe('true');
+		expect(container.querySelectorAll('.card[aria-current="true"]')).toHaveLength(1);
+		await waitFor(() => expect(container.querySelectorAll('.bubble').length).toBeGreaterThan(0));
+		expect(container.querySelector('.conversation.centred')).toBeNull();
+	});
+
+	it('leaves the choice alone when the address names a conversation', async () => {
+		namespace.set('crew-demo');
+		setPage('/dashboard/conversations?conversation=c-t-ns', { user: { username: 'alice' } });
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.card.selected .query')?.textContent).toContain('Which namespace is the pod in?'));
+	});
+
+	it('the + button opens the empty composer instead, and the newest is not picked again', async () => {
+		namespace.set('crew-demo');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.card.selected')).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+		await waitFor(() => expect(container.querySelector('.conversation.centred')).toBeTruthy());
+		expect(container.querySelector('.card.selected')).toBeNull();
+	});
+
+	it('selects nothing when the filter lists nothing', async () => {
+		setPage('/dashboard/conversations?q=matches-nothing', { user: { username: 'alice' } });
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.hint')).toBeTruthy());
+		expect(container.querySelector('.card.selected')).toBeNull();
+	});
+});
+
+describe('the new conversation button', () => {
+	it('is a compact + icon button beside the title, named New conversation, not a bar in the list', async () => {
+		const { container } = render(Page);
+		const button = screen.getByRole('button', { name: 'New conversation' });
+		expect(container.querySelector('.title')?.contains(button)).toBe(true);
+		expect(container.querySelector('.list')?.contains(button)).toBe(false);
+		expect(button.textContent?.trim()).toBe('');
+		expect(button.querySelector('svg')).toBeTruthy();
+	});
+});
+
+describe('the filters', () => {
+	it('keep search visible and collapse the rest, with a count that says when one is set', async () => {
+		setPage('/dashboard/conversations?mine=1&status=closed', { user: { username: 'alice' } });
+		render(Page);
+		expect(screen.getByRole('searchbox')).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Filters (2)' })).toBeTruthy();
+		expect(screen.queryByLabelText('Status')).toBeNull();
 	});
 });

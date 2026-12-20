@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { clearEveryoneView } from '#lib/everyone-view.js';
 	import '../app.css';
 	import { identityTitle, shortIdentity } from '#lib/identity-label.js';
 	import { resolve } from '$app/paths';
@@ -113,7 +114,7 @@
 			<div class="topbar-right">
 				{#if data.user}
 					<span class="who" title={identityTitle(data.user.username)}>Signed in as <strong>{shortIdentity(data.user.username)}</strong></span>
-					<form method="POST" action={resolve('/signout')}>
+					<form method="POST" action={resolve('/signout')} onsubmit={clearEveryoneView}>
 						<button type="submit" class="signout">Sign out</button>
 					</form>
 				{:else if data.anonymousReadOnly}

@@ -6,6 +6,7 @@ import { crewDirectory, mootDirectory } from '#lib/stores/crews.js';
 import { crew } from '#lib/stores/selection.js';
 import { namespace } from '#lib/stores/namespace.js';
 import { setPageData, setPageUrl } from '../../../vitest-mocks/app-state.svelte';
+import { EVERYONE_KEY } from '#lib/everyone-view.js';
 import Page from './+page.svelte';
 
 const NOW = '2026-12-02T12:00:00Z';
@@ -37,6 +38,7 @@ function serve() {
 	);
 }
 
+const openFilters = async () => fireEvent.click(await screen.findByRole('button', { name: /^Filters/ }));
 const own = (...items: object[]) => ({ conversations: items });
 const entry = (id: string, question: string, over: object = {}) => ({ conversationId: id, question, startedAt: '2026-12-02T10:00:00Z', lastTurnAt: '2026-12-02T10:05:00Z', turns: 1, ...over });
 const titles = (container: HTMLElement) => [...container.querySelectorAll('.card .query')].map((e) => e.textContent?.trim());
@@ -48,6 +50,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+	sessionStorage.clear();
 	crewDirectory.set([{ namespace: 'team-guide', crew: 'guide', displayName: 'Guide' }]);
 	mootDirectory.set([{ name: 'team-guide', namespace: 'team-guide', canListAll: false }]);
 	namespace.set('team-guide');
@@ -123,7 +126,7 @@ describe('the cross-person view', () => {
 	it('is not offered to a person without the right', async () => {
 		render(Page);
 		await waitFor(() => expect(calls.length).toBeGreaterThan(0));
-		expect(screen.queryByRole('button', { name: 'All callers' })).toBeNull();
+		expect(screen.queryByRole('button', { name: "Everyone's conversations" })).toBeNull();
 	});
 
 	it('is offered with the right, asks for a reason, lists every caller with each owner, and sends the reason', async () => {
@@ -131,7 +134,8 @@ describe('the cross-person view', () => {
 		door.own = own(entry('c-mine', 'Mine?'));
 		door.all = own(entry('c-mine', 'Mine?', { owner: 'aaaa1111' }), entry('c-other', 'Someone else asked?', { owner: 'bbbb2222' }));
 		const { container } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking a stuck run' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		await waitFor(() => expect(titles(container)).toContain('Someone else asked?'));
@@ -152,7 +156,8 @@ describe('the cross-person view', () => {
 	it('asks nothing the audited way until a reason is given', async () => {
 		mootDirectory.set([{ name: 'team-guide', namespace: 'team-guide', canListAll: true }]);
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		expect(screen.getByRole('alert').textContent).toContain('1 to 200');
 		expect(calls.some((c) => c.url.includes('all=true'))).toBe(false);
@@ -163,10 +168,116 @@ describe('the cross-person view', () => {
 		door.allStatus = 404;
 		door.all = { error: 'Not found, or not yours' };
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'why' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Not found'));
+	});
+});
+
+describe('who asked in the cross-person view', () => {
+	const turn = { threadId: 't-1', question: 'Whose question?', state: 'finished', startedAt: '2026-12-02T10:00:00Z', endedAt: '2026-12-02T10:01:00Z', answer: 'An answer.', stopped: false };
+
+	async function openEveryone() {
+		mootDirectory.set([{ name: 'team-guide', namespace: 'team-guide', canListAll: true }]);
+		door.turns = { turns: [turn] };
+		const view = render(Page);
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
+		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		return view;
+	}
+
+	const youBubble = (container: HTMLElement) => container.querySelector('.bubble.you .who')?.textContent;
+
+	it("names the owner on another caller's question, never You", async () => {
+		door.own = own();
+		door.all = own(entry('c-other', 'Whose question?', { owner: 'bbbb2222' }));
+		const { container } = await openEveryone();
+		await waitFor(() => expect(youBubble(container)).toBe('Owner bbbb2222'));
+		expect(container.querySelector('.bubble.you')?.textContent).not.toMatch(/\bYou\b/);
+	});
+
+	it('keeps You on the signed-in person\'s own conversation', async () => {
+		door.own = own(entry('c-mine', 'Whose question?'));
+		door.all = own(entry('c-mine', 'Whose question?', { owner: 'aaaa1111' }));
+		const { container } = await openEveryone();
+		await waitFor(() => expect(youBubble(container)).toBe('You'));
+	});
+
+	it('says You when the door names no owner', async () => {
+		door.own = own();
+		door.all = own(entry('c-x', 'Whose question?'));
+		const { container } = await openEveryone();
+		await waitFor(() => expect(youBubble(container)).toBe('You'));
+	});
+
+	it('counts the view on the Filters toggle while collapsed', async () => {
+		door.all = own(entry('c-x', 'Whose question?'));
+		await openEveryone();
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeTruthy());
+	});
+});
+
+describe('the cross-person view across visits', () => {
+	async function open(reason: string) {
+		mootDirectory.set([{ name: 'team-guide', namespace: 'team-guide', canListAll: true }]);
+		const view = render(Page);
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
+		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: reason } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await screen.findByText(new RegExp(`Reason: ${reason}`));
+		return view;
+	}
+
+	it('stays open when the person leaves the page and comes back, and still sends the reason on every load', async () => {
+		const first = await open('audit check');
+		expect(sessionStorage.getItem(EVERYONE_KEY)).toContain('audit check');
+		first.unmount();
+		calls.length = 0;
+		render(Page);
+		await openFilters();
+		await screen.findByText(/Reason: audit check/);
+		await waitFor(() => expect(calls.some((c) => c.url.includes('all=true') && c.headers['Kubemoot-Access-Reason'] === 'audit check')).toBe(true));
+		expect(calls.filter((c) => c.url.includes('all=true') && c.headers['Kubemoot-Access-Reason'] !== 'audit check')).toEqual([]);
+	});
+
+	it('is forgotten by Back to mine', async () => {
+		await open('audit check');
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to mine' }));
+		expect(sessionStorage.getItem(EVERYONE_KEY)).toBeNull();
+	});
+
+	it('is forgotten on sign-out and never given to another person', async () => {
+		const first = await open('audit check');
+		first.unmount();
+		setPageData({ user: { username: 'bob' } });
+		render(Page);
+		await openFilters();
+		expect(await screen.findByRole('button', { name: "Everyone's conversations" })).toBeTruthy();
+		expect(screen.queryByText(/Reason: audit check/)).toBeNull();
+	});
+
+	it('clears the kept view when the visitor is not signed in', async () => {
+		sessionStorage.setItem(EVERYONE_KEY, JSON.stringify({ user: 'alice', scope: 'team-guide/guide', reason: 'x' }));
+		setPageData({});
+		render(Page);
+		await waitFor(() => expect(sessionStorage.getItem(EVERYONE_KEY)).toBeNull());
+	});
+
+	it('still works when session storage throws', async () => {
+		vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+		vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			throw new Error('blocked');
+		});
+		await open('no storage');
+		expect(screen.getByRole('button', { name: 'Back to mine' })).toBeTruthy();
+		vi.restoreAllMocks();
 	});
 });
 
@@ -178,13 +289,16 @@ describe('the cross-person view and the crew', () => {
 		]);
 		mootDirectory.set([{ name: 'team-guide', namespace: 'team-guide', canListAll: true }]);
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'All callers' }));
+		await openFilters();
+		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		await screen.findByText(/Reason: checking/);
 		crew.set('other');
 		await waitFor(() => expect(screen.queryByText(/Reason: checking/)).toBeNull());
 		crew.set('guide');
-		expect(await screen.findByRole('button', { name: 'All callers' })).toBeTruthy();
+		await openFilters();
+		await openFilters();
+		expect(await screen.findByRole('button', { name: "Everyone's conversations" })).toBeTruthy();
 	});
 });

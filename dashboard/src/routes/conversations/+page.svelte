@@ -46,6 +46,7 @@
 		snippet
 	} from '#lib/conversation-filter.js';
 	import { createListFilter } from '#lib/list-filter.svelte.js';
+	import { askerLabel, clearEveryoneView, readEveryoneView, writeEveryoneView } from '#lib/everyone-view.js';
 
 
 	// The crew is the top-bar "Crew:" selector's, within the Moot chosen beside it.
@@ -73,19 +74,33 @@
 	// choosing another crew never sends the reason along.
 	let allAsked = $state<{ scope: string; reason: string } | null>(null);
 	const scopeKey = $derived(selectedScope ? `${selectedScope.namespace}/${selectedScope.crew}` : '');
-	// Choosing another crew ends the view for good: coming back to a crew asks for a reason again.
+	const viewer = $derived<string | undefined>(page.data.user?.username);
+	function setAllAsked(next: { scope: string; reason: string } | null) {
+		allAsked = next;
+		writeEveryoneView(viewer, next);
+	}
+	// The view is kept for the browser session, so leaving the page and coming back does not close it.
+	onMount(() => {
+		allAsked = readEveryoneView(viewer);
+	});
+	// Choosing another crew ends the view: coming back to a crew asks for a reason again. Signing out forgets it.
 	$effect(() => {
-		scopeKey;
-		mayListAll;
-		allAsked = null;
+		if (!signedIn) {
+			allAsked = null;
+			clearEveryoneView();
+			return;
+		}
+		if (scopeKey && allAsked && allAsked.scope !== scopeKey) setAllAsked(null);
 	});
 	/** The reason the cross-person view is open with, or null while the list shows only the person's own. */
 	const allReason = $derived(allAsked && allAsked.scope === scopeKey && mayListAll ? allAsked.reason : null);
 	let loadedList = 0;
+	// Whether the door's list has been read for the chosen crew, so the newest conversation is picked from the whole list.
+	let listLoaded = $state(false);
 
 	const mine = $derived<Set<string> | null>(signedIn && selectedScope ? new Set(ownList.map((c) => c.conversationId)) : null);
 	const listed = $derived(allReason === null ? ownList : allList);
-	// The owner is shown only in the All callers view: on a person's own list every conversation is theirs.
+	// The owner is shown only in the Everyone's conversations view: on a person's own list every conversation is theirs.
 	const ownerOf = $derived(new Map(allReason === null ? [] : listed.flatMap((c) => (c.owner ? [[c.conversationId, c.owner] as const] : []))));
 
 	function refusalText(reason: unknown): string {
@@ -98,6 +113,7 @@
 			reason === null ? Promise.resolve<DoorConversation[]>([]) : listDoorConversations(fetch, scope, { reason })
 		]);
 		if (run !== loadedList) return;
+		listLoaded = true;
 		ownList = own.status === 'fulfilled' ? own.value : [];
 		allList = all.status === 'fulfilled' ? all.value : [];
 		const refused = [own, all].find((r) => r.status === 'rejected');
@@ -110,6 +126,7 @@
 		const scope = selectedScope;
 		const reason = allReason;
 		const run = ++loadedList;
+		listLoaded = false;
 		if (!signedIn || !scope) {
 			ownList = [];
 			allList = [];
@@ -246,6 +263,15 @@
 	// once a conversation is open or the first question is sent it returns to the bottom.
 	const centred = $derived(signedIn && !!newScope && !selected && !live && !erasure);
 
+	// With nothing chosen and none in the address, the newest conversation opens, as the newest thread does on
+	// Discussions. A new conversation, an erasure notice and a question in flight keep the pane as it is.
+	const nothingChosen = $derived(!selected && !starting && !live && !erasure && !askedId && !wanted.conversation && !wanted.thread);
+	const listReady = $derived(!(signedIn && selectedScope) || listLoaded);
+	$effect(() => {
+		const newest = nothingChosen && listReady ? chats[0] : undefined;
+		if (newest) untrack(() => openConversation(newest));
+	});
+
 	function deleted(report: ErasureReport, item: Conversation | undefined = selected) {
 		const wasOpen = !!item && item === selected;
 		forgetThreads([...(report.threads ?? []), ...(item?.threadIds ?? [])]);
@@ -365,14 +391,21 @@
 </script>
 
 <ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!live || !!erasure}>
-	{#snippet list()}
+	{#snippet titleActions()}
 		{#if signedIn}
-			<button type="button" class="new-btn" onclick={startNew} use:tooltip={ACTIONS.newConversation}>New conversation</button>
+			<button type="button" class="new-btn" aria-label="New conversation" onclick={startNew} use:tooltip={ACTIONS.newConversation}>
+				<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+			</button>
 		{/if}
-		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError} />
-		{#if mayListAll}
-			<AllCallersBar reason={allReason} onapply={(reason) => (allAsked = { scope: scopeKey, reason })} onclear={() => (allAsked = null)} />
-		{/if}
+	{/snippet}
+	{#snippet list()}
+		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError} extraCount={allReason === null ? 0 : 1}>
+			{#snippet extra()}
+				{#if mayListAll}
+					<AllCallersBar reason={allReason} onapply={(reason) => setAllAsked({ scope: scopeKey, reason })} onclear={() => setAllAsked(null)} />
+				{/if}
+			{/snippet}
+		</FilterBar>
 		{#if selectedScope && tickedIds.length > 0}
 			<div class="download-row"><ConversationDownload scope={selectedScope} ids={tickedIds} endpoint={exportEndpoint} /></div>
 		{/if}
@@ -439,11 +472,12 @@
 				{#if erasure}
 					<ErasureReportPanel report={erasure.report} question={erasure.question} ondismiss={() => (erasure = null)} />
 				{:else if selected}
+					{@const asker = askerLabel(ownerOf.get(selectedConversationId ?? ''), !!mine?.has(selectedConversationId ?? ''))}
 					{#each turns as turn (turn.id)}
 						<div class="bubble {turn.from} has-hover-actions" id="message-{turn.id}" tabindex="-1">
 							{#if !turn.stopped}<HoverActions actions={messageActions(turn)} label="Message actions" />{/if}
 							<div class="bubble-head">
-								<span class="who">{turn.from === 'you' ? 'You' : crewLabel($crewDirectory, selected.namespace, selected.crew ?? '') || 'Crew'}</span>
+								<span class="who">{turn.from === 'you' ? asker : crewLabel($crewDirectory, selected.namespace, selected.crew ?? '') || 'Crew'}</span>
 								<span class="when">{formatTimestamp(turn.timestamp)}</span>
 							</div>
 							{#if turn.stopped}
@@ -460,7 +494,7 @@
 					{/each}
 					{#each queued as q, i (i)}
 						<div class="bubble you queued-bubble">
-							<div class="bubble-head"><span class="who">You</span></div>
+							<div class="bubble-head"><span class="who">{asker}</span></div>
 							<div class="plain">{q.question}</div>
 							<div class="queued-note">{waitingText(q.ahead)}</div>
 						</div>
@@ -536,8 +570,8 @@
 	.hint { color: var(--color-text-muted); font-size: 0.85rem; }
 	.owner { color: var(--color-text-muted); font-size: 0.7rem; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 	.new-btn {
-		width: 100%; margin-bottom: 0.5rem; background: var(--color-primary); border: 1px solid var(--color-primary); border-radius: 0.375rem;
-		padding: 0.45rem 0.7rem; cursor: pointer; color: white; font-size: 0.85rem; font-weight: 600;
+		display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0;
+		background: var(--color-primary); border: 1px solid var(--color-primary); border-radius: 0.375rem; cursor: pointer; color: white;
 	}
 	.new-btn:hover { filter: brightness(1.1); }
 	.download-row { display: flex; }
