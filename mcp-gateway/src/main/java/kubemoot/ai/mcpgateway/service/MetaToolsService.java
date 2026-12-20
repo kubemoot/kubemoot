@@ -48,6 +48,7 @@ public class MetaToolsService {
     private static final String FIELD_MESSAGE = "message";
     private static final String FIELD_ERROR = "error";
     private static final String FIELD_QUERY = "query";
+    private static final String FIELD_COUNT = "count";
     private static final String FIELD_SERVERS = "servers";
 
     private static final Map<String, Object> SEARCH_TOOLS_SCHEMA = Map.of(
@@ -205,7 +206,7 @@ public class MetaToolsService {
                 SCHEMA_DESCRIPTION, r.description(),
                 "score", r.score()
             )).toList(),
-            "count", results.size()
+            FIELD_COUNT, results.size()
         );
     }
 
@@ -234,7 +235,7 @@ public class MetaToolsService {
             FIELD_STATUS, "searching",
             FIELD_MESSAGE, "No tools found. The discovery crew is searching catalogs for matching MCP servers. Retry in 30-60 seconds.",
             FIELD_QUERY, query,
-            "count", 0
+            FIELD_COUNT, 0
         );
     }
 
@@ -244,9 +245,7 @@ public class MetaToolsService {
             mine.complete(answer);
         } else {
             Throwable cause = error.getCause() != null ? error.getCause() : error;
-            CrewAsker.CrewAskException failure = cause instanceof CrewAsker.CrewAskException c ? c
-                : new CrewAsker.CrewAskException(CrewAsker.Reason.NO_ANSWER,
-                    cause instanceof TimeoutException ? "the safety net ended the wait" : cause.getClass().getSimpleName());
+            CrewAsker.CrewAskException failure = asFailure(cause);
             if (discoveryFailures.size() >= MAX_REMEMBERED_FAILURES) {
                 discoveryFailures.clear();
             }
@@ -255,6 +254,14 @@ public class MetaToolsService {
             mine.completeExceptionally(failure);
         }
         discoveriesInFlight.remove(key, mine);
+    }
+
+    private static CrewAsker.CrewAskException asFailure(Throwable cause) {
+        if (cause instanceof CrewAsker.CrewAskException c) {
+            return c;
+        }
+        String detail = cause instanceof TimeoutException ? "the safety net ended the wait" : cause.getClass().getSimpleName();
+        return new CrewAsker.CrewAskException(CrewAsker.Reason.NO_ANSWER, detail);
     }
 
     private static String normalized(String query) {
@@ -267,7 +274,7 @@ public class MetaToolsService {
             "reason", failure.reason().label(),
             FIELD_MESSAGE, "Discovery is unavailable: " + failure.getMessage(),
             FIELD_QUERY, query,
-            "count", 0
+            FIELD_COUNT, 0
         );
     }
 

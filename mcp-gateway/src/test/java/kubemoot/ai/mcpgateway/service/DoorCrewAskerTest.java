@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -126,6 +127,19 @@ class DoorCrewAskerTest {
     }
 
     @Test
+    void trailingSlashesAreStrippedFromTheDoorAddressWhateverItsLength() {
+        assertEquals("http://door", DoorCrewAsker.stripTrailingSlashes("http://door"));
+        assertEquals("http://door", DoorCrewAsker.stripTrailingSlashes("http://door/"));
+        assertEquals("http://door/a", DoorCrewAsker.stripTrailingSlashes("http://door/a///"));
+        assertEquals("", DoorCrewAsker.stripTrailingSlashes("////"));
+        assertEquals("", DoorCrewAsker.stripTrailingSlashes(""));
+        String adversarial = "/".repeat(200_000) + "x" + "/".repeat(200_000);
+        assertEquals("/".repeat(200_000) + "x",
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(Duration.ofSeconds(2),
+                () -> DoorCrewAsker.stripTrailingSlashes(adversarial)));
+    }
+
+    @Test
     void aStreamThatEndsWhileTheTurnRunsIsFollowedAgainToTheAnswer() throws Exception {
         DoorCrewAsker asker = asker(200, new String[] {"data: {\"type\":\"phase\"}\n\n", ANSWER + DONE}, "running", Duration.ofSeconds(30));
         assertEquals("found it", asker.ask("q").get());
@@ -142,10 +156,12 @@ class DoorCrewAskerTest {
     void aQuestionTheSafetyNetEndedStopsPolling() throws Exception {
         DoorCrewAsker asker = asker(200, new String[] {"data: {\"type\":\"phase\"}\n\n"}, "running", Duration.ofMillis(300));
         assertThrows(Exception.class, () -> asker.ask("q").get());
-        Thread.sleep(200);
+        AtomicInteger sampled = new AtomicInteger(-1);
+        Awaitility.await().pollInterval(Duration.ofMillis(200)).atMost(Duration.ofSeconds(10))
+                .until(() -> opened.get() == sampled.getAndSet(opened.get()));
         int settled = opened.get();
-        Thread.sleep(2500);
-        assertEquals(settled, opened.get(), "the reading kept opening streams after the safety net ended it");
+        Awaitility.await().during(Duration.ofMillis(2500)).atMost(Duration.ofSeconds(10))
+                .until(() -> opened.get() == settled);
         asker.close();
     }
 

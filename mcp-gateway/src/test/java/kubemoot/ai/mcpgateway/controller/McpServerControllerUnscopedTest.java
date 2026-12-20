@@ -6,6 +6,7 @@ import kubemoot.ai.mcpgateway.mcpserver.McpEndpointFixture;
 import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.ToolRouter;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -16,6 +17,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,17 +56,13 @@ class McpServerControllerUnscopedTest {
     @Test
     void theCallerHeaderIsIgnoredWhenNoneIsConfigured() throws Exception {
         manager.registerServer("wx", BACKEND.url(), "http");
-        long deadline = System.nanoTime() + 20_000_000_000L;
-        boolean listed = false;
-        while (!listed && System.nanoTime() < deadline) {
-            try (McpSyncClient probe = McpEndpointFixture.streamable(port, null)) {
-                probe.initialize();
-                listed = probe.listTools().tools().size() == 2;
-            } catch (RuntimeException e) {
-                Thread.sleep(100);
-            }
-        }
-        assertTrue(listed, "the tools are on the endpoint");
+        Awaitility.await("the tools are on the endpoint").atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(100))
+                .ignoreExceptions().until(() -> {
+                    try (McpSyncClient probe = McpEndpointFixture.streamable(port, null)) {
+                        probe.initialize();
+                        return probe.listTools().tools().size() == 2;
+                    }
+                });
         try (McpSyncClient client = McpEndpointFixture.streamable(port, "system:serviceaccount:crew-a:someone")) {
             client.initialize();
             client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));

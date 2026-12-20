@@ -72,10 +72,19 @@ public class DoorCrewAsker implements CrewAsker {
     }
 
     DoorCrewAsker(String doorUrl, String crew, Duration safetyNet, Supplier<String> token) {
-        this.doorUrl = doorUrl == null ? "" : doorUrl.replaceAll("/+$", "");
+        this.doorUrl = doorUrl == null ? "" : stripTrailingSlashes(doorUrl);
         this.crew = crew;
         this.safetyNet = safetyNet;
         this.token = token;
+    }
+
+    /** The address without the slashes that end it; a scan from the end, so no input makes it slow. */
+    static String stripTrailingSlashes(String url) {
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
+        }
+        return url.substring(0, end);
     }
 
     /** Stops the readings still in flight; each closes its stream and ends. */
@@ -276,23 +285,40 @@ public class DoorCrewAsker implements CrewAsker {
             while (!over() && (line = lines.readLine()) != null) {
                 if (line.startsWith("id:")) {
                     lastId = line.substring("id:".length()).trim();
-                    continue;
-                }
-                if (!line.startsWith("data:")) {
-                    continue;
-                }
-                JsonNode event = parse(line.substring("data:".length()).trim());
-                String type = event.path(FIELD_TYPE).asText("");
-                if ("synthesis".equals(type)) {
-                    answer = event.path("content").asText("");
-                } else if ("done".equals(type)) {
-                    return new StreamReading(answer, true, null, lastId);
-                } else if ("error".equals(type)) {
-                    String error = event.path("error").asText("");
-                    return new StreamReading(answer, false, error.isEmpty() ? "the crew reported an error" : error, lastId);
+                } else if (line.startsWith("data:")) {
+                    JsonNode event = parse(line.substring("data:".length()).trim());
+                    String type = event.path(FIELD_TYPE).asText("");
+                    if ("synthesis".equals(type)) {
+                        answer = event.path("content").asText("");
+                    } else {
+                        StreamReading ended = ending(type, event, answer, lastId);
+                        if (ended != null) {
+                            return ended;
+                        }
+                    }
                 }
             }
             return new StreamReading(answer, false, null, lastId);
+        }
+
+        /** The end of the reading when the event closes it, whole or with the crew's error; null when it goes on. */
+        private StreamReading ending(String type, JsonNode event, String answer, String lastId) {
+            if ("done".equals(type)) {
+                return new StreamReading(answer, true, null, lastId);
+            }
+            if ("error".equals(type)) {
+                String error = event.path("error").asText("");
+                return new StreamReading(answer, false, error.isEmpty() ? "the crew reported an error" : error, lastId);
+            }
+            return null;
+        }
+
+        private JsonNode parse(String json) {
+            try {
+                return mapper.readTree(json);
+            } catch (IOException e) {
+                return mapper.createObjectNode();
+            }
         }
 
         /** True while the conversation has a turn running, queued or paused; an unreadable state counts as finished. */
@@ -310,14 +336,6 @@ public class DoorCrewAsker implements CrewAsker {
                 Thread.currentThread().interrupt();
                 return false;
             }
-        }
-    }
-
-    private JsonNode parse(String json) {
-        try {
-            return mapper.readTree(json);
-        } catch (IOException e) {
-            return mapper.createObjectNode();
         }
     }
 }
