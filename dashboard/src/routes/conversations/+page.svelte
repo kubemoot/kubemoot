@@ -33,7 +33,7 @@
 	import { fetchConversationState, isActive, queuedQuestions, runFromState, statusFromState, waitingText } from '#lib/conversation-state.js';
 	import type { ConversationState } from '#lib/types/bus.js';
 	import { page } from '$app/state';
-	import { AllCallersBar, AskBox, ConversationActions, OutsideFilterNote, ThreadDeleteDialog, ErasureReport as ErasureReportPanel, FilterBar } from '#lib/components/conversations/index.js';
+	import { EveryoneBar, AskBox, ConversationActions, OutsideFilterNote, ThreadDeleteDialog, ErasureReport as ErasureReportPanel, FilterBar } from '#lib/components/conversations/index.js';
 	import type { Live } from '#lib/components/conversations/AskBox.svelte';
 	import { AskRefused } from '#lib/ask-client.js';
 	import { fetchTurns, isNameless, listDoorConversations, withListed, type DoorConversation, type TurnView } from '#lib/door-conversations.js';
@@ -401,8 +401,13 @@
 	{#snippet list()}
 		<FilterBar {filter} {signedIn} loaded={$sortedThreads.length} onchange={setFilter} error={listError} extraCount={allReason === null ? 0 : 1}>
 			{#snippet extra()}
-				{#if mayListAll}
-					<AllCallersBar reason={allReason} onapply={(reason) => setAllAsked({ scope: scopeKey, reason })} onclear={() => setAllAsked(null)} />
+				{#if mayListAll && allReason === null}
+					<EveryoneBar reason={null} onapply={(reason) => setAllAsked({ scope: scopeKey, reason })} onclear={() => setAllAsked(null)} />
+				{/if}
+			{/snippet}
+			{#snippet pinned()}
+				{#if mayListAll && allReason !== null}
+					<EveryoneBar reason={allReason} onapply={(reason) => setAllAsked({ scope: scopeKey, reason })} onclear={() => setAllAsked(null)} />
 				{/if}
 			{/snippet}
 		</FilterBar>

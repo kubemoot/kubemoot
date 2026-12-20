@@ -1,15 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import AllCallersBar from './AllCallersBar.svelte';
+import EveryoneBar from './EveryoneBar.svelte';
 
 function mount(reason: string | null = null) {
 	const onapply = vi.fn();
 	const onclear = vi.fn();
-	render(AllCallersBar, { props: { reason, onapply, onclear } });
+	render(EveryoneBar, { props: { reason, onapply, onclear } });
 	return { onapply, onclear };
 }
 
-describe('the All callers control', () => {
+describe("the Everyone's conversations control", () => {
 	it("offers Everyone's conversations, and asks for a reason before it shows anything", async () => {
 		const { onapply } = mount();
 		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
@@ -20,10 +20,10 @@ describe('the All callers control', () => {
 	it('refuses an empty reason and a blank one, and does not apply', async () => {
 		const { onapply } = mount();
 		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		expect(screen.getByRole('alert').textContent).toContain('1 to 200');
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '   ' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		expect(onapply).not.toHaveBeenCalled();
 	});
 
@@ -31,7 +31,7 @@ describe('the All callers control', () => {
 		const { onapply } = mount();
 		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '  checking a stuck run ' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		expect(onapply).toHaveBeenCalledWith('checking a stuck run');
 	});
 

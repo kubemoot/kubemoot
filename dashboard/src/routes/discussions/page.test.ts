@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { get } from 'svelte/store';
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleMessage, streamReady } from '#lib/stores/discussions.js';
@@ -219,5 +220,19 @@ describe('the empty list', () => {
 		expect(link?.getAttribute('href')).toContain('/conversations');
 		expect(container.querySelector('.empty-state')?.textContent).not.toContain('(');
 		namespace.set('');
+	});
+
+	it('with a Moot and crew chosen, links to Conversations and leaves that Moot and crew chosen', async () => {
+		namespace.set('oguide');
+		crew.set('quiet');
+		const { container } = render(Page);
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions since this page opened.'));
+		const link = container.querySelector('.empty-state a') as HTMLAnchorElement;
+		expect(link.getAttribute('href')).toMatch(/\/conversations$/);
+		await fireEvent.click(link);
+		expect(get(namespace)).toBe('oguide');
+		expect(get(crew)).toBe('quiet');
+		namespace.set('');
+		crew.set('');
 	});
 });
