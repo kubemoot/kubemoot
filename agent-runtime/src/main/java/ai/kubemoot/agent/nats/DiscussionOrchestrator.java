@@ -1483,6 +1483,7 @@ public class DiscussionOrchestrator {
         state.waitingAgents.remove(agentName);
         state.failureSignals.put(agentName, content);
         state.failureTypes.put(agentName, msg.path(FIELD_METADATA).path(MetaKeys.FAILURE_TYPE).asText(""));
+        state.failureErrors.put(agentName, msg.path(FIELD_METADATA).path(MetaKeys.LAST_ERROR).asText(""));
         state.failedSources.addAll(failedSourceNames(msg));
         state.lastSignalReceived = Instant.now();
         log.info("Thread {} — agent {} reported failure ({})", state.threadId, agentName, LogContent.size(content));
@@ -2047,6 +2048,7 @@ public class DiscussionOrchestrator {
         state.blockSignals.clear();
         state.failureSignals.clear();
         state.failureTypes.clear();
+        state.failureErrors.clear();
         state.failureCause = null;
         state.failedSources.clear();
         state.clearCapacitySignals();
@@ -2713,6 +2715,7 @@ public class DiscussionOrchestrator {
         state.blockSignals.clear();
         state.failureSignals.clear();
         state.failureTypes.clear();
+        state.failureErrors.clear();
         state.failureCause = null;
         state.failedSources.clear();
         state.clearCapacitySignals();
@@ -3774,6 +3777,13 @@ public class DiscussionOrchestrator {
                           + ONBOARD_DOC_HINT;
             }
             publishGapDetected(state.threadId, channel, state.userQuery, Map.of(), gapType);
+        } else if (gapType == GapType.GATHER_GAP) {
+            // Every failed agent reached its tools (or its model) and could not get a usable
+            // answer: a refused query, a missing resource, or turns spent. Nothing is broken,
+            // so no operator guidance and no onboarding suggestion; the log names each cause.
+            log.info("Thread {}: gather gap, toolers reached their tools but could not get an answer from them: {}",
+                    state.threadId, failureTypesByAgent(state));
+            publishGapDetected(state.threadId, channel, state.userQuery, Map.of(), gapType);
         } else if (gapType == GapType.INFRASTRUCTURE_GAP) {
             // Toolers tried to evaluate but their tools failed: an infrastructure problem
             // (tool server down, model out of memory, tool-loop iterations exhausted), not a
@@ -3790,8 +3800,20 @@ public class DiscussionOrchestrator {
 
 
     /** The failed agents' declared descriptions in plain words; never tool names or keys. */
-    private static String failedSourcePhrases(ThreadState state, String resumesJson) {
-        return String.join("; ", FailedSourceWording.phrases(resumesJson, state.failureSignals.keySet()));
+    private static String failedSourcePhrases(java.util.Collection<String> agents, String resumesJson) {
+        String phrases = String.join("; ", FailedSourceWording.phrases(resumesJson, agents));
+        return phrases.isEmpty() ? "" : " (affected: " + phrases + ")";
+    }
+
+    /** Each failed agent with the failureType it published (blank when none), sorted by agent. */
+    private static Map<String, String> failureTypesByAgent(ThreadState state) {
+        var out = new java.util.TreeMap<String, String>();
+        state.failureSignals.keySet().forEach(agent -> out.put(agent, state.failureTypes.getOrDefault(agent, "")));
+        return out;
+    }
+
+    private static FailureBlame.Split failureSplit(ThreadState state) {
+        return FailureBlame.split(state.failureSignals, state.failureTypes, state.failureErrors);
     }
 
     /** The tool names a failure signal names in {@code metadata.failedTool} (comma-joined), safe to show a user. */
@@ -3816,14 +3838,25 @@ public class DiscussionOrchestrator {
         if (state.failureSignals.isEmpty()) {
             return "";
         }
-        String phrases = failedSourcePhrases(state, resumesJson);
-        String affected = phrases.isEmpty() ? "" : " (affected: " + phrases + ")";
-        return "\n\n---\nSome sources could not be reached" + affected
-                + ". This answer does not include what they would have provided.";
+        var split = failureSplit(state);
+        var note = new StringBuilder("\n\n---\n");
+        if (!split.infrastructure().isEmpty()) {
+            note.append("Some sources could not be reached")
+                    .append(failedSourcePhrases(split.infrastructure(), resumesJson)).append(". ");
+        }
+        if (!split.agent().isEmpty()) {
+            note.append("Some sources were reached but gave no usable answer")
+                    .append(failedSourcePhrases(split.agent(), resumesJson)).append(". ");
+        }
+        return note.append("This answer does not include what they would have provided.").toString();
     }
 
     // Visible for testing
-    enum GapType { NONE, TOOL_GAP, TOOLER_GAP, INFRASTRUCTURE_GAP }
+    enum GapType {
+        NONE, TOOL_GAP, TOOLER_GAP, INFRASTRUCTURE_GAP,
+        /** Every failed agent reached its tools and could not get a usable answer: its own failure, nothing broken. */
+        GATHER_GAP
+    }
 
     // Visible for testing
     GapType classifyGap(ThreadState state, long toolerAgrees) {
@@ -3839,7 +3872,9 @@ public class DiscussionOrchestrator {
 
     /**
      * The gap when no tooler agreed: TOOL_GAP when toolers raised tool-gap concerns,
-     * INFRASTRUCTURE_GAP when toolers tried but their tools/MCP calls failed, else NONE.
+     * INFRASTRUCTURE_GAP when toolers tried and any failure is a broken tool, backend or model
+     * server (or has no evidence), GATHER_GAP when every failure is the agents' own (see
+     * {@link FailureBlame}), else NONE.
      */
     // Visible for testing
     static GapType classifyNoAgreeGap(ThreadState state) {
@@ -3853,7 +3888,7 @@ public class DiscussionOrchestrator {
         // over TOOLER_GAP when both apply: failures are a stronger
         // signal than stand-asides about what went wrong.
         if (!state.failureSignals.isEmpty()) {
-            return GapType.INFRASTRUCTURE_GAP;
+            return failureSplit(state).infrastructure().isEmpty() ? GapType.GATHER_GAP : GapType.INFRASTRUCTURE_GAP;
         }
         return GapType.NONE;
     }
@@ -4567,9 +4602,14 @@ public class DiscussionOrchestrator {
         sb.append("- Concerns: ").append(state.concernSignals.size()).append("\n");
         sb.append("- Blocks: ").append(state.blockSignals.size()).append("\n");
         sb.append("- Failures: ").append(state.failureSignals.size());
-        String phrases = failedSourcePhrases(state, resumesJson);
-        if (!phrases.isEmpty()) {
-            sb.append(" (sources not reached: ").append(phrases).append(")");
+        var split = failureSplit(state);
+        String unreached = String.join("; ", FailedSourceWording.phrases(resumesJson, split.infrastructure()));
+        if (!unreached.isEmpty()) {
+            sb.append(" (sources not reached: ").append(unreached).append(")");
+        }
+        String noAnswer = String.join("; ", FailedSourceWording.phrases(resumesJson, split.agent()));
+        if (!noAnswer.isEmpty()) {
+            sb.append(" (sources reached without a usable answer: ").append(noAnswer).append(")");
         }
         sb.append("\n");
         if (ReviewConvening.BASIS_NONE.equals(state.reviewBasis)) {
@@ -4758,6 +4798,18 @@ public class DiscussionOrchestrator {
                 : List.of(broadcastSubject(crew, threadId), channelSubject(crew, channel, threadId));
     }
 
+    /** The gap in words, as the gap_detected signal states it. */
+    // Visible for testing
+    static String gapReason(GapType gapType) {
+        return switch (gapType) {
+            case TOOL_GAP -> "Toolers exist but lack tools";
+            case INFRASTRUCTURE_GAP -> "Toolers exist but their tools/MCP/model failed (infrastructure issue)";
+            case GATHER_GAP -> "Toolers reached their tools but could not get a usable answer from them";
+            case TOOLER_GAP -> "No tooler could answer the query";
+            default -> "Gap detected";
+        };
+    }
+
     private void publishGapDetected(String threadId, String channel, String userQuery,
                                      Map<String, String> concerns, GapType gapType) {
         try {
@@ -4774,21 +4826,9 @@ public class DiscussionOrchestrator {
             // metadata — confusing dashboards and downstream consumers.
             var metadata = new HashMap<String, Object>();
             metadata.put("gapType", gapType.name());
-            switch (gapType) {
-                case TOOL_GAP -> {
-                    metadata.put(FIELD_REASON, "Toolers exist but lack tools");
-                    if (concerns != null && !concerns.isEmpty()) {
-                        metadata.put("toolGapConcerns", concerns);
-                    }
-                }
-                case INFRASTRUCTURE_GAP -> {
-                    metadata.put(FIELD_REASON,
-                            "Toolers exist but their tools/MCP/model failed (infrastructure issue)");
-                }
-                case TOOLER_GAP -> {
-                    metadata.put(FIELD_REASON, "No tooler could answer the query");
-                }
-                default -> metadata.put(FIELD_REASON, "Gap detected");
+            metadata.put(FIELD_REASON, gapReason(gapType));
+            if (gapType == GapType.TOOL_GAP && concerns != null && !concerns.isEmpty()) {
+                metadata.put("toolGapConcerns", concerns);
             }
 
             var message = Map.of(
@@ -6095,6 +6135,8 @@ public class DiscussionOrchestrator {
         final ConcurrentHashMap<String, String> failureSignals = new ConcurrentHashMap<>();
         /** The failureType each failed agent published, by agent; absent after a restart. */
         final ConcurrentHashMap<String, String> failureTypes = new ConcurrentHashMap<>();
+        /** The last tool error each failed agent published (empty when it had none), by agent; absent after a restart. */
+        final ConcurrentHashMap<String, String> failureErrors = new ConcurrentHashMap<>();
         /** Names of the tools failure signals reported missing or failing: what a user can be told. */
         final java.util.Set<String> failedSources = ConcurrentHashMap.newKeySet();
         /** Agents that stood aside for accelerator capacity: agent name to accelerator-busy or model-too-large. */

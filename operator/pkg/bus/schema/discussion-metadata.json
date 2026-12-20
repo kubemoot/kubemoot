@@ -366,8 +366,8 @@
     },
     "gapType": {
       "type": "string",
-      "enum": ["TOOL_GAP", "TOOLER_GAP", "INFRASTRUCTURE_GAP"],
-      "description": "The gap a gap_detected names: agents that lack tools, no agent with the expertise, or tools that failed."
+      "enum": ["TOOL_GAP", "TOOLER_GAP", "INFRASTRUCTURE_GAP", "GATHER_GAP"],
+      "description": "The gap a gap_detected names: agents that lack tools, no agent with the expertise, tools or servers that failed, or agents whose tools answered but gave them no usable result."
     },
     "toolGapConcerns": {
       "type": "object",

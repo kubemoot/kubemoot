@@ -1410,6 +1410,7 @@
     "discussion-metadata.json#/gapType": {
       "type": "string",
       "enum": [
+        "GATHER_GAP",
         "INFRASTRUCTURE_GAP",
         "TOOLER_GAP",
         "TOOL_GAP"
