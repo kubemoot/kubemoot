@@ -26,6 +26,7 @@ const (
 	// errConversationNotFound is the one answer for a conversation that does not exist and
 	// one the caller may not see, so an id cannot be probed.
 	errConversationNotFound = "conversation not found"
+	errReadStream           = "could not read the discussion stream"
 )
 
 // The operations an audit record names.

@@ -714,6 +714,7 @@ func (m peerSetup) coordinatorTakesOne(t *testing.T, scope crewscope.Scope) {
 		t.Fatal(err)
 	}
 	for range batch.Messages() {
+		// taking the message off the request queue is all the stand-in coordinator does with it
 	}
 }
 
