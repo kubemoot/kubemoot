@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestEnvInt(t *testing.T) {
 	cases := map[string]int{"": 30, "45": 45, "0": 30, "-5": 30, "abc": 30}
@@ -25,5 +28,37 @@ func TestWorkspaceDirsFollowTheEnvironment(t *testing.T) {
 	t.Setenv("WORKSPACE_DIR", "/artifacts")
 	if got := workspaceDirs(); len(got) != 1 || got[0] != "/artifacts" {
 		t.Errorf("legacy path named once = %v", got)
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	cases := map[string]bool{"": false, "compute": false, "reader": true}
+	for value, want := range cases {
+		got, err := parseMode(value)
+		if err != nil || got != want {
+			t.Errorf("parseMode(%q) = %v, %v; want %v", value, got, err, want)
+		}
+	}
+	for _, bad := range []string{"Reader", "write", "off"} {
+		if _, err := parseMode(bad); err == nil {
+			t.Errorf("parseMode(%q) did not fail", bad)
+		}
+	}
+}
+
+func TestReaderConfig(t *testing.T) {
+	t.Setenv("SANDBOX_TOOLS_DIR", "")
+	t.Setenv("SANDBOX_READER_ENV", "")
+	if readerConfig(false) != nil {
+		t.Fatal("compute mode has a reader config")
+	}
+	if got := readerConfig(true); got.ToolsDir != "/workspace/reader-bin" || len(got.Env) != 0 {
+		t.Errorf("default reader config = %+v", got)
+	}
+	t.Setenv("SANDBOX_TOOLS_DIR", "/opt/tools")
+	t.Setenv("SANDBOX_READER_ENV", "LOKI_URL,TEMPO_URL")
+	got := readerConfig(true)
+	if got.ToolsDir != "/opt/tools" || !slices.Equal(got.Env, []string{"LOKI_URL", "TEMPO_URL"}) {
+		t.Errorf("configured reader config = %+v", got)
 	}
 }

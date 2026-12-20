@@ -99,7 +99,8 @@ At startup only, the server refuses to start when a volume whose mount path is n
 
 The sandbox runs code a model wrote, so every run is locked down.
 
-- **No credentials and no Kubernetes access.** The pod holds no secrets and no service
+- **No credentials and no Kubernetes access** (compute mode, the default; see
+  [reader mode](#reader-mode-a-sandboxed-shell-that-reads-the-cluster) for the other). The pod holds no secrets and no service
   account token. It only computes over data already handed to it. The `execute_code`
   description tells the model so: no cluster API and no kubectl, so a crew that needs live
   data selects the agents that fetch it.
@@ -122,6 +123,60 @@ The sandbox runs code a model wrote, so every run is locked down.
 A program that fails is a normal result with its exit code. Only an unknown language or a
 program that cannot start is a tool error. At worst, a bad program wastes the pod's CPU until
 the time limit ends it.
+
+## Reader mode: a sandboxed shell that reads the cluster
+
+The same server, in the same image, has a second mode for an agent that reads live state itself.
+Set `SANDBOX_MODE=reader` and a bash program that `execute_code` runs may use `kubectl` against the
+cluster and `ht` (an HTTP client with HTTPie syntax, `ht GET <url>`) against HTTP services such as
+Prometheus, and pipe the output through `jq`, `grep`, `sort`, `uniq`, `wc` and `head`. The agent reads
+eight lines instead of a whole result: the pipe reduces the output at the source.
+
+The tool description says this in general terms and holds no metric name or example query. The mode
+never changes compute mode: with `SANDBOX_MODE` unset (or `compute`) the tools, their descriptions and
+the environment of a program are as before.
+
+**The access model.**
+
+- The program's only credential is the pod's ServiceAccount token, found through the in-cluster
+  environment. The ServiceAccount is the crew's choice: set `spec.serviceAccountName` on the MCPServer to
+  an account whose RBAC is read-only (`get`, `list`, `watch`) and has **no access to Secrets**. The
+  sandbox reads whatever the account may read and nothing more, and a write is refused by the API server.
+  Kubemoot creates no account for it.
+- The pod still runs under `runtimeClassName: gvisor`, as a non-root user, with resource limits and the
+  execution timeout, and each program is still confined to the calling discussion's workspace.
+- A program inherits only these variables: `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
+  `PROMETHEUS_URL`, and any named in `SANDBOX_READER_ENV` (comma separated, for example `LOKI_URL`).
+  The server's other environment stays out of reach.
+- Egress is the pod's network policy: allow the API server and the services the crew reads, and nothing else.
+
+**Enable it** on the MCPServer:
+
+```yaml
+spec:
+  transport: http
+  port: 3000
+  runtimeClassName: gvisor
+  serviceAccountName: crew-reader       # read-only RBAC, no Secrets
+  env:
+    - name: MCP_TRANSPORT
+      value: http
+    - name: SANDBOX_MODE
+      value: reader
+    - name: PROMETHEUS_URL
+      value: http://prometheus.monitoring:9090
+```
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `SANDBOX_MODE` | `compute` | `compute` or `reader`; any other value stops the server at start |
+| `PROMETHEUS_URL` | unset | the Prometheus base URL a program reads as `$PROMETHEUS_URL` |
+| `SANDBOX_READER_ENV` | empty | more variable names a program inherits |
+| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | where the image holds `kubectl`, `jq` and `ht`; put first on the program's `PATH` |
+
+The image builds the three tools without a Dockerfile: `kubectl` (k8s.io/kubectl), `jq` (gojq) and
+`ht` (httpie-go) are Go programs pinned by `code-sandbox/tools/go.sum`, built static in CI beside the
+server and packaged under `reader-bin/`.
 
 ## Tools and settings
 
