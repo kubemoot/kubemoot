@@ -10,6 +10,7 @@ const (
 	statusMerged   = "merged"
 	statusReplaced = "replaced"
 	textDNSNote    = "the resolver caches answers for sixty seconds"
+	textXFact      = "x fact"
 )
 
 // put writes a fact as the caller, expects the store to answer, and returns the answer.
@@ -80,18 +81,18 @@ func checkDataRule(t testing.TB, r *rig) {
 	for i := 0; i < 17; i++ {
 		many[strings.Repeat("k", i+1)] = "v"
 	}
-	tooMany := writeBody(scope, id, "x fact", "c1", "")
+	tooMany := writeBody(scope, id, textXFact, "c1", "")
 	tooMany[kFact].(obj)["attributes"] = many
 	cases := []dataCase{
-		{"a fact with no conversation", a.Token, writeBody(scope, id, "x fact", "", ""), http.StatusBadRequest, ""},
+		{"a fact with no conversation", a.Token, writeBody(scope, id, textXFact, "", ""), http.StatusBadRequest, ""},
 		{"a credential in the text", a.Token, writeBody(scope, id, secret, "c1", ""), http.StatusOK, statusRejected},
-		{"an empty id", a.Token, writeBody(scope, "", "x fact", "c1", ""), http.StatusBadRequest, ""},
+		{"an empty id", a.Token, writeBody(scope, "", textXFact, "c1", ""), http.StatusBadRequest, ""},
 		{"an empty text", a.Token, writeBody(scope, id, "  ", "c1", ""), http.StatusBadRequest, ""},
 		{"a text over 8 KiB", a.Token, writeBody(scope, id, strings.Repeat("a", 8193), "c1", ""), http.StatusBadRequest, ""},
-		{"a crew name that is not a DNS label", op, writeBody(crewScope("Not_A_Crew"), id, "x fact", "c1", ""),
+		{"a crew name that is not a DNS label", op, writeBody(crewScope("Not_A_Crew"), id, textXFact, "c1", ""),
 			http.StatusBadRequest, ""},
-		{"a scope nobody defined", op, writeBody(obj{kScope: "galaxy"}, id, "x fact", "c1", ""), http.StatusBadRequest, ""},
-		{"a Moot scope that names a reference", op, writeBody(obj{kScope: scopeMoot, kRef: "x"}, id, "x fact", "c1", ""),
+		{"a scope nobody defined", op, writeBody(obj{kScope: "galaxy"}, id, textXFact, "c1", ""), http.StatusBadRequest, ""},
+		{"a Moot scope that names a reference", op, writeBody(obj{kScope: scopeMoot, kRef: "x"}, id, textXFact, "c1", ""),
 			http.StatusBadRequest, ""},
 		{"more than 16 attributes", a.Token, tooMany, http.StatusBadRequest, ""},
 	}
