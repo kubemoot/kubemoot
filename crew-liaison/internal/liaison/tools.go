@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -284,33 +285,40 @@ func (s *Service) start(ctx context.Context, crew Crew, question, timeZone strin
 	return ticket, nil
 }
 
-// follow consumes the discussion stream until the synthesis, then frees the slot.
+// follow consumes the discussion stream until the synthesis, then frees the slot. The slot is
+// freed before the ticket settles, so a caller that sees the settled ticket can ask again at once.
 func (s *Service) follow(ticket *Ticket, credential *handoff) {
-	defer func() { <-s.inflight }()
+	release := sync.OnceFunc(func() { <-s.inflight })
+	defer release()
 	ctx, cancel := context.WithTimeout(context.Background(), followDeadline)
 	defer cancel()
 	err := s.gateway.Follow(ctx, ticket.Namespace, ticket.Crew, ticket.Conversation, credential, func(ev Event) bool {
-		return s.apply(ticket, ev)
+		return s.apply(ticket, ev, release)
 	})
 	if err != nil {
 		log.Error(err, "discussion stream ended", "ticket", ticket.ID, "crew", ticket.Crew)
+		release()
 		ticket.Fail("the discussion stream ended before a synthesis: "+err.Error(), s.now())
 		return
 	}
 	// Fail is a no-op once the ticket is settled, so a stream that already delivered
 	// its synthesis (or its error) is left as it is.
+	release()
 	ticket.Fail("the discussion ended without a synthesis", s.now())
 }
 
-// apply folds one stream event into the ticket; false stops the follower.
-func (s *Service) apply(ticket *Ticket, ev Event) bool {
+// apply folds one stream event into the ticket; false stops the follower. release frees the
+// in-flight slot and is called before the ticket settles.
+func (s *Service) apply(ticket *Ticket, ev Event, release func()) bool {
 	switch ev.Type {
 	case EventFinding:
 		ticket.Contribution(s.now())
 	case EventSynthesis:
+		release()
 		ticket.Answer(ev.Content, s.now())
 		return false
 	case EventError:
+		release()
 		ticket.Fail(ev.Error, s.now())
 		return false
 	case EventDone:

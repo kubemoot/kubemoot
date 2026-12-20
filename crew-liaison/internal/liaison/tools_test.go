@@ -144,6 +144,26 @@ func TestAskForwardsTheAskersTimeZone(t *testing.T) {
 	}
 }
 
+// The in-flight slot is free before the ticket reads as settled, so an asker that has just seen
+// an answer, or a failure, can ask again at once.
+func TestTheSlotIsFreeOnceTheTicketIsSettled(t *testing.T) {
+	for name, events := range map[string][]string{
+		"answered": synthesisEvents(),
+		"errored":  {`{"type":"error","error":"no stream"}`},
+		"done":     {`{"type":"connected"}`, `{"type":"done"}`},
+	} {
+		f := newFakeGateway(events...)
+		svc := newTestService(t, f, 1)
+		for i := 0; i < 5; i++ {
+			_, out, err := svc.Ask(context.Background(), nil, AskInput{Crew: testCrew, Question: "q", WaitSeconds: sec(5)})
+			if err != nil || strings.Contains(out.Error, "limit") || len(svc.inflight) != 0 {
+				t.Fatalf("%s ask %d: err=%v out=%+v inflight=%d", name, i, err, out, len(svc.inflight))
+			}
+		}
+		f.srv.Close()
+	}
+}
+
 func TestAskInflightLimit(t *testing.T) {
 	// A stream that never synthesizes keeps its slot until the follower's deadline.
 	f := newFakeGateway(`{"type":"connected"}`)
