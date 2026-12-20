@@ -6,17 +6,30 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Whose failure a failure signal is: the agent's own or the infrastructure's. */
+/** Whose failure a failure signal is: the agent's own only on proof that a working backend refused. */
 class FailureBlameTest {
 
     private static final String PROMETHEUS_400 =
             "{\"error\": \"Prometheus returned HTTP 400 Bad Request: parse error: unexpected identifier\"}";
     private static final String NODE_404 = "{\"error\": \"nodes \\\"gpu-9\\\" not found (404 Not Found)\"}";
+    private static final String CONNECTION_REFUSED = "{\"error\": \"Connection refused\"}";
+    private static final String SAME_TOOL = "same_tool_repeated";
+    private static final String TOO_MANY = "too_many_tool_failures";
+    private static final String GATHER_FAILED = "gather_failed";
+    private static final String ITERATIONS = "iterations_exhausted";
+    private static final String PARAPHRASE = "the tool returned an error";
+
+    private static String lower(String s) {
+        return s.toLowerCase(Locale.ROOT);
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"tools_unavailable", "loop_time_exceeded", "context_exceeded", "model_timeout",
@@ -32,81 +45,131 @@ class FailureBlameTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"gather_failed", "iterations_exhausted", "GATHER_FAILED"})
-    void aGatherOrTurnsFailure_isTheAgentsOwnWithoutAnyErrorText(String type) {
-        assertEquals(Blame.AGENT, FailureBlame.of(type, null, null));
-        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "NO_DATA: the query was refused"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"gather_failed", "iterations_exhausted"})
-    void aGatherFailure_whoseErrorShowsABrokenBackend_isInfrastructure(String type) {
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "{\"error\": \"Connection refused\"}", ""));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, null, "HTTP 503 Service Unavailable"));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"same_tool_repeated", "too_many_tool_failures"})
-    void aRepeatedToolFailure_isTheAgentsOwnWhenTheBackendAnsweredAndRefused(String type) {
+    @ValueSource(strings = {SAME_TOOL, TOO_MANY, GATHER_FAILED, ITERATIONS, "GATHER_FAILED"})
+    void everyToolResultFailureType_isTheAgentsOwnOnlyOnProofTheBackendRefused(String type) {
         assertEquals(Blame.AGENT, FailureBlame.of(type, PROMETHEUS_400, ""));
         assertEquals(Blame.AGENT, FailureBlame.of(type, NODE_404, ""));
         assertEquals(Blame.AGENT, FailureBlame.of(type, "{\"error\": \"invalid arguments: metric is required\"}", ""));
-        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "Tool 'query' failed 2 times; last error: HTTP 422"));
+        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "NO_DATA: the query failed with HTTP 422"));
     }
 
     @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "{\"error\": \"Connection refused: prometheus:9090\"}",
-            "{\"error\": \"java.net.ConnectException: failed to connect\"}",
-            "{\"error\": \"Read timed out\"}",
-            "{\"error\": \"HTTP 500 Internal Server Error\"}",
-            "{\"error\": \"HTTP 503\"}",
-            "{\"error\": \"HTTP 502 Bad Gateway\"}",
-            "{\"error\": \"MCP transport error: stream closed\"}",
-            "{\"error\": \"HTTP 401 Unauthorized\"}",
-            "{\"error\": \"HTTP 403 Forbidden\"}",
-            "{\"error\": \"HTTP 429 Too Many Requests\"}"})
-    void aRepeatedToolFailure_isInfrastructureWhenTheToolOrItsBackendIsBroken(String error) {
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated", error, ""));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("too_many_tool_failures", error, ""));
+    @ValueSource(strings = {SAME_TOOL, TOO_MANY, GATHER_FAILED, ITERATIONS})
+    void withoutProof_aToolResultFailureIsInfrastructure(String type) {
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, null, null));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "", ""));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "{\"error\": \"boom\"}", ""));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, null, PARAPHRASE));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, PARAPHRASE, "NO_DATA"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {GATHER_FAILED, ITERATIONS})
+    void aGatherFailure_whoseErrorShowsABrokenBackend_isInfrastructure(String type) {
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, CONNECTION_REFUSED, ""));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, null, "HTTP 503 Service Unavailable"));
     }
 
     @Test
     void aBrokenBackendWinsOverARefusalInTheSameText() {
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated",
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(SAME_TOOL,
                 "{\"error\": \"HTTP 400 Bad Request after Connection refused retry\"}", ""));
     }
 
-    @Test
-    void aRepeatedToolFailure_withMissingOrUnreadableEvidence_isInfrastructure() {
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated", null, null));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated", "", ""));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated", "{\"error\": \"boom\"}", ""));
+    /** Real error strings of backends that are broken or misrouted: infrastructure, never the agent's own. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "dial tcp: lookup prometheus on 10.96.0.10:53: no such host",
+            "Get \"http://prometheus:9090/api/v1/query\": context deadline exceeded",
+            "Get \"http://prometheus:9090/api/v1/query\": dial tcp 10.0.0.5:9090: connect: connection refused",
+            "404 page not found",
+            "java.net.ConnectException: Connection refused",
+            "javax.net.ssl.SSLHandshakeException: PKIX path building failed",
+            "x509: certificate signed by unknown authority",
+            "remote error: tls: handshake failure",
+            "unexpected EOF",
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}",
+            "MCP error: tool not found: query_range",
+            "HTTP 401 invalid_token",
+            "Invalid API key provided",
+            "requests.exceptions.HTTPError: 503 Server Error: Service Unavailable for url: http://x/q",
+            "HTTP 500 Internal Server Error",
+            "HTTP 502 Bad Gateway",
+            "Read timed out",
+            "MCP transport error: stream closed",
+            "HTTP 403 Forbidden",
+            "HTTP 429 Too Many Requests",
+            "route not found: /v1/query",
+            "endpoint not found",
+            "unsupported protocol scheme \"\""})
+    void realBrokenBackendErrors_areInfrastructureForEveryToolResultType(String error) {
+        for (String type : List.of(SAME_TOOL, TOO_MANY, GATHER_FAILED, ITERATIONS)) {
+            assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, error, ""), type + ": " + error);
+        }
+    }
+
+    /** Real refusals from a working backend: the agent's own failure. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "requests.exceptions.HTTPError: 400 Client Error: Bad Request for url: http://prom:9090/api/v1/query?query=x",
+            "{\"status\":\"error\",\"errorType\":\"bad_data\",\"error\":\"invalid parameter \\\"query\\\"\"}",
+            "parse error: unexpected character in promql",
+            "Error from server (NotFound): nodes \"rig1\" not found",
+            "nodes \"rig1\" not found",
+            "pods \"web-0\" not found",
+            "unknown metric: gpu_foo_bar",
+            "status 422",
+            "HTTP/1.1 400",
+            "code: 404",
+            "404 Not Found",
+            "HTTP 404",
+            "invalid argument: namespace is required",
+            "invalid query"})
+    void realRefusals_areTheAgentsOwn(String error) {
+        assertEquals(Blame.AGENT, FailureBlame.of(SAME_TOOL, error, ""), error);
+        assertEquals(Blame.AGENT, FailureBlame.of(GATHER_FAILED, error, ""), error);
+    }
+
+    /** A number is not an HTTP status unless it sits in HTTP context. */
+    @ParameterizedTest
+    @ValueSource(strings = {"GET /api/404", "dial 10.0.0.5:400", "trace 404", "id 410", "http://host:4040/q",
+            "no such file", "unsupported media", "invalid", "not found", "does not exist", "port 4000 or 5432"})
+    void aBareNumberOrVagueWord_isNoRefusalProof(String text) {
+        assertFalse(FailureBlame.showsRefusal(lower(text)), text);
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(SAME_TOOL, text, ""), text);
     }
 
     @Test
     void theLastErrorIsPreferredToTheSignalText() {
-        assertEquals(Blame.AGENT, FailureBlame.of("same_tool_repeated", PROMETHEUS_400, "timed out"));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of("same_tool_repeated", "  ", "HTTP 500"));
+        assertEquals(Blame.AGENT, FailureBlame.of(SAME_TOOL, PROMETHEUS_400, "timed out"));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(SAME_TOOL, "  ", "HTTP 500"));
     }
 
-    @Test
-    void aPortNumberIsNotAStatus() {
-        assertEquals(Blame.INFRASTRUCTURE,
-                FailureBlame.of("same_tool_repeated", "{\"error\": \"could not use port 4000 or 5432\"}", ""));
+    @CsvSource({"thereof,false", "an eof here,true", "tls handshake,true", "settlsx,false"})
+    @ParameterizedTest
+    void shortInfrastructureWordsNeedAWordBoundary(String text, boolean expected) {
+        assertEquals(expected, FailureBlame.showsBrokenBackend(text));
     }
 
     @Test
     void split_putsEachFailedAgentWithItsOwnCause() {
         var signals = Map.of("gpu", "NO_DATA", "nodes", "Tool 'get' failed 2 times", "disk", "Connection refused",
                 "old", "restarted");
-        var types = Map.of("gpu", "gather_failed", "nodes", "same_tool_repeated", "disk", "same_tool_repeated");
-        var errors = Map.of("nodes", NODE_404, "disk", "{\"error\": \"Connection refused\"}");
+        var types = Map.of("gpu", GATHER_FAILED, "nodes", SAME_TOOL, "disk", SAME_TOOL);
+        var errors = Map.of("gpu", PROMETHEUS_400, "nodes", NODE_404, "disk", CONNECTION_REFUSED);
 
         var split = FailureBlame.split(signals, types, errors);
 
-        assertEquals(java.util.List.of("gpu", "nodes"), java.util.List.copyOf(split.agent()));
-        assertEquals(java.util.List.of("disk", "old"), java.util.List.copyOf(split.infrastructure()));
+        assertEquals(List.of("gpu", "nodes"), List.copyOf(split.agent()));
+        assertEquals(List.of("disk", "old"), List.copyOf(split.infrastructure()));
+    }
+
+    @Test
+    void split_afterARestart_wheneverTheFailureMapsAreEmpty_isAllInfrastructure() {
+        var split = FailureBlame.split(Map.of("gpu", "NO_DATA", "nodes", "failed"), Map.of(), Map.of());
+
+        assertTrue(split.agent().isEmpty());
+        assertEquals(List.of("gpu", "nodes"), List.copyOf(split.infrastructure()));
     }
 
     @Test
