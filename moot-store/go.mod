@@ -1,6 +1,6 @@
 module github.com/kubemoot/kubemoot/moot-store
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/kubemoot/kubemoot/operator => ../operator
 
