@@ -26,6 +26,8 @@ import (
 )
 
 const (
+	// doorAnswered names the status a door answered with, when that status ends the question.
+	doorAnswered = "the door answered %d"
 	// DefaultTokenFile is where a pod finds its ServiceAccount token.
 	DefaultTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 	// DefaultSafetyNet bounds one question. The normal path never reaches it: the stream ends on the
@@ -157,11 +159,11 @@ func statusError(resp *http.Response) error {
 	case code < http.StatusMultipleChoices:
 		return nil
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return refused("the door answered %d", code)
+		return refused(doorAnswered, code)
 	case code == http.StatusNotFound || code == http.StatusTooManyRequests || code >= http.StatusInternalServerError:
-		return unreachable("the door answered %d", code)
+		return unreachable(doorAnswered, code)
 	default:
-		return noAnswer("the door answered %d", code)
+		return noAnswer(doorAnswered, code)
 	}
 }
 

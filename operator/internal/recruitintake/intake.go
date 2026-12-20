@@ -41,6 +41,9 @@ type Subscriber interface {
 // errUnreadable marks a message no retry can fix: it is acknowledged and dropped.
 var errUnreadable = errors.New("unreadable recruit request")
 
+// unreadableFormat joins errUnreadable and what made the request unreadable.
+const unreadableFormat = "%w: %v"
+
 // Intake follows the recruit stream of each crew the Crew reconciler names.
 type Intake struct {
 	Client client.Client
@@ -148,7 +151,7 @@ type request struct {
 func (i *Intake) Record(ctx context.Context, scope crewscope.Scope, data []byte) error {
 	var req request
 	if err := json.Unmarshal(data, &req); err != nil {
-		return fmt.Errorf("%w: %v", errUnreadable, err)
+		return fmt.Errorf(unreadableFormat, errUnreadable, err)
 	}
 	crew := &kubemootv1alpha1.Crew{}
 	if err := i.Client.Get(ctx, client.ObjectKey{Namespace: scope.Namespace, Name: scope.Crew}, crew); err != nil {
@@ -159,14 +162,14 @@ func (i *Intake) Record(ctx context.Context, scope crewscope.Scope, data []byte)
 	}
 	rec := recruitmentOf(scope, &req)
 	if err := controllerutil.SetOwnerReference(crew, rec, i.Client.Scheme()); err != nil {
-		return fmt.Errorf("%w: %v", errUnreadable, err)
+		return fmt.Errorf(unreadableFormat, errUnreadable, err)
 	}
 	if err := i.Client.Create(ctx, rec); err != nil {
 		switch {
 		case apierrors.IsAlreadyExists(err):
 			return nil
 		case apierrors.IsInvalid(err):
-			return fmt.Errorf("%w: %v", errUnreadable, err)
+			return fmt.Errorf(unreadableFormat, errUnreadable, err)
 		}
 		return err
 	}
