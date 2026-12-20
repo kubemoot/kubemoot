@@ -1,7 +1,9 @@
 # The static curl reader mode carries (stunnel/static-curl, MIT, musl, statically linked), pinned by
-# the sha256 of each archive. build-sandbox-tools.sh reads this file, verifies the archive against the
-# checksum BEFORE extracting, and fails closed on a mismatch or a missing line.
-# Format: GOARCH URL SHA256. Renovate bumps the version in the URLs (renovate.json); the checksums are
-# then recomputed from the downloaded archives and compared with the release's published checksums.
-amd64 https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-x86_64-musl-8.24.0.tar.xz baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6
-arm64 https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-aarch64-musl-8.24.0.tar.xz 1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0
+# the sha256 of each architecture's archive. build-sandbox-tools.sh builds the URL
+#   https://github.com/stunnel/static-curl/releases/download/VERSION/curl-linux-<x86_64|aarch64>-musl-VERSION.tar.xz
+# verifies the archive against the checksum BEFORE extracting, and fails closed on a mismatch or a
+# missing or malformed line. Renovate bumps VERSION (renovate.json); recompute each SHA256 from the
+# downloaded archive and compare it with the release's published checksums.
+# Format: GOARCH VERSION SHA256
+amd64 8.24.0 baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6
+arm64 8.24.0 1ff775b469c890c308c60aa00ce4f1cd418540087ec505ddf3b918515b9c1fe0

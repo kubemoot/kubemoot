@@ -186,7 +186,8 @@ The image builds the four tools without a Dockerfile: `kubectl` (k8s.io/kubectl)
 `ht` (httpie-go) are Go programs pinned by `code-sandbox/tools/go.sum`, built static in CI beside the
 server; `curl` is a static build (stunnel/static-curl) pinned by the sha256 of its archive in
 `code-sandbox/tools/curl.pin`, verified before it is extracted. All four are packaged under `reader-bin/`.
-The egress NetworkPolicy, not the tool set, decides what a program can reach.
+Agents know `curl` best and `ht` stays for HTTPie syntax, so both are there. The egress NetworkPolicy,
+not the tool set, decides what a program can reach.
 
 ## Tools and settings
 

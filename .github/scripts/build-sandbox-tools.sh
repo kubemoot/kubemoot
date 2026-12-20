@@ -6,8 +6,9 @@
 # binary, so the tools are the files the tests ran beside.
 #
 # Usage: .github/scripts/build-sandbox-tools.sh [--goarch amd64|arm64|host] DEST_DIR   (run from the repository root)
-# Env: GO_BUILD_STATIC (the go-build-static.sh next to this script), CURL_PIN_FILE (the pin file),
-#      CURL_FETCH (a command run as "$CURL_FETCH URL OUTPUT_FILE" to download; default: curl over https)
+# Env: GO_BUILD_STATIC (the go-build-static.sh next to this script). Test seams, honored only with
+#      BUILD_SANDBOX_TOOLS_TEST=1: CURL_PIN_FILE (the pin file) and CURL_FETCH (a command run as
+#      "$CURL_FETCH URL OUTPUT_FILE" in place of the https download).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,34 +32,63 @@ host_arch() {
   esac
 }
 
-# fetch URL OUTPUT: download one file, over https only.
+# fetch URL OUTPUT: download one file, over https only (redirects included), with bounded retries and time.
 fetch() {
-  if [ -n "${CURL_FETCH:-}" ]; then
+  if [ "${BUILD_SANDBOX_TOOLS_TEST:-}" = 1 ] && [ -n "${CURL_FETCH:-}" ]; then
     "$CURL_FETCH" "$1" "$2"
   else
-    curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 20 --max-time 300 \
+      -fsSL -o "$2" "$1"
   fi
 }
 
+# pin_for GOARCH PINFILE: prints "VERSION SHA256" for the arch, or dies with one of two distinct errors.
+pin_for() {
+  local goarch="$1" pin="$2" line version sum
+  line="$(awk -v a="$goarch" '$1 == a' "$pin")"
+  [ -n "$line" ] || die "no curl pin for ${goarch} in ${pin}"
+  read -r _ version sum extra <<< "$line"
+  [ -n "${version:-}" ] && [ -n "${sum:-}" ] && [ -z "${extra:-}" ] &&
+    [[ "$version" =~ ^[0-9][0-9A-Za-z._-]*$ ]] && [[ "$sum" =~ ^[0-9a-f]{64}$ ]] ||
+    die "malformed curl pin for ${goarch} in ${pin}: want GOARCH VERSION SHA256 (64 lowercase hex digits)"
+  echo "$version $sum"
+}
+
+# curl_url GOARCH VERSION: the one URL template of the stunnel/static-curl musl build.
+curl_url() {
+  local arch
+  case "$1" in
+    amd64) arch=x86_64 ;;
+    arm64) arch=aarch64 ;;
+    *) die "no curl build for architecture $1 (want amd64, arm64 or host)" ;;
+  esac
+  echo "https://github.com/stunnel/static-curl/releases/download/$2/curl-linux-${arch}-musl-$2.tar.xz"
+}
+
+tmp=""
+
 # install_curl GOARCH DEST: the pinned static curl as DEST/curl. The archive's sha256 must equal the
-# pin before anything is extracted; a mismatch or a missing pin writes nothing to DEST.
+# pin before anything is extracted; any failure writes nothing to DEST.
 install_curl() {
-  local goarch="$1" dest="$2" pin url sum got tmp
+  local goarch="$1" dest="$2" pin version sum got url archive
   [ "$goarch" != host ] || goarch="$(host_arch)"
-  pin="${CURL_PIN_FILE:-${here}/../../code-sandbox/tools/curl.pin}"
+  pin="${here}/../../code-sandbox/tools/curl.pin"
+  # CURL_PIN_FILE and CURL_FETCH are test seams: they count only when BUILD_SANDBOX_TOOLS_TEST=1.
+  if [ "${BUILD_SANDBOX_TOOLS_TEST:-}" = 1 ] && [ -n "${CURL_PIN_FILE:-}" ]; then pin="$CURL_PIN_FILE"; fi
+  command -v xz > /dev/null || die "xz is required to unpack the curl archive"
   [ -f "$pin" ] || die "no curl pin file ${pin}"
-  read -r url sum < <(awk -v a="$goarch" '$1 == a { print $2, $3 }' "$pin") || true
-  [ -n "${url:-}" ] && [[ "${sum:-}" =~ ^[0-9a-f]{64}$ ]] || die "no valid curl pin for ${goarch} in ${pin}"
+  read -r version sum <<< "$(pin_for "$goarch" "$pin")"
+  url="$(curl_url "$goarch" "$version")"
   tmp="$(mktemp -d)"
-  fetch "$url" "${tmp}/curl.tar.xz" || { rm -rf "$tmp"; die "cannot download ${url}"; }
-  got="$(sha256sum "${tmp}/curl.tar.xz" | awk '{print $1}')"
-  if [ "$got" != "$sum" ]; then
-    rm -rf "$tmp"; die "curl archive checksum mismatch for ${goarch}: pinned ${sum}, got ${got}"
-  fi
+  trap 'rm -rf "$tmp"' EXIT
+  archive="${tmp}/curl.tar.xz"
+  fetch "$url" "$archive" || die "cannot download ${url}"
+  got="$(sha256sum "$archive" | awk '{print $1}')"
+  [ "$got" = "$sum" ] || die "curl archive checksum mismatch for ${goarch}: pinned ${sum}, got ${got}"
   mkdir "${tmp}/x"
-  tar -xJf "${tmp}/curl.tar.xz" -C "${tmp}/x" curl || { rm -rf "$tmp"; die "cannot extract curl from the archive"; }
+  tar --no-same-owner -xJf "$archive" -C "${tmp}/x" curl || die "cannot extract curl from the archive"
+  { [ -f "${tmp}/x/curl" ] && [ ! -L "${tmp}/x/curl" ]; } || die "the archive's curl is not a regular file"
   install -m 0755 "${tmp}/x/curl" "${dest}/curl"
-  rm -rf "$tmp"
 }
 
 main() {
@@ -71,6 +101,7 @@ main() {
   dest="$(mkdir -p "$1" && cd "$1" && pwd)"
   build="${GO_BUILD_STATIC:-${here}/go-build-static.sh}"
   [ -f "${here}/../../code-sandbox/tools/go.mod" ] || die "no code-sandbox/tools module in the repository"
+  # curl runs first on purpose: a bad pin or download fails before the slower Go builds start.
   install_curl "$goarch" "$dest"
   while read -r name package; do
     (cd "${here}/../../code-sandbox/tools" && "$build" --goarch "$goarch" "${dest}/${name}" "$package")

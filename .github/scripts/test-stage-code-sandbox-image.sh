@@ -28,8 +28,8 @@ cp "${work}/curl.tar.xz" "\$2"
 FETCH
 chmod +x "${work}/fetch"
 sum="$(sha256sum "${work}/curl.tar.xz" | awk '{print $1}')"
-printf 'amd64 https://example.invalid/c.tar.xz %s\narm64 https://example.invalid/c.tar.xz %s\n' "$sum" "$sum" > "${work}/curl.pin"
-export CURL_FETCH="${work}/fetch" CURL_PIN_FILE="${work}/curl.pin"
+printf 'amd64 1.2.3 %s\narm64 1.2.3 %s\n' "$sum" "$sum" > "${work}/curl.pin"
+export BUILD_SANDBOX_TOOLS_TEST=1 CURL_FETCH="${work}/fetch" CURL_PIN_FILE="${work}/curl.pin"
 
 GO_BUILD_STATIC="${work}/build" bash "${here}/stage-code-sandbox-image.sh" "${work}/dest" >/dev/null
 check "the server is built into the destination" binary "$(cat "${work}/dest/code-sandbox")"

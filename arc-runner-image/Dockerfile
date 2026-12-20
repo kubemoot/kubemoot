@@ -5,6 +5,7 @@
 #   - libatomic1: the Node 26 binary (actions/setup-node@v6) links against
 #     libatomic.so.1; without it setup-node crashes on its first `node` call.
 #   - make, jq: used by various workflows that previously hand-rolled around the gaps.
+#   - xz-utils: build-sandbox-tools.sh unpacks the pinned static curl (an .xz archive).
 #   - gnupg, dirmngr: SonarSource/sonarqube-scan-action verifies the scanner's GPG
 #     signature, and gpg needs dirmngr to fetch the signing key.
 #   - gettext-base (envsubst): sigstore/cosign-installer expands its install path with it.
@@ -28,7 +29,7 @@ FROM ghcr.io/actions/actions-runner:2.338.2@sha256:6d0b2d80d80f143f77dcb676e5092
 
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libatomic1 make jq gnupg dirmngr gettext-base shellcheck \
+    && apt-get install -y --no-install-recommends libatomic1 make jq xz-utils gnupg dirmngr gettext-base shellcheck \
        libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 \
        libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 \
        libasound2t64 libxshmfence1 fonts-liberation \

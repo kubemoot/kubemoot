@@ -76,8 +76,9 @@
         "/^code-sandbox/tools/curl\\.pin$/"
       ],
       "matchStrings": [
-        "https://github\\.com/(?<depName>stunnel/static-curl)/releases/download/(?<currentValue>[0-9][^/\\s]*)/"
+        "^(?:amd64|arm64) (?<currentValue>[0-9][^\\s]*) [0-9a-f]{64}$"
       ],
+      "depNameTemplate": "stunnel/static-curl",
       "datasourceTemplate": "github-releases"
     },
     {
