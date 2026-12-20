@@ -36,7 +36,7 @@
 
 <div class="everyone">
 	{#if reason !== null}
-		<span class="state">Every caller's conversations. Reason: {reason}</span>
+		<span class="state">Everyone's conversations. Reason: {reason}</span>
 		<button type="button" class="link" onclick={onclear}>Back to mine</button>
 	{:else if asking}
 		<form onsubmit={apply}>
