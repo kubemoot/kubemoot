@@ -139,9 +139,13 @@ val prepareBasePrompts by tasks.registering {
     }
 }
 
-tasks.test {
+// Every test tier reads them: the short tier (test) and the tiers test-tiers.gradle.kts registers.
+tasks.withType<Test> {
     dependsOn(prepareBasePrompts)
     systemProperty("agent.prompt-files-dir", promptFixtures.get().asFile.absolutePath)
+}
+
+tasks.test {
     finalizedBy(tasks.jacocoTestReport)
 }
 
