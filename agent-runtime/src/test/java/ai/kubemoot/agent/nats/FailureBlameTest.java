@@ -25,6 +25,7 @@ class FailureBlameTest {
     private static final String TOO_MANY = "too_many_tool_failures";
     private static final String GATHER_FAILED = "gather_failed";
     private static final String ITERATIONS = "iterations_exhausted";
+    private static final String NO_DATA = "NO_DATA";
     private static final String PARAPHRASE = "the tool returned an error";
 
     private static String lower(String s) {
@@ -50,7 +51,7 @@ class FailureBlameTest {
         assertEquals(Blame.AGENT, FailureBlame.of(type, PROMETHEUS_400, ""));
         assertEquals(Blame.AGENT, FailureBlame.of(type, NODE_404, ""));
         assertEquals(Blame.AGENT, FailureBlame.of(type, "{\"error\": \"invalid arguments: metric is required\"}", ""));
-        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "NO_DATA: the query failed with HTTP 422"));
+        assertEquals(Blame.AGENT, FailureBlame.of(type, "", NO_DATA + ": the query failed with HTTP 422"));
     }
 
     @ParameterizedTest
@@ -60,7 +61,7 @@ class FailureBlameTest {
         assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "", ""));
         assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "{\"error\": \"boom\"}", ""));
         assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, null, PARAPHRASE));
-        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, PARAPHRASE, "NO_DATA"));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, PARAPHRASE, NO_DATA));
     }
 
     @ParameterizedTest
@@ -101,7 +102,13 @@ class FailureBlameTest {
             "HTTP 429 Too Many Requests",
             "route not found: /v1/query",
             "endpoint not found",
-            "unsupported protocol scheme \"\""})
+            "unsupported protocol scheme \"\"",
+            "tool \"x\" not found", "method \"x\" not found", "server \"x\" not found",
+            "service \"x\" not found", "route \"x\" not found", "endpoint \"x\" not found",
+            "page \"x\" not found", "{\"error\": \"tool \\\"query\\\" not found\"}",
+            "upstream connect error: no healthy upstream", "Connection aborted.", "Error: ECONNREFUSED 127.0.0.1:9090",
+            "503 service temporarily unavailable", "stream closed before the response", "dial tcp 10.0.0.5:9090: i/o error",
+            "404 Not Found", "HTTP 404", "status 404", "code: 404"})
     void realBrokenBackendErrors_areInfrastructureForEveryToolResultType(String error) {
         for (String type : List.of(SAME_TOOL, TOO_MANY, GATHER_FAILED, ITERATIONS)) {
             assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, error, ""), type + ": " + error);
@@ -117,12 +124,11 @@ class FailureBlameTest {
             "Error from server (NotFound): nodes \"rig1\" not found",
             "nodes \"rig1\" not found",
             "pods \"web-0\" not found",
+            "deployments.apps \"web\" not found",
+            "helmreleases.helm.toolkit.fluxcd.io \"kubemoot\" not found",
             "unknown metric: gpu_foo_bar",
             "status 422",
             "HTTP/1.1 400",
-            "code: 404",
-            "404 Not Found",
-            "HTTP 404",
             "invalid argument: namespace is required",
             "invalid query"})
     void realRefusals_areTheAgentsOwn(String error) {
@@ -153,7 +159,7 @@ class FailureBlameTest {
 
     @Test
     void split_putsEachFailedAgentWithItsOwnCause() {
-        var signals = Map.of("gpu", "NO_DATA", "nodes", "Tool 'get' failed 2 times", "disk", "Connection refused",
+        var signals = Map.of("gpu", NO_DATA, "nodes", "Tool 'get' failed 2 times", "disk", "Connection refused",
                 "old", "restarted");
         var types = Map.of("gpu", GATHER_FAILED, "nodes", SAME_TOOL, "disk", SAME_TOOL);
         var errors = Map.of("gpu", PROMETHEUS_400, "nodes", NODE_404, "disk", CONNECTION_REFUSED);
@@ -166,7 +172,7 @@ class FailureBlameTest {
 
     @Test
     void split_afterARestart_wheneverTheFailureMapsAreEmpty_isAllInfrastructure() {
-        var split = FailureBlame.split(Map.of("gpu", "NO_DATA", "nodes", "failed"), Map.of(), Map.of());
+        var split = FailureBlame.split(Map.of("gpu", NO_DATA, "nodes", "failed"), Map.of(), Map.of());
 
         assertTrue(split.agent().isEmpty());
         assertEquals(List.of("gpu", "nodes"), List.copyOf(split.infrastructure()));

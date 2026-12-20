@@ -34,13 +34,18 @@ final class FailureBlame {
             "mcp transport", "transport error", "unauthorized", "forbidden", "too many requests",
             "invalid token", "invalid_token", "invalid api key", "unsupported protocol",
             "page not found", "server not found", "service not found", "route not found",
-            "endpoint not found", "method not found", "tool not found", "-32601");
+            "endpoint not found", "method not found", "tool not found", "-32601",
+            "no healthy upstream", "connection aborted", "econnrefused", "service temporarily unavailable",
+            "stream closed", "dial tcp");
+    /** A gateway or MCP lookup that failed, in quoted form: {@code tool "x" not found}; quotes may be escaped. */
+    private static final Pattern GATEWAY_NOT_FOUND = Pattern.compile(
+            "\\b(?:tool|method|server|service|route|endpoint|page)s? \\\\?\"[^\"]{1,80}\\\\?\" not found");
     /** Short words that need a word boundary. */
     private static final Pattern INFRASTRUCTURE_WORDS = Pattern.compile("\\b(eof|tls)\\b");
     /** An HTTP status of the server class, or one that names a broken setup (auth, rate limit, timeout). */
     private static final Pattern INFRASTRUCTURE_STATUS = Pattern.compile("\\b(5\\d\\d|401|403|407|408|429)\\b");
 
-    private static final String REFUSED_STATUSES = "(?:400|404|405|409|410|413|414|415|416|422)";
+    private static final String REFUSED_STATUSES = "(?:400|405|409|410|413|414|415|416|422)";
 
     /** Wording a backend uses to refuse a request it understood. */
     private static final List<String> REFUSAL_PHRASES = List.of(
@@ -48,11 +53,15 @@ final class FailureBlame {
             "invalid argument", "invalid parameter", "invalid query", "notfound");
     /** A refused HTTP status, only in HTTP context: never a bare number, a port, an id or a path part. */
     private static final Pattern REFUSAL_STATUS = Pattern.compile(
-            "\\b" + REFUSED_STATUSES + " (?:client error|bad request|not found|unprocessable)"
+            "\\b" + REFUSED_STATUSES + " (?:client error|bad request|unprocessable)"
                     + "|\\b(?:status|code|http(?:/1\\.[01])?)[ :=]+" + REFUSED_STATUSES + "\\b");
-    /** Kubernetes names the kind and the object: {@code nodes "rig1" not found} (quotes may be escaped). */
+    /**
+     * Kubernetes names a plural resource kind (with its group) and the object:
+     * {@code nodes "rig1" not found}, {@code deployments.apps "web" not found}; quotes may be escaped.
+     * A bare 404 is not proof: a missing route looks the same, so only a named resource counts.
+     */
     private static final Pattern RESOURCE_NOT_FOUND = Pattern.compile(
-            "\\b[a-z][a-z.]* \\\\?\"[a-z0-9.-]+\\\\?\" not found");
+            "\\b(?!(?:tools|methods|servers|pages)\\b)[a-z]+s(?:\\.[a-z0-9-]+)* \\\\?\"[a-z0-9.-]+\\\\?\" not found");
 
     private FailureBlame() {}
 
@@ -97,6 +106,7 @@ final class FailureBlame {
     static boolean showsBrokenBackend(String lowerText) {
         return INFRASTRUCTURE_PHRASES.stream().anyMatch(lowerText::contains)
                 || INFRASTRUCTURE_WORDS.matcher(lowerText).find()
+                || GATEWAY_NOT_FOUND.matcher(lowerText).find()
                 || INFRASTRUCTURE_STATUS.matcher(lowerText).find();
     }
 
