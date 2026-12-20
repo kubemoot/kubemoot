@@ -21,9 +21,11 @@
 		extra?: Snippet;
 		/** How many of those controls are set, added to the count on the toggle. */
 		extraCount?: number;
+		/** Shown whether the toggle is open or not: what the list is limited to, so a collapsed bar never hides it. */
+		pinned?: Snippet;
 	}
 
-	let { filter, signedIn, loaded, onchange, trailing, error = '', extra, extraCount = 0 }: Props = $props();
+	let { filter, signedIn, loaded, onchange, trailing, error = '', extra, extraCount = 0, pinned }: Props = $props();
 
 	const chips = $derived(chipsOf(filter));
 	// Collapsed until opened; the count says that something is set, so a short list is never a mystery.
@@ -112,6 +114,7 @@
 	</div>
 	{#if extra}{@render extra()}{/if}
 	{/if}
+	{#if pinned}{@render pinned()}{/if}
 	{#if error}<p class="limit" role="alert">{error}</p>{/if}
 	{#if chips.length > 0}
 		<div class="chips">

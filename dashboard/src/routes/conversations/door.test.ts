@@ -137,7 +137,7 @@ describe('the cross-person view', () => {
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking a stuck run' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		await waitFor(() => expect(titles(container)).toContain('Someone else asked?'));
 		expect(container.textContent).toContain('Owner bbbb2222');
 		const asked = calls.find((c) => c.url.includes('all=true'));
@@ -158,7 +158,7 @@ describe('the cross-person view', () => {
 		render(Page);
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		expect(screen.getByRole('alert').textContent).toContain('1 to 200');
 		expect(calls.some((c) => c.url.includes('all=true'))).toBe(false);
 	});
@@ -171,7 +171,7 @@ describe('the cross-person view', () => {
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'why' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Not found'));
 	});
 });
@@ -186,7 +186,7 @@ describe('who asked in the cross-person view', () => {
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		return view;
 	}
 
@@ -228,7 +228,7 @@ describe('the cross-person view across visits', () => {
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: reason } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		await screen.findByText(new RegExp(`Reason: ${reason}`));
 		return view;
 	}
@@ -243,6 +243,16 @@ describe('the cross-person view across visits', () => {
 		await screen.findByText(/Reason: audit check/);
 		await waitFor(() => expect(calls.some((c) => c.url.includes('all=true') && c.headers['Kubemoot-Access-Reason'] === 'audit check')).toBe(true));
 		expect(calls.filter((c) => c.url.includes('all=true') && c.headers['Kubemoot-Access-Reason'] !== 'audit check')).toEqual([]);
+	});
+
+	it('says which reason is open with the filters collapsed and with them open, once', async () => {
+		await open('audit check');
+		expect(screen.getAllByText(/Reason: audit check/)).toHaveLength(1);
+		expect(screen.getByRole('button', { name: 'Back to mine' })).toBeTruthy();
+		await openFilters();
+		expect(screen.getAllByText(/Reason: audit check/)).toHaveLength(1);
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters (1)' }));
+		expect(screen.getAllByText(/Reason: audit check/)).toHaveLength(1);
 	});
 
 	it('is forgotten by Back to mine', async () => {
@@ -292,7 +302,7 @@ describe('the cross-person view and the crew', () => {
 		await openFilters();
 		await fireEvent.click(await screen.findByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: 'checking' } });
-		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Show everyone's conversations" }));
 		await screen.findByText(/Reason: checking/);
 		crew.set('other');
 		await waitFor(() => expect(screen.queryByText(/Reason: checking/)).toBeNull());

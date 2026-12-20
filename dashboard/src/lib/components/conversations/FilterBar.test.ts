@@ -51,6 +51,22 @@ const mount = async (props: Parameters<typeof render<typeof FilterBar>>[1]) => {
 	return rendered;
 };
 
+describe('the pinned note', () => {
+	const pinned = createRawSnippet(() => ({ render: () => '<span>Reason shown</span>' }));
+
+	it('shows while the filters are collapsed and while they are open', async () => {
+		render(FilterBar, { ...base(), pinned });
+		expect(screen.getByText('Reason shown')).toBeTruthy();
+		await openFilters();
+		expect(screen.getByText('Reason shown')).toBeTruthy();
+	});
+
+	it('shows nothing when there is none', () => {
+		render(FilterBar, base());
+		expect(screen.queryByText('Reason shown')).toBeNull();
+	});
+});
+
 describe('FilterBar', () => {
 
 	it('keeps search, status, Mine and one time dropdown in two rows, with no bare date boxes', async () => {
