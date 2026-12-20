@@ -289,7 +289,7 @@ func (h *Handler) listConversationsHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if err != nil {
 		handlerLog.Error(err, "Failed to list conversations", "crew", scope.Crew)
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	writeJSON(w, http.StatusOK, bus.ConversationList{Conversations: conversations})
@@ -348,7 +348,7 @@ func (h *Handler) listMootConversationsHandler(w http.ResponseWriter, r *http.Re
 	}
 	if err != nil {
 		handlerLog.Error(err, "Failed to list the namespace's conversations")
-		httpError(w, http.StatusServiceUnavailable, "could not read the discussion stream")
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
 		return
 	}
 	writeJSON(w, http.StatusOK, bus.ConversationList{Conversations: conversations})
