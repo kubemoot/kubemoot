@@ -87,7 +87,9 @@ func (f *Fake) handleModels(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (f *Fake) vllmRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET "+pathHealth, f.serve(func(http.ResponseWriter, *http.Request) {}))
+	mux.HandleFunc("GET "+pathHealth, f.serve(func(http.ResponseWriter, *http.Request) {
+		// a healthy engine answers 200 with no body
+	}))
 	mux.HandleFunc("GET "+pathSleep, f.serve(f.sleepEndpoint(f.handleIsSleeping)))
 	mux.HandleFunc("POST "+pathDoSleep, f.serve(f.sleepEndpoint(f.setSleeping(true))))
 	mux.HandleFunc("POST "+pathWake, f.serve(f.sleepEndpoint(f.setSleeping(false))))

@@ -36,6 +36,9 @@ const DurableName = "kubemoot-crew-activity"
 // crew's stream appears once the operator has made it, so a crew without one yet is a new one.
 const resyncEvery = 15 * time.Second
 
+// loggerName is the name the tracker logs under.
+const loggerName = "crew-activity"
+
 // Subscriber is the slice of a namespace's bus connection the tracker uses.
 type Subscriber interface {
 	SubscribeDurableSince(stream, subject, durable string, since time.Time, handler nats.MsgHandler) (*nats.Subscription, error)
@@ -87,7 +90,7 @@ func (t *Tracker) Start(ctx context.Context) error {
 		t.Now = time.Now
 	}
 	if t.Subscribers == nil || t.Crews == nil {
-		logf.FromContext(ctx).WithName("crew-activity").Info("no bus configured - the crew activity tracker is idle")
+		logf.FromContext(ctx).WithName(loggerName).Info("no bus configured - the crew activity tracker is idle")
 		<-ctx.Done()
 		return nil
 	}
@@ -115,7 +118,7 @@ func (t *Tracker) Start(ctx context.Context) error {
 // crew that is gone. The consumer is durable: settle signals sent while the operator was down are
 // delivered when it returns.
 func (t *Tracker) sync(ctx context.Context) {
-	log := logf.FromContext(ctx).WithName("crew-activity")
+	log := logf.FromContext(ctx).WithName(loggerName)
 	crews, err := t.Crews(ctx)
 	if err != nil {
 		log.V(1).Info("could not list crews; keeping the subscriptions", "err", err.Error())
@@ -169,7 +172,7 @@ func (t *Tracker) subscribe(ctx context.Context, scope crewscope.Scope, formed t
 // handle records one delivered message. A message that cannot be recorded now is redelivered and leaves the crew
 // behind; one no redelivery can fix is skipped. The crew is caught up when the message was the last pending one.
 func (t *Tracker) handle(ctx context.Context, scope crewscope.Scope, m *nats.Msg) {
-	log := logf.FromContext(ctx).WithName("crew-activity")
+	log := logf.FromContext(ctx).WithName(loggerName)
 	if err := t.Record(ctx, m.Subject, m.Data); err != nil {
 		if !errors.Is(err, errUnreadable) {
 			log.V(1).Info("could not record the message; it is redelivered", "subject", m.Subject, "err", err.Error())
