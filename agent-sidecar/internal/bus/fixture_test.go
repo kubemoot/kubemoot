@@ -139,23 +139,51 @@ func awaitSettled(t *testing.T, p *pod) {
 
 func (p *pod) deliveries(t *testing.T, result string) float64 {
 	t.Helper()
+	return p.counter(t, "kubemoot_sidecar_deliveries_total", "result", result)
+}
+
+// progressAcks is how many times the sidecar has told JetStream a message is still being worked.
+func (p *pod) progressAcks(t *testing.T) float64 {
+	t.Helper()
+	return p.counter(t, "kubemoot_sidecar_progress_acks_total", "", "")
+}
+
+// counter reads a sidecar counter; with a label name it reads the series carrying that label value.
+func (p *pod) counter(t *testing.T, name, label, value string) float64 {
+	t.Helper()
 	families, err := p.metrics.Registry.Gather()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range families {
-		if f.GetName() != "kubemoot_sidecar_deliveries_total" {
+		if f.GetName() != name {
 			continue
 		}
 		for _, m := range f.GetMetric() {
+			if label == "" {
+				return m.GetCounter().GetValue()
+			}
 			for _, l := range m.GetLabel() {
-				if l.GetName() == "result" && l.GetValue() == result {
+				if l.GetName() == label && l.GetValue() == value {
 					return m.GetCounter().GetValue()
 				}
 			}
 		}
 	}
 	return 0
+}
+
+// awaitState polls an observable condition until it holds. The deadline is a safety net for a
+// condition that never comes true, not the way the test moves on.
+func awaitState(t *testing.T, what string, holds func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(waitFor)
+	for !holds() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never reached: %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 type fakeTools struct {
