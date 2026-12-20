@@ -149,9 +149,10 @@ func awaitJetStream(t *testing.T, nc *nats.Conn) {
 	retryWhileUnserved(t, jetStreamReadyDeadline, func() error { _, err := j.AccountInfo(); return err })
 }
 
-// retryWhileUnserved calls probe until it succeeds. "No responders" and a timeout mean the service is
-// not up yet and are tried again; any other error is a real answer and fails the test. The deadline is
-// a safety net.
+// retryWhileUnserved calls probe until it succeeds. "No responders", a timeout and "JetStream not
+// enabled" mean the service is not up yet and are tried again: the server answers the last while the
+// pushed account is known but its JetStream is still being enabled. Any other error is a real answer and
+// fails the test. The deadline is a safety net.
 func retryWhileUnserved(t *testing.T, within time.Duration, probe func() error) {
 	t.Helper()
 	deadline := time.Now().Add(within)
@@ -160,7 +161,7 @@ func retryWhileUnserved(t *testing.T, within time.Duration, probe func() error) 
 		if err == nil {
 			return
 		}
-		if !errors.Is(err, nats.ErrNoResponders) && !errors.Is(err, nats.ErrTimeout) {
+		if !notServedYet(err) {
 			t.Fatal(err)
 		}
 		if time.Now().After(deadline) {
@@ -168,6 +169,12 @@ func retryWhileUnserved(t *testing.T, within time.Duration, probe func() error) 
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// notServedYet reports whether err means the JetStream API is not serving the account yet.
+func notServedYet(err error) bool {
+	return errors.Is(err, nats.ErrNoResponders) || errors.Is(err, nats.ErrTimeout) ||
+		errors.Is(err, nats.ErrJetStreamNotEnabled)
 }
 
 // TestRetryWhileUnservedWaitsForTheFirstAnswer: the wait calls the probe again after each "no
@@ -181,11 +188,29 @@ func TestRetryWhileUnservedWaitsForTheFirstAnswer(t *testing.T) {
 			return nats.ErrNoResponders
 		case 2:
 			return nats.ErrTimeout
+		case 3:
+			return nats.ErrJetStreamNotEnabled
 		}
 		return nil
 	})
-	if calls != 3 {
-		t.Fatalf("the probe ran %d times, want 3 (two refusals, then the answer)", calls)
+	if calls != 4 {
+		t.Fatalf("the probe ran %d times, want 4 (three refusals, then the answer)", calls)
+	}
+}
+
+// TestNotServedYetTellsAStateFromAnAnswer: the three not-yet states are waited out; a real answer such
+// as a permission violation or a missing stream is not.
+func TestNotServedYetTellsAStateFromAnAnswer(t *testing.T) {
+	for _, err := range []error{nats.ErrNoResponders, nats.ErrTimeout, nats.ErrJetStreamNotEnabled,
+		fmt.Errorf("account info: %w", nats.ErrJetStreamNotEnabled)} {
+		if !notServedYet(err) {
+			t.Errorf("%v is a not-yet state", err)
+		}
+	}
+	for _, err := range []error{nats.ErrPermissionViolation, nats.ErrStreamNotFound, errors.New("boom"), nil} {
+		if notServedYet(err) {
+			t.Errorf("%v is an answer, not a not-yet state", err)
+		}
 	}
 }
 
