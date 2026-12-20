@@ -44,7 +44,7 @@ describe("the Everyone's conversations control", () => {
 
 	it('says what is shown and why while open, and goes back to mine', async () => {
 		const { onclear } = mount('checking a stuck run');
-		expect(screen.getByText(/Every caller's conversations. Reason: checking a stuck run/)).toBeTruthy();
+		expect(screen.getByText(/Everyone's conversations. Reason: checking a stuck run/)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Back to mine' }));
 		expect(onclear).toHaveBeenCalled();
 	});
