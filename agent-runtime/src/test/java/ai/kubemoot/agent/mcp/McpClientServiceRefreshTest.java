@@ -2,6 +2,7 @@ package ai.kubemoot.agent.mcp;
 
 import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.gateway.GatewayClient;
+import ai.kubemoot.agent.util.Stopwatch;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * The gateway tool list is re-read when it is empty or stale, so a tool server that
- * registers after the agent started is used without restarting the agent.
+ * registers after the agent started is used without restarting the agent. The times the tests pass
+ * in come from the same monotonic clock the service stamps its reads with, so a wall-clock step
+ * between the two cannot move a read across its time to live.
  */
 class McpClientServiceRefreshTest {
 
@@ -59,7 +62,7 @@ class McpClientServiceRefreshTest {
         assertEquals(List.of(), names(service));
 
         when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
-        var soon = Instant.now();
+        var soon = Stopwatch.monotonicNow();
         assertFalse(service.refreshGatewayToolsIfStale(soon), "an empty list is not re-read on every turn");
         verify(gateway, times(1)).listTools();
 
@@ -73,7 +76,7 @@ class McpClientServiceRefreshTest {
         when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
         service.initialize();
 
-        assertFalse(service.refreshGatewayToolsIfStale(Instant.now()));
+        assertFalse(service.refreshGatewayToolsIfStale(Stopwatch.monotonicNow()));
         verify(gateway, times(1)).listTools();
     }
 
@@ -83,7 +86,7 @@ class McpClientServiceRefreshTest {
         service.initialize();
 
         when(gateway.listTools()).thenReturn(List.of(tool("fetch"), tool("pods_list")));
-        var later = Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
+        var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
         assertTrue(service.refreshGatewayToolsIfStale(later));
         assertEquals(List.of("fetch", "pods_list"), names(service));
     }
@@ -93,7 +96,7 @@ class McpClientServiceRefreshTest {
         when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
         service.initialize();
 
-        var later = Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
+        var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
         assertFalse(service.refreshGatewayToolsIfStale(later));
         verify(gateway, times(2)).listTools();
     }
@@ -102,7 +105,7 @@ class McpClientServiceRefreshTest {
     void anEmptyOrFailedReadKeepsTheKnownTools() {
         when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
         service.initialize();
-        var later = Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
+        var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
 
         when(gateway.listTools()).thenReturn(List.of());
         assertFalse(service.refreshGatewayToolsIfStale(later));
@@ -119,7 +122,7 @@ class McpClientServiceRefreshTest {
         service.initialize();
         when(gateway.isConfigured()).thenReturn(false);
 
-        assertFalse(service.refreshGatewayToolsIfStale(Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1)));
+        assertFalse(service.refreshGatewayToolsIfStale(Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1)));
         verify(gateway, times(1)).listTools();
     }
 
@@ -140,7 +143,7 @@ class McpClientServiceRefreshTest {
         service.initialize();
 
         when(gateway.listTools()).thenReturn(List.of(after));
-        var later = Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
+        var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
         assertTrue(service.refreshGatewayToolsIfStale(later), "a server restarted with a new schema is picked up");
         assertEquals(after.inputSchema(), schemaOf(service, "helm_list"));
     }
@@ -152,7 +155,7 @@ class McpClientServiceRefreshTest {
         service.initialize();
 
         when(gateway.listTools()).thenReturn(List.of(toolWithSchema("helm_list", schema)));
-        var later = Instant.now().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
+        var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
         assertFalse(service.refreshGatewayToolsIfStale(later), "an equal schema read again is not a change");
     }
 }
