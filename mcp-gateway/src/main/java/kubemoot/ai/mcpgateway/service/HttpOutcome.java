@@ -65,7 +65,7 @@ final class HttpOutcome {
         return body;
     }
 
-    private void record(int statusCode, byte[] bytes) {
+    private void keep(int statusCode, byte[] bytes) {
         this.body = new String(bytes, 0, Math.min(bytes.length, MAX_BODY_BYTES), StandardCharsets.UTF_8);
         this.status = statusCode;
     }
@@ -97,7 +97,7 @@ final class HttpOutcome {
             // The body is kept here, and the transport is given none: it logs a refusal's body, which an
             // upstream may fill with the caller's token, and the gateway answers from the note alone.
             return response.bodyToMono(byte[].class).defaultIfEmpty(new byte[0]).map(bytes -> {
-                outcome.record(response.statusCode().value(), bytes);
+                outcome.keep(response.statusCode().value(), bytes);
                 return replayed(response, new byte[0]);
             });
         }

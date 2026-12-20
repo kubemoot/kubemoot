@@ -63,21 +63,23 @@ final class ToolListSync {
      */
     private void addNewOrChanged(Map<String, McpSchema.Tool> wanted) {
         for (Map.Entry<String, McpSchema.Tool> entry : wanted.entrySet()) {
-            String name = entry.getKey();
-            McpSchema.Tool previous = registered.get(name);
-            if (entry.getValue().equals(previous)) {
-                continue;
+            addOrReplace(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void addOrReplace(String name, McpSchema.Tool tool) {
+        McpSchema.Tool previous = registered.get(name);
+        if (tool.equals(previous)) {
+            return;
+        }
+        if (previous != null) {
+            if (!succeeded(server.removeTool(name), "replace", name)) {
+                return;
             }
-            if (previous != null) {
-                if (!succeeded(server.removeTool(name), "replace", name)) {
-                    continue;
-                }
-                registered.remove(name);
-            }
-            if (succeeded(server.addTool(new McpServerFeatures.AsyncToolSpecification(entry.getValue(), handler)),
-                    "add", name)) {
-                registered.put(name, entry.getValue());
-            }
+            registered.remove(name);
+        }
+        if (succeeded(server.addTool(new McpServerFeatures.AsyncToolSpecification(tool, handler)), "add", name)) {
+            registered.put(name, tool);
         }
     }
 

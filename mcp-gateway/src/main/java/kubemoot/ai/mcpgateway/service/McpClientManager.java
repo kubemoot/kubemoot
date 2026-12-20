@@ -838,7 +838,7 @@ public class McpClientManager {
         }
         if (allowRetry && isServerErrorOnHeldSession(server, outcome)) {
             log.warn("Server error ({}) on the session of server {}", outcome.status(), server.name());
-            return reopenSessionAfterServerError(serverId, call, outcome);
+            return reopenSessionAfterServerError(serverId, outcome);
         }
         if (outcome.status() != 0) {
             return Mono.just(ToolReply.failed(JSON_RPC_INTERNAL_ERROR,
@@ -889,7 +889,7 @@ public class McpClientManager {
         return outcome.sessionHeld() && outcome.status() == HTTP_SERVER_ERROR && !isSse(server.transport());
     }
 
-    private Mono<ToolReply> reopenSessionAfterServerError(String serverId, ToolCall call, HttpOutcome outcome) {
+    private Mono<ToolReply> reopenSessionAfterServerError(String serverId, HttpOutcome outcome) {
         int statusCode = outcome.status();
         return replaceSession(serverId, outcome.client())
             .then(Mono.just(ToolReply.failed(JSON_RPC_INTERNAL_ERROR, HTTP_PREFIX + statusCode
