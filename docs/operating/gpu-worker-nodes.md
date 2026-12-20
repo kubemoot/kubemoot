@@ -180,6 +180,10 @@ Once the node has `nvidia.com/gpu` capacity, the rest follows the pattern in
    cluster's model catalog, and crews select from the catalog by label. The scheduler
    then loads and evicts models on that GPU on demand.
 
+Kubemoot takes the device through the device plugin today. How it relates to Kubernetes
+Dynamic Resource Allocation is in
+[Dynamic Resource Allocation](../../architecture/scheduler/#dynamic-resource-allocation).
+
 Two GPU nodes mean two model servers and two ModelServers. To see GPU utilization and
 VRAM in the dashboard, deploy the NVIDIA DCGM exporter and point the operator at your
 Prometheus. See [Observability](../observability/) and [Models](../../reference/models/).

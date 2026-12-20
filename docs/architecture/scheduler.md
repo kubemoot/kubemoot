@@ -1108,6 +1108,18 @@ Against the catalog the message says what the catalog holds and which constraint
 
 No LLM call is attempted. The discussion either degrades to a documented fallback (e.g., the coordinator runs a single-agent path) or surfaces the failure to the user.
 
+## Dynamic Resource Allocation
+
+Kubernetes Dynamic Resource Allocation (DRA) lets a device driver publish the devices on a node, with attributes such as model and memory, as `ResourceSlice` objects. A pod asks for a device by condition through a `ResourceClaim` (a `DeviceClass` plus CEL selectors), and the Kubernetes scheduler allocates a matching device when it places the pod. The core API, `resource.k8s.io/v1`, is generally available from Kubernetes 1.34, and the feature is always on from 1.35. Kubernetes 1.38 made partitionable devices (such as NVIDIA MIG slices and multi-host TPUs), consumable capacity and binding conditions stable, and added DRA preemption as an alpha feature behind the `DRAPreemption` gate.
+
+**Two schedulers, two questions.** DRA decides which device a pod gets, once, when the pod starts: for Kubemoot, which accelerator a model server pod receives. The Kubemoot scheduler decides which model server answers each inference call, with fresh state at the moment of the call. The two stack. DRA places the server; Kubemoot's scheduler chooses among the servers that exist. DRA does not replace the scheduler, because a device assignment made at pod start says nothing about which running server should take the next call.
+
+**What Kubemoot does today.** Kubemoot does not use DRA. A model server pod gets its accelerator the way any pod does without DRA: the chart's `resources` block requests the device-plugin resource (for example `nvidia.com/gpu: 1`). The operator names the accelerator in `ModelServer.status.capacity.acceleratorModel` from the first source that knows: the engine's own report, the accelerator metrics (DCGM), then the labels on the node the server runs on. The node-label step reads `nvidia.com/gpu.product`, then `amd.com/gpu.product-name`, and leaves the name empty when neither is present, as on a CPU host. The label list is per vendor.
+
+**What this means for installation.** Kubemoot's minimum stays Kubernetes 1.35 (see [Installation](../../introduction/installation/)). It uses DRA features from later releases when a cluster has them and never requires them. A cluster with no DRA driver behaves as it does today.
+
+The direction, from discovering accelerators through `ResourceSlice` to placing servers with a `ResourceClaim`, is on the [Roadmap](../../introduction/roadmap/#dynamic-resource-allocation).
+
 ## Future direction - per-discussion NATS binding
 
 Today, binding happens in the agent reconciler and is applied via the Deployment template. The same filter + score + bind algorithm could run inside a NATS-subscribing scheduler component, publishing bindings per discussion phase on `kubemoot.scheduling.<threadId>.<phase>` and letting the agent runtime resolve its endpoint per request. That decouples pod identity from routing entirely (no pod restart on rebind) and lets the scheduler re-evaluate as capacity changes mid-discussion.
@@ -1119,4 +1131,5 @@ This becomes valuable when capacity changes within a discussion (a new ModelServ
 - [agent.md](../reference/agent.md) - Agent CRD spec and operational guide
 - [models.md](../reference/models.md) - Model catalog
 - [agentic-consensus.md](agentic-consensus.md) - discussion phase semantics
+- [GPU worker nodes](../operating/gpu-worker-nodes/) - device plugin, node labels and metrics the accelerator name comes from
 - `chart/kubemoot-operator/templates/archetypes.yaml` - renders the built-in `commons` MootArchetype and `panel` CrewArchetype
