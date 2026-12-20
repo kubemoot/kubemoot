@@ -22,6 +22,8 @@ kubectl() {
       printf 'pod/%s\n' $PODS ;;
     *"jsonpath={.status.phase}"*) printf '%s' "$PHASE" ;;
     *"CapacityAvailable"*) printf '%s' "$CAPACITY" ;;
+    "get deployments"*) printf 'deployment.apps/%s\n' $DEPLOYS ;;
+    "rollout status"*) echo "$*" >>"$work/rollouts.txt"; case "$3" in *"$STUCK") return 1 ;; esac ;;
   esac
 }
 NS=crew-starter-guide CREW=starter-guide
@@ -42,8 +44,14 @@ PHASE=WaitingForCapacity CAPACITY=False; check "WaitingForCapacity is not ready"
 PHASE=Pending CAPACITY=;    check "Pending is not ready" false "$(crew_state)"
 PHASE=Ready CAPACITY=;      check "Ready before the capacity condition exists is not ready" false "$(crew_state)"
 
-printf 'starter-guide-coordinator-5d8f7c9b6-x2k4p\nstarter-guide-workloads-7c6d9f8b5d-abcde\n' > "$work/p.txt"
 status() { if "$@" >/dev/null 2>&1; then echo pass; else echo fail; fi; }
+DEPLOYS="moot-door starter-guide-coordinator" STUCK=none
+check "a finished rollout of every deployment is a pass" pass "$(status wait_for_rollouts)"
+check "every deployment's rollout is waited on" 2 "$(grep -c '^rollout status deployment.apps/' "$work/rollouts.txt")"
+STUCK=starter-guide-coordinator
+check "a rollout that does not finish fails" fail "$(status wait_for_rollouts)"
+
+printf 'starter-guide-coordinator-5d8f7c9b6-x2k4p\nstarter-guide-workloads-7c6d9f8b5d-abcde\n' > "$work/p.txt"
 ANSWER="$work/a.txt"
 answer() { printf '%s\n' "$1" > "$ANSWER"; }
 

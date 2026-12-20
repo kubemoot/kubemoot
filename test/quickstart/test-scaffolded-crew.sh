@@ -72,6 +72,14 @@ wait_for_crew() {
   echo "crew $CREW is Ready and has capacity"
 }
 
+# wait_for_rollouts: succeed when every deployment of the namespace has finished rolling out.
+wait_for_rollouts() {
+  local d
+  for d in $(kubectl get deployments -n "$NS" -o name); do
+    kubectl rollout status "$d" -n "$NS" --timeout="${READY_TIMEOUT}s" || return 1
+  done
+}
+
 # pods: the full name of each pod in the namespace, one per line, sorted. A pod of a Completed Job
 # is real, so the crew may name it and is not inventing it.
 pods() {
@@ -137,6 +145,13 @@ main() {
   # question is about; wait until each deployment is available so the pods exist to be named.
   if ! kubectl wait --for=condition=Available deployment --all -n "$NS" --timeout="${READY_TIMEOUT}s"; then
     echo "scaffolded-crew: the crew's deployments did not become available" >&2
+    diagnose; exit 1
+  fi
+  # Available is also true while an old ReplicaSet still serves: a pod the operator replaces once its
+  # bus credential exists is still Terminating, and a port-forward to it closes mid-question. Wait for
+  # each rollout to finish (every replica updated, the old ones gone), so the question meets the pods that stay.
+  if ! wait_for_rollouts; then
+    echo "scaffolded-crew: a deployment's rollout did not finish" >&2
     diagnose; exit 1
   fi
 
