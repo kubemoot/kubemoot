@@ -4,6 +4,7 @@ import ai.kubemoot.agent.config.AgentProperties;
 import ai.kubemoot.agent.gateway.GatewayClient;
 import ai.kubemoot.agent.requester.Caller;
 import ai.kubemoot.agent.requester.Principal;
+import ai.kubemoot.agent.util.Stopwatch;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -74,7 +75,7 @@ class McpClientServicePersonToolsTest {
         var service = service(List.of());
         gatewayListsFor("c-a", "alice", tool(SEARCH, true), tool(ASK, true), tool(PODS, false));
         gatewayListsFor("c-b", "bob", tool(SEARCH, true), tool(PODS, false));
-        var now = Instant.now();
+        var now = Stopwatch.monotonicNow();
 
         assertEquals(List.of(PODS, ASK, SEARCH).stream().sorted().toList(), names(service, person("c-a", "alice"), now));
         assertEquals(List.of(PODS, SEARCH), names(service, person("c-b", "bob"), now));
@@ -85,7 +86,7 @@ class McpClientServicePersonToolsTest {
         var service = service(List.of(ASK, PODS));
         gatewayListsFor("c-b", "bob", tool(SEARCH, true), tool(PODS, false));
 
-        assertEquals(List.of(PODS), names(service, person("c-b", "bob"), Instant.now()),
+        assertEquals(List.of(PODS), names(service, person("c-b", "bob"), Stopwatch.monotonicNow()),
                 "ask_experts is declared but not the person's, so it is absent");
     }
 
@@ -93,7 +94,7 @@ class McpClientServicePersonToolsTest {
     void aPersonsListIsKeptForAMinuteAndThenAskedAgain() {
         var service = service(List.of());
         gatewayListsFor("c-b", "bob", tool(PODS, false));
-        var now = Instant.now();
+        var now = Stopwatch.monotonicNow();
 
         names(service, person("c-b", "bob"), now);
         names(service, person("c-b", "bob"), now.plusSeconds(59));
@@ -108,7 +109,7 @@ class McpClientServicePersonToolsTest {
         var service = service(List.of());
         gatewayListsFor("c-a", "alice", tool(ASK, true));
         when(gateway.listToolsFor("c-b", "alice")).thenReturn(Optional.of(List.of(tool(PODS, false))));
-        var now = Instant.now();
+        var now = Stopwatch.monotonicNow();
 
         assertEquals(List.of(ASK), names(service, person("c-a", "alice"), now));
         assertEquals(List.of(PODS), names(service, person("c-b", "alice"), now),
@@ -120,7 +121,7 @@ class McpClientServicePersonToolsTest {
         var service = service(List.of());
         when(gateway.listToolsFor(anyString(), anyString())).thenReturn(Optional.empty());
 
-        assertEquals(List.of(PODS), names(service, person("c-b", "bob"), Instant.now()),
+        assertEquals(List.of(PODS), names(service, person("c-b", "bob"), Stopwatch.monotonicNow()),
                 "the shared list's per-person tools are not offered on a failure");
     }
 
@@ -128,7 +129,7 @@ class McpClientServicePersonToolsTest {
     void whenTheGatewayCannotAnswerThePersonsEarlierListIsUsedForFiveMinutesAndNoLonger() {
         var service = service(List.of());
         gatewayListsFor("c-a", "alice", tool(ASK, true), tool(PODS, false));
-        var now = Instant.now();
+        var now = Stopwatch.monotonicNow();
         names(service, person("c-a", "alice"), now);
         when(gateway.listToolsFor("c-a", "alice")).thenReturn(Optional.empty());
 
@@ -141,7 +142,7 @@ class McpClientServicePersonToolsTest {
     @Test
     void aCallerWithNoVerifiedPersonGetsTheSharedListAndTheGatewayIsNotAsked() {
         var service = service(List.of());
-        var now = Instant.now();
+        var now = Stopwatch.monotonicNow();
         var all = List.of(PODS, ASK, SEARCH).stream().sorted().toList();
 
         assertEquals(all, names(service, null, now));
