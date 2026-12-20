@@ -60,10 +60,7 @@ type CheckOut struct {
 // the data comes from (the code itself, or the stored results of this discussion that the
 // program reads in full by key) and what the program cannot reach, so a model does not
 // expect the sandbox to fetch data and does not count over a few rows it pasted.
-const executeCodeDescription = "Run a short program and return its stdout, stderr, and exit code. " +
-	"Python 3 with the standard library only, or bash with coreutils, " +
-	"including date and the time zone database for time-zone conversion and date arithmetic. " +
-	"A program can read a stored result of this discussion in full: name its key in inputs, " +
+const executeCodeDescription = descRun + descInputsLead +
 	"for example inputs: [\"k8s-config/001-resources_get\"], and the program opens the file " +
 	"./inputs/k8s-config/001-resources_get. Count, filter and total over all of that file, " +
 	"not over rows you copied from a slice; a result in a format the file has (CSV text inside YAML, JSON) " +
@@ -73,21 +70,27 @@ const executeCodeDescription = "Run a short program and return its stdout, stder
 	"followed by .call (the call= key on its [CALL ...] line), and naming it in inputs opens the program " +
 	"a colleague ran. " +
 	"It cannot fetch data: no network, no cluster API, no kubectl, and no credentials. " +
-	"Nothing arrives on stdin."
+	descStdin
+
+// The parts both modes' descriptions share, so one cannot drift from the other.
+const (
+	descRun = "Run a short program and return its stdout, stderr, and exit code. " +
+		"Python 3 with the standard library only, or bash with coreutils, " +
+		"including date and the time zone database for time-zone conversion and date arithmetic. "
+	descInputsLead = "A program can read a stored result of this discussion in full: name its key in inputs, "
+	descStdin      = "Nothing arrives on stdin."
+)
 
 // readerExecuteDescription is what a model reads about execute_code in reader mode. It names the
 // capability and its limits in general terms and holds no metric name, query or example question.
-const readerExecuteDescription = "Run a short program and return its stdout, stderr, and exit code. " +
-	"Python 3 with the standard library only, or bash with coreutils, " +
-	"including date and the time zone database for time-zone conversion and date arithmetic. " +
+const readerExecuteDescription = descRun + descInputsLead +
+	"and the program opens the file ./inputs/<key>. " +
 	"A bash program may read the cluster with kubectl (it runs as this crew's ServiceAccount) " +
 	"and HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
 	"when the crew sets one. Access is read-only: a write is refused, and Secrets cannot be read. " +
 	"jq, grep, sort, uniq, wc and head are there too: pipe the output through them and print only what " +
 	"you need, not a whole listing. " +
-	"A program can also read a stored result of this discussion in full: name its key in inputs, " +
-	"and the program opens the file ./inputs/<key>. " +
-	"Nothing arrives on stdin."
+	descStdin
 
 // description is the execute_code description of the server's mode.
 func (s *Server) description() string {

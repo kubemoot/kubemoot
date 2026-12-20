@@ -62,3 +62,20 @@ func TestReaderConfig(t *testing.T) {
 		t.Errorf("configured reader config = %+v", got)
 	}
 }
+
+func TestReaderSetupValidatesNames(t *testing.T) {
+	t.Setenv("SANDBOX_READER_ENV", "LOKI_URL,PATH")
+	if _, _, err := readerSetup("reader"); err == nil {
+		t.Fatal("a base variable in SANDBOX_READER_ENV passed")
+	}
+	if _, rc, err := readerSetup("compute"); err != nil || rc != nil {
+		t.Fatalf("compute mode ignores the reader variables: %v %v", rc, err)
+	}
+	t.Setenv("SANDBOX_READER_ENV", "LOKI_URL")
+	if reader, rc, err := readerSetup("reader"); err != nil || !reader || rc == nil {
+		t.Fatalf("valid reader setup: %v %v %v", reader, rc, err)
+	}
+	if _, _, err := readerSetup("write"); err == nil {
+		t.Fatal("a bad mode passed")
+	}
+}
