@@ -55,6 +55,11 @@ func main() {
 		TempSize:      tempSize(),
 		RequireProc:   os.Getenv("SANDBOX_REQUIRE_PROC") != "",
 	}
+	reader, err := parseMode(os.Getenv("SANDBOX_MODE"))
+	if err != nil {
+		fatal(err)
+	}
+	r.Reader = readerConfig(reader)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if !r.Unconfined {
@@ -63,12 +68,44 @@ func main() {
 				"name it in WORKSPACE_DIR or SANDBOX_WORKSPACE_DIRS (or set SANDBOX_CONFINEMENT=off)", extra))
 		}
 	}
-	log.Printf("code-sandbox up: languages=%v timeout=%s maxOutput=%d transport=%s port=%d workspace=%v confined=%t",
-		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, !r.Unconfined)
-	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}}
+	log.Printf("code-sandbox up: languages=%v timeout=%s maxOutput=%d transport=%s port=%d "+
+		"workspace=%v confined=%t reader=%t",
+		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, !r.Unconfined, reader)
+	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}, Reader: reader}
 	if err := serve(ctx, transport, srv, port); err != nil && ctx.Err() == nil {
 		fatal(err)
 	}
+}
+
+// The values of SANDBOX_MODE.
+const (
+	modeCompute = "compute"
+	modeReader  = "reader"
+)
+
+// parseMode reports whether SANDBOX_MODE asks for reader mode. Empty or "compute" is the compute mode;
+// any other value stops the server at start.
+func parseMode(v string) (bool, error) {
+	switch v {
+	case "", modeCompute:
+		return false, nil
+	case modeReader:
+		return true, nil
+	}
+	return false, fmt.Errorf("SANDBOX_MODE=%q is not %q or %q", v, modeCompute, modeReader)
+}
+
+// readerConfig is the runner's reader configuration: nil in compute mode. The tools directory is
+// SANDBOX_TOOLS_DIR (default the image's), and SANDBOX_READER_ENV names more variables a program inherits.
+func readerConfig(reader bool) *runner.Reader {
+	if !reader {
+		return nil
+	}
+	dir := os.Getenv("SANDBOX_TOOLS_DIR")
+	if dir == "" {
+		dir = runner.DefaultToolsDir
+	}
+	return &runner.Reader{ToolsDir: dir, Env: runner.ParseEnvNames(os.Getenv("SANDBOX_READER_ENV"))}
 }
 
 const (

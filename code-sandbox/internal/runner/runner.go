@@ -80,6 +80,9 @@ type Runner struct {
 	// RequireProc refuses to run a program whose /proc cannot be replaced; otherwise the run goes on and
 	// the server logs it once.
 	RequireProc bool
+	// Reader turns on reader mode (see Reader); nil is the compute mode, whose programs get the
+	// base environment only.
+	Reader *Reader
 	// Logf reports what the helpers tell the server; nil means the standard logger.
 	Logf func(format string, args ...any)
 	// Self is the sandbox binary that confines the program; empty means this executable.
@@ -341,7 +344,7 @@ func (r *Runner) run(
 	stderr := &cappedBuffer{max: r.MaxOutput}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = environment(dir)
+	cmd.Env = r.environment(dir)
 	cmd.Stdin = nil // os/exec connects the null device: a read sees end of input
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

@@ -23,6 +23,10 @@ type Server struct {
 	Runner *runner.Runner
 	// Inputs finds the stored results a program names in execute_code's inputs.
 	Inputs inputs.Resolver
+	// Reader selects the reader mode: execute_code says that a bash program may read the cluster with
+	// kubectl and HTTP services with ht. The Runner must hold the matching runner.Reader. False is the
+	// compute mode, with the description unchanged.
+	Reader bool
 }
 
 // CodeIn is the input of both tools.
@@ -71,6 +75,28 @@ const executeCodeDescription = "Run a short program and return its stdout, stder
 	"It cannot fetch data: no network, no cluster API, no kubectl, and no credentials. " +
 	"Nothing arrives on stdin."
 
+// readerExecuteDescription is what a model reads about execute_code in reader mode. It names the
+// capability and its limits in general terms and holds no metric name, query or example question.
+const readerExecuteDescription = "Run a short program and return its stdout, stderr, and exit code. " +
+	"Python 3 with the standard library only, or bash with coreutils, " +
+	"including date and the time zone database for time-zone conversion and date arithmetic. " +
+	"A bash program may read the cluster with kubectl (it runs as this crew's ServiceAccount) " +
+	"and HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
+	"when the crew sets one. Access is read-only: a write is refused, and Secrets cannot be read. " +
+	"jq, grep, sort, uniq, wc and head are there too: pipe the output through them and print only what " +
+	"you need, not a whole listing. " +
+	"A program can also read a stored result of this discussion in full: name its key in inputs, " +
+	"and the program opens the file ./inputs/<key>. " +
+	"Nothing arrives on stdin."
+
+// description is the execute_code description of the server's mode.
+func (s *Server) description() string {
+	if s.Reader {
+		return readerExecuteDescription
+	}
+	return executeCodeDescription
+}
+
 // MCP builds the MCP server with both tools registered.
 func (s *Server) MCP() (*mcp.Server, error) {
 	schema, err := inputSchema()
@@ -83,7 +109,7 @@ func (s *Server) MCP() (*mcp.Server, error) {
 		return nil, err
 	}
 	mcp.AddTool(srv, &mcp.Tool{Name: toolExecute, InputSchema: execSchema,
-		Description: executeCodeDescription}, s.execute)
+		Description: s.description()}, s.execute)
 	mcp.AddTool(srv, &mcp.Tool{Name: "validate_code", InputSchema: schema,
 		Description: "Check a program's syntax without running it."}, s.validate)
 	return srv, nil

@@ -147,6 +147,40 @@ once.
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `http`; any other value stops the server at start |
 | `PORT` | `3000` | the listening port, in `http` mode only; a value that is not a number from 1 to 65535 stops the server at start |
 
+## Reader mode
+
+The same server and image, with `SANDBOX_MODE=reader`, let a bash program read the cluster with
+`kubectl` and HTTP services with `ht` (httpie-go, `ht GET <url>`), and pipe the output through
+`jq`, `grep`, `sort`, `uniq`, `wc` and `head` to return only what it needs. Compute mode (the default,
+`SANDBOX_MODE` unset or `compute`) is unchanged: its tools, descriptions and program environment stay as
+above, and its `execute_code` description still says there is no kubectl and no credentials.
+
+- **Credential.** The pod's ServiceAccount token, found through the in-cluster environment. The crew
+  chooses the account with the MCPServer's `spec.serviceAccountName`; it must be read-only and must have
+  no access to Secrets. Reader mode never reads Secrets itself, and the sandbox cannot do more than the
+  account may.
+- **Isolation.** Unchanged: `runtimeClassName: gvisor`, non-root, resource limits, the execution timeout,
+  and per-discussion workspace confinement.
+- **Environment.** A program inherits `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
+  `PROMETHEUS_URL` and the names in `SANDBOX_READER_ENV`, and nothing else of the server's.
+- **Tools.** `kubectl` (k8s.io/kubectl), `jq` (gojq) and `ht` (httpie-go) are pinned in
+  `tools/go.mod` and `tools/go.sum` (a separate module with `tool` directives), built static by
+  `.github/scripts/build-sandbox-tools.sh` and packaged under `reader-bin/`. There is no curl: no Go
+  curl is pinned, and `ht` is the HTTP client. The Kubernetes API's service proxy
+  (`kubectl get --raw /api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/...`) reaches a service through
+  the API server when the account may `get` `services/proxy`.
+
+| var | default | meaning |
+|-----|---------|---------|
+| `SANDBOX_MODE` | `compute` | `compute` or `reader`; any other value stops the server at start |
+| `PROMETHEUS_URL` | unset | inherited by programs as `$PROMETHEUS_URL` (reader mode) |
+| `SANDBOX_READER_ENV` | empty | comma separated names of more variables programs inherit (reader mode) |
+| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | the tools directory, put first on `PATH` (reader mode) |
+
+Enable it on an MCPServer with `serviceAccountName` set to the read-only account and the environment
+variables `MCP_TRANSPORT=http`, `SANDBOX_MODE=reader` and `PROMETHEUS_URL`; see the concepts page,
+[Code sandbox](https://kubemoot.org/docs/concepts/code-sandbox/).
+
 ## Transports
 
 | transport | how the server is reached | when to use it |
