@@ -43,7 +43,7 @@ class MootBudgetLedgerTest {
 
     @Test
     void aNamespaceWithNoLimitsIsUnmetered_nothingIsCountedOrRefused() throws IOException {
-        ledger.record(NS, 1_000_000, 1_000_000, T0);
+        ledger.addUse(NS, 1_000_000, 1_000_000, T0);
 
         assertTrue(ledger.exhausted(NS, T0).isEmpty());
         assertEquals(null, store.text(NS + ".used"), "an unmetered namespace is not written");
@@ -53,10 +53,10 @@ class MootBudgetLedgerTest {
     void useBelowTheLimitIsAllowed_andReachingItRefusesWithTheFigures() throws IOException {
         limits(HOUR, 1_000, 0);
 
-        ledger.record(NS, 999, 5, T0);
+        ledger.addUse(NS, 999, 5, T0);
         assertTrue(ledger.exhausted(NS, T0 + 1).isEmpty());
 
-        ledger.record(NS, 1, 5, T0 + 2);
+        ledger.addUse(NS, 1, 5, T0 + 2);
         var refused = ledger.exhausted(NS, T0 + 3).orElseThrow();
         assertEquals(MootBudgetLedger.DIMENSION_TOKENS, refused.dimension());
         assertEquals(1_000, refused.used());
@@ -67,12 +67,12 @@ class MootBudgetLedgerTest {
     @Test
     void theWindowResetsExactlyAtItsEnd() throws IOException {
         limits(HOUR, 10, 0);
-        ledger.record(NS, 10, 0, T0);
+        ledger.addUse(NS, 10, 0, T0);
 
         assertTrue(ledger.exhausted(NS, T0 + HOUR - 1).isPresent());
         assertTrue(ledger.exhausted(NS, T0 + HOUR).isEmpty(), "at the end the window is over");
 
-        ledger.record(NS, 3, 0, T0 + HOUR + 5);
+        ledger.addUse(NS, 3, 0, T0 + HOUR + 5);
         assertTrue(ledger.exhausted(NS, T0 + HOUR + 6).isEmpty());
         assertTrue(store.text(NS + ".used").contains("\"windowStart\":" + (T0 + HOUR + 5)),
                 "the next window starts at the first call after the end");
@@ -83,10 +83,10 @@ class MootBudgetLedgerTest {
     void theAcceleratorDimensionIsCountedInSecondsAndRefusesOnItsOwn() throws IOException {
         limits(HOUR, 0, 10_000);
 
-        ledger.record(NS, 5_000_000, 9_999, T0);
+        ledger.addUse(NS, 5_000_000, 9_999, T0);
         assertTrue(ledger.exhausted(NS, T0 + 1).isEmpty(), "tokens are not limited here");
 
-        ledger.record(NS, 0, 1, T0 + 2);
+        ledger.addUse(NS, 0, 1, T0 + 2);
         var refused = ledger.exhausted(NS, T0 + 3).orElseThrow();
         assertEquals(MootBudgetLedger.DIMENSION_ACCELERATOR, refused.dimension());
         assertEquals(10, refused.used());
@@ -96,7 +96,7 @@ class MootBudgetLedgerTest {
     @Test
     void whenBothDimensionsAreLimited_theOneThatRanOutIsNamed() throws IOException {
         limits(HOUR, 100, 10_000);
-        ledger.record(NS, 100, 20_000, T0);
+        ledger.addUse(NS, 100, 20_000, T0);
 
         assertEquals(MootBudgetLedger.DIMENSION_TOKENS, ledger.exhausted(NS, T0 + 1).orElseThrow().dimension());
     }
@@ -105,8 +105,8 @@ class MootBudgetLedgerTest {
     void aCallThatReportsNothingAddsNothing() throws IOException {
         limits(HOUR, 100, 0);
 
-        ledger.record(NS, 0, 0, T0);
-        ledger.record(NS, -5, -5, T0);
+        ledger.addUse(NS, 0, 0, T0);
+        ledger.addUse(NS, -5, -5, T0);
 
         assertEquals(null, store.text(NS + ".used"));
     }
@@ -114,7 +114,7 @@ class MootBudgetLedgerTest {
     @Test
     void aLimitLoweredBelowTheUseRefusesAtOnce_withoutResettingTheWindow() throws IOException {
         limits(HOUR, 1_000, 0);
-        ledger.record(NS, 600, 0, T0);
+        ledger.addUse(NS, 600, 0, T0);
         assertTrue(ledger.exhausted(NS, T0 + 1).isEmpty());
 
         limits(HOUR, 500, 0);
@@ -128,18 +128,18 @@ class MootBudgetLedgerTest {
     @Test
     void deletingTheLimitsMakesTheNamespaceUnmetered_andUseIsNotCountedAgain() throws IOException {
         limits(HOUR, 10, 0);
-        ledger.record(NS, 10, 0, T0);
+        ledger.addUse(NS, 10, 0, T0);
         store.remove(NS + ".limits");
 
         assertTrue(ledger.exhausted(NS, T0 + 1).isEmpty());
-        ledger.record(NS, 50, 0, T0 + 2);
+        ledger.addUse(NS, 50, 0, T0 + 2);
         assertTrue(store.text(NS + ".used").contains("\"tokens\":10"));
     }
 
     @Test
     void limitsThatNameNoNumberOrCannotBeReadMeterNothing() throws IOException {
         store.putLimits(NS, "{\"windowMs\":3600000}");
-        ledger.record(NS, 99, 99, T0);
+        ledger.addUse(NS, 99, 99, T0);
         assertEquals(null, store.text(NS + ".used"));
 
         store.putLimits(NS, "not json");
@@ -149,11 +149,11 @@ class MootBudgetLedgerTest {
     @Test
     void aLostCompareAndSetIsRetriedAgainstTheNewerValue_soNeitherCountIsLost() throws IOException {
         limits(HOUR, 1_000, 0);
-        ledger.record(NS, 100, 0, T0);
+        ledger.addUse(NS, 100, 0, T0);
         store.rivalBeforeNextWrite(() -> store.foreignUsed(NS, "{\"windowStart\":" + T0
                 + ",\"tokens\":150,\"acceleratorMs\":0}"));
 
-        ledger.record(NS, 10, 0, T0 + 1);
+        ledger.addUse(NS, 10, 0, T0 + 1);
 
         assertEquals(1, store.conflicts.get());
         assertTrue(store.text(NS + ".used").contains("\"tokens\":160"), store.text(NS + ".used"));
@@ -165,7 +165,7 @@ class MootBudgetLedgerTest {
         store.rivalBeforeNextWrite(() -> store.foreignUsed(NS, "{\"windowStart\":" + T0
                 + ",\"tokens\":40,\"acceleratorMs\":0}"));
 
-        ledger.record(NS, 2, 0, T0);
+        ledger.addUse(NS, 2, 0, T0);
 
         assertTrue(store.text(NS + ".used").contains("\"tokens\":42"), store.text(NS + ".used"));
     }
@@ -176,7 +176,7 @@ class MootBudgetLedgerTest {
         store.fail();
 
         assertThrows(IOException.class, () -> ledger.exhausted(NS, T0));
-        assertThrows(IOException.class, () -> ledger.record(NS, 1, 0, T0));
+        assertThrows(IOException.class, () -> ledger.addUse(NS, 1, 0, T0));
     }
 
     @Test
@@ -191,7 +191,7 @@ class MootBudgetLedgerTest {
             done.add(pool.submit(() -> {
                 go.await();
                 for (int i = 0; i < callsEach; i++) {
-                    ledger.record(NS, 1, 0, T0);
+                    ledger.addUse(NS, 1, 0, T0);
                 }
                 return null;
             }));

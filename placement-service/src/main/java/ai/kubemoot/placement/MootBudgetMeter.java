@@ -66,12 +66,12 @@ public class MootBudgetMeter {
     }
 
     /** Adds a finished call's use to {@code namespace}; tokens are the server's own figures, 0 when it gave none. */
-    void record(String namespace, long tokens, long acceleratorMs) {
+    void addUse(String namespace, long tokens, long acceleratorMs) {
         if (namespace == null || namespace.isEmpty()) {
             return;
         }
         try {
-            new MootBudgetLedger(store.get(), mapper).record(namespace, tokens, acceleratorMs, clock.getAsLong());
+            new MootBudgetLedger(store.get(), mapper).addUse(namespace, tokens, acceleratorMs, clock.getAsLong());
         } catch (IOException | RuntimeException e) {
             // the call's use is lost, and the count says so: a Moot can run past its limit by what was lost
             Counter.builder("kubemoot_moot_budget_dropped_writes_total")

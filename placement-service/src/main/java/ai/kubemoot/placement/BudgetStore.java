@@ -1,6 +1,7 @@
 package ai.kubemoot.placement;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Optional;
 
 /**
@@ -10,7 +11,22 @@ import java.util.Optional;
 interface BudgetStore {
 
     /** One entry: its value and the revision a compare-and-set names. */
-    record Entry(byte[] value, long revision) {}
+    record Entry(byte[] value, long revision) {
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Entry e && revision == e.revision && Arrays.equals(value, e.value);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Long.hashCode(revision) + Arrays.hashCode(value);
+        }
+
+        @Override
+        public String toString() {
+            return "Entry[value=" + Arrays.toString(value) + ", revision=" + revision + "]";
+        }
+    }
 
     /** The entry under {@code key}, or empty when none is held. */
     Optional<Entry> get(String key) throws IOException;
