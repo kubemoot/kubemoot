@@ -150,7 +150,7 @@ once.
 ## Reader mode
 
 The same server and image, with `SANDBOX_MODE=reader`, let a bash program read the cluster with
-`kubectl` and HTTP services with `ht` (httpie-go, `ht GET <url>`), and pipe the output through
+`kubectl` and HTTP services with `curl` or `ht` (httpie-go, `ht GET <url>`), and pipe the output through
 `jq`, `grep`, `sort`, `uniq`, `wc` and `head` to return only what it needs. Compute mode (the default,
 `SANDBOX_MODE` unset or `compute`) is unchanged: its tools, descriptions and program environment stay as
 above, and its `execute_code` description still says there is no kubectl and no credentials.
@@ -164,9 +164,11 @@ above, and its `execute_code` description still says there is no kubectl and no 
 - **Environment.** A program inherits `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
   `PROMETHEUS_URL` and the names in `SANDBOX_READER_ENV`, and nothing else of the server's.
 - **Tools.** `kubectl` (k8s.io/kubectl), `jq` (gojq) and `ht` (httpie-go) are pinned in
-  `tools/go.mod` and `tools/go.sum` (a separate module with `tool` directives), built static by
-  `.github/scripts/build-sandbox-tools.sh` and packaged under `reader-bin/`. There is no curl: no Go
-  curl is pinned, and `ht` is the HTTP client. The Kubernetes API's service proxy
+  `tools/go.mod` and `tools/go.sum` (a separate module with `tool` directives); `curl` is the static musl
+  build of stunnel/static-curl, pinned by the sha256 of each architecture's archive in `tools/curl.pin`
+  and verified before it is extracted. `.github/scripts/build-sandbox-tools.sh` builds or fetches them and
+  they are packaged under `reader-bin/`. The egress NetworkPolicy, not the tool set, decides what a
+  program can reach. The Kubernetes API's service proxy
   (`kubectl get --raw /api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/...`) reaches a service through
   the API server when the account may `get` `services/proxy`.
 

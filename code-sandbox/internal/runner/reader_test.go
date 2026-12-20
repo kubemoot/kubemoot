@@ -109,9 +109,10 @@ var readerTools = map[string][]string{
 	"kubectl": {"version", "--client"},
 	"jq":      {"-n", "1"},
 	"ht":      {"--version"},
+	"curl":    {"--version"},
 }
 
-// The tools directory holds the three tools and each one runs: a broken static binary fails here. Unit
+// The tools directory holds the four tools and each one runs: a broken static binary fails here. Unit
 // tests on a machine without the directory skip; CI builds it and sets SANDBOX_TOOLS_DIR.
 func TestToolsDirHoldsTheReaderTools(t *testing.T) {
 	dir := os.Getenv("SANDBOX_TOOLS_DIR")

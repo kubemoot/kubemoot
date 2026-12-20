@@ -132,7 +132,7 @@ the time limit ends it.
 
 The same server, in the same image, has a second mode for an agent that reads live state itself.
 Set `SANDBOX_MODE=reader` and a bash program that `execute_code` runs may use `kubectl` against the
-cluster and `ht` (an HTTP client with HTTPie syntax, `ht GET <url>`) against HTTP services such as
+cluster and `curl` or `ht` (an HTTP client with HTTPie syntax, `ht GET <url>`) against HTTP services such as
 Prometheus, and pipe the output through `jq`, `grep`, `sort`, `uniq`, `wc` and `head`. The agent reads
 eight lines instead of a whole result: the pipe reduces the output at the source.
 
@@ -180,11 +180,13 @@ spec:
 | `SANDBOX_MODE` | `compute` | `compute` or `reader`; any other value stops the server at start |
 | `PROMETHEUS_URL` | unset | the Prometheus base URL a program reads as `$PROMETHEUS_URL` |
 | `SANDBOX_READER_ENV` | empty | more variable names a program inherits |
-| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | where the image holds `kubectl`, `jq` and `ht`; put first on the program's `PATH` |
+| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | where the image holds `kubectl`, `jq`, `ht` and `curl`; put first on the program's `PATH` |
 
-The image builds the three tools without a Dockerfile: `kubectl` (k8s.io/kubectl), `jq` (gojq) and
+The image builds the four tools without a Dockerfile: `kubectl` (k8s.io/kubectl), `jq` (gojq) and
 `ht` (httpie-go) are Go programs pinned by `code-sandbox/tools/go.sum`, built static in CI beside the
-server and packaged under `reader-bin/`.
+server; `curl` is a static build (stunnel/static-curl) pinned by the sha256 of its archive in
+`code-sandbox/tools/curl.pin`, verified before it is extracted. All four are packaged under `reader-bin/`.
+The egress NetworkPolicy, not the tool set, decides what a program can reach.
 
 ## Tools and settings
 

@@ -71,6 +71,17 @@
   "customManagers": [
     {
       "customType": "regex",
+      "description": "The static curl reader mode carries, pinned by archive sha256 in code-sandbox/tools/curl.pin; a version bump needs the checksums recomputed (the build fails closed until they match)",
+      "managerFilePatterns": [
+        "/^code-sandbox/tools/curl\\.pin$/"
+      ],
+      "matchStrings": [
+        "https://github\\.com/(?<depName>stunnel/static-curl)/releases/download/(?<currentValue>[0-9][^/\\s]*)/"
+      ],
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
       "description": "Third-party images the operator chart's values name as a bare string (not an image key), pinned as tag@digest, such as images.doclingServe",
       "managerFilePatterns": [
         "/^operator/chart/kubemoot-operator/values\\.yaml$/"
