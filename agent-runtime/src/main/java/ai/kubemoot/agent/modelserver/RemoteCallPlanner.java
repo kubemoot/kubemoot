@@ -334,14 +334,6 @@ public class RemoteCallPlanner implements CallPlacement {
         reports.execute(new Report(op, call));
     }
 
-    private void lost(String op, String why) {
-        if (OUTCOMES.equals(op)) {
-            Counter.builder("kubemoot_placement_reports_lost_total")
-                    .description("Reports of a finished call's outcome and usage that never reached the placement service")
-                    .tag("why", why).register(registry).increment();
-        }
-    }
-
     /** One queued report; when the queue is full it is rejected and counted lost. */
     private final class Report implements Runnable {
         private final String op;
@@ -364,6 +356,14 @@ public class RemoteCallPlanner implements CallPlacement {
 
         void dropped() {
             lost(op, "queue_full");
+        }
+
+        private void lost(String op, String why) {
+            if (OUTCOMES.equals(op)) {
+                Counter.builder("kubemoot_placement_reports_lost_total")
+                        .description("Reports of a finished call's outcome and usage that never reached the placement service")
+                        .tag("why", why).register(registry).increment();
+            }
         }
     }
 

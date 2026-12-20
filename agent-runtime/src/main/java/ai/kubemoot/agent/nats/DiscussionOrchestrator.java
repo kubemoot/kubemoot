@@ -247,6 +247,11 @@ public class DiscussionOrchestrator {
 
     // Conversation context field constants
     private static final String FIELD_QUERY = "query";
+    private static final String KEY_SIGNAL = "signal";
+    private static final String KEY_TARGET = "target";
+    private static final String KEY_RESUMES = "resumes";
+    private static final String KEY_HISTORY = "history";
+    private static final String KEY_TURNS = "turns";
     private static final String FIELD_RESPONSE = "response";
     private static final String FIELD_NAME = "name";
     private static final String FIELD_REASON = "reason";
@@ -1978,7 +1983,7 @@ public class DiscussionOrchestrator {
 
     /** A declared kind the runtime has no phase logic for: recorded for the synthesis, and terminal when declared so. */
     private void handleDeclaredSignal(ThreadState state, String agentName, String content, JsonNode msg) {
-        String kind = msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_KIND).asText("signal");
+        String kind = msg.path(FIELD_METADATA).path(SignalVerdicts.FIELD_KIND).asText(KEY_SIGNAL);
         state.declaredSignals.put(agentName, kind + ": " + content);
         if (TurnSignals.endsPhaseTurn(SignalVerdicts.MSG_DECLARED, msg)) {
             state.pendingEvaluations.remove(agentName);
@@ -4633,8 +4638,8 @@ public class DiscussionOrchestrator {
                 continue;
             }
             sb.append("  - ").append(PromptFiles.render(BLOCKS_FILE, q.isAnswered() ? "question-answered" : "question-open",
-                    Map.of("asker", q.asker(), "target", q.target().isEmpty() ? "(no agent)" : q.target(),
-                            "text", truncate(q.text(), LOG_PREVIEW_CHARS), "signal", String.valueOf(q.answerSignal()))))
+                    Map.of("asker", q.asker(), KEY_TARGET, q.target().isEmpty() ? "(no agent)" : q.target(),
+                            "text", truncate(q.text(), LOG_PREVIEW_CHARS), KEY_SIGNAL, String.valueOf(q.answerSignal()))))
                     .append("\n");
         }
     }
@@ -4647,9 +4652,9 @@ public class DiscussionOrchestrator {
         } else {
             section = q.answer() == null || q.answer().isBlank() ? "reengaged-no-text" : "reengaged-answered";
         }
-        Map<String, String> asked = Map.of("asker", q.asker(), "target", q.target(),
+        Map<String, String> asked = Map.of("asker", q.asker(), KEY_TARGET, q.target(),
                 "text", truncate(q.text(), LOG_PREVIEW_CHARS));
-        Map<String, String> answered = Map.of("target", q.target(), "signal", String.valueOf(q.answerSignal()),
+        Map<String, String> answered = Map.of(KEY_TARGET, q.target(), KEY_SIGNAL, String.valueOf(q.answerSignal()),
                 "text", q.answer() == null ? "" : truncate(q.answer(), LOG_PREVIEW_CHARS));
         sb.append("  - ").append(PromptFiles.render(BLOCKS_FILE, "reengaged", asked)).append(' ')
                 .append(PromptFiles.render(BLOCKS_FILE, section, answered)).append("\n");
@@ -4707,9 +4712,9 @@ public class DiscussionOrchestrator {
         // prompt cache holds it across questions. What changes per call follows it. The words are the
         // prompt file subcommittee-selection.md; the skills field is offered only when the crew has skills.
         String shape = PromptFiles.section(SELECTION_FILE, knownSkillNames.get().isEmpty() ? "shape" : "shape-skills");
-        return PromptFiles.render(SELECTION_FILE, "prompt", Map.of("resumes", resumes,
-                "history", historyBlock("select", state.conversationId, CONTEXT_RESPONSE_CHARS),
-                "query", userQuery, "shape", shape));
+        return PromptFiles.render(SELECTION_FILE, "prompt", Map.of(KEY_RESUMES, resumes,
+                KEY_HISTORY, historyBlock("select", state.conversationId, CONTEXT_RESPONSE_CHARS),
+                FIELD_QUERY, userQuery, "shape", shape));
     }
 
     /**
@@ -4722,7 +4727,7 @@ public class DiscussionOrchestrator {
         // The words are the prompt file advisory.md: the fixed guidance leads, ahead of the follow-up
         // context and the query, so a prompt cache holds it across questions.
         return PromptFiles.render("advisory.md", Map.of(
-                "history", historyBlock("advisory", state.conversationId, CONTEXT_RESPONSE_CHARS), "query", userQuery));
+                KEY_HISTORY, historyBlock(MSG_ADVISORY, state.conversationId, CONTEXT_RESPONSE_CHARS), FIELD_QUERY, userQuery));
     }
 
     // Content as published for a message type. The synthesis is the user-facing
@@ -5105,11 +5110,11 @@ public class DiscussionOrchestrator {
                                       boolean semanticPreFiltered) {
         // The words are the prompt file triage.md. The resumes are the crew's own catalog (unless a
         // semantic pre-filter chose them for this question), so they lead: a prompt cache holds them.
-        String heading = PromptFiles.section(TRIAGE_FILE, semanticPreFiltered ? "resumes-preselected" : "resumes");
-        return PromptFiles.render(TRIAGE_FILE, "prompt", Map.of("resumes_heading", heading, "resumes", resumes,
-                "history", historyBlock("triage", state.conversationId, SELECTION_CONTEXT_RESPONSE_CHARS),
-                "query", userQuery, "technologies", technologies != null ? String.join(", ", technologies) : "none",
-                "wisdom", wisdom != null ? wisdom : ""));
+        String heading = PromptFiles.section(TRIAGE_FILE, semanticPreFiltered ? "resumes-preselected" : KEY_RESUMES);
+        return PromptFiles.render(TRIAGE_FILE, "prompt", Map.of("resumes_heading", heading, KEY_RESUMES, resumes,
+                KEY_HISTORY, historyBlock("triage", state.conversationId, SELECTION_CONTEXT_RESPONSE_CHARS),
+                FIELD_QUERY, userQuery, FIELD_TECHNOLOGIES, technologies != null ? String.join(", ", technologies) : "none",
+                FIELD_WISDOM, wisdom != null ? wisdom : ""));
     }
 
     /**
@@ -6416,7 +6421,7 @@ public class DiscussionOrchestrator {
     static byte[] serializeHistory(ConversationHistory history) throws IOException {
         var root = mapper.createObjectNode();
         root.put("lastAccessed", history.lastAccessed.toString());
-        var turnsArr = root.putArray("turns");
+        var turnsArr = root.putArray(KEY_TURNS);
         for (var turn : history.turns) {
             var node = turnsArr.addObject();
             node.put(FIELD_QUERY, turn.query());
@@ -6438,7 +6443,7 @@ public class DiscussionOrchestrator {
                 history.lastAccessed = Instant.now();
             }
         }
-        var turnsNode = root.get("turns");
+        var turnsNode = root.get(KEY_TURNS);
         if (turnsNode != null && turnsNode.isArray()) {
             for (var t : turnsNode) {
                 history.turns.add(new ConversationTurn(
@@ -6469,7 +6474,7 @@ public class DiscussionOrchestrator {
                 turns.append("A: ").append(turn.get(FIELD_RESPONSE)).append("\n\n");
             }
         }
-        return PromptFiles.render(CONTEXT_FILE, "discussion", Map.of("turns", turns.toString())) + "\n\n";
+        return PromptFiles.render(CONTEXT_FILE, "discussion", Map.of(KEY_TURNS, turns.toString())) + "\n\n";
     }
 
     /**

@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.eclipse.microprofile.config.ConfigProvider;
@@ -36,14 +37,14 @@ public final class PromptFiles {
 
     private static final Map<String, String> CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Map<String, String>> SECTIONS = new ConcurrentHashMap<>();
-    private static volatile Path directory;
+    private static final AtomicReference<Path> DIRECTORY = new AtomicReference<>();
 
     private PromptFiles() {
     }
 
     /** Reads files from {@code dir} from now on, forgetting what was read. For tests. */
     public static void useDirectory(Path dir) {
-        directory = dir;
+        DIRECTORY.set(dir);
         CACHE.clear();
         SECTIONS.clear();
     }
@@ -142,10 +143,10 @@ public final class PromptFiles {
     }
 
     private static Path directory() {
-        Path dir = directory;
+        Path dir = DIRECTORY.get();
         if (dir == null) {
             dir = resolveDirectory();
-            directory = dir;
+            DIRECTORY.set(dir);
         }
         return dir;
     }

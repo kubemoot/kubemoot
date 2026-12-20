@@ -31,6 +31,11 @@ final class RecheckText {
     /** The prompt file of what the coordinator relays: a question, an answer, a concern. */
     private static final String RELAY_FILE = "recheck-relay.md";
 
+    /** The placeholders of the prompt files that these functions fill. */
+    private static final String KEY_ASKER = "asker";
+    private static final String KEY_TARGET = "target";
+    private static final String KEY_QUOTED = "quoted";
+
     private RecheckText() {
     }
 
@@ -41,12 +46,12 @@ final class RecheckText {
 
     /** What the coordinator relays to {@code target}: who asks, and the question, quoted. */
     static String relayed(String asker, String target, String question) {
-        return PromptFiles.render(RELAY_FILE, "relayed", Map.of("asker", asker, "target", target, "quoted", quoted(question)));
+        return PromptFiles.render(RELAY_FILE, "relayed", Map.of(KEY_ASKER, asker, KEY_TARGET, target, KEY_QUOTED, quoted(question)));
     }
 
     /** What the coordinator tells {@code asker}: who rechecked, and its revised finding, quoted. */
     static String answered(String asker, String target, String finding) {
-        return PromptFiles.render(RELAY_FILE, "answered", Map.of("asker", asker, "target", target, "quoted", quoted(finding)));
+        return PromptFiles.render(RELAY_FILE, "answered", Map.of(KEY_ASKER, asker, KEY_TARGET, target, KEY_QUOTED, quoted(finding)));
     }
 
     /** {@code text} between the quote markers, so the reader takes it as what an agent said. */
@@ -78,21 +83,21 @@ final class RecheckText {
 
     /** What the coordinator tells {@code owner}: whose concern touches its domain, quoted. */
     static String reengaged(String asker, String owner, String concern) {
-        return PromptFiles.render(RELAY_FILE, "reengaged", Map.of("asker", asker, "owner", owner, "quoted", quoted(concern)));
+        return PromptFiles.render(RELAY_FILE, FIELD_REENGAGED, Map.of(KEY_ASKER, asker, "owner", owner, KEY_QUOTED, quoted(concern)));
     }
 
     /** The end of the message the re-convened owner answers. */
     static String reengagedInstruction(String asker) {
-        return PromptFiles.render("reengage.md", Map.of("asker", asker));
+        return PromptFiles.render("reengage.md", Map.of(KEY_ASKER, asker));
     }
 
     /** The end of the message the asked agent answers. */
     static String recheckInstruction(String asker) {
-        return PromptFiles.render("recheck.md", Map.of("asker", asker));
+        return PromptFiles.render("recheck.md", Map.of(KEY_ASKER, asker));
     }
 
     /** The end of the message the asker answers once its question is answered. */
     static String answeredInstruction(String target) {
-        return PromptFiles.render("recheck-answered.md", Map.of("target", target));
+        return PromptFiles.render("recheck-answered.md", Map.of(KEY_TARGET, target));
     }
 }
