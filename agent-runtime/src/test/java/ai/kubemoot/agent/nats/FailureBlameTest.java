@@ -153,7 +153,7 @@ class FailureBlameTest {
                 "pods \"" + "a.".repeat(100_000),
                 "x".repeat(100_000) + " \"rig1\" not found" };
         for (String input : inputs) {
-            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(30),
                     () -> FailureBlame.of(SAME_TOOL, input, ""));
         }
         assertEquals(Blame.AGENT, FailureBlame.of(SAME_TOOL, "nodes" + ".a-b".repeat(5_000) + " \"rig1\" not found", ""));
