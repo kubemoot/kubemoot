@@ -19,7 +19,7 @@ FAKE
 chmod +x "${work}/build"
 
 GO_BUILD_STATIC="${work}/build" bash "${here}/build-sandbox-tools.sh" "${work}/dest" >/dev/null
-check "the three tools are built" "ht jq kubectl" "$(ls "${work}/dest" | paste -sd" ")"
+check "the three tools are built" "ht jq kubectl" "$(find "${work}/dest" -type f -printf "%f\n" | sort | paste -sd" ")"
 check "each tool is executable" 3 "$(find "${work}/dest" -perm -u+x -type f | wc -l | tr -d ' ')"
 check "the builds run in the tools module" "tools" "$(awk '{print $1}' "${work}/build.calls" | xargs -n1 basename | sort -u)"
 check "the default is amd64" 3 "$(grep -c -- '--goarch amd64' "${work}/build.calls")"
