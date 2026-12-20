@@ -135,10 +135,10 @@ else
     scale_wait "$ASK_TIMEOUT" ask_wait
     if ! kubectl get configmap kubemoot-ca -n "$KUBEMOOT_NAMESPACE" -o jsonpath='{.data.ca\.crt}' >"$CA_FILE" || [ ! -s "$CA_FILE" ]; then
         log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question through its door: the install CA (ConfigMap kubemoot-ca in $KUBEMOOT_NAMESPACE) could not be read"
-    elif answer=$(door_ask_https "$CREW_NS" "$CREW_NAME" "$CA_FILE" "$SA_TOKEN_FILE" "$ask_wait" 2>"$ERRS") && check_answer "$answer" "" 2>>"$ERRS"; then
+    elif answer=$(door_ask_https "$CREW_NS" "$CREW_NAME" "$CA_FILE" "$SA_TOKEN_FILE" "$ask_wait" /dev/null 2>"$ERRS") && check_answer "$answer" "" smoke 2>>"$ERRS"; then
         log_ok "Crew $CREW_NS/$CREW_NAME answered a question through its door: $answer"
     else
-        log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question through its door: $(grep -v '^  ' "$ERRS" | tr '\n' ' ')"
+        log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question through its door: $(tr '\n' ' ' <"$ERRS")"
     fi
     rm -f "$CA_FILE" "$ERRS"
 fi

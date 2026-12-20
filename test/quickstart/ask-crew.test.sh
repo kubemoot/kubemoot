@@ -35,12 +35,23 @@ expect_fail "error event fails" synthesis "$work/errored"
 printf 'noise line\ndata: {"type":"synthesis","content":"first"}\ndata: {"type":"synthesis","content":"last"}\n' >"$work/two"
 expect_ok "the last synthesis wins, non-data lines ignored" synthesis_is x two "last"
 
-expect_ok "mentions expected" check_answer "Paris." Paris
-expect_ok "match ignores case" check_answer "paris, France" Paris
-expect_fail "wrong answer refused" check_answer "Lyon." Paris
-expect_fail "empty answer refused" check_answer "" Paris
-expect_fail "gateway refusal refused" check_answer "The discussion could not be started: x" ""
-expect_ok "empty EXPECT asks nothing more" check_answer "anything" ""
+expect_ok "mentions expected" check_answer "Paris." Paris ask-crew
+expect_ok "match ignores case" check_answer "paris, France" Paris ask-crew
+expect_fail "wrong answer refused" check_answer "Lyon." Paris ask-crew
+expect_fail "empty answer refused" check_answer "" Paris ask-crew
+expect_fail "gateway refusal refused" check_answer "The discussion could not be started: x" "" ask-crew
+expect_ok "empty EXPECT asks nothing more" check_answer "anything" "" ask-crew
+
+# The messages are the ones the quickstart has always printed.
+msg() { "$@" 2>"$work/err" >/dev/null || true; cat "$work/err"; }
+[ "$(msg check_answer "" Paris ask-crew)" = "ask-crew: no synthesis received" ] && ok "no synthesis message" || bad "no synthesis message"
+[ "$(msg check_answer "The discussion could not be started: x" "" ask-crew)" = "ask-crew: gateway could not start the discussion" ] && ok "refusal message" || bad "refusal message"
+[ "$(msg check_answer "Lyon." Paris ask-crew)" = "ask-crew: answer does not mention 'Paris'" ] && ok "mismatch message" || bad "mismatch message"
+[ "$(msg synthesis "$work/errored")" = "discussion error: model down" ] && ok "error event message" || bad "error event message: $(msg synthesis "$work/errored")"
+stream bare '{"type":"error"}'
+[ "$(msg synthesis "$work/bare")" = 'discussion error: data: {"type":"error"}' ] && ok "error event without a message prints its line" || bad "bare error message: $(msg synthesis "$work/bare")"
+synthesis "$work/errored" >/dev/null 2>&1 && bad "error event returns 1" || ok "error event returns 1"
+[ "$(msg synthesis "$work/plain")" = "  coord x agree" ] && ok "phase lines go to stderr" || bad "phase lines go to stderr"
 
 # The work directory outlives main: exiting after main returns succeeds under set -u and removes it.
 dir="$(bash -euo pipefail -c 'source "$1"; f() { make_workdir; }; f; echo "$work"' _ "$here/ask-crew.sh")" && rc=0 || rc=$?

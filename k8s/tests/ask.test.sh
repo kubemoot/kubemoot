@@ -56,18 +56,24 @@ printf 'noise line\ndata: {"type":"synthesis","content":"first"}\ndata: {"type":
 check "the last synthesis wins, non-data lines ignored, lines kept" "last
 line two" "$(synthesis "$work/two" 2>/dev/null)"
 
-verdict() { if check_answer "$@" 2>/dev/null; then echo pass; else echo fail; fi; }
+verdict() { if check_answer "$@" smoke 2>/dev/null; then echo pass; else echo fail; fi; }
 check "answer mentioning the expected text passes" pass "$(verdict "Paris." Paris)"
 check "match ignores case" pass "$(verdict "paris, France" Paris)"
 check "wrong answer refused" fail "$(verdict "Lyon." Paris)"
 check "empty answer refused" fail "$(verdict "" "")"
 check "gateway refusal refused" fail "$(verdict "The discussion could not be started: x" "")"
 check "empty EXPECT asks nothing more" pass "$(verdict "anything" "")"
+check "the failure text leads with the caller's prefix" "smoke: answer does not mention 'Paris'" "$(check_answer Lyon Paris smoke 2>&1 || true)"
+check "an error event with no error field prints its raw line" 'discussion error: data: {"type":"error","detail":"x"}' \
+  "$(printf 'data: {"type":"error","detail":"x"}\n' >"$work/rawerr"; synthesis "$work/rawerr" 2>&1 || true)"
+check "phases go to the file when one is named, and stderr then holds nothing" "  coord x agree|" \
+  "$(synthesis "$work/plain" "$work/phases" 2>&1 >/dev/null | tr -d '\n'; tr -d '\n' <"$work/phases"; printf '|')"
 
 # door_ask_https with fake curl: the first call takes the question, the second reads the stream.
 printf 'tok' >"$work/token"
 printf 'ca' >"$work/ca"
 curl() {
+  echo "$*" >>"$work/curl.args"
   case "$*" in
     *"/stream"*) [ "$STREAM_RC" = 0 ] || return 22; cat "$work/plain" ;;
     *) printf '%s' "$REPLY_BODY"; return "$ASK_RC" ;;
@@ -84,6 +90,25 @@ check "a reply with no conversation id fails" fail "$r"
 REPLY_BODY='{"conversationId":"c-1"}' ASK_RC=0 STREAM_RC=1
 door_ask_https ns1 c1 "$work/ca" "$work/token" 5 >/dev/null 2>&1 && r=pass || r=fail
 check "a stream that cannot be read fails" fail "$r"
+REPLY_BODY='{"conversationId":"c-1"}' ASK_RC=0 STREAM_RC=0
+: >"$work/curl.args"
+door_ask_https ns1 c1 "$work/ca" "$work/token" 100 >/dev/null 2>&1
+check "the question and the stream are two calls" "2" "$(grep -c . "$work/curl.args")"
+check "every call names the CA" "2" "$(grep -c -- '--cacert' "$work/curl.args")"
+check "every call has a time cap" "2" "$(grep -c -- '--max-time' "$work/curl.args")"
+check "no call turns verification off" "0" "$(grep -c -- ' -k \|--insecure' "$work/curl.args" || true)"
+check "the question's POST is capped at the short cap" "1" "$(grep -c -- "--max-time $DOOR_POST_CAP .* -d " "$work/curl.args")"
+check "the stream gets what is left of the whole timeout" "1" "$(grep -cE -- '--max-time (99|100) .*/stream' "$work/curl.args")"
+: >"$work/curl.args"
+door_ask_https ns1 c1 "$work/ca" "$work/token" 10 >/dev/null 2>&1
+check "a short whole timeout shortens the question's cap too" "1" "$(grep -cE -- '--max-time 10 .* -d ' "$work/curl.args")"
+
+# The token never appears on a traced command line.
+printf 'SECRET-TOKEN-VALUE' >"$work/token"
+trace=$( { set -x; door_ask_https ns1 c1 "$work/ca" "$work/token" 5 >/dev/null; } 2>&1 || true)
+set +x
+check "a trace shows no token" "0" "$(grep -c 'SECRET-TOKEN-VALUE' <<<"$trace" || true)"
+check "the trace was taken" "1" "$([ -n "$trace" ] && echo 1 || echo 0)"
 unset -f curl
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }

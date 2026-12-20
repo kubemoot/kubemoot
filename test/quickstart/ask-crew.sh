@@ -16,7 +16,7 @@
 #   QUESTION       what to ask (default: the capital of France)
 #   EXPECT         substring the answer must contain, case-insensitive (default: Paris; empty: none)
 #   ASK_TIMEOUT    safety net for the discussion (default 15m)
-# Sourced (by the tests), it defines the functions only. Needs kubectl, jq and python3.
+# Sourced (by the tests), it defines the functions only. Needs kubectl and jq, and python3 for check-placement.sh.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,6 +39,7 @@ make_workdir() {
 main() {
   command -v kubectl >/dev/null 2>&1 || { echo "ask-crew: missing tool: kubectl" >&2; exit 2; }
   command -v jq >/dev/null 2>&1 || { echo "ask-crew: missing tool: jq" >&2; exit 2; }
+  # python3 is for check-placement.sh, which this script runs below.
   command -v python3 >/dev/null 2>&1 || { echo "ask-crew: missing tool: python3" >&2; exit 2; }
   local proxy body conversation answer
   make_workdir
@@ -55,7 +56,7 @@ main() {
   fi
   answer="$(synthesis "$work/stream")"
   printf '\n--- answer ---\n%s\n--------------\n' "$answer"
-  check_answer "$answer" "$EXPECT" || exit 1
+  check_answer "$answer" "$EXPECT" ask-crew || exit 1
   # The answer must have been placed: every model call names the server the scheduler chose and why.
   echo "placement of each model call:"
   "$HERE/check-placement.sh" "$work/stream"

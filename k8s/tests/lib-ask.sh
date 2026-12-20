@@ -50,55 +50,71 @@ door_conversation_id() {
     jq -r '.conversationId // empty'
 }
 
-# synthesis STREAM_FILE: print the synthesis of a discussion stream (server-sent events, one JSON
-# object per "data:" line; the last synthesis wins); the phase events go to stderr. Fails on an
-# error event.
+# The events of a discussion stream (server-sent events, one JSON object per "data:" line), as a
+# jq filter: each is {raw: the line, ev: the event}. A line that is not JSON has an empty event.
+SSE_EVENTS='[split("\n")[] | select(startswith("data:")) | {raw: ., ev: (.[5:] | try fromjson catch {})}]'
+
+# synthesis STREAM_FILE [PHASES_FILE]: print the synthesis of a discussion stream (the last one
+# wins). The phase events go to PHASES_FILE, or to stderr when none is named, so stderr holds
+# nothing else than an error. An error event prints "discussion error: <its error, else its raw
+# line>" to stderr and fails.
 synthesis() {
-    jq -R -r 'select(startswith("data:")) | .[5:] | fromjson | select(.type == "phase")
-        | "  \(.agent // "") \(.status // "") \(.signal // "")"' "$1" >&2 || return 1
-    jq -R -s -r '[split("\n")[] | select(startswith("data:")) | .[5:] | fromjson] as $e
-        | ($e | map(select(.type == "error")) | first) as $err
-        | if $err then error("discussion error: " + ($err.error // "")) else
-            ([$e[] | select(.type == "synthesis") | .content // ""] | last // "") end' "$1"
+    jq -R -s -r "$SSE_EVENTS"' | .[] | select(.ev.type == "phase")
+        | "  \(.ev.agent // "") \(.ev.status // "") \(.ev.signal // "")"' "$1" >"${2:-/dev/stderr}" || return 1
+    jq -R -s -r "$SSE_EVENTS"' | (map(select(.ev.type == "error")) | first) as $err
+        | if $err then ("discussion error: " + ($err.ev.error // ($err.raw | gsub("\\s+$"; ""))) + "\n") | halt_error(1)
+          else ([.[] | select(.ev.type == "synthesis") | .ev.content // ""] | last // "") end' "$1"
 }
 
-# check_answer ANSWER EXPECT: succeed when the answer exists, is not the gateway's refusal and
-# mentions EXPECT, case-insensitive (an empty EXPECT asks for nothing more).
+# check_answer ANSWER EXPECT PREFIX: succeed when the answer exists, is not the gateway's refusal
+# and mentions EXPECT, case-insensitive (an empty EXPECT asks for nothing more). A failure says
+# why on stderr, led by "PREFIX: ".
 check_answer() {
-    local answer="$1" expect="$2"
-    [ -n "$answer" ] || { echo "no synthesis received" >&2; return 1; }
+    local answer="$1" expect="$2" who="$3"
+    [ -n "$answer" ] || { echo "$who: no synthesis received" >&2; return 1; }
     case "$answer" in
-        "The discussion could not be started"*) echo "the gateway could not start the discussion" >&2; return 1 ;;
+        "The discussion could not be started"*) echo "$who: gateway could not start the discussion" >&2; return 1 ;;
     esac
     if [ -n "$expect" ] && ! grep -qi -- "$expect" <<<"$answer"; then
-        echo "the answer does not mention '$expect'" >&2; return 1
+        echo "$who: answer does not mention '$expect'" >&2; return 1
     fi
 }
+
+# The question's POST is capped at this many seconds, so a door that does not take it fails fast and
+# the stream gets the rest of the caller's time.
+DOOR_POST_CAP=30
 
 # Ask a crew through its door over HTTPS with a Kubernetes bearer token (the door checks it with
 # a TokenReview and a SubjectAccessReview for get on the Crew) and wait for the synthesis. The
 # stream closes when the discussion is done, so the wait ends on that state; the timeout is the
-# curl safety net. Prints the answer, or the reason on stderr. Args: namespace crew ca_file
-# token_file timeout_seconds
+# safety net for the whole ask: the POST is capped and the stream gets what is left of it. Prints
+# the answer; the reason goes to stderr, and the phase events to PHASES_FILE (default /dev/null).
+# Args: namespace crew ca_file token_file timeout_seconds [phases_file]
 door_ask_https() {
-    local ns="$1" crew="$2" ca="$3" token_file="$4" timeout="$5" base reply conv stream header rc=0
+    local ns="$1" crew="$2" ca="$3" token_file="$4" timeout="$5" phases="${6:-/dev/null}"
+    local base reply conv stream header start left post_cap rc=0
     base="https://moot-door.${ns}.svc/api/v1/discussions/${crew}"
+    start=$(date +%s)
     reply=$(mktemp)
     stream=$(mktemp)
     header=$(mktemp)
-    # The token goes in a header file, so it is not on the process list.
-    printf 'Authorization: Bearer %s\n' "$(cat "$token_file")" >"$header"
-    local -a auth=(--cacert "$ca" --max-time "$timeout" -H "@$header")
-    if ! curl -fsS "${auth[@]}" -H 'Content-Type: application/json' \
+    # The token goes in a header file and never on a command line, so neither the process list nor a
+    # trace shows it.
+    { printf 'Authorization: Bearer '; cat "$token_file"; printf '\n'; } >"$header"
+    post_cap=$DOOR_POST_CAP
+    [ "$timeout" -ge "$post_cap" ] || post_cap=$timeout
+    if ! curl -fsS --cacert "$ca" --max-time "$post_cap" -H "@$header" -H 'Content-Type: application/json' \
         -d "$(door_body "Smoke check $(date +%s)-$RANDOM: reply with one short sentence.")" "$base" >"$reply"; then
         echo "the door refused or did not take the question" >&2; rc=1
     else
         conv=$(door_conversation_id <"$reply")
+        left=$((timeout - ($(date +%s) - start)))
+        [ "$left" -ge 1 ] || left=1
         if [ -z "$conv" ]; then echo "the door gave no conversation id" >&2; rc=1
-        elif ! curl -fsS "${auth[@]}" "$base/$conv/stream" >"$stream"; then
+        elif ! curl -fsS --cacert "$ca" --max-time "$left" -H "@$header" "$base/$conv/stream" >"$stream"; then
             echo "the discussion stream of conversation $conv ended without a close (door unreachable or the safety timeout)" >&2; rc=1
         else
-            synthesis "$stream" || rc=1
+            synthesis "$stream" "$phases" || rc=1
         fi
     fi
     rm -f "$reply" "$stream" "$header"
