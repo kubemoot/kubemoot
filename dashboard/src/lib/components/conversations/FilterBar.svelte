@@ -3,7 +3,7 @@
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import SearchField from './SearchField.svelte';
-	import { STATUSES, chipsOf, withoutChip, type ListFilter, type StatusFilter } from '#lib/conversation-filter.js';
+	import { STATUSES, chipsOf, filterCount, withoutChip, type ListFilter, type StatusFilter } from '#lib/conversation-filter.js';
 	import { RANGES, customLabel, isRangeKey, rangeLabel } from '#lib/time-range.js';
 
 	interface Props {
@@ -17,11 +17,18 @@
 		trailing?: Snippet;
 		/** Why "Mine" could not be worked out, in words. */
 		error?: string;
+		/** More controls under the Filters toggle, such as a view of the page's own. */
+		extra?: Snippet;
+		/** How many of those controls are set, added to the count on the toggle. */
+		extraCount?: number;
 	}
 
-	let { filter, signedIn, loaded, onchange, trailing, error = '' }: Props = $props();
+	let { filter, signedIn, loaded, onchange, trailing, error = '', extra, extraCount = 0 }: Props = $props();
 
 	const chips = $derived(chipsOf(filter));
+	// Collapsed until opened; the count says that something is set, so a short list is never a mystery.
+	let open = $state(false);
+	const count = $derived(filterCount(filter, extraCount));
 
 	const pick = (event: Event) => {
 		const value = (event.currentTarget as HTMLSelectElement).value;
@@ -76,7 +83,11 @@
 		<div class="grow"><SearchField value={filter.q} onchange={(q) => onchange({ ...filter, q })} /></div>
 		{#if trailing}{@render trailing()}{/if}
 	</div>
-	<div class="row">
+	<button type="button" class="toggle" aria-expanded={open} aria-controls="filter-controls" onclick={() => (open = !open)}>
+		Filters{count > 0 ? ` (${count})` : ''}
+	</button>
+	{#if open}
+	<div class="row" id="filter-controls">
 		<select value={filter.status ?? ''} onchange={pick} aria-label="Status">
 			<option value="">Any status</option>
 			{#each STATUSES as s (s)}<option value={s}>{s}</option>{/each}
@@ -99,6 +110,8 @@
 			{/if}
 		</div>
 	</div>
+	{#if extra}{@render extra()}{/if}
+	{/if}
 	{#if error}<p class="limit" role="alert">{error}</p>{/if}
 	{#if chips.length > 0}
 		<div class="chips">
@@ -121,6 +134,10 @@
 	select, input[type='datetime-local'] {
 		padding: 0.25rem 0.4rem; border-radius: 0.3rem; border: 1px solid var(--color-border);
 		background: var(--color-bg-secondary); color: var(--color-text); font-size: 0.75rem; min-width: 0;
+	}
+	.toggle {
+		align-self: flex-start; background: none; border: 0; padding: 0.1rem 0; color: var(--color-primary);
+		font-size: 0.75rem; cursor: pointer;
 	}
 	.search-row { display: flex; align-items: center; gap: 0.4rem; }
 	.grow { flex: 1; min-width: 0; }

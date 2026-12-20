@@ -208,12 +208,16 @@ describe('opening a thread from a link', () => {
 	});
 });
 
-describe('the empty list names the Moot inside the sentence', () => {
-	it('says the Moot in plain words, with no parenthesis', async () => {
+describe('the empty list', () => {
+	it('says only the live feed is empty and links to the earlier conversations', async () => {
 		namespace.set('oguide');
 		crew.set('');
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent?.trim()).toBe('No discussions yet in the oguide Moot.'));
+		await waitFor(() => expect(container.querySelector('.empty-state')?.textContent).toContain('No discussions since this page opened.'));
+		const link = container.querySelector('.empty-state a');
+		expect(link?.textContent).toBe('Conversations');
+		expect(link?.getAttribute('href')).toContain('/conversations');
+		expect(container.querySelector('.empty-state')?.textContent).not.toContain('(');
 		namespace.set('');
 	});
 });

@@ -43,7 +43,7 @@ Both modes keep the bus credential lifetime. Shortening it needs credential rota
 
 ## What each production default costs, and how to grant the access
 
-**Conversation roles unbound.** Nobody can read or stop another person's conversation, from `kubectl kmoot conversation ... --all` or the dashboard's **All callers**. Each person still sees their own. To grant an operator the audited right, bind the roles you want, in one namespace with a RoleBinding or everywhere with a ClusterRoleBinding. Every use is audited and needs a stated reason.
+**Conversation roles unbound.** Nobody can read or stop another person's conversation, from `kubectl kmoot conversation ... --all` or the dashboard's **Everyone's conversations**. Each person still sees their own. To grant an operator the audited right, bind the roles you want, in one namespace with a RoleBinding or everywhere with a ClusterRoleBinding. Every use is audited and needs a stated reason.
 
 ```bash
 kubectl create clusterrolebinding ops-conversations \

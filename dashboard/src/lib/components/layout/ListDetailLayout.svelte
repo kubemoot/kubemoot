@@ -14,6 +14,8 @@
 		route: PageRoute;
 		/** Right of the title: a status or a control for the whole page. */
 		actions?: Snippet;
+		/** Beside the title, on its left side: a compact button such as + for a new item. */
+		titleActions?: Snippet;
 		/** The left column: the filter bar, then the cards. */
 		list: Snippet;
 		/** The right column: the open item. */
@@ -24,7 +26,7 @@
 		detailOpen?: boolean;
 	}
 
-	let { route, actions, list, detail, detailEl = $bindable(null), detailOpen = true }: Props = $props();
+	let { route, actions, titleActions, list, detail, detailEl = $bindable(null), detailOpen = true }: Props = $props();
 
 	// The viewer's choice, kept in this browser. The list is hidden only while something is open
 	// beside it: with nothing open the list is the page.
@@ -54,6 +56,7 @@
 				</button>
 			{/if}
 			<PageTitle {route} />
+			{#if titleActions}{@render titleActions()}{/if}
 		</div>
 		{#if actions}<div class="header-actions">{@render actions()}</div>{/if}
 	</div>
@@ -65,7 +68,7 @@
 </div>
 
 <style>
-	.list-detail { display: flex; flex-direction: column; height: 100%; padding: 1.5rem; gap: 1rem; min-width: 0; }
+	.list-detail { display: flex; flex-direction: column; height: 100%; gap: 1rem; min-width: 0; }
 	.page-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 	.title { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
 	.collapse { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; flex-shrink: 0; background: var(--color-bg-secondary); border: 1px solid var(--color-border); border-radius: 0.375rem; color: var(--color-text-muted); cursor: pointer; }

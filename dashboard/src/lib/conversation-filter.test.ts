@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Thread } from '#lib/stores/discussions.js';
 import {
 	DEFAULT_FILTER,
+	filterCount,
 	NO_FILTER,
 	chipsOf,
 	firstHit,
@@ -199,5 +200,23 @@ describe('highlighting', () => {
 	it('finds the first text that holds the query', () => {
 		expect(firstHit(thread(), 'gpu')).toBe('Why is the GPU node hot?');
 		expect(firstHit(thread(), '')).toBeUndefined();
+	});
+});
+
+describe('filterCount', () => {
+	it('is 0 with nothing set, and ignores the search, which stays visible', () => {
+		expect(filterCount(NO_FILTER)).toBe(0);
+		expect(filterCount({ ...NO_FILTER, q: 'gpu' })).toBe(0);
+		expect(filterCount(DEFAULT_FILTER)).toBe(0);
+	});
+
+	it('counts status, Mine and a range changed from the default', () => {
+		expect(filterCount({ ...NO_FILTER, status: 'failed', mine: true })).toBe(2);
+		expect(filterCount({ ...DEFAULT_FILTER, range: '1h', mine: true, status: 'active' })).toBe(3);
+	});
+
+	it('adds the views the bar does not own', () => {
+		expect(filterCount(NO_FILTER, 1)).toBe(1);
+		expect(filterCount({ ...NO_FILTER, mine: true }, 1)).toBe(2);
 	});
 });

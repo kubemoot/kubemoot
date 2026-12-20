@@ -92,6 +92,14 @@ export function chipsOf(filter: ListFilter): Chip[] {
 	return chips;
 }
 
+/**
+ * How many filters hide part of the list, for the "Filters (n)" toggle: every chip but the search
+ * (the search stays visible), plus `extra` for a view the bar does not own (Everyone's conversations).
+ */
+export function filterCount(filter: ListFilter, extra = 0): number {
+	return chipsOf({ ...filter, q: '' }).length + extra;
+}
+
 /** The filter with one chip's setting cleared; clearing the time range means any time. */
 export function withoutChip(filter: ListFilter, key: keyof ListFilter): ListFilter {
 	if (key === 'range') return { ...filter, range: 'any', from: null, to: null };

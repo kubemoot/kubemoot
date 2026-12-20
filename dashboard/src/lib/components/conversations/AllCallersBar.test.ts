@@ -10,16 +10,16 @@ function mount(reason: string | null = null) {
 }
 
 describe('the All callers control', () => {
-	it('offers All callers, and asks for a reason before it shows anything', async () => {
+	it("offers Everyone's conversations, and asks for a reason before it shows anything", async () => {
 		const { onapply } = mount();
-		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
 		expect(screen.getByLabelText(/Reason/)).toBeTruthy();
 		expect(onapply).not.toHaveBeenCalled();
 	});
 
 	it('refuses an empty reason and a blank one, and does not apply', async () => {
 		const { onapply } = mount();
-		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		expect(screen.getByRole('alert').textContent).toContain('1 to 200');
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '   ' } });
@@ -29,7 +29,7 @@ describe('the All callers control', () => {
 
 	it('applies the trimmed reason', async () => {
 		const { onapply } = mount();
-		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.input(screen.getByLabelText(/Reason/), { target: { value: '  checking a stuck run ' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Show all callers' }));
 		expect(onapply).toHaveBeenCalledWith('checking a stuck run');
@@ -37,9 +37,9 @@ describe('the All callers control', () => {
 
 	it('cancels back to the offer', async () => {
 		mount();
-		await fireEvent.click(screen.getByRole('button', { name: 'All callers' }));
+		await fireEvent.click(screen.getByRole('button', { name: "Everyone's conversations" }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-		expect(screen.getByRole('button', { name: 'All callers' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: "Everyone's conversations" })).toBeTruthy();
 	});
 
 	it('says what is shown and why while open, and goes back to mine', async () => {
