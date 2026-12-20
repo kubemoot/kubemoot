@@ -29,7 +29,9 @@ function connect(plural: string, namespace: string, key: string): Entry {
 	source.addEventListener('open', () => announce(true));
 	source.addEventListener('error', () => announce(false));
 	source.onmessage = (e) => {
-		for (const l of entry.listeners) l.message(e.data);
+		// A snapshot: a listener that unsubscribes or subscribes while a message is delivered does not
+		// change who receives that message.
+		for (const l of Array.from(entry.listeners)) l.message(e.data);
 	};
 	entries.set(key, entry);
 	return entry;
