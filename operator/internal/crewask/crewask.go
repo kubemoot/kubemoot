@@ -76,18 +76,21 @@ func ReasonOf(err error) string {
 	}
 }
 
+// wrapFormat joins a sentinel error and the detail of what happened.
+const wrapFormat = "%w: %s"
+
 func refused(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, args...))
+	return fmt.Errorf(wrapFormat, ErrRefused, fmt.Sprintf(format, args...))
 }
 
 func unreachable(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrUnreachable, fmt.Sprintf(format, args...))
+	return fmt.Errorf(wrapFormat, ErrUnreachable, fmt.Sprintf(format, args...))
 }
 
 func tokenUnreadable(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrTokenUnreadable, fmt.Sprintf(format, args...))
+	return fmt.Errorf(wrapFormat, ErrTokenUnreadable, fmt.Sprintf(format, args...))
 }
 
 func noAnswer(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrNoAnswer, fmt.Sprintf(format, args...))
+	return fmt.Errorf(wrapFormat, ErrNoAnswer, fmt.Sprintf(format, args...))
 }

@@ -85,8 +85,11 @@ func (i Identity) GoString() string { return i.String() }
 
 // IsWorkload reports whether the subject is a ServiceAccount, whose name is safe to show.
 func (i *Identity) IsWorkload() bool {
-	return i.Issuer == IssuerKubernetes && strings.HasPrefix(i.Subject, "system:serviceaccount:")
+	return i.Issuer == IssuerKubernetes && strings.HasPrefix(i.Subject, serviceAccountPrefix)
 }
+
+// serviceAccountPrefix starts the subject of every ServiceAccount.
+const serviceAccountPrefix = "system:serviceaccount:"
 
 // FitnessRunnerAccount is the name of the ServiceAccount a crew's fitness runner runs as, in the
 // namespace of the crew under test.
@@ -97,7 +100,7 @@ const FitnessRunnerAccount = "fitness-runner"
 // identity (an anonymous caller) is not.
 func (i *Identity) IsFitnessRunner(namespace string) bool {
 	return i != nil && i.Issuer == IssuerKubernetes &&
-		i.Subject == "system:serviceaccount:"+namespace+":"+FitnessRunnerAccount
+		i.Subject == serviceAccountPrefix+namespace+":"+FitnessRunnerAccount
 }
 
 // agentAccountSuffix ends the name of the ServiceAccount a crew's agents run as.
@@ -114,7 +117,7 @@ func (i *Identity) AgentCrew(namespace string) (string, bool) {
 	if i == nil || i.Issuer != IssuerKubernetes {
 		return "", false
 	}
-	name, ok := strings.CutPrefix(i.Subject, "system:serviceaccount:"+namespace+":")
+	name, ok := strings.CutPrefix(i.Subject, serviceAccountPrefix+namespace+":")
 	if !ok {
 		return "", false
 	}
