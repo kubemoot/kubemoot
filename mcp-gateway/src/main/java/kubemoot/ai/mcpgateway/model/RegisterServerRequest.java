@@ -9,7 +9,7 @@ public record RegisterServerRequest(
     List<ToolOverride> toolOverrides,
     ServerCredential auth,
     CallerCredentialConfig callerCredential,
-    boolean crewToken
+    Boolean crewToken
 ) {
     public RegisterServerRequest {
         if (name == null || name.isBlank()) {
@@ -23,6 +23,8 @@ public record RegisterServerRequest(
         }
         toolOverrides = toolOverrides == null ? List.of() : List.copyOf(toolOverrides);
         callerCredential = callerCredential == null ? CallerCredentialConfig.OFF : callerCredential;
+        // The operator sends crewToken only when it is true; an absent field means no crew token.
+        crewToken = Boolean.TRUE.equals(crewToken);
     }
 
     /** A registration whose calls carry no crew token. */

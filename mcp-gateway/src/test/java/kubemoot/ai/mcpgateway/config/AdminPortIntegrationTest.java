@@ -57,6 +57,24 @@ class AdminPortIntegrationTest {
         assertEquals(401, call("POST", ADMIN_PORT, "/admin/servers", null, BODY));
     }
 
+    /** A registration body as the operator builds it: name, url and transport, then the optional fields given. */
+    private static String registration(String name, String optionalFields) {
+        return "{\"name\":\"" + name + "\",\"url\":\"http://127.0.0.1:1\",\"transport\":\"http\"" + optionalFields + "}";
+    }
+
+    private int register(String body) throws Exception {
+        return call("POST", ADMIN_PORT, "/admin/servers", TOKEN, body);
+    }
+
+    @Test
+    void registrationAsTheOperatorSendsItIs201() throws Exception {
+        // The operator leaves out crewToken unless it is true, and the server's HTTP stack parses the body.
+        assertEquals(201, register(registration("no-crew-token", "")));
+        assertEquals(201, register(registration("relay", ",\"callerCredential\":{\"mode\":\"Off\",\"relayContext\":true}")));
+        assertEquals(201, register(registration("crew-token", ",\"crewToken\":true")));
+        assertEquals(201, register(registration("null-crew-token", ",\"crewToken\":null")));
+    }
+
     @Test
     void registrationWithWrongTokenIs401() throws Exception {
         assertEquals(401, call("POST", ADMIN_PORT, "/admin/servers", "wrong", BODY));
