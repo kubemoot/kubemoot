@@ -135,7 +135,7 @@ The status, **Mine**, time range and search stick for you: they are kept in this
 
 The search takes a small syntax, the same on both pages. Words separated by spaces must all match, without regard to case, in the question and the messages of a conversation: `namespace` finds conversations containing "namespace". A leading `-` excludes: `namespace -smoke` keeps those matching "namespace" and drops any whose question or messages contain "smoke". A quoted phrase matches as a phrase, and `-"..."` excludes it. An empty query, or one of only exclusions such as `-smoke`, works too; a stray `-` is ignored.
 
-Search runs in the browser over the discussions the live feed has delivered while the page is open and highlights the matching text in the Conversations list. It does not reach anything the page has not received; the bar says how many discussions it is searching. Earlier conversations are read through the door, in the Conversations list. With nothing in the live feed yet, the list says **No discussions since this page opened.** and links to the Conversations page, which holds the earlier ones for the same Moot and crew.
+Search runs in the browser over the discussions the live feed has delivered while the page is open and highlights the matching text in the Conversations list. It does not reach anything the page has not received; the bar says how many discussions it is searching. Earlier conversations are read through the door, in the Conversations list. With nothing in the live feed yet, the list says **No discussions in the <crew> crew since this page opened.** (or names the Moot when no crew is chosen) and links to the Conversations page, which holds the earlier ones for the same Moot and crew.
 
 ### Acting on a conversation
 
