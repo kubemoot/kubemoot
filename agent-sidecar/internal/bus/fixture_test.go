@@ -149,7 +149,8 @@ func (p *pod) progressAcks(t *testing.T) float64 {
 	return p.counter(t, "kubemoot_sidecar_progress_acks_total", "", "")
 }
 
-// counter reads a sidecar counter; with a label name it reads the series carrying that label value.
+// counter reads a sidecar counter. With a label name it reads the series carrying that label value; with
+// an empty label name it reads the family's first series, so use it that way only for a counter with no labels.
 func (p *pod) counter(t *testing.T, name, label, value string) float64 {
 	t.Helper()
 	families, err := p.metrics.Registry.Gather()
@@ -180,15 +181,20 @@ func hasLabel(labels []*dto.LabelPair, name, value string) bool {
 
 // awaitState polls an observable condition until it holds. The deadline is a safety net for a
 // condition that never comes true, not the way the test moves on.
-func awaitState(t *testing.T, what string, holds func() bool) {
+// awaitState reports whether the state held before the safety net ran out. It records a failure with
+// Errorf, never Fatalf, so a turn handler on the sidecar's goroutine may call it: the handler returns
+// and the test goroutine stops on its own check.
+func awaitState(t *testing.T, what string, holds func() bool) bool {
 	t.Helper()
 	deadline := time.Now().Add(waitFor)
 	for !holds() {
 		if time.Now().After(deadline) {
-			t.Fatalf("never reached: %s", what)
+			t.Errorf("never reached: %s", what)
+			return false
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	return true
 }
 
 type fakeTools struct {

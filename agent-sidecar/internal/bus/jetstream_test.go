@@ -49,8 +49,8 @@ func TestTheOperatorsDurableConsumerIsBoundAndTheMessageSettledAfterTheSignal(t 
 
 // A turn that outlasts the consumer's AckWait runs once: the sidecar reports progress for as long as the
 // turn lives, and a copy the server delivers again anyway is dropped as a duplicate. JetStream delivers
-// at least once and can redeliver a message whose progress acks are on time (reproduced with a plain
-// client on nats-server 2.15.3 and 2.15.4), so the turn running once is the sidecar's guarantee. The
+// at least once and can redeliver a message whose progress acks are on time, so the turn running once is
+// the sidecar's guarantee. The
 // consumer here has the operator's shape (explicit acknowledgement, MaxDeliver 3) with an AckWait of
 // 3 seconds and a turn of 5.
 func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
@@ -134,7 +134,9 @@ func TestOneTurnAtATimeAndTheWaitingMessageIsKeptAlive(t *testing.T) {
 	p.advisory(t, "k2", agent)
 	// The behavior under test: the queued message outlives the 3s AckWait. Each of the two messages has
 	// been reported as in progress at least four times (one second apart) once ten reports are counted.
-	awaitState(t, "progress reported for both messages past the AckWait", func() bool { return p.progressAcks(t) >= 10 })
+	if !awaitState(t, "progress reported for both messages past the AckWait", func() bool { return p.progressAcks(t) >= 10 }) {
+		t.FailNow()
+	}
 	if n := p.h.calls.Load(); n != 1 {
 		t.Fatalf("concurrency 1 allows one running turn, %d are", n)
 	}
