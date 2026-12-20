@@ -62,4 +62,12 @@ class RegisterServerRequestTest {
     void aBlankNameIsRejected() {
         assertThrows(IllegalArgumentException.class, () -> new RegisterServerRequest(" ", "http://x", "sse"));
     }
+
+    @Test
+    void anAbsentOrNullCrewTokenMeansNoCrewToken() throws Exception {
+        assertEquals(Boolean.FALSE, mapper.readValue("{\"name\":\"a\",\"url\":\"http://x\"}", RegisterServerRequest.class).crewToken());
+        assertEquals(Boolean.FALSE, mapper.readValue("{\"name\":\"a\",\"url\":\"http://x\",\"crewToken\":null}", RegisterServerRequest.class).crewToken());
+        assertEquals(Boolean.FALSE, new RegisterServerRequest("a", "http://x", "http", null, null, null, null).crewToken());
+        assertEquals(Boolean.TRUE, mapper.readValue("{\"name\":\"a\",\"url\":\"http://x\",\"crewToken\":true}", RegisterServerRequest.class).crewToken());
+    }
 }
