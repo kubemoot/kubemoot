@@ -231,6 +231,10 @@ latency: a static binding made at deploy time would be wrong as soon as load shi
 Cold start is treated the same as warm start: if a model isn't resident yet, the
 system waits on the state transition rather than failing or requiring a manual warm-up.
 
+Kubernetes Dynamic Resource Allocation decides which device a model server pod gets at start;
+Kubemoot's scheduler decides which server answers each call. See
+[Dynamic Resource Allocation](../../architecture/scheduler/#dynamic-resource-allocation).
+
 ## Each engine is judged by what it does
 
 Ollama loads a model on demand, so the scheduler asks whether the model fits an
