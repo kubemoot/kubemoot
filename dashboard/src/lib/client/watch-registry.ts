@@ -29,7 +29,7 @@ function connect(plural: string, namespace: string, key: string): Entry {
 	source.addEventListener('open', () => announce(true));
 	source.addEventListener('error', () => announce(false));
 	source.onmessage = (e) => {
-		for (const l of [...entry.listeners]) l.message(e.data);
+		for (const l of entry.listeners) l.message(e.data);
 	};
 	entries.set(key, entry);
 	return entry;

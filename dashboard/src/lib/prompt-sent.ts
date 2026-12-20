@@ -71,7 +71,7 @@ const squeezed = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 /** The system files by the position the operator recorded, or why they cannot be numbered. */
 function numberSystem(files: readonly PromptFileView[], assembled: string | null): { ordered: PromptFileView[]; note: string | null } {
 	const positions = files.map((f) => f.position);
-	if (positions.some((p) => p === undefined)) return { ordered: [...files], note: ORDER_UNKNOWN };
+	if (positions.includes(undefined)) return { ordered: [...files], note: ORDER_UNKNOWN };
 	const ordered = [...files].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
 	const joined = ordered.map((f) => f.text ?? '').join('\n\n');
 	if (assembled === null || squeezed(joined) !== squeezed(assembled)) return { ordered: [...files], note: ORDER_UNVERIFIED };
