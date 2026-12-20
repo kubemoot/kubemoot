@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tier: medium (about 8 s: waits on real clocks)
+# tier: short
 # Tests for the pure helpers in lib-ask.sh.
 # Usage: bash k8s/tests/ask.test.sh   (exit 0 = all passed)
 set -euo pipefail
@@ -35,62 +35,56 @@ printf '%s' "$crews" >"$agents_file.crews"
 check "SMOKE_CREW is honored" "ns1 c1" "$(SMOKE_CREW=ns1/c1 pick_crew "$agents_file.crews" "$agents_file")"
 check "SMOKE_CREW unset uses the rule" "" "$(unset SMOKE_CREW; pick_crew "$agents_file.crews" "$agents_file")"
 rm -f "$agents_file.crews"
-check "stop message is a manual stop on the thread" "stop_requested human t1 general manual_stop" \
-  "$(stop_json t1 n1 c1 | jq -r '[.messageType,.agentName,.threadId,.channel,.metadata.reason]|join(" ")')"
+check "request body carries the question" 'say "hi"' "$(door_body 'say "hi"' | jq -r .message)"
+check "conversation id is read from the door's reply" "c-1" "$(printf '{"conversationId":"c-1"}' | door_conversation_id)"
+check "no conversation id in a reply without one" "" "$(printf '{"error":"x"}' | door_conversation_id)"
 
-check "thread start fields" "human thread_start general t1 n1 c1" \
-  "$(thread_start_json t1 m1 n1 c1 'hi' | jq -r '[.agentName,.messageType,.channel,.threadId,.metadata.namespace,.metadata.crew]|join(" ")')"
-check "thread start keeps a quote in the question" 'say "hi"' \
-  "$(thread_start_json t1 m1 n1 c1 'say "hi"' | jq -r .content)"
-check "request has every required field" "true" \
-  "$(request_json k n1 c1 'q' | jq '[.message,.conversationId,.namespace,.crew,.timestamp,.use_rag,.use_tools]|all(. != null)')"
-check "request timestamp is RFC 3339" "true" \
-  "$(request_json k n1 c1 'q' | jq '.timestamp|test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")')"
+work=$(mktemp -d)
+trap 'rm -rf "$work" "$agents_file"' EXIT
+stream() { printf '%s\n' "$2" | sed 's/^/data: /' >"$work/$1"; }
+stream plain '{"type":"phase","agent":"coord","status":"x","signal":"agree"}
+{"type":"synthesis","content":"Paris is the capital."}
+{"type":"done"}'
+check "synthesis read" "Paris is the capital." "$(synthesis "$work/plain" 2>/dev/null)"
+check "phase events go to stderr" "  coord x agree" "$(synthesis "$work/plain" 2>&1 >/dev/null)"
+stream none '{"type":"done"}'
+check "no synthesis is empty" "" "$(synthesis "$work/none" 2>/dev/null)"
+stream errored '{"type":"error","error":"model down"}'
+synthesis "$work/errored" >/dev/null 2>&1 && r=0 || r=$?
+check "an error event fails" "1" "$([ "$r" -ne 0 ] && echo 1 || echo 0)"
+printf 'noise line\ndata: {"type":"synthesis","content":"first"}\ndata: {"type":"synthesis","content":"last\\nline two"}\n' >"$work/two"
+check "the last synthesis wins, non-data lines ignored, lines kept" "last
+line two" "$(synthesis "$work/two" 2>/dev/null)"
 
-log=$(mktemp)
-trap 'rm -f "$log" "$agents_file"' EXIT
-printf '%s\n' \
-  'not json' \
-  '{"threadId":"t1","messageType":"thread_start","agentName":"human","content":"Smoke check k1"}' \
-  '{"threadId":"t1","messageType":"proposal","agentName":"a1","content":"x"}' \
-  '{"threadId":"t2","messageType":"synthesis","agentName":"coord","content":"other thread"}' >"$log"
-has_synthesis "$log" t1 && r=yes || r=no
-check "no synthesis on a thread that has none" "no" "$r"
-printf '%s\n' '{"threadId":"t1","messageType":"synthesis","agentName":"coord","content":"done"}' >>"$log"
-has_synthesis "$log" t1 && r=yes || r=no
-check "synthesis on the thread" "yes" "$r"
-has_synthesis "$log" t3 && r=yes || r=no
-check "synthesis on another thread does not count" "no" "$r"
-has_synthesis /nonexistent t1 && r=yes || r=no
-check "missing capture file is no answer" "no" "$r"
-check "thread found by marker" "t1" "$(thread_for_marker "$log" k1)"
-check "no thread for an unseen marker" "" "$(thread_for_marker "$log" k9)"
-check "last message on the thread" "synthesis from coord" "$(last_message_on "$log" t1)"
-check "last message when the thread is silent" "no message seen on the thread" "$(last_message_on "$log" t9)"
+verdict() { if check_answer "$@" 2>/dev/null; then echo pass; else echo fail; fi; }
+check "answer mentioning the expected text passes" pass "$(verdict "Paris." Paris)"
+check "match ignores case" pass "$(verdict "paris, France" Paris)"
+check "wrong answer refused" fail "$(verdict "Lyon." Paris)"
+check "empty answer refused" fail "$(verdict "" "")"
+check "gateway refusal refused" fail "$(verdict "The discussion could not be started: x" "")"
+check "empty EXPECT asks nothing more" pass "$(verdict "anything" "")"
 
-sleep 30 &
-pid=$!
-wait_until true "$pid" 5 && r=0 || r=$?
-check "wait ends at once when the state holds" "0" "$r"
-wait_until false "$pid" 1 && r=0 || r=$?
-check "wait gives up at the safety timeout" "1" "$r"
-kill "$pid" 2>/dev/null || true
-wait "$pid" 2>/dev/null || true
-wait_until false "$pid" 5 && r=0 || r=$?
-check "wait reports a dead capture process" "2" "$r"
-
-# A question that gets no synthesis closes its thread. Fake nats: sub stays silent, pub is recorded.
-pubs=$(mktemp)
-nats() { case "$1" in sub) exec sleep 20 ;; pub) printf '%s %s\n' "$4" "$5" >>"$pubs" ;; esac; }
-ask_crew bus ns1 c1 nats://x 1 >/dev/null && r=0 || r=$?
-check "unanswered question reports a timeout" "1" "$r"
-check "cleanup stop goes to the thread's subject on timeout" "1" \
-  "$(grep -c '^kubemoot.discuss.ns1.c1.general.smoke.* {.*"stop_requested"' "$pubs")"
-: >"$pubs"
-nats() { case "$1" in sub) exec sleep 20 ;; pub) return 1 ;; esac; }
-ask_crew bus ns1 c1 nats://x 1 >/dev/null && r=0 || r=$?
-check "no cleanup when the publish itself failed" "3" "$r"
-rm -f "$pubs"
+# door_ask_https with fake curl: the first call takes the question, the second reads the stream.
+printf 'tok' >"$work/token"
+printf 'ca' >"$work/ca"
+curl() {
+  case "$*" in
+    *"/stream"*) [ "$STREAM_RC" = 0 ] || return 22; cat "$work/plain" ;;
+    *) printf '%s' "$REPLY_BODY"; return "$ASK_RC" ;;
+  esac
+}
+REPLY_BODY='{"conversationId":"c-1"}' ASK_RC=0 STREAM_RC=0
+check "the door's answer is returned" "Paris is the capital." "$(door_ask_https ns1 c1 "$work/ca" "$work/token" 5 2>/dev/null)"
+REPLY_BODY='{"conversationId":"c-1"}' ASK_RC=22 STREAM_RC=0
+door_ask_https ns1 c1 "$work/ca" "$work/token" 5 >/dev/null 2>&1 && r=pass || r=fail
+check "a refused question fails" fail "$r"
+REPLY_BODY='{}' ASK_RC=0 STREAM_RC=0
+door_ask_https ns1 c1 "$work/ca" "$work/token" 5 >/dev/null 2>&1 && r=pass || r=fail
+check "a reply with no conversation id fails" fail "$r"
+REPLY_BODY='{"conversationId":"c-1"}' ASK_RC=0 STREAM_RC=1
+door_ask_https ns1 c1 "$work/ca" "$work/token" 5 >/dev/null 2>&1 && r=pass || r=fail
+check "a stream that cannot be read fails" fail "$r"
+unset -f curl
 
 [ "$failures" -eq 0 ] || { echo "${failures} failed"; exit 1; }
 echo "all passed"

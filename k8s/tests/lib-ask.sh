@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Helpers for the smoke test's "ask a crew a question" check. Sourced by test-smoke.sh;
-# the pure functions are tested by ask.test.sh. Needs jq (and, to talk to the bus, nats).
+# the pure functions are tested by ask.test.sh. Needs jq, and curl to ask through a door over HTTPS.
 
 # The reference time gate of one question, in seconds, before the time scale multiplies it
 # (lib-timescale.sh). The smoke test and the Integration Test workflow both read it.
@@ -34,107 +34,73 @@ pick_crew() {
     fi
 }
 
-# The message the dashboard's Stop button sends. Args: threadId namespace crew
-stop_json() {
-    jq -cn --arg t "$1" --arg m "stop-$RANDOM$RANDOM" \
-        '{messageId: $m, threadId: $t, agentName: "human", messageType: "stop_requested",
-          content: "Smoke check ended without an answer", channel: "general",
-          timestamp: (now | strftime("%Y-%m-%dT%H:%M:%SZ")), metadata: {reason: "manual_stop"}}'
+# The question, asked as a real outside asker asks it: through the crew's door (the Moot's one
+# gateway), the published path. The bus behind the door is crew-internal, one NATS account per
+# namespace, so no asker publishes on it. The quickstart check (test/quickstart/ask-crew.sh) reaches
+# the door through the API server's service proxy and the smoke test over HTTPS with its own
+# ServiceAccount token; both build the request, read the stream and judge the answer here.
+
+# The request body of a question. Args: question
+door_body() {
+    jq -cn --arg q "$1" '{message: $q}'
 }
 
-# Close a thread nobody answered, so a failed run leaves no active thread behind.
-# Args: url namespace crew threadId
-stop_thread() {
-    nats pub -s "$1" "kubemoot.discuss.${2}.${3}.general.${4}" "$(stop_json "$4" "$2" "$3")" >/dev/null 2>&1 || true
+# The conversation id in the door's answer to a question (stdin).
+door_conversation_id() {
+    jq -r '.conversationId // empty'
 }
 
-# The question a person asks in the dashboard: a thread_start on the crew's general channel.
-# Args: threadId messageId namespace crew question
-thread_start_json() {
-    jq -cn --arg t "$1" --arg m "$2" --arg ns "$3" --arg c "$4" --arg q "$5" \
-        '{messageId: $m, threadId: $t, agentName: "human", messageType: "thread_start",
-          content: $q, channel: "general", metadata: {crew: $c, namespace: $ns}}'
+# synthesis STREAM_FILE: print the synthesis of a discussion stream (server-sent events, one JSON
+# object per "data:" line; the last synthesis wins); the phase events go to stderr. Fails on an
+# error event.
+synthesis() {
+    jq -R -r 'select(startswith("data:")) | .[5:] | fromjson | select(.type == "phase")
+        | "  \(.agent // "") \(.status // "") \(.signal // "")"' "$1" >&2 || return 1
+    jq -R -s -r '[split("\n")[] | select(startswith("data:")) | .[5:] | fromjson] as $e
+        | ($e | map(select(.type == "error")) | first) as $err
+        | if $err then error("discussion error: " + ($err.error // "")) else
+            ([$e[] | select(.type == "synthesis") | .content // ""] | last // "") end' "$1"
 }
 
-# A queued request for the crew's coordinator (kubemoot.request.<ns>.<crew>).
-# Args: conversationId namespace crew question
-request_json() {
-    jq -cn --arg id "$1" --arg ns "$2" --arg c "$3" --arg q "$4" \
-        '{message: $q, conversationId: $id, namespace: $ns, crew: $c,
-          timestamp: (now | strftime("%Y-%m-%dT%H:%M:%SZ")), use_rag: false, use_tools: false}'
+# check_answer ANSWER EXPECT: succeed when the answer exists, is not the gateway's refusal and
+# mentions EXPECT, case-insensitive (an empty EXPECT asks for nothing more).
+check_answer() {
+    local answer="$1" expect="$2"
+    [ -n "$answer" ] || { echo "no synthesis received" >&2; return 1; }
+    case "$answer" in
+        "The discussion could not be started"*) echo "the gateway could not start the discussion" >&2; return 1 ;;
+    esac
+    if [ -n "$expect" ] && ! grep -qi -- "$expect" <<<"$answer"; then
+        echo "the answer does not mention '$expect'" >&2; return 1
+    fi
 }
 
-# Exit 0 when the capture file (one JSON message per line) holds a synthesis on the thread.
-# Args: file threadId
-has_synthesis() {
-    jq -R -e --arg t "$2" 'fromjson? | select(.threadId == $t and .messageType == "synthesis")' \
-        "$1" >/dev/null 2>&1
-}
-
-# The thread the crew started for a queued request: the threadId of the first message whose
-# content carries the marker. Prints nothing until one is seen. Args: file marker
-thread_for_marker() {
-    jq -R -r --arg k "$2" 'fromjson? | select((.content // "") | contains($k)) | .threadId' \
-        "$1" 2>/dev/null | head -n 1
-}
-
-# One line naming the last message on the thread, for a failure report. Args: file threadId
-last_message_on() {
-    local line
-    line=$(jq -R -r --arg t "$2" \
-        'fromjson? | select(.threadId == $t) | "\(.messageType) from \(.agentName)"' "$1" 2>/dev/null | tail -n 1)
-    echo "${line:-no message seen on the thread}"
-}
-
-# Wait for a state, not a duration: poll `check_cmd` until it succeeds, the capture process
-# dies, or the safety timeout passes. Returns 0 on success, 1 on timeout, 2 when the
-# capture process died. Args: check_cmd capture_pid timeout_seconds
-wait_until() {
-    local check="$1" pid="$2" timeout="$3" start
-    start=$(date +%s)
-    while ! eval "$check"; do
-        kill -0 "$pid" 2>/dev/null || return 2
-        [ $(($(date +%s) - start)) -lt "$timeout" ] || return 1
-        sleep 3
-    done
-}
-
-# Ask one crew a question by `how` (bus or queue) and wait for its synthesis.
-# Args: how namespace crew nats_url timeout_seconds. Prints progress; returns 0 on an answer.
-ask_crew() {
-    local how="$1" ns="$2" crew="$3" url="$4" timeout="$5"
-    local marker log thread payload rc=0
-    # The marker is unique, so the test finds its thread by it; the question says it once.
-    marker="$(date +%s)-$RANDOM"
-    local question="Smoke check ${marker}: reply with one short sentence."
-    log=$(mktemp)
-    nats sub -s "$url" --raw "kubemoot.discuss.${ns}.${crew}.>" >"$log" 2>&1 &
-    local sub=$!
-    sleep 1
-    if [ "$how" = bus ]; then
-        thread="smoke${RANDOM}${RANDOM}"
-        payload=$(thread_start_json "$thread" "msg-${marker}" "$ns" "$crew" "$question")
-        nats pub -s "$url" "kubemoot.discuss.${ns}.${crew}.general.${thread}" "$payload" >/dev/null || rc=3
+# Ask a crew through its door over HTTPS with a Kubernetes bearer token (the door checks it with
+# a TokenReview and a SubjectAccessReview for get on the Crew) and wait for the synthesis. The
+# stream closes when the discussion is done, so the wait ends on that state; the timeout is the
+# curl safety net. Prints the answer, or the reason on stderr. Args: namespace crew ca_file
+# token_file timeout_seconds
+door_ask_https() {
+    local ns="$1" crew="$2" ca="$3" token_file="$4" timeout="$5" base reply conv stream header rc=0
+    base="https://moot-door.${ns}.svc/api/v1/discussions/${crew}"
+    reply=$(mktemp)
+    stream=$(mktemp)
+    header=$(mktemp)
+    # The token goes in a header file, so it is not on the process list.
+    printf 'Authorization: Bearer %s\n' "$(cat "$token_file")" >"$header"
+    local -a auth=(--cacert "$ca" --max-time "$timeout" -H "@$header")
+    if ! curl -fsS "${auth[@]}" -H 'Content-Type: application/json' \
+        -d "$(door_body "Smoke check $(date +%s)-$RANDOM: reply with one short sentence.")" "$base" >"$reply"; then
+        echo "the door refused or did not take the question" >&2; rc=1
     else
-        payload=$(request_json "smoke-${marker}" "$ns" "$crew" "$question")
-        nats pub -s "$url" "kubemoot.request.${ns}.${crew}" "$payload" >/dev/null || rc=3
-        if [ "$rc" = 0 ]; then
-            wait_until "[ -n \"\$(thread_for_marker '$log' '$marker')\" ]" "$sub" "$timeout" || rc=$?
-            thread=$(thread_for_marker "$log" "$marker")
-            [ -n "$thread" ] || thread="(no thread started for $marker)"
+        conv=$(door_conversation_id <"$reply")
+        if [ -z "$conv" ]; then echo "the door gave no conversation id" >&2; rc=1
+        elif ! curl -fsS "${auth[@]}" "$base/$conv/stream" >"$stream"; then
+            echo "the discussion stream of conversation $conv ended without a close (door unreachable or the safety timeout)" >&2; rc=1
+        else
+            synthesis "$stream" || rc=1
         fi
     fi
-    if [ "$rc" = 0 ]; then
-        wait_until "has_synthesis '$log' '$thread'" "$sub" "$timeout" || rc=$?
-    fi
-    case "$rc" in 1|2) case "$thread" in "("*|"") ;; *) stop_thread "$url" "$ns" "$crew" "$thread" ;; esac ;; esac
-    kill "$sub" 2>/dev/null || true
-    case "$rc" in
-        0) echo "answered on thread ${thread}" ;;
-        3) echo "publish failed" ;;
-        2) echo "bus subscription ended early; thread ${thread}" ;;
-        *) echo "no synthesis within ${timeout}s on thread ${thread}; last message: $(last_message_on "$log" "$thread")" ;;
-    esac
-    rm -f "$log"
+    rm -f "$reply" "$stream" "$header"
     return "$rc"
 }

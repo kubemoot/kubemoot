@@ -384,6 +384,7 @@ jobs:
           path: .ci
           sparse-checkout: |
             .github/scripts
+            k8s/tests
             test/quickstart
           persist-credentials: false
 
