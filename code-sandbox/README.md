@@ -167,8 +167,8 @@ above, and its `execute_code` description still says there is no kubectl and no 
   `tools/go.mod` and `tools/go.sum` (a separate module with `tool` directives); `curl` is the static musl
   build of stunnel/static-curl, pinned by the sha256 of each architecture's archive in `tools/curl.pin`
   and verified before it is extracted. `.github/scripts/build-sandbox-tools.sh` builds or fetches them and
-  they are packaged under `reader-bin/`. The egress NetworkPolicy, not the tool set, decides what a
-  program can reach. The Kubernetes API's service proxy
+  they are packaged under `reader-bin/`. Agents know `curl` best, and `ht` stays for HTTPie syntax. The
+  egress NetworkPolicy, not the tool set, decides what a program can reach. The Kubernetes API's service proxy
   (`kubectl get --raw /api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/...`) reaches a service through
   the API server when the account may `get` `services/proxy`.
 
