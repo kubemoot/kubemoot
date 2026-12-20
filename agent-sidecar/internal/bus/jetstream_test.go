@@ -54,11 +54,15 @@ func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("medium: 5s, waits past the redelivery interval")
 	}
+	var pp atomic.Pointer[pod]
 	p := newPod(t, options{consumer: true, ackWait: 3 * time.Second, progressSec: 1}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {
-		time.Sleep(5 * time.Second) // the behavior under test: a turn longer than the AckWait
+		// The turn lives past the AckWait once the sidecar has reported progress for it more times than
+		// the AckWait holds intervals: it ends on that observed state, not on a clock.
+		awaitState(t, "progress reported past the AckWait", func() bool { return pp.Load().progressAcks(t) >= 5 })
 		return answer("worth the wait")(nil, nil, nil)
 	})
+	pp.Store(p)
 	p.advisory(t, "j2", agent)
 	p.nextOf(t, agree)
 	ci := consumerInfo(t, p)
@@ -73,11 +77,14 @@ func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 // The control for the test above: without progress acks the same turn is delivered again, which is
 // what the sidecar prevents.
 func TestWithoutProgressAcksTheSameTurnIsDeliveredAgain(t *testing.T) {
+	var pp atomic.Pointer[pod]
 	p := newPod(t, options{consumer: true, ackWait: time.Second, progressSec: 3600}, func(ctx context.Context, _ *sdk.Message,
 		_ *turn.Meter) (a2a.Result, error) {
-		time.Sleep(2500 * time.Millisecond) // the behavior under test: a turn longer than the AckWait
+		// The turn lives until the server has delivered it again, the state the control is about.
+		awaitState(t, "the turn delivered again", func() bool { return pp.Load().deliveries(t, "duplicate") > 0 })
 		return answer("slow")(nil, nil, nil)
 	})
+	pp.Store(p)
 	p.advisory(t, "j3", agent)
 	p.nextOf(t, agree)
 	if p.deliveries(t, "duplicate") == 0 {
@@ -122,7 +129,9 @@ func TestOneTurnAtATimeAndTheWaitingMessageIsKeptAlive(t *testing.T) {
 	p.advisory(t, "k1", agent)
 	p.nextOf(t, evaluating)
 	p.advisory(t, "k2", agent)
-	time.Sleep(4500 * time.Millisecond) // the behavior under test: the queued message outlives the 3s AckWait
+	// The behavior under test: the queued message outlives the 3s AckWait. Each of the two messages has
+	// been reported as in progress at least four times (one second apart) once ten reports are counted.
+	awaitState(t, "progress reported for both messages past the AckWait", func() bool { return p.progressAcks(t) >= 10 })
 	if n := p.h.calls.Load(); n != 1 {
 		t.Fatalf("concurrency 1 allows one running turn, %d are", n)
 	}
