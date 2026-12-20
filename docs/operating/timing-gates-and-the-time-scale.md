@@ -23,7 +23,7 @@ It multiplies the gates that measure the crew or its models:
 
 | Where | Gate | Reference |
 |-------|------|-----------|
-| Integration smoke test | each crew answer, by the bus and by the queue | 480 seconds each |
+| Integration smoke test | the crew answer, asked through the crew's door | 480 seconds |
 | Model test | a Model becomes available | 180 seconds |
 | EmbeddingModel test | an EmbeddingModel becomes available | 180 seconds |
 | Agent tests | the Model an Agent uses becomes ready | 120 seconds |

@@ -4,7 +4,7 @@
 #   short   (default) the operator is up and leading, the CRDs are installed, the ModelServers are
 #           Ready and answer their models list, the KubemootConfig is present: seconds, and no
 #           model call, so a deploy does not occupy an accelerator
-#   medium  also asks a crew real questions by the bus and by the queue and waits for answers
+#   medium  also asks a crew a real question through its door and waits for the answer
 #           (minutes on the accelerators): the Staging workflow and on demand
 
 set -e
@@ -104,14 +104,18 @@ if [ "$SMOKE_TIER" != medium ]; then
     log_skip "Crew answer check is a medium test (SMOKE_TIER=medium); it runs in the Staging workflow and on demand"
 else
 
-# A Ready crew that never answers must fail here, so the check asks a real question over
-# the bus (the dashboard's path) and through the request queue (the API's path) and waits
-# for the coordinator's synthesis. The wait ends on that message; ASK_TIMEOUT is only the
-# safety net. It is the reference value of the time gate, in seconds: the cluster's time scale
-# multiplies it, once per question. The Integration Test workflow sizes its wait from the same
-# SMOKE_ASK_REFERENCE, so the Job does not set ASK_TIMEOUT.
+# A Ready crew that never answers must fail here, so the check asks a real question the way an
+# outside asker does, through the crew's door over HTTPS, and waits for the coordinator's
+# synthesis. The Job asks with its own ServiceAccount token, which the door checks with a
+# TokenReview and a SubjectAccessReview for get on the Crew, and trusts the door's certificate
+# through the install's CA (the kubemoot-ca ConfigMap). The stream closes when the discussion
+# is done, so the wait ends on that state; ASK_TIMEOUT is only the safety net. It is the
+# reference value of the time gate, in seconds: the cluster's time scale multiplies it. The
+# Integration Test workflow sizes its wait from the same SMOKE_ASK_REFERENCE, so the Job does
+# not set ASK_TIMEOUT.
 ASK_TIMEOUT="${ASK_TIMEOUT:-$SMOKE_ASK_REFERENCE}"
-NATS_URL="${NATS_URL:-nats://nats.nats.svc.cluster.local:4222}"
+KUBEMOOT_NAMESPACE="${KUBEMOOT_NAMESPACE:-kubemoot}"
+SA_TOKEN_FILE="${SA_TOKEN_FILE:-/var/run/secrets/kubernetes.io/serviceaccount/token}"
 # Ask a crew that holds discussions (declared state: see first_discussion_crew), or the one
 # SMOKE_CREW=<namespace>/<crew> names.
 CREWS_JSON=$(mktemp)
@@ -122,20 +126,21 @@ CREW_TARGET=$(pick_crew "$CREWS_JSON" "$AGENTS_JSON")
 rm -f "$CREWS_JSON" "$AGENTS_JSON"
 if [ -z "$CREW_TARGET" ]; then
     log_skip "Crew answer check: no Ready crew holds discussions on the general channel (set SMOKE_CREW=<namespace>/<crew> to choose one), skipped"
-elif ! command -v nats &>/dev/null; then
-    log_fail "Crew answer check: the nats CLI is not installed, so the crew cannot be asked"
 else
     read -r CREW_NS CREW_NAME <<<"$CREW_TARGET"
-    log_info "Asking crew $CREW_NS/$CREW_NAME over $NATS_URL"
+    log_info "Asking crew $CREW_NS/$CREW_NAME through its door"
+    CA_FILE=$(mktemp)
+    ERRS=$(mktemp)
     ask_wait=""
-    for how in bus queue; do
-        scale_wait "$ASK_TIMEOUT" ask_wait
-        if result=$(ask_crew "$how" "$CREW_NS" "$CREW_NAME" "$NATS_URL" "$ask_wait"); then
-            log_ok "Crew $CREW_NS/$CREW_NAME answered a question by the $how: $result"
-        else
-            log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question by the $how: $result"
-        fi
-    done
+    scale_wait "$ASK_TIMEOUT" ask_wait
+    if ! kubectl get configmap kubemoot-ca -n "$KUBEMOOT_NAMESPACE" -o jsonpath='{.data.ca\.crt}' >"$CA_FILE" || [ ! -s "$CA_FILE" ]; then
+        log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question through its door: the install CA (ConfigMap kubemoot-ca in $KUBEMOOT_NAMESPACE) could not be read"
+    elif answer=$(door_ask_https "$CREW_NS" "$CREW_NAME" "$CA_FILE" "$SA_TOKEN_FILE" "$ask_wait" 2>"$ERRS") && check_answer "$answer" "" 2>>"$ERRS"; then
+        log_ok "Crew $CREW_NS/$CREW_NAME answered a question through its door: $answer"
+    else
+        log_fail "Crew $CREW_NS/$CREW_NAME did not answer a question through its door: $(grep -v '^  ' "$ERRS" | tr '\n' ' ')"
+    fi
+    rm -f "$CA_FILE" "$ERRS"
 fi
 
 fi
