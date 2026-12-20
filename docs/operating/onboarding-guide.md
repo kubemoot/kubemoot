@@ -31,6 +31,8 @@ The operator chart's `internalAgents` values deploy the `kubernetes-mcp` and `fe
 
 When the discussion settles with no Tooler agreeing, and there are concerns, stand-asides, or low triage confidence on record, the coordinator publishes a `gap_detected` message. An agent in onboarding mode listens for it.
 
+A gap whose `gapType` is `GATHER_GAP` (the agents reached their tools and got no usable answer) names no missing capability, so the onboarding agent ignores it.
+
 ### Step 2: Proposal
 
 The onboarding agent asks its model to propose an MCP server and publishes the result as a `proposal` message to the discussion thread. The call carries no tools, so the proposal is the model's own text drawn from what it knows, not a live registry search. For example:

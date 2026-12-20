@@ -129,6 +129,17 @@ class OnboardingSubscriberTest {
     }
 
     @Test
+    void aGatherGap_isNotAMissingCapability_soNothingIsOnboarded() {
+        var chat = chatReplying();
+        var subscriber = new OnboardingSubscriber(provider(null), chat, properties());
+
+        subscriber.handleMessage("subject.general", message("gap_detected", "is kafka lagging?",
+                ",\"metadata\":{\"gapType\":\"GATHER_GAP\"}"));
+
+        verify(chat, never()).simpleLlmCall(anyString(), anyString());
+    }
+
+    @Test
     void aConsent_waitsForTheAdvisoryThenNamesTheDomainAndLinks() {
         var chat = chatReplying();
         var subscriber = new OnboardingSubscriber(provider(null), chat, properties());

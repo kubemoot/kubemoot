@@ -236,12 +236,13 @@ categories) so downstream consumers can branch on root cause instead of parsing
 free-form error text.
 
 The coordinator classifies a discussion's outcome into one of three gap types when no
-agent agreed:
+agent agreed (four with the gather gap):
 
 | Gap type | Trigger | What it tells the reader |
 |---|---|---|
 | Tool gap | Zero agrees, one or more agents named a missing tool | The crew has the right domain expertise but lacks a specific capability. |
-| Infrastructure gap | Zero agrees, one or more agents reported `failure` | An agent exists for this domain, but its tools or model are broken right now. |
+| Infrastructure gap | Zero agrees, at least one `failure` shows a broken tool, backend or model server, or carries no evidence of its cause | An agent exists for this domain, but its tools or model are broken right now. |
+| Gather gap | Zero agrees, every `failure` is the agents' own | The agents reached their tools and could not get a usable answer from them: the backend refused the query (HTTP 400, 404, invalid arguments) or the agents ran out of turns or data. Nothing is broken. |
 | Specialist gap | Zero agrees, only `stand_aside` signals | No agent on the crew has relevant expertise at all. |
 
 An agent whose declared tools are not available is a failure too. When the gateway cannot
@@ -259,6 +260,23 @@ else the first sentence of its description, read from the crew's resumes. It nev
 names, agent names, addresses, or error text, because an end user does not see the crew's
 mechanics; an agent with no description adds nothing to the note. Operators find the agent,
 the tool names, the gateway address and the error in the failure signal's fields, the logs, and the dashboard.
+
+Each `failure` is judged by its `failureType` and its last tool error. `gather_failed` and
+`iterations_exhausted` are the agent's own, and so are `same_tool_repeated` and
+`too_many_tool_failures` when the last error shows the backend answered and refused the request
+(400, 404, 405, 409, 410, 413 to 416, 422, "bad request", "not found", "invalid"). Everything else is
+infrastructure: `tools_unavailable`, `loop_time_exceeded` (the loop ran past its wall-clock cap,
+which points at a slow model or tool server, and the signal names no tool error), `context_exceeded`
+(the prompt did not fit the chosen server's window, a model-server sizing matter), model-server
+causes such as `server_unreachable`, and any tool error showing a connection failure, timeout,
+5xx, 401, 403, 429 or MCP transport error. A failure of unknown type or with no evidence counts as
+infrastructure, so nothing broken is hidden. When the failures are mixed, the gap is an
+infrastructure gap and the closing note lists both groups.
+
+For a gather gap the note reads "Some sources were reached but gave no usable answer (affected: ...)",
+the coordinator logs at info which failure type each tooler reported, and no operator guidance
+or onboarding suggestion is produced. The `gap_detected` signal carries `gapType` `GATHER_GAP`,
+and the onboarding agent ignores it because no capability is missing.
 
 An infrastructure gap adds nothing else to the answer: no onboarding suggestion, since a
 broken tool server needs fixing, not a new tooler, and no instruction to the reader about

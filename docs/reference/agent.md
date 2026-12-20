@@ -553,7 +553,7 @@ A window that is not published applies no rule.
 
 A bounded retry policy on the model call itself keeps a slow server from silently multiplying its own timeout into a multi-minute hang: one retry, then the call surfaces as failed and the failure path takes over. Heartbeats stop the moment an agent publishes any terminal signal, so a finished agent never keeps looking alive after it's done.
 
-The consensus-protocol semantics of `failure` vs `stand_aside` and the three-tier gap classification (`TOOL_GAP` / `INFRASTRUCTURE_GAP` / `SPECIALIST_GAP`) are documented in [agentic-consensus.md](../architecture/agentic-consensus.md#failure-as-a-first-class-signal).
+The consensus-protocol semantics of `failure` vs `stand_aside` and the gap classification (`TOOL_GAP` / `INFRASTRUCTURE_GAP` / `GATHER_GAP` / `SPECIALIST_GAP`) are documented in [agentic-consensus.md](../architecture/agentic-consensus.md#failure-as-a-first-class-signal).
 
 ### JIT Server Selection (Per-Call)
 
