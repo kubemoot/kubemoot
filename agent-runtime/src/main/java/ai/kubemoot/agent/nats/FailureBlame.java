@@ -61,7 +61,7 @@ final class FailureBlame {
      * A bare 404 is not proof: a missing route looks the same, so only a named resource counts.
      */
     private static final Pattern RESOURCE_NOT_FOUND = Pattern.compile(
-            "\\b(?!(?:tools|methods|servers|pages)\\b)[a-z]+s(?:\\.[a-z0-9-]+)* \\\\?\"[a-z0-9.-]+\\\\?\" not found");
+            "\\b(?!(?:tools|methods|servers|pages)\\b)[a-z]++(?<=[a-z]s)(?:\\.[a-z0-9-]++)*+ \\\\?\"[a-z0-9.-]++\\\\?\" not found");
 
     private FailureBlame() {}
 

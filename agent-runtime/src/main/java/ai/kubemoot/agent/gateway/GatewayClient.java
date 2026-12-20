@@ -55,9 +55,15 @@ public class GatewayClient {
                 .build();
         this.tokenFile = gatewayConfig.tokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
         this.crewTokenFile = gatewayConfig.peerTokenFile().filter(f -> !f.isBlank()).map(java.nio.file.Path::of);
-        this.proxy = tokenFile.isPresent() && !endpoint.isEmpty()
-                ? proxies.create(endpoint, this::readToken, crewTokenFile.isPresent() ? this::readCrewToken : null, mapper)
-                : null;
+        this.proxy = createProxy(proxies);
+    }
+
+    private ToolProxy createProxy(ToolProxy.Factory proxies) {
+        if (tokenFile.isEmpty() || endpoint.isEmpty()) {
+            return null;
+        }
+        var crewToken = crewTokenFile.isPresent() ? (ToolProxy.TokenSource) this::readCrewToken : null;
+        return proxies.create(endpoint, this::readToken, crewToken, mapper);
     }
 
     /** The agent's token as the file holds it now; the kubelet renews the file in place, so it is read for each request. */

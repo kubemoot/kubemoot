@@ -5,6 +5,7 @@ import ai.kubemoot.agent.modelserver.LearnedPlacement.Prediction;
 import ai.kubemoot.agent.modelserver.PlacementWire.PlaceReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -261,10 +262,8 @@ class RemoteCallPlannerTest {
                 "a report the full queue rejects never reached the budget, and is counted");
     }
 
-    private void awaitCount(String why, double expected) throws InterruptedException {
-        for (int i = 0; i < 200 && registry.counter("kubemoot_placement_reports_lost_total", "why", why)
-                .count() < expected; i++) {
-            Thread.sleep(10);
-        }
+    private void awaitCount(String why, double expected) {
+        Awaitility.await().atMost(Duration.ofSeconds(2)).pollInterval(Duration.ofMillis(10))
+                .until(() -> registry.counter("kubemoot_placement_reports_lost_total", "why", why).count() >= expected);
     }
 }

@@ -75,7 +75,7 @@ final class ToolResultStandIn {
     static String of(String toolName, String result, boolean withHead, String artifactKey) {
         String text = result == null ? "" : result;
         StringBuilder out = new StringBuilder();
-        out.append(PromptFiles.renderHolding(FILE, "header", "${marker}", Map.of("tool", toolName, "marker", marker()))).append('\n');
+        out.append(PromptFiles.renderHolding(FILE, "header", "${marker}", Map.of("tool", toolName, MARKER_SECTION, marker()))).append('\n');
         out.append(size(text)).append('\n');
         if (artifactKey != null) {
             out.append(PromptFiles.render(FILE, "stored", Map.of("key", artifactKey))).append('\n');
