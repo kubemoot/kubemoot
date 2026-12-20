@@ -16,6 +16,7 @@ on:
       - '.github/scripts/arm64-prepare-paketo.sh'
       - '.github/scripts/retry-lost-build-pod.sh'
       - '.github/scripts/stage-code-sandbox-image.sh'
+      - '.github/scripts/test-stage-code-sandbox-image.sh'
   workflow_dispatch:
     inputs:
       force_release:
