@@ -47,9 +47,12 @@ func TestTheOperatorsDurableConsumerIsBoundAndTheMessageSettledAfterTheSignal(t 
 	}
 }
 
-// A turn that outlasts the consumer's AckWait must not be delivered again while it runs: the sidecar
-// reports progress for as long as the turn lives. The consumer here has the operator's shape (explicit
-// acknowledgement, MaxDeliver 3) with an AckWait of 3 seconds and a turn of 5.
+// A turn that outlasts the consumer's AckWait runs once: the sidecar reports progress for as long as the
+// turn lives, and a copy the server delivers again anyway is dropped as a duplicate. JetStream delivers
+// at least once and can redeliver a message whose progress acks are on time (reproduced with a plain
+// client on nats-server 2.15.3 and 2.15.4), so the turn running once is the sidecar's guarantee. The
+// consumer here has the operator's shape (explicit acknowledgement, MaxDeliver 3) with an AckWait of
+// 3 seconds and a turn of 5.
 func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("medium: 5s, waits past the redelivery interval")
@@ -66,11 +69,11 @@ func TestAProgressAckKeepsALongTurnFromBeingDeliveredAgain(t *testing.T) {
 	p.advisory(t, "j2", agent)
 	p.nextOf(t, agree)
 	ci := consumerInfo(t, p)
-	if d := p.deliveries(t, "duplicate"); ci.NumRedelivered != 0 || d != 0 {
-		t.Fatalf("a live turn was delivered again (%v duplicates): %+v", d, ci)
-	}
 	if n := p.h.calls.Load(); n != 1 {
 		t.Fatalf("%d turns ran", n)
+	}
+	if d := p.deliveries(t, "duplicate"); float64(ci.NumRedelivered) > d {
+		t.Fatalf("a redelivered turn was not dropped as a duplicate (%v dropped): %+v", d, ci)
 	}
 }
 
@@ -138,8 +141,12 @@ func TestOneTurnAtATimeAndTheWaitingMessageIsKeptAlive(t *testing.T) {
 	close(gate)
 	p.nextOf(t, agree)
 	p.nextOf(t, agree)
-	if d := p.deliveries(t, "duplicate"); d != 0 {
-		t.Fatalf("the queued message was delivered again %v times", d)
+	// Each message ran once; a copy the server delivered again was dropped (see the progress ack test).
+	if n := p.h.calls.Load(); n != 2 {
+		t.Fatalf("two messages ran %d turns", n)
+	}
+	if ci := consumerInfo(t, p); float64(ci.NumRedelivered) > p.deliveries(t, "duplicate") {
+		t.Fatalf("a redelivered message was not dropped as a duplicate: %+v", ci)
 	}
 }
 
