@@ -49,19 +49,35 @@ func (w *world) connect(t *testing.T, key string, inbox string) *nats.Conn {
 	return nc
 }
 
+// The world's JetStream sizes come from what its assets reserve, and the server's file store is capped
+// at their sum, so the tests ask nothing of the host's free disk: with the server's default cap (a share
+// of the free disk under the temp directory) a runner with a small temp disk could not enable JetStream
+// for every account, and each test failed with "jetstream not enabled".
+var (
+	namespaceDisk = natsaccounts.NamespaceReserved() + crewsPerNamespace*natsaccounts.DefaultAssetLimits().CrewReserved()
+	worldStore    = int64(len(worldNamespaces))*namespaceDisk + kubemootDisk
+)
+
+const (
+	crewsPerNamespace = 2
+	kubemootDisk      = 64 << 20
+)
+
+var worldNamespaces = []string{"team-a", "team-b"}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("medium tier: starts a nats-server")
 	}
-	w := &world{srv: natstest.Start(t), accounts: map[string]*natsaccounts.Account{}, operator: map[string]*nats.Conn{},
+	w := &world{srv: natstest.StartWithStore(t, worldStore), accounts: map[string]*natsaccounts.Account{}, operator: map[string]*nats.Conn{},
 		creds: map[string]natsaccounts.Creds{}}
 	kmSeed, _ := natsaccounts.NewAccountSeed()
 	kmPub, _ := natsaccounts.PublicKey(kmSeed)
 	var feeds []natsaccounts.Import
-	for _, ns := range []string{"team-a", "team-b"} {
+	for _, ns := range worldNamespaces {
 		seed, _ := natsaccounts.NewAccountSeed()
-		acc, err := w.srv.Authority.Account(seed, natsaccounts.NamespaceAccountSpec(ns, 2<<30, kmPub, nil))
+		acc, err := w.srv.Authority.Account(seed, natsaccounts.NamespaceAccountSpec(ns, namespaceDisk, kmPub, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +89,7 @@ func newWorld(t *testing.T) *world {
 		feeds = append(feeds, imp...)
 		w.srv.Push(t, acc)
 	}
-	km, err := w.srv.Authority.Account(kmSeed, natsaccounts.KubemootAccountSpec(1<<30, feeds))
+	km, err := w.srv.Authority.Account(kmSeed, natsaccounts.KubemootAccountSpec(kubemootDisk, feeds))
 	if err != nil {
 		t.Fatal(err)
 	}
