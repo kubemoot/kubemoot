@@ -22,7 +22,8 @@ kubectl() {
       printf 'pod/%s\n' $PODS ;;
     *"jsonpath={.status.phase}"*) printf '%s' "$PHASE" ;;
     *"CapacityAvailable"*) printf '%s' "$CAPACITY" ;;
-    "get deployments"*) printf 'deployment.apps/%s\n' $DEPLOYS ;;
+    "get deployments"*) # shellcheck disable=SC2086 # DEPLOYS is a word list
+      printf 'deployment.apps/%s\n' $DEPLOYS ;;
     "rollout status"*) echo "$*" >>"$work/rollouts.txt"; case "$3" in *"$STUCK") return 1 ;; esac ;;
   esac
 }
