@@ -52,6 +52,8 @@ final class MootBudgetLedger {
 
     private final BudgetStore store;
     private final ObjectMapper mapper;
+    // spreads the retry waits; an instance field, so the native image creates it at run time, not at build
+    private final java.security.SecureRandom jitter = new java.security.SecureRandom();
 
     private static ReentrantLock[] newLocks() {
         ReentrantLock[] locks = new ReentrantLock[STRIPES];
@@ -130,10 +132,8 @@ final class MootBudgetLedger {
             if (written) {
                 return;
             }
-            // callers that lost the race step aside for different times so they do not collide again; the
-            // random value only spreads the waits (jitter) and protects nothing, so a predictable generator is safe
-            java.util.concurrent.locks.LockSupport.parkNanos(java.util.concurrent.ThreadLocalRandom.current()
-                    .nextLong(BACKOFF_STEP_NANOS * (attempt + 1)));
+            // callers that lost the race step aside for different times so they do not collide again
+            java.util.concurrent.locks.LockSupport.parkNanos(jitter.nextLong(BACKOFF_STEP_NANOS * (attempt + 1)));
         }
         throw new IOException("the budget of " + namespace + " is being written too often to add one call");
     }
