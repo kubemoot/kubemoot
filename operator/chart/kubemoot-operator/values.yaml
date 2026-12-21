@@ -475,7 +475,7 @@ nats:
   # it needs its own MCPServer; this one serves agents in the operator's namespace.
   mcpServer:
     enabled: false   # an MCPServer that lets agents inspect NATS; opt in per cluster
-    image: ghcr.io/sinadarbouy/mcp-nats:0.1.4
+    image: ghcr.io/sinadarbouy/mcp-nats:0.1.4@sha256:3f468dbd4c1948dae0458314622a23f7d3f13fa73a6c0f58daac1535c9b67064
   # Limits of the stream that carries one crew's discussion messages (agents, the coordinator, the
   # dashboard). Each crew has a stream of its own with these limits. They are what a thread needs to be
   # read back after its coordinator restarts: the stream must still hold the thread's messages, so size
