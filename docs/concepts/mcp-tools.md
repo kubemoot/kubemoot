@@ -68,7 +68,7 @@ operator records the tool names each registered MCPServer offers in its `status.
 
 The model is told each parameter's schema as the tool server declares it (type, allowed
 values, nested fields and defaults), so it can send a number as a number and a list as a
-list.
+list. A reference to a shared definition is replaced by the definition itself.
 
 ## Keep an agent's tool set small
 
