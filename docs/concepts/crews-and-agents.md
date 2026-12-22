@@ -89,6 +89,9 @@ Within a crew an agent plays a **role** (`spec.discussRole`):
   gap detection. Used for non-settle-gating augmentation such as internet search,
   where you want context without requiring a definitive answer.
 
+A Tooler that reads through a read-only shell instead of one tool per question is a
+[terminal agent](../terminal-agent/).
+
 ## How they compose
 
 A question enters through the crew's discussion gateway, the coordinator selects a
