@@ -2871,7 +2871,10 @@ public class DiscussionOrchestrator {
             }
 
             // Parse "brief" - the framing words of wisdom
-            String brief = jsonNode.has(FIELD_BRIEF) ? jsonNode.get(FIELD_BRIEF).asText("") : "";
+            // A selection that names someone, but no agent of the crew, is a failed delegation, not the choice to
+            // answer: its brief was written for that agent, so it is dropped and the caller falls back.
+            boolean delegatedToNoOne = validSelected.isEmpty() && namesSomeone(jsonNode.path(FIELD_SELECTED));
+            String brief = delegatedToNoOne || !jsonNode.has(FIELD_BRIEF) ? "" : jsonNode.get(FIELD_BRIEF).asText("");
 
             // Parse "technologies" - optional, for channel classification
             var technologies = texts(jsonNode, FIELD_TECHNOLOGIES);
@@ -2894,6 +2897,11 @@ public class DiscussionOrchestrator {
             log.warn("Thread {} - reasoning select+brief call failed: {}", state.threadId, LogContent.reason(e));
             return null;
         }
+    }
+
+    /** True unless the selection is absent, null or an empty list: a lone name or an object names someone too. */
+    static boolean namesSomeone(JsonNode selection) {
+        return selection.isValueNode() ? !selection.isNull() && !selection.asText().isBlank() : !selection.isEmpty();
     }
 
     /** Records the coordinator's skill selection on the thread; an empty selection changes nothing. */
