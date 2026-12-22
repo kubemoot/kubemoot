@@ -188,6 +188,7 @@ spec:
 | `secretRef` | string | | Secret name for env vars (envFrom); see [Secrets and tools](../../concepts/secrets-and-tools/) |
 | `secretVolumes` | []SecretVolume | | Secrets mounted as files; every Secret, `env` secret reference and `serviceAccountName` needs the requester's `use` grant when `security.secretUseGrants.enabled` is on, see [Secrets and tools](../../concepts/secrets-and-tools/) |
 | `emptyDirVolumes` | []EmptyDirVolume | | EmptyDir volumes (override baked-in configs) |
+| `imageVolumes` | []ImageVolume | | Files of digest-pinned images, mounted read-only into the server container; see [ImageVolume](#imagevolume) |
 | `resources` | ResourceRequirements | | CPU/memory requests and limits |
 | `capabilities` | []string | | Declared capabilities (informational) |
 | `healthPath` | string | | HTTP health check path (TCP probe if unset) |
@@ -290,6 +291,31 @@ spec:
 
 With the flag on, the operator also generates `km-mcp-<name>-ingress`, which admits only the
 crew's gateway and the operator to the server's port.
+
+### ImageVolume
+
+Each entry mounts the files of a container image into the server container, through the Kubernetes image
+volume. It needs Kubernetes 1.35 or later with containerd 2.1 or CRI-O 1.31. Sidecars do not get the mount.
+The image is mounted as files and is not run, so a program in it that needs shared libraries from its own
+image does not find them. The node pulls the image with the pod's image pull secrets and keeps it by digest,
+and a new digest rolls the Deployment.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `image` | string, required | The image, pinned by digest: it ends in `@sha256:` and 64 lowercase hexadecimal digits. A tag alone is refused |
+| `mountPath` | string, required | Absolute path where the image's root appears; not `/`, and with no `..` component. Each entry has its own, and a list holds at most 16 |
+
+The mount is always read-only. A toolbox of programs for the [code sandbox](../../concepts/code-sandbox/#add-your-own-tools):
+
+```yaml
+spec:
+  imageVolumes:
+    - image: registry.example.com/toolbox@sha256:<64 hexadecimal digits>
+      mountPath: /toolbox
+  env:
+    - name: SANDBOX_TOOLS_DIR
+      value: /toolbox/bin:/workspace/reader-bin
+```
 
 ### ProxyInjectionConfig
 
