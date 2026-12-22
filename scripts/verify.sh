@@ -57,7 +57,8 @@ projects_for() {
       dashboard/*) echo dashboard ;;
       placement-core/*) printf '%s\n' placement-service agent-runtime ;;
       query-service/*) echo query-service ;;
-      .github/*|scripts/*|k8s/*) echo release-scripts ;;
+      # The release scripts check the version fields of every chart, the architecture trees' included.
+      architecture/*/Chart.yaml|.github/*|scripts/*|k8s/*) echo release-scripts ;;
       */*)
         local top="${f%%/*}" p
         for p in "${PROJECTS[@]}"; do
