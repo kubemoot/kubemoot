@@ -127,9 +127,9 @@ spec:
     storageCap: 8Gi
 ```
 
-The caps of every account together must fit in the NATS server's file store (the volume): when they do not, the server does not enable JetStream for the account that does not fit, and its calls get no answer. The Moot's `Bus` condition then says so and names the cap to lower or the volume to grow. `status.bus` shows the account's id, its cap and what its crews reserve.
+The caps of every account together must fit in the NATS server's file store (the volume): when they do not, the server does not enable JetStream for the account that does not fit, and its calls get no answer. The Moot's `Bus` condition then says so and names the cap to lower or the volume to grow. Once there is room, for example after another Moot is deleted, the operator asks the server again and the account gets its storage within a minute; until then the Moot and its crews can still be deleted. `status.bus` shows the account's id, its cap and what its crews reserve.
 
-A crew that deletes takes its streams and buckets with it. A namespace with no crew and no Moot loses its account, with everything in it. Deleting a Moot deletes every stream, KV bucket and object store of its account first (so no JetStream file stays on the server's disk) and then the account, in its finalizer; the Moot is not released until both are done.
+A crew that is deleted first has its facts moved to the Moot, then its streams and buckets removed. A namespace with no crew and no Moot loses its account, with everything in it. Deleting a Moot deletes every stream, KV bucket and object store of its account first (so no JetStream file stays on the server's disk) and then the account, in its finalizer; the Moot is not released until both are done.
 
 ## Break-glass access
 

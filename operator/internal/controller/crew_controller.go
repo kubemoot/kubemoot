@@ -54,6 +54,8 @@ type CrewReconciler struct {
 	Scheme      *runtime.Scheme
 	ConfigCache *ConfigCache
 	NATS        *kubemootnats.Pool
+	// Accounts tells a crew whose account never had storage from one whose server is down. Nil waits for the server.
+	Accounts AccountStorage
 	// Recorder emits events on a Crew whose deletion cleanup fails. Nil emits none.
 	Recorder events.EventRecorder
 	// NetPol applies the network policy of the crew's discussion gateway. Nil generates none.

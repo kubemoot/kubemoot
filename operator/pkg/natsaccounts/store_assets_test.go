@@ -12,6 +12,8 @@ package natsaccounts_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -55,7 +57,7 @@ func TestTheMootStoreAssetsAreMadeOnce(t *testing.T) {
 	nc, js := plainJetStream(t)
 	ctx := context.Background()
 	for range 2 {
-		if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}); err != nil {
+		if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -77,10 +79,10 @@ func TestTheMootStoreAssetsAreMadeOnce(t *testing.T) {
 func TestAMootStoreCrewThatIsGoneLosesItsAssets(t *testing.T) {
 	nc, js := plainJetStream(t)
 	ctx := context.Background()
-	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}); err != nil {
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha}); err != nil {
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha}, nil); err != nil {
 		t.Fatal(err)
 	}
 	meta, _ := js.KeyValue(ctx, bus.MootStoreName(bus.MootStorePrefix, "meta"))
@@ -107,7 +109,7 @@ func TestTheMootStoreReservationGrowsWithItsCrews(t *testing.T) {
 func TestDeleteAllAssetsLeavesNothingInTheAccount(t *testing.T) {
 	nc, js := plainJetStream(t)
 	ctx := context.Background()
-	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}); err != nil {
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, []string{crewAlpha, crewBravo}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: "PLAIN", Subjects: []string{"plain.>"}}); err != nil {
@@ -131,5 +133,22 @@ func TestDeleteAllAssetsLeavesNothingInTheAccount(t *testing.T) {
 	}
 	if err := natsaccounts.DeleteAllAssets(ctx, nc); err != nil {
 		t.Fatalf("an empty account is not an error: %v", err)
+	}
+}
+
+// Only the answers of an account without JetStream count as one: a timeout is a failure like any other.
+func TestNoJetStreamKnowsTheServersTwoAnswers(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"silence":     {fmt.Errorf("stream: %w", nats.ErrNoResponders), true},
+		"not enabled": {errors.Join(nil, jetstream.ErrJetStreamNotEnabledForAccount), true},
+		"timeout":     {nats.ErrTimeout, false},
+		"none":        {nil, false},
+	} {
+		if got := natsaccounts.NoJetStream(c.err); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

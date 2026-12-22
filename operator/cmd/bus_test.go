@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kubemoot/kubemoot/operator/internal/busacct"
 )
 
 func TestTheBusSettingsComeFromTheEnvironment(t *testing.T) {
@@ -131,5 +133,15 @@ func TestAWatcherThatFailsIsRetriedAndNeverStopsTheManager(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the watcher did not end with its context")
+	}
+}
+
+// With no bus manager a crew's deletion gets no account to ask, not an interface around a nil pointer.
+func TestAccountStorageIsNilWithoutABusManager(t *testing.T) {
+	if accountStorage(nil) != nil {
+		t.Error("a nil manager became a non-nil interface")
+	}
+	if accountStorage(&busacct.Manager{}) == nil {
+		t.Error("the manager was lost")
 	}
 }

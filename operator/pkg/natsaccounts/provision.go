@@ -306,6 +306,12 @@ func DeleteAllAssets(ctx context.Context, nc *nats.Conn) error {
 	return nil
 }
 
+// NoJetStream reports whether err is the server's answer, or silence, for an account that has no JetStream. A server
+// whose JetStream is down is silent in the same way, so a caller that must tell the two apart needs more evidence.
+func NoJetStream(err error) bool {
+	return errors.Is(err, nats.ErrNoResponders) || errors.Is(err, jetstream.ErrJetStreamNotEnabledForAccount)
+}
+
 func ignoreMissing(err error) error {
 	if errors.Is(err, jetstream.ErrStreamNotFound) || errors.Is(err, jetstream.ErrBucketNotFound) ||
 		errors.Is(err, jetstream.ErrNoStreamResponse) {
@@ -395,8 +401,9 @@ func MootStoreReserved(crews int) int64 {
 // EnsureMootStoreAssets creates the Moot store's buckets and streams in the namespace's account, and a
 // record in its meta bucket for each crew (the store lists the crews from there, since its user may
 // list no bucket). The store binds these and creates nothing. The audit stream is append-only by its
-// configuration: the store's contract has no way to change it.
-func EnsureMootStoreAssets(ctx context.Context, nc *nats.Conn, crews []string) error {
+// configuration: the store's contract has no way to change it. What the store keeps for a crew in leaving, one that is
+// being deleted, stays until the crew is gone, and nothing is made for it.
+func EnsureMootStoreAssets(ctx context.Context, nc *nats.Conn, crews, leaving []string) error {
 	js, err := jetstream.New(nc)
 	if err != nil {
 		return err
@@ -427,7 +434,7 @@ func EnsureMootStoreAssets(ctx context.Context, nc *nats.Conn, crews []string) e
 			return err
 		}
 	}
-	return pruneStoreCrews(ctx, js, meta, crews)
+	return pruneStoreCrews(ctx, js, meta, slices.Concat(crews, leaving))
 }
 
 // pruneStoreCrews removes the store's assets and meta record of every crew that is no longer in the list: a crew that

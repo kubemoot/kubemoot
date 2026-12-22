@@ -697,7 +697,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"Crew", (&controller.CrewReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATS: natsPool,
-			Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol,
+			Accounts: accountStorage(busManager), Recorder: mgr.GetEventRecorder("crew-controller"), NetPol: netPol,
 			MemoryStore: mootStore[controller.CrewRetirement](), Ledger: mootStore[controller.CrewLedger](),
 			Lifecycle: controller.LifecycleSettings{DefaultIdleWindow: f.idleWindow, WriteupSafetyWindow: f.writeupWindow,
 				MaxThreadAge: f.maxThreadAge},
@@ -843,6 +843,14 @@ func mootStoreConfig() *controller.MootStoreConfig {
 		os.Exit(1)
 	}
 	return cfg
+}
+
+// accountStorage is how a crew's deletion learns that its account never had storage; nil with no bus manager.
+func accountStorage(bus *busacct.Manager) controller.AccountStorage {
+	if bus == nil {
+		return nil
+	}
+	return bus
 }
 
 // mootDataRemover is what a deleted Moot's data is deleted with: its NATS streams, buckets and account.

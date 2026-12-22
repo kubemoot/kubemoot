@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -60,14 +59,14 @@ type BusReconciler struct {
 // Reconcile brings one namespace's account, assets and credentials up to date.
 func (r *BusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ns := req.Name
-	crews, agents, moot, terminating, err := r.inventory(ctx, ns)
+	crews, agents, moot, leaving, err := r.inventory(ctx, ns)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if idle(crews, terminating, moot) {
+	if idle(crews, len(leaving), moot) {
 		return ctrl.Result{}, r.releaseOrLeave(ctx, ns, moot)
 	}
-	st, err := r.ensure(ctx, ns, crews, agents, moot)
+	st, err := r.ensure(ctx, ns, crews, leaving, agents, moot)
 	r.States.Set(ns, st)
 	return busRequeue(ctx, err, "namespace", ns), nil
 }
@@ -104,33 +103,33 @@ func (r *BusReconciler) releaseOrLeave(ctx context.Context, ns string, moot *kub
 }
 
 // inventory lists what the namespace holds: its crews that are not being deleted, its agents, its Moot,
-// and how many crews are being deleted (their finalizers still need the account to remove their assets).
+// and the names of the crews that are being deleted (their finalizers still need the account to remove their assets).
 func (r *BusReconciler) inventory(ctx context.Context, ns string) (
-	[]kubemootv1alpha1.Crew, []kubemootv1alpha1.Agent, *kubemootv1alpha1.Moot, int, error) {
+	[]kubemootv1alpha1.Crew, []kubemootv1alpha1.Agent, *kubemootv1alpha1.Moot, []string, error) {
 	// A namespace that is going still has crews whose finalizers remove their assets from its account, and they
 	// need it: the account is dropped only when no crew is left, not when the namespace starts to terminate.
 	var crewList kubemootv1alpha1.CrewList
 	if err := r.List(ctx, &crewList, client.InNamespace(ns)); err != nil {
-		return nil, nil, nil, 0, err
+		return nil, nil, nil, nil, err
 	}
 	var agentList kubemootv1alpha1.AgentList
 	if err := r.List(ctx, &agentList, client.InNamespace(ns)); err != nil {
-		return nil, nil, nil, 0, err
+		return nil, nil, nil, nil, err
 	}
 	moot, err := mootOf(ctx, r.Client, ns)
 	if err != nil {
-		return nil, nil, nil, 0, err
+		return nil, nil, nil, nil, err
 	}
 	crews := crewList.Items[:0:0]
-	terminating := 0
+	var leaving []string
 	for i := range crewList.Items {
 		if crewList.Items[i].DeletionTimestamp.IsZero() {
 			crews = append(crews, crewList.Items[i])
 		} else {
-			terminating++
+			leaving = append(leaving, crewList.Items[i].Name)
 		}
 	}
-	return crews, kubemootv1alpha1.LiveAgents(agentList.Items), moot, terminating, nil
+	return crews, kubemootv1alpha1.LiveAgents(agentList.Items), moot, leaving, nil
 }
 
 // ensureCluster creates the assets of the KUBEMOOT account: what the placement service, the
@@ -144,6 +143,7 @@ func (r *BusReconciler) ensureCluster(ctx context.Context) error {
 		return fmt.Errorf("connecting to the KUBEMOOT account: %w", err)
 	}
 	if err = natsaccounts.EnsureClusterAssets(ctx, nc, r.Bus.Cluster); err != nil {
+		r.pushAgainIfRefused(natsaccounts.KubemootAccountName, err)
 		return err
 	}
 	var errs []error
@@ -182,8 +182,8 @@ func storageCap(moot *kubemootv1alpha1.Moot) int64 {
 	return moot.Spec.Bus.StorageCap.Value()
 }
 
-// ensure does the work of one namespace and reports the state it reached.
-func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
+// ensure does the work of one namespace and reports the state it reached. leaving names the crews being deleted.
+func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew, leaving []string,
 	agents []kubemootv1alpha1.Agent, moot *kubemootv1alpha1.Moot,
 ) (BusState, error) {
 	st := BusState{Reason: BusReasonPending, Message: "the account is being set up"}
@@ -204,17 +204,19 @@ func (r *BusReconciler) ensure(ctx context.Context, ns string, crews []kubemootv
 	if st.Cap == 0 {
 		st.Cap = r.Bus.DefaultCap
 	}
-	st.Reserved = natsaccounts.NamespaceReserved() + int64(len(crews))*r.Bus.Limits.CrewReserved()
+	held := len(crews) + len(leaving) // a crew being deleted holds its storage until it is gone
+	st.Reserved = natsaccounts.NamespaceReserved() + int64(held)*r.Bus.Limits.CrewReserved()
 	if moot != nil && mootKeepsStore(moot) {
-		st.Reserved += natsaccounts.MootStoreReserved(len(crews))
+		st.Reserved += natsaccounts.MootStoreReserved(held)
 	}
-	if err = r.ensureAssets(ctx, ns, crews, agents, moot); err != nil {
+	if err = r.ensureAssets(ctx, ns, crews, leaving, agents, moot); err != nil {
+		r.pushAgainIfRefused(ns, err)
 		st.Reason, st.Message = busFailure(err)
 		return st, err
 	}
 	st.Ready, st.Reason = true, BusReasonIsolated
 	st.Message = fmt.Sprintf("the namespace has its own NATS account; %s reserve%s %s of %s",
-		crewCount(len(crews)), pluralS(len(crews) != 1), binarySize(st.Reserved), binarySize(st.Cap))
+		crewCount(held), pluralS(held != 1), binarySize(st.Reserved), binarySize(st.Cap))
 	return st, nil
 }
 
@@ -281,7 +283,7 @@ func binarySize(n int64) string {
 	return strings.TrimSuffix(value, ".0") + " " + string("KMGTPE"[exp]) + "iB"
 }
 
-func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew,
+func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kubemootv1alpha1.Crew, leaving []string,
 	agents []kubemootv1alpha1.Agent, moot *kubemootv1alpha1.Moot) error {
 	nc, err := r.Pool.In(ns).Connection()
 	if err != nil {
@@ -289,6 +291,9 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 	}
 	if err = natsaccounts.EnsureNamespaceAssets(ctx, nc); err != nil {
 		return explainNoJetStream(err)
+	}
+	if err = r.Bus.StorageSeen(ctx, ns); err != nil {
+		return err
 	}
 	errs := make([]error, 0, len(crews)*2+len(agents)+1)
 	for i := range crews {
@@ -302,13 +307,21 @@ func (r *BusReconciler) ensureAssets(ctx context.Context, ns string, crews []kub
 	if moot != nil {
 		errs = append(errs, r.ensureMootDoorCreds(ctx, ns, crews, moot))
 		if mootKeepsStore(moot) {
-			errs = append(errs, r.ensureMootStore(ctx, nc, ns, crews))
+			errs = append(errs, r.ensureMootStore(ctx, nc, ns, liveCrewNames(crews), leaving))
 		} else {
 			errs = append(errs, r.dropMootStoreCreds(ctx, ns))
 		}
 	}
 	errs = append(errs, r.ensureServiceCreds(ctx, ns, crews))
 	return errors.Join(errs...)
+}
+
+// pushAgainIfRefused has the next pass push an account that has no JetStream: the server looks for room for an account
+// only when it receives it, so one that was refused would stay without storage after room appears.
+func (r *BusReconciler) pushAgainIfRefused(account string, err error) {
+	if natsaccounts.NoJetStream(err) {
+		r.Bus.PushAgain(account)
+	}
 }
 
 // errNoJetStream marks the cause that waiting does not cure: the server gave the account no JetStream.
@@ -319,7 +332,7 @@ var errNoJetStream = errors.New("JetStream is not enabled for the account")
 // after every other account's cap, so an account whose cap does not fit has no JetStream and its
 // API calls get no answer.
 func explainNoJetStream(err error) error {
-	if errors.Is(err, nats.ErrNoResponders) || errors.Is(err, jetstream.ErrJetStreamNotEnabledForAccount) {
+	if natsaccounts.NoJetStream(err) {
 		return fmt.Errorf("%w: its storage cap, added to the caps of the other "+
 			"accounts, does not fit in the server's file store; lower spec.bus.storageCap or nats.bus.defaultStorageCap, "+
 			"or give the NATS server a larger volume: %w", errNoJetStream, err)
@@ -450,17 +463,15 @@ func mootKeepsStore(moot *kubemootv1alpha1.Moot) bool {
 }
 
 // ensureMootStore makes the store's streams and buckets in the namespace's account, for each crew, and mints the
-// store's credential: the store binds what the operator made and creates nothing.
+// store's credential: the store binds what the operator made and creates nothing. The retirement of a crew
+// in leaving still has the store move its facts to the Moot, so what the store keeps for it, and the store's right to
+// read it, last until the Crew is gone.
 func (r *BusReconciler) ensureMootStore(ctx context.Context, nc *nats.Conn, ns string,
-	crews []kubemootv1alpha1.Crew) error {
-	names := make([]string, 0, len(crews))
-	for i := range crews {
-		names = append(names, crews[i].Name)
-	}
-	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, names); err != nil {
+	crews, leaving []string) error {
+	if err := natsaccounts.EnsureMootStoreAssets(ctx, nc, crews, leaving); err != nil {
 		return explainNoJetStream(err)
 	}
-	_, err := r.Bus.EnsureCreds(ctx, MootStoreUser(ns, r.Bus.OperatorNamespace, names))
+	_, err := r.Bus.EnsureCreds(ctx, MootStoreUser(ns, r.Bus.OperatorNamespace, slices.Concat(crews, leaving)))
 	return err
 }
 
