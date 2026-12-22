@@ -18,6 +18,7 @@ package vectorstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -86,17 +87,21 @@ const (
 	sqlLock      = "SELECT pg_advisory_xact_lock(hashtext($1))"
 	// Extensions are database-wide, not per namespace: two namespaces provisioning at once
 	// would both run CREATE EXTENSION IF NOT EXISTS and one fail on pg_extension_name_index, so
-	// they take one constant lock around it.
+	// they take one constant lock around it. The database's own grants are changed under it too.
 	extensionsLockKey = "kubemoot-extensions"
 	// The role gets its schema and the use of public (the vector type lives there), never the
 	// right to create in public, which every namespace's role would then share.
 	sqlNoPublicCreate = "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
-	sqlSchemaAccess   = "SELECT format('REVOKE ALL ON SCHEMA %1$I FROM PUBLIC; GRANT ALL ON SCHEMA %1$I TO %2$I; REVOKE CREATE ON SCHEMA public FROM %2$I; GRANT USAGE ON SCHEMA public TO %2$I; ALTER ROLE %2$I SET search_path = %1$I, public', $1::text, $2::text)"
+	// The role is granted the connection by name: a database may let nobody but its owner connect (CloudNativePG 1.31
+	// revokes CONNECT from PUBLIC on every database it makes).
+	sqlConnect      = "SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), $1::text)"
+	sqlCanConnect   = "SELECT has_database_privilege($1::text, current_database(), 'CONNECT')"
+	sqlSchemaAccess = "SELECT format('REVOKE ALL ON SCHEMA %1$I FROM PUBLIC; GRANT ALL ON SCHEMA %1$I TO %2$I; REVOKE CREATE ON SCHEMA public FROM %2$I; GRANT USAGE ON SCHEMA public TO %2$I; ALTER ROLE %2$I SET search_path = %1$I, public', $1::text, $2::text)"
 )
 
-// ProvisioningVersion changes whenever Ensure provisions more than before (a new extension),
+// ProvisioningVersion changes whenever Ensure provisions more than before (a new extension or grant),
 // so a namespace provisioned by an older operator is provisioned again.
-const ProvisioningVersion = "2"
+const ProvisioningVersion = "3"
 
 // Extensions are what the indexer and the query services need in the store: vector for the
 // embeddings, and hstore and uuid-ossp, which Spring AI's PgVectorStore creates (IF NOT
@@ -138,7 +143,7 @@ func (PGAdmin) Drop(ctx context.Context, login Login, t Tenant) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, sqlLock, t.Schema); err != nil {
+	if err := lockTenant(ctx, tx, t.Schema); err != nil {
 		return err
 	}
 	if err := execFormatted(ctx, tx, sqlDropSchema, t.Schema); err != nil {
@@ -166,10 +171,7 @@ func dropRole(ctx context.Context, tx pgx.Tx, role string) error {
 // ensureTenant runs the provisioning statements in one transaction, serialized per
 // schema so two reconciles of one namespace cannot race on CREATE ROLE.
 func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
-	if _, err := tx.Exec(ctx, sqlLock, t.Schema); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, sqlLock, extensionsLockKey); err != nil {
+	if err := lockTenant(ctx, tx, t.Schema); err != nil {
 		return err
 	}
 	if err := ensureExtensions(ctx, tx); err != nil {
@@ -181,6 +183,9 @@ func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
 	if err := ensureRole(ctx, tx, t); err != nil {
 		return fmt.Errorf("provision role %s: %w", t.Role, err)
 	}
+	if err := letConnect(ctx, tx, t.Role); err != nil {
+		return fmt.Errorf("let role %s connect: %w", t.Role, err)
+	}
 	if t.Fresh {
 		if err := execFormatted(ctx, tx, sqlDropSchema, t.Schema); err != nil {
 			return fmt.Errorf("drop the left-over schema %s: %w", t.Schema, err)
@@ -191,6 +196,33 @@ func ensureTenant(ctx context.Context, tx pgx.Tx, t Tenant) error {
 	}
 	if err := execFormatted(ctx, tx, sqlSchemaAccess, t.Schema, t.Role); err != nil {
 		return fmt.Errorf("confine role %s to schema %s: %w", t.Role, t.Schema, err)
+	}
+	return nil
+}
+
+// lockTenant takes the schema's lock and the one of what every tenant shares: the extensions, and the database's grants,
+// which provisioning adds to and dropping a role takes from.
+func lockTenant(ctx context.Context, tx pgx.Tx, schema string) error {
+	for _, key := range []string{schema, extensionsLockKey} {
+		if _, err := tx.Exec(ctx, sqlLock, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// letConnect grants the role the connection to the database, and checks it: PostgreSQL answers a grant the administrator
+// may not make with a warning, not an error.
+func letConnect(ctx context.Context, tx pgx.Tx, role string) error {
+	if err := execFormatted(ctx, tx, sqlConnect, role); err != nil {
+		return err
+	}
+	var can bool
+	if err := tx.QueryRow(ctx, sqlCanConnect, role).Scan(&can); err != nil {
+		return err
+	}
+	if !can {
+		return errors.New("the database lets only named roles connect, and the administrator may not add one: it must own the database")
 	}
 	return nil
 }
