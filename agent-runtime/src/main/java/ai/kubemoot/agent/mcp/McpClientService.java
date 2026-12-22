@@ -66,6 +66,7 @@ public class McpClientService {
     public static final McpJsonMapper MCP_JSON = new JacksonMcpJsonMapper(objectMapper);
 
     private final AgentProperties properties;
+    private final McpToolSchema toolSchema = new McpToolSchema();
     private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();
     private final Map<String, McpSchema.Tool> tools = new ConcurrentHashMap<>();
     // Gateway tools stored separately (from REST API, not MCP protocol), keyed by server and name
@@ -525,53 +526,14 @@ public class McpClientService {
     }
 
     private void applyInputSchema(ToolSpecification.Builder builder, String name, Object inputSchema) {
-        if (inputSchema == null) {
-            return;
-        }
         try {
-            String schemaJson = objectMapper.writeValueAsString(inputSchema);
-            var schemaNode = objectMapper.readTree(schemaJson);
-
-            // Parse JSON Schema properties into LangChain4j JsonObjectSchema
-            if (schemaNode.has("properties")) {
-                builder.parameters(buildObjectSchema(schemaNode));
+            var parameters = toolSchema.parameters(name, inputSchema);
+            if (parameters != null) {
+                builder.parameters(parameters);
             }
         } catch (Exception e) {
             log.debug("Failed to parse input schema for tool {}: {}", name, LogContent.reason(e));
         }
-    }
-
-    private dev.langchain4j.model.chat.request.json.JsonObjectSchema buildObjectSchema(
-            com.fasterxml.jackson.databind.JsonNode schemaNode) {
-        var schemaBuilder = dev.langchain4j.model.chat.request.json.JsonObjectSchema.builder();
-        addStringProperties(schemaBuilder, schemaNode.get("properties"));
-        var requiredList = parseRequired(schemaNode);
-        if (!requiredList.isEmpty()) {
-            schemaBuilder.required(requiredList);
-        }
-        return schemaBuilder.build();
-    }
-
-    private void addStringProperties(
-            dev.langchain4j.model.chat.request.json.JsonObjectSchema.Builder schemaBuilder,
-            com.fasterxml.jackson.databind.JsonNode propsNode) {
-        var propIterator = propsNode.fields();
-        while (propIterator.hasNext()) {
-            var prop = propIterator.next();
-            String paramName = prop.getKey();
-            var paramNode = prop.getValue();
-            String paramDesc = paramNode.has("description") ? paramNode.get("description").asText() : "";
-            schemaBuilder.addStringProperty(paramName, paramDesc);
-        }
-    }
-
-    private List<String> parseRequired(com.fasterxml.jackson.databind.JsonNode schemaNode) {
-        var requiredList = new java.util.ArrayList<String>();
-        var requiredNode = schemaNode.has("required") ? schemaNode.get("required") : null;
-        if (requiredNode != null && requiredNode.isArray()) {
-            requiredNode.forEach(n -> requiredList.add(n.asText()));
-        }
-        return requiredList;
     }
 
     /** The tools the gateway offers this agent, by the name its model sees. */

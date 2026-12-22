@@ -66,6 +66,10 @@ is refused with an error that lists them. `POST /tools/{name}/call` takes an opt
 (the MCPServer's name) next to `arguments`; without it the tool must have one owner. The
 operator records the tool names each registered MCPServer offers in its `status.tools`.
 
+The model is told each parameter's schema as the tool server declares it (type, allowed
+values, nested fields and defaults), so it can send a number as a number and a list as a
+list.
+
 ## Keep an agent's tool set small
 
 Tool-calling reliability falls off as the tool count grows. A capable model handles
