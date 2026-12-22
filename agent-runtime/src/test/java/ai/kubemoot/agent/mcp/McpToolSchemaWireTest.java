@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -67,12 +68,20 @@ class McpToolSchemaWireTest {
                "tail":{"type":["integer","null"],"default":null},
                "target":{"$ref":"#/$defs/target"},
                "older":{"type":"array","items":{"$ref":"#/definitions/older"}},
+               "tree":{"$ref":"#/$defs/tree"},
+               "lost":{"$ref":"#/$defs/nowhere","description":"Points at nothing"},
+               "named":{"$ref":"#/$defs/target","description":"Its own words"},
+               "odd":{"type":"object","required":true,"default":{"$ref":"kept"},
+                      "properties":{"any":true,"required":{"type":"string","required":false}},
+                      "anyOf":[true,{"type":"null"}]},
                "anything":true,
                "broken":"do-not-log-this"
              },
              "required":["limit","kinds"],
-             "$defs":{"target":{"type":"object","properties":{"name":{"type":"string"}}}},
-             "definitions":{"older":{"type":"integer"}}
+             "$defs":{"target":{"type":"object","description":"Shared","properties":{"name":{"$ref":"#/$defs/a~1b"}}},
+                      "a/b":{"type":"string"},
+                      "tree":{"type":"object","properties":{"children":{"type":"array","items":{"$ref":"#/$defs/tree"}}}}},
+             "definitions":{"older":{"$ref":"#/definitions/count"},"count":{"type":"integer"}}
             }
             """;
 
@@ -180,7 +189,7 @@ class McpToolSchemaWireTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"limit", "ratio", "all", "kinds", "sort", "selector", "tail", "target"})
+    @ValueSource(strings = {"limit", "ratio", "all", "kinds", "sort", "selector", "tail"})
     void theModelIsSentEachParameterAsTheServerDeclaredIt(String parameter) throws IOException {
         ask(service().getToolSpecifications());
 
@@ -190,7 +199,7 @@ class McpToolSchemaWireTest {
     }
 
     @Test
-    void requiredDescriptionsAndDefinitionsAreKept() throws IOException {
+    void requiredAndDescriptionsAreKept() throws IOException {
         ask(service().getToolSpecifications());
 
         var function = sentFunction(TOOL);
@@ -199,10 +208,22 @@ class McpToolSchemaWireTest {
         assertEquals("Lists pods", function.path("description").asText());
         assertEquals("object", parameters.path("type").asText());
         assertEquals(declared().path("required"), parameters.path("required"));
-        assertEquals(declared().path("$defs").path("target"), parameters.path("$defs").path("target"));
-        assertEquals(declared().path("definitions").path("older"), parameters.path("$defs").path("older"));
-        assertEquals("#/$defs/older",
-                parameters.path("properties").path("older").path("items").path("$ref").asText());
+        assertFalse(modelRequests.get(0).contains("#/"), modelRequests.get(0));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "target | {'type':'object','description':'Shared','properties':{'name':{'type':'string'}}}",
+        "named  | {'type':'object','description':'Its own words','properties':{'name':{'type':'string'}}}",
+        "older  | {'type':'array','items':{'type':'integer'}}",
+        "tree   | {'type':'object','properties':{'children':{'type':'array','items':{}}}}",
+        "lost   | {'description':'Points at nothing'}",
+        "odd    | {'type':'object','default':{'$ref':'kept'},'properties':{'any':{},'required':{'type':'string'}},'anyOf':[{},{'type':'null'}]}"})
+    void aParameterIsSentWithoutReferencesAndWithOnlyObjectSchemas(String parameter, String expected) throws IOException {
+        ask(service().getToolSpecifications());
+
+        assertEquals(JSON.readTree(expected.replace('\'', '"')),
+                sentFunction(TOOL).path("parameters").path("properties").path(parameter));
     }
 
     @Test
@@ -215,7 +236,7 @@ class McpToolSchemaWireTest {
             var properties = sentFunction(TOOL).path("parameters").path("properties");
             assertEquals(JSON.createObjectNode(), properties.path("anything"));
             assertEquals(JSON.createObjectNode(), properties.path("broken"));
-            assertEquals(11, properties.size());
+            assertEquals(15, properties.size());
             var warnings = logs.text().lines().filter(line -> line.contains("broken")).toList();
             assertEquals(1, warnings.size(), logs.text());
             assertTrue(warnings.get(0).contains(TOOL), warnings.get(0));
