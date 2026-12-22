@@ -136,7 +136,8 @@ cluster and `curl` or `ht` (an HTTP client with HTTPie syntax, `ht GET <url>`) a
 Prometheus, and pipe the output through `jq`, `grep`, `sort`, `uniq`, `wc` and `head`. The agent reads
 eight lines instead of a whole result: the pipe reduces the output at the source.
 
-The tool description says this in general terms and holds no metric name or example query. The mode
+The tool description says this in general terms, lists the commands of the tools directories, and holds no
+metric name or example query. The mode
 never changes compute mode: with `SANDBOX_MODE` unset (or `compute`) the tools, their descriptions and
 the environment of a program are as before.
 
@@ -180,7 +181,7 @@ spec:
 | `SANDBOX_MODE` | `compute` | `compute` or `reader`; any other value stops the server at start |
 | `PROMETHEUS_URL` | unset | the Prometheus base URL a program reads as `$PROMETHEUS_URL` |
 | `SANDBOX_READER_ENV` | empty | more variable names a program inherits |
-| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | where the image holds `kubectl`, `jq`, `ht` and `curl`; put first on the program's `PATH` |
+| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | the tools directories, put first on the program's `PATH`; see [Add your own tools](#add-your-own-tools). The default is where the image holds `kubectl`, `jq`, `ht` and `curl` |
 
 The image builds the four tools without a Dockerfile: `kubectl` (k8s.io/kubectl), `jq` (gojq) and
 `ht` (httpie-go) are Go programs pinned by `code-sandbox/tools/go.sum`, built static in CI beside the
@@ -188,6 +189,37 @@ server; `curl` is a static build (stunnel/static-curl) pinned by the sha256 of i
 `code-sandbox/tools/curl.pin`, verified before it is extracted. All four are packaged under `reader-bin/`.
 Agents know `curl` best and `ht` stays for HTTPie syntax, so both are there. The egress NetworkPolicy,
 not the tool set, decides what a program can reach.
+
+### Add your own tools
+
+A crew adds programs to the sandbox without rebuilding its image. Put them in an image, mount it with the
+MCPServer's [`spec.imageVolumes`](../../reference/mcpserver-guide/#imagevolume), and name its directory in
+`SANDBOX_TOOLS_DIR`:
+
+```yaml
+spec:
+  imageVolumes:
+    - image: registry.example.com/toolbox@sha256:<64 hexadecimal digits>
+      mountPath: /toolbox
+  env:
+    - name: SANDBOX_TOOLS_DIR
+      value: /toolbox/bin:/workspace/reader-bin
+```
+
+- **What a toolbox image holds.** A `bin` directory of statically linked programs. The image is mounted as
+  files, not run, so a program that needs shared libraries from its own image does not find them.
+- **Pinned and read-only.** The image is named by digest and mounted read-only. The tools change only when
+  the MCPServer changes, not at a restart, and nothing is installed when a pod starts.
+- **Several directories.** `SANDBOX_TOOLS_DIR` takes directories separated by a colon, and the first one wins:
+  the example puts the crew's programs before the image's own. Leave `/workspace/reader-bin` in the list to
+  keep `kubectl`, `jq`, `ht` and `curl`.
+- **Checked at start.** The server stops, naming the directory, when one is a relative path, is missing,
+  holds no executable file, or is hidden from programs (under the temporary root or a workspace directory).
+- **Told to the agent.** At start the server reads the names of the executable files in those directories and
+  lists them in the `execute_code` description, sorted, each once. Only names of letters, digits, dots,
+  underscores and hyphens are listed, up to 40, and then a count of the rest.
+
+A program still does only what the ServiceAccount's RBAC and the network policy allow, whatever it is.
 
 ## Tools and settings
 
