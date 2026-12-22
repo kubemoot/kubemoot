@@ -1,8 +1,12 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 )
 
 func TestEnvInt(t *testing.T) {
@@ -77,5 +81,19 @@ func TestReaderSetupValidatesNames(t *testing.T) {
 	}
 	if _, _, err := readerSetup("write"); err == nil {
 		t.Fatal("a bad mode passed")
+	}
+}
+
+func TestToolCommandsAreThoseOfTheToolsDirectories(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "flux"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &runner.Runner{Unconfined: true, Reader: &runner.Reader{ToolsDir: dir}}
+	if got := toolCommands(r); !slices.Equal(got, []string{"flux"}) {
+		t.Errorf("reader commands = %v", got)
+	}
+	if got := toolCommands(&runner.Runner{}); len(got) != 0 {
+		t.Errorf("a compute server lists commands: %v", got)
 	}
 }

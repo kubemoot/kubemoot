@@ -303,7 +303,7 @@ and a new digest rolls the Deployment.
 | Field | Type | Description |
 |-------|------|-------------|
 | `image` | string, required | The image, pinned by digest: it ends in `@sha256:` and 64 lowercase hexadecimal digits. A tag alone is refused |
-| `mountPath` | string, required | Absolute path where the image's root appears; not `/`, and with no `..` component. Each entry has its own, and a list holds at most 16 |
+| `mountPath` | string, required | Absolute path where the image's root appears; not `/`, and with no `..` component. Each entry has its own, and a list holds at most 16. A path that another volume of the server already uses is refused when the Deployment is written, and the MCPServer shows the error |
 
 The mount is always read-only. A toolbox of programs for the [code sandbox](../../concepts/code-sandbox/#add-your-own-tools):
 
