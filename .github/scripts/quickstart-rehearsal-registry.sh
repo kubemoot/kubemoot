@@ -84,14 +84,20 @@ node_config() {
   printf 'server = "http://%s"\n\n[host."http://%s"]\n  capabilities = ["pull", "resolve"]\n' "$1" "$2"
 }
 
+# node_gateway NODE: the IPv4 gateway of the node on the kind network, which is the runner. The node is asked, not
+# the network: the network also lists its IPv6 range, in no fixed order and not always with a gateway.
+node_gateway() {
+  docker inspect "$1" --format "{{with index .NetworkSettings.Networks \"${KIND_NETWORK:-kind}\"}}{{.Gateway}}{{end}}"
+}
+
 # trust CLUSTER: the kind nodes resolve the registry's name to themselves, so each is told to pull it from
 # the runner (the gateway of the kind network) over HTTP.
 trust() {
   local cluster="${1:?usage: trust CLUSTER}" hp node gateway
   hp="$(host_port)"
-  gateway="$(docker network inspect "${KIND_NETWORK:-kind}" --format '{{(index .IPAM.Config 0).Gateway}}')"
-  [ -n "$gateway" ] || die "no gateway on the ${KIND_NETWORK:-kind} network"
   for node in $(kind get nodes --name "$cluster"); do
+    gateway="$(node_gateway "$node")"
+    [ -n "$gateway" ] || die "${node} has no IPv4 gateway on the ${KIND_NETWORK:-kind} network"
     docker exec "$node" mkdir -p "${HOSTS_DIR}/${hp}"
     node_config "$hp" "${gateway}:${hp##*:}" | docker exec -i "$node" tee "${HOSTS_DIR}/${hp}/hosts.toml" >/dev/null
   done
