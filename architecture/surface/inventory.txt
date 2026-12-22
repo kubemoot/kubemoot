@@ -1796,6 +1796,9 @@ crd-field	MCPServer.spec.env.valueFrom.secretKeyRef.optional
 crd-field	MCPServer.spec.externalEndpoint
 crd-field	MCPServer.spec.healthPath
 crd-field	MCPServer.spec.image
+crd-field	MCPServer.spec.imageVolumes
+crd-field	MCPServer.spec.imageVolumes.image
+crd-field	MCPServer.spec.imageVolumes.mountPath
 crd-field	MCPServer.spec.kubemootImage
 crd-field	MCPServer.spec.port
 crd-field	MCPServer.spec.proxyInjection
