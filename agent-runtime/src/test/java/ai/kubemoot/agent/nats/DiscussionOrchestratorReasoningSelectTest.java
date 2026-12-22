@@ -6,6 +6,8 @@ import ai.kubemoot.agent.rag.ResumeSearchClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.Optional;
@@ -277,6 +279,7 @@ class DiscussionOrchestratorReasoningSelectTest {
         assertNotNull(result);
         assertEquals(List.of("k8s-metrics", "k8s-workloads"), result.selected(),
                 "Hallucinated agent name must be dropped from selected list");
+        assertEquals("Check metrics and workloads.", result.brief(), "the agents that exist keep their brief");
     }
 
     @Test
@@ -299,6 +302,46 @@ class DiscussionOrchestratorReasoningSelectTest {
         assertNotNull(result);
         assertTrue(result.selected().isEmpty(),
                 "All-hallucinated selection must yield empty list so fallback triggers");
+    }
+
+    @Test
+    void runReasoningSelectBrief_onlyUnknownNames_neverBecomesADirectAnswer() {
+        // The coordinator meant to delegate ("shell" for cluster-shell), so its brief is a task, not an answer.
+        var result = selectBrief("""
+                {"selected": ["shell"], "brief": "Find pods with restart count >3, count per namespace.",
+                 "technologies": ["Kubernetes cluster"]}
+                """);
+
+        assertTrue(result.selected().isEmpty());
+        assertFalse(DiscussionOrchestrator.shouldAnswerDirectly(result, true),
+                "a selection that names no agent of the crew falls back to the similarity search");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"shell\"", "[{\"name\": \"cluster-shell\"}]", "{\"name\": \"cluster-shell\"}"})
+    void runReasoningSelectBrief_aSelectionInAnotherForm_neverBecomesADirectAnswer(String selected) {
+        var result = selectBrief("{\"selected\": " + selected + ", \"brief\": \"Find the pods.\"}");
+
+        assertFalse(DiscussionOrchestrator.shouldAnswerDirectly(result, true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "null", "\"\""})
+    void runReasoningSelectBrief_noNamesAtAll_isStillADirectAnswer(String selected) {
+        var result = selectBrief("{\"selected\": " + selected + ", \"brief\": \"The capital of France is Paris.\"}");
+
+        assertTrue(DiscussionOrchestrator.shouldAnswerDirectly(result, true),
+                "selecting no one is the coordinator's choice to answer");
+    }
+
+    /** The selection the coordinator's reply gives in a crew whose agents are known. */
+    private DiscussionOrchestrator.ReasoningResult selectBrief(String reply) {
+        when(chatService.simpleLlmCallWithTokens(any(), anyString()))
+                .thenReturn(new ChatService.SimpleLlmResult(reply, 70, 25));
+        var state = new DiscussionOrchestrator.ThreadState("thread-select");
+        state.userQuery = "Which pods restarted?";
+        orchestrator.loadKnownAgentNamesForTest(List.of("cluster-shell", "k8s-metrics"));
+        return orchestrator.runReasoningSelectBrief(state, SAMPLE_RESUMES);
     }
 
     @Test
