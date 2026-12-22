@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,6 +86,9 @@ type MCPGatewayReconciler struct {
 	// ToolAuthz is the tool gateway seam: the product that checks every tool call and the issuer
 	// of the tokens it checks. Nil turns it off.
 	ToolAuthz *ToolAuthz
+
+	// registrationWaits spaces the tries at gateways that cannot be connected to.
+	registrationWaits registrationBackoff
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mcpgateways,verbs=get;list;watch;create;update;patch;delete
@@ -117,6 +121,7 @@ func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	// Handle deletion
 	if !gateway.DeletionTimestamp.IsZero() {
+		r.registrationWaits.forget(req.NamespacedName)
 		return r.handleDeletion(ctx, gateway)
 	}
 
@@ -165,9 +170,9 @@ func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 // registerAndReport registers the MCPServers and reports status from the deployment state.
 func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, deployment *appsv1.Deployment, mcpServers []kubemootv1alpha1.MCPServer) (ctrl.Result, error) {
-	registeredServers, err := r.syncMCPServerRegistrations(ctx, gateway, mcpServers)
-	if err != nil {
-		return r.failRegistration(ctx, gateway, err)
+	registeredServers, registration := r.syncMCPServerRegistrations(ctx, gateway, mcpServers)
+	if registration != nil && !stderrors.Is(registration, errGatewayNotConnected) {
+		return r.failRegistration(ctx, gateway, registration)
 	}
 	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
 	if err := r.syncToolAuthz(ctx, gateway, mcpServers); err != nil && !meta.IsNoMatchError(err) {
@@ -175,7 +180,8 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
 		return ctrl.Result{}, err
 	}
-	return r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+	result, err := r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+	return r.registrationWaits.next(client.ObjectKeyFromObject(gateway), result, registration), err
 }
 
 // failRegistration records that registration could not authenticate and requeues.
@@ -890,7 +896,7 @@ func withoutShadowed(own, core []kubemootv1alpha1.MCPServer) []kubemootv1alpha1.
 func readyServers(servers []kubemootv1alpha1.MCPServer) []kubemootv1alpha1.MCPServer {
 	var ready []kubemootv1alpha1.MCPServer
 	for _, mcp := range servers {
-		if mcp.Status.Ready && mcp.Status.Endpoint != "" {
+		if serverReachable(&mcp) {
 			ready = append(ready, mcp)
 		}
 	}
@@ -924,7 +930,8 @@ func (r *MCPGatewayReconciler) getAdminAPIToken(ctx context.Context, gateway *ku
 
 // syncMCPServerRegistrations syncs MCPServer registrations with gateway, handling
 // adds, removes, and servers whose endpoint changed. It returns the endpoint each
-// registered server was registered with, by name.
+// registered server was registered with, by name, also with errGatewayNotConnected; any
+// other error means that no registration was tried.
 func (r *MCPGatewayReconciler) syncMCPServerRegistrations(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, mcpServers []kubemootv1alpha1.MCPServer) (map[string]string, error) {
 	log := logf.FromContext(ctx)
 
@@ -962,15 +969,19 @@ func (r *MCPGatewayReconciler) syncMCPServerRegistrations(ctx context.Context, g
 	r.unregisterMovedMCPServers(ctx, gateway, currentServers, port, bearerToken)
 
 	// Register current servers
+	var outcome error
 	for name, mcp := range currentServers {
 		if err := r.registerMCPServerWithGateway(ctx, gateway, mcp, port, bearerToken); err != nil {
 			log.Error(err, "Failed to register MCPServer with gateway", "mcpServer", name)
+			if neverConnected(err) {
+				outcome = errGatewayNotConnected
+			}
 			continue
 		}
 		registered[name] = mcp.Status.Endpoint
 	}
 
-	return registered, nil
+	return registered, outcome
 }
 
 // unregisterMovedMCPServers unregisters each current server whose endpoint differs
@@ -1417,7 +1428,7 @@ func (r *MCPGatewayReconciler) updateStatus(ctx context.Context, gateway *kubemo
 	}
 
 	// Requeue periodically to sync MCPServer registrations
-	return ctrl.Result{RequeueAfter: 60 * time.Second}, nil
+	return ctrl.Result{RequeueAfter: registrationSync}, nil
 }
 
 // findGatewaysForMCPServer maps an MCPServer change to the gateways that register
@@ -2388,21 +2399,10 @@ func getModuleName(packageIdentifier string) string {
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	// MCPServer status updates fire on every probe cycle (~30s per
-	// MCPServer × 6 MCPServers = 12 status events/min). Without a
-	// predicate, EACH triggers a gateway reconcile, which then
-	// re-registers ALL MCPServers with the gateway. The gateway
-	// dedupes most of them but the log noise and small wasted work
-	// per cycle were observed concretely 2026-05-26 (~12 gateway
-	// reconciles/min for the homelab-pilot-gateway CR).
-	//
-	// GenerationChangedPredicate fires only when metadata.generation
-	// changes — i.e., when the SPEC changes. Status-only updates
-	// no longer enqueue gateway reconciles. Spec-change events (the
-	// only ones the gateway actually cares about for registration)
-	// continue to flow.
-	// Label changes also count: a server's labels decide which gateways select it,
-	// including the kubemoot.ai/core-mcp offer, and do not bump the generation.
+	// A probe updates an MCPServer's status about every 30 seconds, and a gateway reconcile
+	// registers every server again, so status updates alone do not reconcile a gateway: spec
+	// changes do, and labels, which decide what a gateway selects (the kubemoot.ai/core-mcp
+	// offer included) and do not bump the generation. For MCPServers, see serverChangesForGateways.
 	specChangedOnly := builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))
 
 	b := ctrl.NewControllerManagedBy(mgr).
@@ -2411,12 +2411,12 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Service{}).
 		Owns(&networkingv1.NetworkPolicy{}).
 		Owns(&kubemootv1alpha1.RAGSource{}).
-		// Watch MCPServers and trigger gateway reconciliation — but only
-		// on spec changes, not status updates (see comment above).
+		// Watch MCPServers and trigger gateway reconciliation on spec changes and when
+		// a server becomes reachable, not on every status update (see comment above).
 		Watches(
 			&kubemootv1alpha1.MCPServer{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysForMCPServer),
-			specChangedOnly,
+			builder.WithPredicates(serverChangesForGateways()),
 		).
 		// Watch the Secrets MCPServers take their credential from, so a rotated key is
 		// registered with the gateway without waiting for a spec change.

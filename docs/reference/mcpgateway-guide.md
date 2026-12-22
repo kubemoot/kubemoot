@@ -228,6 +228,8 @@ A server's tools can change while its URL stays the same: its pod is replaced wi
 
 A re-list that returns no tools, or fails, keeps the tools already known (a replacement server may still be starting) and marks the server `ERROR`, so the next re-registration connects again. When several re-lists overlap, only the most recently started one updates the list. `GET /admin/tools` and `GET /admin/servers/{id}/tools` always serve the latest list.
 
+The operator registers a server when it becomes ready, and again every minute. A gateway that cannot be connected to yet, such as one that has just started, is tried again after two seconds, then at growing intervals of up to a minute.
+
 Agents read `GET /admin/tools` when they start and again before an evaluation once their copy is older than 60 seconds (10 seconds while it is empty). A tool that is added, removed, or given a new description or input schema reaches running agents that way, without restarting them.
 
 ## Reconnects and backoff
