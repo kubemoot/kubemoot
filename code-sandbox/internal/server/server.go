@@ -27,6 +27,9 @@ type Server struct {
 	// kubectl and HTTP services with ht. The Runner must hold the matching runner.Reader. False is the
 	// compute mode, with the description unchanged.
 	Reader bool
+	// Commands are the commands of the reader's tools directories (runner.ReaderCommands), named in
+	// execute_code's description in reader mode.
+	Commands []string
 }
 
 // CodeIn is the input of both tools.
@@ -81,21 +84,47 @@ const (
 	descStdin      = "Nothing arrives on stdin."
 )
 
-// readerExecuteDescription is what a model reads about execute_code in reader mode. It names the
-// capability and its limits in general terms and holds no metric name, query or example question.
-const readerExecuteDescription = descRun + descInputsLead +
-	"and the program opens the file ./inputs/<key>. " +
-	"A bash program may read the cluster with kubectl (it runs as this crew's ServiceAccount) " +
-	"and HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
-	"when the crew sets one. Access is read-only: a write is refused, and Secrets cannot be read. " +
-	"jq, grep, sort, uniq, wc and head are there too: pipe the output through them and print only what " +
-	"you need, not a whole listing. " +
-	descStdin
+// The parts of the reader mode's description. It names the capability and its limits in general terms
+// and holds no metric name, query or example question; the commands it lists are the ones found.
+const (
+	descReaderAccess = descRun + descInputsLead +
+		"and the program opens the file ./inputs/<key>. " +
+		"A bash program may read the cluster with kubectl (it runs as this crew's ServiceAccount) " +
+		"and HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
+		"when the crew sets one. Access is read-only: a write is refused, and Secrets cannot be read. "
+	descShellTools  = "grep, sort, uniq, wc and head are there too: "
+	descReaderClose = "pipe the output through them and print only what you need, not a whole listing. " +
+		descStdin
+	// maxListedCommands bounds the names put into a model's context.
+	maxListedCommands = 40
+)
+
+// readerExecuteDescription is the reader mode's description when no command was listed.
+const readerExecuteDescription = descReaderAccess + "jq, " + descShellTools + descReaderClose
+
+// readerDescription is what a model reads about execute_code in reader mode, with the commands found
+// in the tools directories.
+func readerDescription(commands []string) string {
+	if len(commands) == 0 {
+		return readerExecuteDescription
+	}
+	return descReaderAccess + "These commands are on PATH: " + commandList(commands) + ". " +
+		descShellTools + descReaderClose
+}
+
+// commandList joins the command names, and counts the ones past the limit.
+func commandList(commands []string) string {
+	if len(commands) <= maxListedCommands {
+		return strings.Join(commands, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(commands[:maxListedCommands], ", "),
+		len(commands)-maxListedCommands)
+}
 
 // description is the execute_code description of the server's mode.
 func (s *Server) description() string {
 	if s.Reader {
-		return readerExecuteDescription
+		return readerDescription(s.Commands)
 	}
 	return executeCodeDescription
 }

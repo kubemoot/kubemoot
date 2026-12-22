@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,46 @@ func TestReaderModeDescriptionNamesTheCapability(t *testing.T) {
 	}
 	if got == computeDescription {
 		t.Fatal("reader mode kept the compute description")
+	}
+}
+
+func TestReaderDescriptionListsTheCommandsFound(t *testing.T) {
+	s := newServer(t)
+	s.Reader = true
+	s.Commands = []string{"curl", "flux", "ht", "jq", "kubectl"}
+	got := executeDescription(t, s)
+	if want := "These commands are on PATH: curl, flux, ht, jq, kubectl. grep, sort"; !strings.Contains(got, want) {
+		t.Errorf("description lacks %q:\n%s", want, got)
+	}
+}
+
+func TestDefaultReaderDescriptionNamesTheImageTools(t *testing.T) {
+	got := readerDescription([]string{"curl", "ht", "jq", "kubectl"})
+	for _, want := range []string{"kubectl", "ht", "jq", "curl", "grep", "head", "Nothing arrives on stdin."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("description lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestComputeDescriptionIgnoresCommands(t *testing.T) {
+	s := newServer(t)
+	s.Commands = []string{"flux"}
+	if got := executeDescription(t, s); got != computeDescription {
+		t.Fatalf("compute mode description changed:\n%s", got)
+	}
+}
+
+func TestCommandListIsCapped(t *testing.T) {
+	names := make([]string, maxListedCommands+3)
+	for i := range names {
+		names[i] = fmt.Sprintf("tool%02d", i)
+	}
+	if got := commandList(names[:maxListedCommands]); strings.Contains(got, "more") {
+		t.Errorf("a full list is counted short: %s", got)
+	}
+	got := commandList(names)
+	if !strings.HasSuffix(got, "tool39 and 3 more") || strings.Contains(got, "tool40") {
+		t.Errorf("capped list = %s", got)
 	}
 }
