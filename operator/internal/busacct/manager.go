@@ -52,6 +52,11 @@ const (
 	// annotationCap holds the account's storage cap in bytes, as the Moot last set it.
 	annotationCap = "kubemoot.ai/nats-storage-cap"
 
+	// annotationNoStorage marks an account that has not had JetStream yet, from its making until its
+	// own streams and buckets are all there. No component gets a credential before that, so a marked account holds no
+	// data. An account made before the mark existed has none, and counts as one that had.
+	annotationNoStorage = "kubemoot.ai/nats-no-storage-yet"
+
 	// operatorUser is the name of the operator's own user in an account, in the server's logs.
 	operatorUser = "kubemoot-operator"
 
@@ -167,6 +172,9 @@ func (m *Manager) ensureSeed(ctx context.Context, name string) error {
 	s := corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace,
 		Labels: map[string]string{LabelAccount: name, "app.kubernetes.io/managed-by": operatorUser}},
 		Data: map[string][]byte{accountSeedKey: seed}}
+	if name != natsaccounts.KubemootAccountName {
+		s.Annotations = map[string]string{annotationNoStorage: "true"}
+	}
 	return m.Client.Create(ctx, &s)
 }
 
@@ -422,6 +430,41 @@ func (m *Manager) Close() {
 	if m.sys != nil {
 		m.sys.Close()
 	}
+}
+
+// StorageSeen records that the account has JetStream, so it may hold streams from now on.
+func (m *Manager) StorageSeen(ctx context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, secret, err := m.seed(ctx, name)
+	if err != nil {
+		return err
+	}
+	if _, marked := secret.Annotations[annotationNoStorage]; !marked {
+		return nil
+	}
+	delete(secret.Annotations, annotationNoStorage)
+	return m.Client.Update(ctx, secret)
+}
+
+// NeverHadStorage reports whether the account never had JetStream, so that nothing can be in it. A server whose
+// JetStream is down answers as if the account had none; this tells the two apart.
+func (m *Manager) NeverHadStorage(ctx context.Context, name string) (bool, error) {
+	_, secret, err := m.seed(ctx, name)
+	if err != nil {
+		return false, err
+	}
+	_, marked := secret.Annotations[annotationNoStorage]
+	return marked, nil
+}
+
+// PushAgain forgets that the account was pushed, so the next EnsureAccount pushes it. The server decides whether an
+// account gets JetStream only when it receives the account's certificate: an account it refused, because the caps of the
+// others left no room, stays without it after room appears until it is pushed again.
+func (m *Manager) PushAgain(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.pushed, name)
 }
 
 // DeleteNamespace drops a namespace's account from the server, with the data in it, and removes its

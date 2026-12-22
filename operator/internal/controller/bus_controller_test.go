@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -50,13 +51,19 @@ type busRig struct {
 
 func newBusRig(t *testing.T, objs ...client.Object) *busRig {
 	t.Helper()
+	return newBusRigWithStore(t, 0, objs...)
+}
+
+// newBusRigWithStore is a rig whose server has maxFileStore bytes for every account together (0: no limit set).
+func newBusRigWithStore(t *testing.T, maxFileStore int64, objs ...client.Object) *busRig {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("medium tier: starts a nats-server")
 	}
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	_ = kubemootv1alpha1.AddToScheme(scheme)
-	srv := natstest.Start(t)
+	srv := natstest.StartWithStore(t, maxFileStore)
 	trust := srv.Trust()
 	all := append([]client.Object{
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: busacct.TrustSecret, Namespace: busOpNS},
@@ -340,6 +347,185 @@ func assertStoreCreatesNothing(t *testing.T, js nats.JetStreamContext) {
 	}
 	if _, err := js.KeyValue("kubemoot_conversation_owners"); err == nil {
 		t.Error("the store reached the namespace's owners bucket")
+	}
+}
+
+const alphaFacts = "mootstore_cfact_" + busAlpha
+
+// alphaFactsAsStore opens alpha's fact bucket with the credential the store holds now.
+func alphaFactsAsStore(t *testing.T, b *busRig) (nats.KeyValue, error) {
+	t.Helper()
+	creds := b.secret(t, busOpNS, MootStoreSecretName(busTeam)).Data[busacct.CredsKey]
+	tok, err := jwt.ParseDecoratedJWT(creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ := connectAsStore(t, b.srv.URL, tok, creds)
+	return js.KeyValue(alphaFacts)
+}
+
+// factsBucket looks for alpha's fact bucket with the operator's own connection, which may see every bucket.
+func factsBucket(t *testing.T, b *busRig) error {
+	t.Helper()
+	nc, err := b.pool.In(busTeam).Connection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = js.KeyValue(context.Background(), alphaFacts)
+	return err
+}
+
+// leavingAlpha is crew alpha with the finalizer that holds it while it is being deleted.
+func leavingAlpha() client.Object {
+	alpha := teamCrew(busAlpha)
+	alpha.SetFinalizers([]string{crewFinalizer})
+	return alpha
+}
+
+func (b *busRig) deleteCrew(t *testing.T, crew client.Object) {
+	t.Helper()
+	if err := b.kc.Delete(context.Background(), crew); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *busRig) releaseCrew(t *testing.T, crew client.Object) {
+	t.Helper()
+	cur := &kubemootv1alpha1.Crew{}
+	if err := b.kc.Get(context.Background(), client.ObjectKeyFromObject(crew), cur); err != nil {
+		t.Fatal(err)
+	}
+	cur.SetFinalizers(nil)
+	if err := b.kc.Update(context.Background(), cur); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A crew being deleted still has the store move its facts to the Moot, so its facts, and the store's right to read them,
+// last until the Crew is gone.
+func TestTheStoreKeepsACrewsFactsUntilTheCrewIsGone(t *testing.T) {
+	alpha := leavingAlpha()
+	b := newBusRig(t, teamNamespace(), mootIn(busTeam), alpha)
+	b.reconcile(t)
+	kv, err := alphaFactsAsStore(t, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = kv.Put("f.one", []byte("learned")); err != nil {
+		t.Fatal(err)
+	}
+
+	b.deleteCrew(t, alpha)
+	b.reconcile(t)
+	if kv, err = alphaFactsAsStore(t, b); err != nil {
+		t.Fatalf("the store lost a crew that is still being deleted: %v", err)
+	}
+	if e, gerr := kv.Get("f.one"); gerr != nil || string(e.Value()) != "learned" {
+		t.Fatalf("the crew's fact went before its retirement: %v", gerr)
+	}
+
+	b.releaseCrew(t, alpha)
+	b.reconcile(t)
+	if err = factsBucket(t, b); !errors.Is(err, jetstream.ErrBucketNotFound) {
+		t.Errorf("the bucket of a crew that is gone is left behind: %v", err)
+	}
+}
+
+// Nothing is made for a crew deleted before its first pass, and the store may look: it finds no bucket, not a refusal.
+func TestNothingIsMadeForACrewThatIsAlreadyLeaving(t *testing.T) {
+	alpha := leavingAlpha()
+	b := newBusRig(t, teamNamespace(), mootIn(busTeam), alpha)
+	b.deleteCrew(t, alpha)
+	b.reconcile(t)
+	if err := factsBucket(t, b); !errors.Is(err, jetstream.ErrBucketNotFound) {
+		t.Errorf("a bucket was made for a crew that is being deleted: %v", err)
+	}
+	if _, err := alphaFactsAsStore(t, b); !errors.Is(err, nats.ErrBucketNotFound) {
+		t.Errorf("the store should learn there is no bucket: %v", err)
+	}
+}
+
+// The server gives an account JetStream only when it receives it: an account refused for want of room gets it on a later
+// pass, once another account's storage is released. The server gives room in the order accounts are first used, so the
+// refused one can be the namespace's or the KUBEMOOT account.
+func TestAnAccountRefusedStorageGetsItWhenThereIsRoom(t *testing.T) {
+	t.Run("the namespace's", func(t *testing.T) { refusedAccountGetsStorage(t, true) })
+	t.Run("the KUBEMOOT account", func(t *testing.T) { refusedAccountGetsStorage(t, false) })
+}
+
+func refusedAccountGetsStorage(t *testing.T, clusterFirst bool) {
+	ctx := context.Background()
+	// Room for the KUBEMOOT account (1GiB) and one namespace (2GiB), not two.
+	b := newBusRigWithStore(t, 4<<30, teamNamespace(), mootIn(busTeam), teamCrew(busAlpha))
+	const other = "other"
+	if _, err := b.mgr.EnsureAccount(ctx, other, 0); err != nil {
+		t.Fatal(err)
+	}
+	if clusterFirst {
+		if err := b.r.ensureCluster(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.reconcile(t)
+	if st, _ := b.states.Get(busTeam); st.Ready {
+		t.Fatalf("setup: the accounts should not all fit: %+v", st)
+	}
+	if err := b.mgr.DeleteNamespace(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	b.waitUntilReady(t)
+}
+
+// waitUntilReady reconciles until the account is ready. The server skips a certificate equal to the one it has, and the
+// issue time in it is in seconds, so passes closer than that may push nothing new; the reconciler's own are 30 seconds apart.
+func (b *busRig) waitUntilReady(t *testing.T) {
+	t.Helper()
+	var st BusState
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+		b.reconcile(t)
+		if st, _ = b.states.Get(busTeam); st.Ready {
+			return
+		}
+	}
+	t.Fatalf("there is room now, and an account still has no JetStream: %+v", st)
+}
+
+// An account counts as empty only until it has had storage: after that a silent server is waited for.
+func TestAnAccountIsKnownEmptyOnlyUntilItHasStorage(t *testing.T) {
+	ctx := context.Background()
+	b := newBusRig(t, teamNamespace(), mootIn(busTeam))
+	if _, err := b.mgr.EnsureAccount(ctx, busTeam, 0); err != nil {
+		t.Fatal(err)
+	}
+	if never, err := b.mgr.NeverHadStorage(ctx, busTeam); err != nil || !never {
+		t.Errorf("a new account has had no storage: %v %v", never, err)
+	}
+	b.reconcile(t)
+	if never, err := b.mgr.NeverHadStorage(ctx, busTeam); err != nil || never {
+		t.Errorf("the account has streams now: %v %v", never, err)
+	}
+	if _, err := b.mgr.NeverHadStorage(ctx, "nobody"); err == nil {
+		t.Error("an account the operator does not hold is not known to be empty")
+	}
+}
+
+// A Moot whose account was refused storage has no stream to purge, and is deleted like any other.
+func TestAMootRefusedStorageCanBeDeleted(t *testing.T) {
+	ctx := context.Background()
+	b := newBusRigWithStore(t, 2<<30, teamNamespace(), mootIn(busTeam))
+	if err := b.r.ensureCluster(ctx); err != nil {
+		t.Fatal(err)
+	}
+	b.reconcile(t)
+	if st, _ := b.states.Get(busTeam); st.Ready || st.Reason != BusReasonFailed {
+		t.Fatalf("setup: the account should not fit: %+v", st)
+	}
+	if err := (&NATSDataRemover{Pool: b.pool, Bus: b.mgr, Client: b.kc}).RemoveNamespaceData(ctx, busTeam); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -29,6 +29,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/pkg/natsaccounts"
 )
 
 // adoptCrewAgents adds the Crew as a non-controlling owner of each member Agent
@@ -107,11 +108,31 @@ func (r *CrewReconciler) removeCrewAssets(ctx context.Context, crew *kubemootv1a
 	default:
 		return nil
 	}
-	if err := rm.RemoveCrewAssets(ctx, crew.Namespace, crew.Name); err != nil {
+	err := rm.RemoveCrewAssets(ctx, crew.Namespace, crew.Name)
+	if err = forgiveEmptyAccount(ctx, r.Accounts, crew.Namespace, err); err != nil {
 		return err
 	}
 	logf.FromContext(ctx).Info("Removed the crew's streams and buckets on deletion", "crew", crew.Name)
 	return nil
+}
+
+// AccountStorage says whether a namespace's bus account never had JetStream.
+type AccountStorage interface {
+	NeverHadStorage(ctx context.Context, namespace string) (bool, error)
+}
+
+// forgiveEmptyAccount is the error of a removal from a namespace's account, or nil when there was nothing to remove: the
+// server says, or is silent as if, the account has no JetStream, and the account never had it. An account that did may
+// hold data, so a silent server is waited for.
+func forgiveEmptyAccount(ctx context.Context, accounts AccountStorage, namespace string, removal error) error {
+	if accounts == nil || !natsaccounts.NoJetStream(removal) {
+		return removal
+	}
+	never, err := accounts.NeverHadStorage(ctx, namespace)
+	if never && err == nil {
+		return nil
+	}
+	return utilerrors.NewAggregate([]error{removal, err})
 }
 
 // recordDeletionFailure puts a failed deletion cleanup on the Crew as a Warning event.

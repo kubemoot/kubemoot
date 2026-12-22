@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/nats-io/nats.go"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -281,6 +282,35 @@ var _ = Describe("Crew deletion bus cleanup", func() {
 			err = k8sClient.Get(ctx, types.NamespacedName{Name: natsDownCrew, Namespace: ns}, got)
 			Expect(errors.IsNotFound(err)).To(BeTrue(), "finalizer should release once NATS recovers")
 		})
+
+		It("lets a crew go when its account never had JetStream, and waits for a silent server when it did", func() {
+			silent := &fakeAssetRemover{err: fmt.Errorf("delete stream: %w", nats.ErrNoResponders)}
+			accounts := &fakeAccountStorage{never: true}
+			r := &CrewReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(), ConfigCache: NewConfigCache(),
+				assets: silent, Accounts: accounts}
+			deleted := func(name string) error {
+				crew := &aiv1alpha1.Crew{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+					Spec: aiv1alpha1.CrewSpec{Description: "no bus"}}
+				Expect(k8sClient.Create(ctx, crew)).To(Succeed())
+				reconcileCrew(r, name)
+				Expect(k8sClient.Delete(ctx, crew)).To(Succeed())
+				reconcileCrew(r, name)
+				return k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, crew)
+			}
+			Expect(errors.IsNotFound(deleted("never-on-bus"))).To(BeTrue(), "nothing of it was ever on the bus")
+
+			accounts.never = false
+			Expect(deleted("on-bus")).To(Succeed(), "its streams may exist, so its finalizer stays")
+
+			silent.err = fmt.Errorf("timeout")
+			accounts.never = true
+			reconcileCrew(r, "on-bus")
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "on-bus", Namespace: ns}, &aiv1alpha1.Crew{})).To(Succeed(),
+				"another failure is no sign of an empty account")
+
+			silent.err = nil
+			reconcileCrew(r, "on-bus")
+		})
 	}
 })
 
@@ -295,4 +325,10 @@ func (f *fakeAssetRemover) RemoveCrewAssets(_ context.Context, namespace, crew s
 	}
 	f.removed = append(f.removed, namespace+"/"+crew)
 	return nil
+}
+
+type fakeAccountStorage struct{ never bool }
+
+func (f *fakeAccountStorage) NeverHadStorage(context.Context, string) (bool, error) {
+	return f.never, nil
 }

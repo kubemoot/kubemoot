@@ -49,7 +49,8 @@ func (d *NATSDataRemover) RemoveNamespaceData(ctx context.Context, namespace str
 		return fmt.Errorf("list the bus accounts: %w", err)
 	}
 	if slices.Contains(accounts, namespace) {
-		if err := d.Pool.RemoveNamespaceAssets(ctx, namespace); err != nil {
+		err = forgiveEmptyAccount(ctx, d.Bus, namespace, d.Pool.RemoveNamespaceAssets(ctx, namespace))
+		if err != nil {
 			return fmt.Errorf("delete the streams and buckets of the account of %s: %w", namespace, err)
 		}
 		if err := d.Bus.DeleteNamespace(ctx, namespace); err != nil {
