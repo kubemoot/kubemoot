@@ -666,12 +666,24 @@ func overlaySecurityContext(base, override *corev1.SecurityContext) *corev1.Secu
 	return out
 }
 
-// buildMCPServerVolumes creates secret and emptyDir volumes from MCPServer spec.
+// buildMCPServerVolumes creates the secret, emptyDir and image volumes of an MCPServer spec, with the
+// main container's mounts of them.
 func buildMCPServerVolumes(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volume, []corev1.VolumeMount) {
-	count := len(mcpServer.Spec.SecretVolumes) + len(mcpServer.Spec.EmptyDirVolumes)
+	count := len(mcpServer.Spec.SecretVolumes) + len(mcpServer.Spec.EmptyDirVolumes) + len(mcpServer.Spec.ImageVolumes)
 	volumes := make([]corev1.Volume, 0, count)
 	volumeMounts := make([]corev1.VolumeMount, 0, count)
 
+	secrets, secretMounts := secretVolumesOf(mcpServer)
+	images, imageMounts := imageVolumesOf(mcpServer)
+	volumes = append(append(append(volumes, secrets...), emptyDirVolumesOf(mcpServer)...), images...)
+	volumeMounts = append(append(append(volumeMounts, secretMounts...), emptyDirVolumeMounts(mcpServer)...), imageMounts...)
+	return volumes, volumeMounts
+}
+
+// secretVolumesOf is one volume and one mount per SecretVolume, read-only unless the entry says not.
+func secretVolumesOf(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volume, []corev1.VolumeMount) {
+	volumes := make([]corev1.Volume, 0, len(mcpServer.Spec.SecretVolumes))
+	mounts := make([]corev1.VolumeMount, 0, len(mcpServer.Spec.SecretVolumes))
 	for i, sv := range mcpServer.Spec.SecretVolumes {
 		volumeName := fmt.Sprintf("secret-vol-%d", i)
 		readOnly := true
@@ -696,12 +708,15 @@ func buildMCPServerVolumes(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volu
 		if sv.SubPath != "" {
 			mount.SubPath = sv.SubPath
 		}
-		volumeMounts = append(volumeMounts, mount)
+		mounts = append(mounts, mount)
 	}
+	return volumes, mounts
+}
 
+// emptyDirVolumesOf is one volume per EmptyDirVolume; emptyDirVolumeMounts has their mounts.
+func emptyDirVolumesOf(mcpServer *kubemootv1alpha1.MCPServer) []corev1.Volume {
+	volumes := make([]corev1.Volume, 0, len(mcpServer.Spec.EmptyDirVolumes))
 	for i, ev := range mcpServer.Spec.EmptyDirVolumes {
-		volumeName := emptyDirVolumeName(i)
-
 		emptyDirSource := &corev1.EmptyDirVolumeSource{}
 		if ev.SizeLimit != "" {
 			quantity := resource.MustParse(ev.SizeLimit)
@@ -709,15 +724,31 @@ func buildMCPServerVolumes(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volu
 		}
 
 		volumes = append(volumes, corev1.Volume{
-			Name: volumeName,
+			Name: emptyDirVolumeName(i),
 			VolumeSource: corev1.VolumeSource{
 				EmptyDir: emptyDirSource,
 			},
 		})
 	}
+	return volumes
+}
 
-	volumeMounts = append(volumeMounts, emptyDirVolumeMounts(mcpServer)...)
-	return volumes, volumeMounts
+// imageVolumesOf is one image volume and one read-only mount per ImageVolume. The image is pulled when
+// the node lacks it: the reference names a digest, so what is kept is what is asked for.
+func imageVolumesOf(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volume, []corev1.VolumeMount) {
+	volumes := make([]corev1.Volume, 0, len(mcpServer.Spec.ImageVolumes))
+	mounts := make([]corev1.VolumeMount, 0, len(mcpServer.Spec.ImageVolumes))
+	for i, iv := range mcpServer.Spec.ImageVolumes {
+		volumeName := fmt.Sprintf("image-vol-%d", i)
+		volumes = append(volumes, corev1.Volume{
+			Name: volumeName,
+			VolumeSource: corev1.VolumeSource{
+				Image: &corev1.ImageVolumeSource{Reference: iv.Image, PullPolicy: corev1.PullIfNotPresent},
+			},
+		})
+		mounts = append(mounts, corev1.VolumeMount{Name: volumeName, MountPath: iv.MountPath, ReadOnly: true})
+	}
+	return volumes, mounts
 }
 
 // applyBridgeSidecar adds an MCP bridge sidecar for stdio transport if injection is enabled.

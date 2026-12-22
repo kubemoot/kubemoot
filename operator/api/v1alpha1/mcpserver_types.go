@@ -79,6 +79,27 @@ type EmptyDirVolume struct {
 	SizeLimit string `json:"sizeLimit,omitempty"`
 }
 
+// ImageVolume mounts the files of a container image into the MCP server container, through the
+// Kubernetes image volume. It needs Kubernetes 1.35 or later with containerd 2.1 or CRI-O 1.31.
+// The mount is always read-only, and the image is mounted as files: it is not run, so a program in it
+// that needs shared libraries of its own image does not find them.
+type ImageVolume struct {
+	// Image is the image to mount, pinned by digest: it ends in "@sha256:" and 64 lowercase
+	// hexadecimal digits. A tag alone is refused; a tag written before the digest is accepted and the
+	// digest decides. The node pulls it with the pod's image pull secrets and keeps it by digest.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^[^@[:space:]]+@sha256:[a-f0-9]{64}$`
+	Image string `json:"image"`
+
+	// MountPath is the directory the image's root appears at: an absolute path other than "/", with no
+	// ".." component. Each entry of the list has its own.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:XValidation:rule="self.startsWith('/') && self.split('/').exists(p, p != '' && p != '.') && !self.split('/').exists(p, p == '..')",message="mountPath must be an absolute path other than / with no .. component"
+	MountPath string `json:"mountPath"`
+}
+
 // ProxyInjectionConfig defines mcp-bridge injection settings for stdio transport
 // When enabled, an init container copies the mcp-bridge binary to a shared volume,
 // and the main container runs mcp-bridge which spawns the original command as a child process,
@@ -453,6 +474,16 @@ type MCPServerSpec struct {
 	// Use this when MCP server images contain stale configs that conflict with in-cluster auth
 	// +optional
 	EmptyDirVolumes []EmptyDirVolume `json:"emptyDirVolumes,omitempty"`
+
+	// ImageVolumes mounts the files of digest-pinned images, read-only, into the MCP server container
+	// (not into sidecars). Use it to give a tool server files without rebuilding its image, such as a
+	// toolbox of programs for the code sandbox. It needs Kubernetes 1.35 or later with containerd 2.1
+	// or CRI-O 1.31.
+	// +kubebuilder:validation:MaxItems=16
+	// +listType=map
+	// +listMapKey=mountPath
+	// +optional
+	ImageVolumes []ImageVolume `json:"imageVolumes,omitempty"`
 
 	// Sidecars are additional containers to run alongside the MCP server in the
 	// same pod, rendered as modern native sidecars (initContainers with
