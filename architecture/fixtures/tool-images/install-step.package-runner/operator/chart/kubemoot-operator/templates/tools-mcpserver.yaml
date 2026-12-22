@@ -1,0 +1,7 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServer
+metadata:
+  name: tools
+spec:
+  image: registry.example/tools@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  command: ["npx", "-y", "@example/tool-server"]

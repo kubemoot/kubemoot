@@ -1,0 +1,11 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServer
+metadata:
+  name: tools
+spec:
+  image: registry.example/tools@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  command: ["/cnb/process/web"]
+  sidecars:
+  - name: fetch
+    image: registry.example/fetch@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    command: ["sh", "-c", "wget https://example.com/yq"]

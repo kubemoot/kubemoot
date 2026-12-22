@@ -60,3 +60,23 @@ WHEN a list of the recording or of the cluster is missing, empty or not JSON THE
 WHEN the recording or the cluster holds no Service that the operator created THEN [zero-trust-live/no-operator-service] the rule fails with this case, because there is nothing to judge
 WHEN the identified listeners, read from the architecture directory of the recording when it holds one and from this repository otherwise, are empty THEN [zero-trust-live/lists-empty] the rule fails with this case, because a reader that finds no list would make every verdict misleading
 ASSERT [zero-trust-live/listed-listener] a listener in the identified listeners, in the known gaps or in the probe-only listeners is allowed, as in zero-trust, and an object the operator did not create is not this rule's concern
+
+# A crew adds programs to a tool server by mounting an image, so what a pod runs is what was reviewed.
+DEFINE COMPONENT tool-images
+DESCRIPTION A tool server gets added files only from images pinned by digest and mounted read-only, and no pod Kubemoot builds for a tool server installs tools when it starts
+# A tag can be moved after the crew is reviewed; a digest names one content.
+# A writable mount would let one program change the tools the next program runs.
+# An install step at start needs egress, runs again at every restart and reschedule, and fetches whatever a mirror holds that day.
+# Sidecars a crew's author declares in an MCPServer are the author's own: the rule is about what Kubemoot's code and charts add.
+# Evidence is read from the sources production-config, chart-files and production-code of adl/sources.adl.
+DEFINE CRD tool server definitions AS operator/config/crd/bases/kubemoot.ai_mcpservers.yaml operator/chart/kubemoot-operator/crds/kubemoot.ai_mcpservers.yaml
+DEFINE BUILDER tool server pod builder AS operator/internal/controller/mcpserver_controller.go
+DEFINE CHART tool server charts AS operator/chart/kubemoot-operator
+NEVER [tool-images] a tool server takes added tools that can change under it: an image without a digest, a mount that can be written, or an install when its pod starts
+NEVER [tool-images/unpinned-image] one of the tool server definitions lets the image of an imageVolumes entry be given without a digest: the image field of the entry has no pattern that ends by requiring @sha256: and 64 lowercase hexadecimal digits, or the entry does not require the image field
+NEVER [tool-images/writable-mount] the tool server pod builder makes image volumes, and a mount it makes of one does not set the mount read-only to true
+NEVER [tool-images/install-step] Kubemoot gives a tool server pod a step that fetches a program when it starts: a package manager install, a package runner that downloads what it runs such as npx -y or uvx, a git clone, or a curl or wget of anything outside the pod, in the code of a production Go file of the operator controller whose name starts with mcpserver, or in a template of the tool server charts that declares an MCPServer
+WHEN one of the tool server definitions or the tool server pod builder is not in the tree THEN [tool-images/nothing-read] the rule fails with this case alone, because what is missing cannot be checked
+ASSERT [tool-images/own-program] a container that Kubemoot adds to a tool server pod and that runs a program its own image already holds, such as the stdio bridge, is allowed
+ASSERT [tool-images/local-probe] a curl or wget that only asks the pod itself, at localhost or 127.0.0.1, as a health check does, installs nothing, so it is allowed
+ASSERT [tool-images/comment] a comment line that names an install or download command is not a step, so it is allowed: what counts as a comment line is what the sources of adl/sources.adl drop, and a Helm comment in a chart template is written with its opening and closing marks on the same line
