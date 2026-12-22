@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,11 +88,11 @@ const (
 // The parts of the reader mode's description. It names the capability and its limits in general terms
 // and holds no metric name, query or example question; the commands it lists are the ones found.
 const (
-	descReaderAccess = descRun + descInputsLead +
-		"and the program opens the file ./inputs/<key>. " +
-		"A bash program may read the cluster with kubectl (it runs as this crew's ServiceAccount) " +
-		"and HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
-		"when the crew sets one. Access is read-only: a write is refused, and Secrets cannot be read. "
+	descReaderLead = descRun + descInputsLead + "and the program opens the file ./inputs/<key>. "
+	descKubectl    = "the cluster with kubectl (it runs as this crew's ServiceAccount)"
+	descHt         = "HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
+		"when the crew sets one"
+	descReadOnly    = "Access is read-only: a write is refused, and Secrets cannot be read. "
 	descShellTools  = "grep, sort, uniq, wc and head are there too: "
 	descReaderClose = "pipe the output through them and print only what you need, not a whole listing. " +
 		descStdin
@@ -99,17 +100,29 @@ const (
 	maxListedCommands = 40
 )
 
-// readerExecuteDescription is the reader mode's description when no command was listed.
-const readerExecuteDescription = descReaderAccess + "jq, " + descShellTools + descReaderClose
-
 // readerDescription is what a model reads about execute_code in reader mode, with the commands found
-// in the tools directories.
+// in the tools directories. With no command known it names the tools of the sandbox's own image.
 func readerDescription(commands []string) string {
-	if len(commands) == 0 {
-		return readerExecuteDescription
+	known := "jq, "
+	if len(commands) > 0 {
+		known = "These commands are on PATH: " + commandList(commands) + ". "
 	}
-	return descReaderAccess + "These commands are on PATH: " + commandList(commands) + ". " +
-		descShellTools + descReaderClose
+	return descReaderLead + readsWith(commands) + descReadOnly + known + descShellTools + descReaderClose
+}
+
+// readsWith says how a program reads the cluster and HTTP services, naming a tool only when a program
+// has it: a crew may leave the image's own tools directory out.
+func readsWith(commands []string) string {
+	var ways []string
+	for _, tool := range []struct{ name, way string }{{"kubectl", descKubectl}, {"ht", descHt}} {
+		if len(commands) == 0 || slices.Contains(commands, tool.name) {
+			ways = append(ways, tool.way)
+		}
+	}
+	if len(ways) == 0 {
+		return ""
+	}
+	return "A bash program may read " + strings.Join(ways, " and ") + ". "
 }
 
 // commandList joins the command names, and counts the ones past the limit.

@@ -289,13 +289,10 @@ spec:
       value: /toolbox/bin:/workspace/reader-bin
 ```
 
-- The image is pinned by digest. A tag is refused.
-- Keep `/workspace/reader-bin` in the list, or the programs lose `kubectl`, `jq`, `curl`, and
-  `ht`.
-- A listed directory that is missing or holds no program stops the server at start, and the
-  log names it.
-- The agent learns what it has from the `execute_code` tool description, which lists the
-  commands found in these directories when the server starts.
+Keep `/workspace/reader-bin` in the list, or the programs lose `kubectl`, `jq`, `curl`, and
+`ht`. The agent learns what it has from the `execute_code` tool description, which lists the
+commands found. [Add your own tools](../code-sandbox/#add-your-own-tools) has the rules: what
+is pinned, what is checked at start, and how many names are listed.
 
 The tools change when the `MCPServer` changes, not on a restart. A private registry uses the
 pod's pull secrets.
@@ -323,6 +320,7 @@ set -euo pipefail
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/root/bin"
+chmod 0755 "$work/root/bin"
 
 fetch() { # url sha256 file
   curl -fsSL -o "$work/$3" "$1"
@@ -340,7 +338,7 @@ chmod 0755 "$work/root/bin/flux"
 
 # A program that asks for a dynamic loader would not run from the mount.
 for program in "$work"/root/bin/*; do
-  if readelf -l "$program" | grep -q INTERP; then
+  if [[ "$(readelf -l "$program")" == *INTERP* ]]; then
     echo "not statically linked: ${program##*/}" >&2
     exit 1
   fi
@@ -379,5 +377,5 @@ or later. Without a toolbox, the terminal agent needs no image volume support.
 | Every `execute_code` call fails with an error about namespaces or mounts | The pod's runtime blocks user namespaces, as the node's default runtime often does. | Run under a sandboxed runtime. See [the code sandbox](../code-sandbox/#what-a-program-can-see-of-the-workspace) before you turn confinement off. |
 | `RuntimeClassAvailable=False`, reason `RuntimeClassMissing` | The named class does not exist. | Install the runtime and its `RuntimeClass`. |
 | The server's pod does not start, and its events name the image volume | The node or cluster does not support image volumes, or cannot pull the image. | Check the versions above, the digest, and the pull secrets. |
-| The server stops at start and names a tools directory | The directory is missing or holds no program. | Check `mountPath`, `SANDBOX_TOOLS_DIR`, and that the layer holds `bin/`. |
+| The server stops at start and names a tools directory | The directory is missing, is a relative path, holds no program, or is hidden from programs (under the temporary root or a workspace). | Check `mountPath`, `SANDBOX_TOOLS_DIR`, and that the layer holds `bin/`. |
 | The agent sends a `failure` signal without calling the model | A tool named in `enabledTools` is not registered with the gateway. | Check the server's status and the gateway's selector. |

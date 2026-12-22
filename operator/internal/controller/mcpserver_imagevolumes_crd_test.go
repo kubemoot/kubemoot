@@ -35,7 +35,7 @@ var _ = Describe("MCPServer imageVolumes", func() {
 
 	DescribeTable("image references",
 		func(image string, accepted bool) {
-			_, err := create(at(image, "/toolbox"))
+			_, err := create(at(image, toolboxMount))
 			Expect(err == nil).To(Equal(accepted), "%v", err)
 		},
 		Entry("a digest", pinned, true),
@@ -54,7 +54,7 @@ var _ = Describe("MCPServer imageVolumes", func() {
 			_, err := create(at(pinned, path))
 			Expect(err == nil).To(Equal(accepted), "%v", err)
 		},
-		Entry("a directory", "/toolbox", true),
+		Entry("a directory", toolboxMount, true),
 		Entry("a nested directory", "/workspace/toolbox", true),
 		Entry("a name that begins with dots", "/opt/..tools", true),
 		Entry("the root", "/", false),
@@ -67,12 +67,12 @@ var _ = Describe("MCPServer imageVolumes", func() {
 	)
 
 	It("refuses two entries at one mount path", func() {
-		_, err := create(at(pinned, "/toolbox"), at(pinned, "/toolbox"))
+		_, err := create(at(pinned, toolboxMount), at(pinned, toolboxMount))
 		Expect(err).To(MatchError(ContainSubstring("Duplicate value")))
 	})
 
 	It("takes two entries, and the API server accepts the Deployment built from them", func() {
-		s, err := create(at(pinned, "/toolbox"), at(pinned, "/extra"))
+		s, err := create(at(pinned, toolboxMount), at(pinned, "/extra"))
 		Expect(err).NotTo(HaveOccurred())
 		r := &MCPServerReconciler{ConfigCache: NewConfigCache()}
 		d := r.buildDeployment(s)

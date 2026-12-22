@@ -106,3 +106,25 @@ func TestCommandListIsCapped(t *testing.T) {
 		t.Errorf("capped list = %s", got)
 	}
 }
+
+func TestReaderDescriptionNamesOnlyTheReadersAProgramHas(t *testing.T) {
+	const kubectl, ht = "the cluster with kubectl", "HTTP services with ht"
+	for _, tc := range []struct {
+		commands            []string
+		wantKubectl, wantHt bool
+	}{
+		{nil, true, true},
+		{[]string{"ht", "kubectl"}, true, true},
+		{[]string{"flux", "kubectl"}, true, false},
+		{[]string{"ht"}, false, true},
+		{[]string{"flux"}, false, false},
+	} {
+		got := readerDescription(tc.commands)
+		if strings.Contains(got, kubectl) != tc.wantKubectl || strings.Contains(got, ht) != tc.wantHt {
+			t.Errorf("%v: %s", tc.commands, got)
+		}
+		if !strings.Contains(got, "Access is read-only") {
+			t.Errorf("%v: the limits are gone: %s", tc.commands, got)
+		}
+	}
+}
