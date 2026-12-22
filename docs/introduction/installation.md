@@ -396,7 +396,10 @@ Kubemoot: the operator closes the `public` schema to new objects. When it provis
 the operator creates the extensions the indexer and the query services need, `vector`, `hstore` and
 `uuid-ossp`, in the `public` schema. A namespace's role never holds `CREATE` on the database (nor
 `SUPERUSER`, `CREATEDB` or `CREATEROLE`), so the extensions are the operator's to create; a database
-that does not offer all three fails the namespace's provisioning with the extension's name.
+that does not offer all three fails the namespace's provisioning with the extension's name. The operator
+grants each namespace's role `CONNECT` on the database by name, so the database may be closed to everyone
+else (CloudNativePG 1.31 and later close the ones they make); the administrator must own the database, or
+be a superuser, to grant it.
 
 **Let the chart run it.** Install the [CloudNativePG](https://cloudnative-pg.io/) operator first, then:
 

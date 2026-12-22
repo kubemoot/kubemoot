@@ -390,3 +390,61 @@ func TestEnsureForManyTenantsAtOnceSucceeds(t *testing.T) {
 		}
 	}
 }
+
+// closedDatabase makes a database that nobody but its owner may connect to, as CloudNativePG 1.31 does, and returns the
+// administrator's login to it.
+func closedDatabase(t *testing.T) (Login, *pgx.Conn) {
+	t.Helper()
+	admin := adminLogin(t)
+	conn := connectAs(t, admin, admin.Username, admin.Password)
+	closed := admin
+	closed.Endpoint.Database = "closed_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	db := pgx.Identifier{closed.Endpoint.Database}.Sanitize()
+	for _, stmt := range []string{"CREATE DATABASE " + db, "REVOKE CONNECT ON DATABASE " + db + " FROM PUBLIC"} {
+		if _, err := conn.Exec(context.Background(), stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(context.Background(), "DROP DATABASE "+db+" WITH (FORCE)") })
+	return closed, conn
+}
+
+// A role connects to a database closed to the public by a grant of its own, which leaves nothing that keeps the role
+// from being dropped.
+func TestARoleConnectsToADatabaseThatIsClosedToThePublic(t *testing.T) {
+	closed, _ := closedDatabase(t)
+	ctx := context.Background()
+	tn := uniqueTenant(t, "closed")
+	if err := (PGAdmin{}).Ensure(ctx, closed, tn); err != nil {
+		t.Fatal(err)
+	}
+	if err := connectAs(t, closed, tn.Role, tn.Password).Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := (PGAdmin{}).Drop(ctx, closed, tn); err != nil {
+		t.Errorf("the grant keeps the role from being dropped: %v", err)
+	}
+}
+
+// PostgreSQL only warns about a grant the administrator may not make: provisioning reports it, so it is tried again.
+func TestAnAdministratorWhoCannotOpenTheDatabaseIsReported(t *testing.T) {
+	closed, conn := closedDatabase(t)
+	ctx := context.Background()
+	guest := uniqueTenant(t, "guest")
+	role := pgx.Identifier{guest.Role}.Sanitize()
+	if _, err := conn.Exec(ctx, "CREATE ROLE "+role+" LOGIN PASSWORD '"+guest.Password+"'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = conn.Exec(ctx, "DROP ROLE "+role) })
+	if _, err := conn.Exec(ctx, "GRANT CONNECT ON DATABASE "+pgx.Identifier{closed.Endpoint.Database}.Sanitize()+" TO "+role); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := connectAs(t, closed, guest.Role, guest.Password).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = letConnect(ctx, tx, "pg_monitor"); err == nil {
+		t.Error("a grant that did nothing passed for one that did")
+	}
+}
