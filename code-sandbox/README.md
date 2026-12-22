@@ -177,7 +177,19 @@ above, and its `execute_code` description still says there is no kubectl and no 
 | `SANDBOX_MODE` | `compute` | `compute` or `reader`; any other value stops the server at start |
 | `PROMETHEUS_URL` | unset | inherited by programs as `$PROMETHEUS_URL` (reader mode) |
 | `SANDBOX_READER_ENV` | empty | comma separated names of more variables programs inherit (reader mode) |
-| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | the tools directory, put first on `PATH` (reader mode) |
+| `SANDBOX_TOOLS_DIR` | `/workspace/reader-bin` | the tools directories, separated by a colon, the first winning; put first on `PATH` (reader mode) |
+
+**Tools directories.** `SANDBOX_TOOLS_DIR` may name several directories, for example
+`/toolbox/bin:/workspace/reader-bin`, where `/toolbox` is an image mounted with the MCPServer's
+`spec.imageVolumes`. A toolbox image holds a `bin` directory of statically linked programs: it is mounted as
+files, not run, so a program that needs shared libraries from its own image does not find them. At start the
+server stops, naming the directory, when one is a relative path, is missing, holds no executable file, or is
+hidden from programs (under `SANDBOX_TMPDIR` or a workspace directory).
+
+**The description.** `internal/runner/tools.go` reads the executable files of those directories once at start,
+sorted, each name once, keeping only names of letters, digits, dots, underscores and hyphens.
+`internal/server` lists them in the `execute_code` description in reader mode, up to 40 names and then a count
+of the rest.
 
 Enable it on an MCPServer with `serviceAccountName` set to the read-only account and the environment
 variables `MCP_TRANSPORT=http`, `SANDBOX_MODE=reader` and `PROMETHEUS_URL`; see the concepts page,

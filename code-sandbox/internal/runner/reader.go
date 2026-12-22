@@ -11,8 +11,9 @@ import (
 // reaches. The pod's ServiceAccount, found through the in-cluster environment, is the program's only
 // credential, so what a program can read is what the crew gave that account (read-only, no Secrets).
 type Reader struct {
-	// ToolsDir holds the CLI tools (kubectl, jq, ht); it is put first on the program's PATH. Empty
-	// means the PATH is unchanged.
+	// ToolsDir holds the CLI tools (kubectl, jq, ht): one directory, or several separated by the OS
+	// path-list separator, the first winning. It is put first on the program's PATH. Empty means the
+	// PATH is unchanged.
 	ToolsDir string
 	// Env names the environment variables of the server that a program inherits, beside the
 	// in-cluster ones in ReaderEnv.

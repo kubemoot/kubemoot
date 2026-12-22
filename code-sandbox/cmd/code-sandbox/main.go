@@ -60,6 +60,7 @@ func main() {
 		fatal(err)
 	}
 	r.Reader = rc
+	commands := toolCommands(r)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	if !r.Unconfined {
@@ -71,7 +72,8 @@ func main() {
 	log.Printf("code-sandbox up: languages=%v timeout=%s maxOutput=%d transport=%s port=%d "+
 		"workspace=%v confined=%t reader=%t",
 		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, !r.Unconfined, reader)
-	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}, Reader: reader}
+	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}, Reader: reader,
+		Commands: commands}
 	if err := serve(ctx, transport, srv, port); err != nil && ctx.Err() == nil {
 		fatal(err)
 	}
@@ -110,7 +112,8 @@ func readerSetup(mode string) (bool, *runner.Reader, error) {
 }
 
 // readerConfig is the runner's reader configuration: nil in compute mode. The tools directory is
-// SANDBOX_TOOLS_DIR (default the image's), and SANDBOX_READER_ENV names more variables a program inherits.
+// SANDBOX_TOOLS_DIR (default the image's; several directories are separated as in PATH), and
+// SANDBOX_READER_ENV names more variables a program inherits.
 func readerConfig(reader bool) *runner.Reader {
 	if !reader {
 		return nil
@@ -120,6 +123,16 @@ func readerConfig(reader bool) *runner.Reader {
 		dir = runner.DefaultToolsDir
 	}
 	return &runner.Reader{ToolsDir: dir, Env: runner.ParseEnvNames(os.Getenv("SANDBOX_READER_ENV"))}
+}
+
+// toolCommands are the commands of the reader's tools directories, read once at start; a directory
+// that cannot give a program its tools stops the server.
+func toolCommands(r *runner.Runner) []string {
+	commands, err := r.ReaderCommands()
+	if err != nil {
+		fatal(fmt.Errorf("SANDBOX_TOOLS_DIR: %w", err))
+	}
+	return commands
 }
 
 const (
