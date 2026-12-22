@@ -1,0 +1,13 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServer
+metadata:
+  name: tools
+spec:
+  image: registry.example/tools@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  command: ["/cnb/process/web"]
+  sidecars:
+  - name: check
+    image: registry.example/check@sha256:2222222222222222222222222222222222222222222222222222222222222222
+    livenessProbe:
+      exec:
+        command: ["curl", "-f", "http://localhost:3000/healthz"]

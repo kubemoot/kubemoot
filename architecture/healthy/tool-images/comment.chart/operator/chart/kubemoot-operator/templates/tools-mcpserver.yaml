@@ -1,0 +1,8 @@
+apiVersion: kubemoot.ai/v1alpha1
+kind: MCPServer
+metadata:
+  name: tools
+spec:
+  # No wget or pip install runs when this pod starts.
+  image: registry.example/tools@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  command: ["/cnb/process/web"]
