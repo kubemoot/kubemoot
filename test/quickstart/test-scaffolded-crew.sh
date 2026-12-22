@@ -58,6 +58,9 @@ diagnose() {
   kubectl get pods -n "$NS" -o wide >&2 || true
   echo "--- warning events ---" >&2
   kubectl get events -n "$NS" --field-selector type=Warning --sort-by=.lastTimestamp >&2 || true
+  # The uninstall that follows removes the namespace, so the agents' own words are printed here.
+  echo "--- agent logs ---" >&2
+  kubectl logs -n "$NS" -l "kubemoot.ai/crew=$CREW" --all-containers --prefix --tail=80 >&2 || true
 }
 
 wait_for_crew() {
@@ -159,6 +162,8 @@ main() {
   answer_file="$work/answer.txt"
   if ! "$KMOOT_BIN" conversation ask "$CREW" "$QUESTION" --quiet -n "$NS" --timeout "$ASK_TIMEOUT" > "$answer_file"; then
     echo "scaffolded-crew: kubectl kmoot conversation ask failed" >&2
+    # An answer that is a failure is printed too: it says what the agents could not do.
+    cat "$answer_file" >&2
     diagnose; exit 1
   fi
   printf '\n--- answer ---\n%s\n--------------\n' "$(cat "$answer_file")"
