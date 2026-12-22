@@ -35,7 +35,7 @@ public record ToolOverride(String name, String description, Map<String, Paramete
     }
 
     /**
-     * Rejects a call when a string argument matches a regular expression: the caller gets
+     * Rejects a call when a string, number or boolean argument matches a regular expression: the caller gets
      * {@code message} as the tool error and the server is not called.
      *
      * @param reject  regular expression searched anywhere in the argument text

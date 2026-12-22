@@ -270,16 +270,16 @@ type ToolParameterOverride struct {
 	// Rules reject a call whose value for this parameter the tool server would
 	// refuse, before the call: the gateway returns the rule's message as the tool
 	// error and does not call the server. Rules are checked in order and the first
-	// match answers. Only a top-level string argument is checked; strings inside an
-	// object or array are not scanned.
+	// match answers. A top-level string, number or boolean argument is checked, a number
+	// or boolean by its text; strings inside an object or array are not scanned.
 	// +kubebuilder:validation:MaxItems=16
 	// +optional
 	Rules []ToolArgumentRule `json:"rules,omitempty"`
 }
 
 // ToolArgumentRule rejects a tool call when a parameter's text matches a pattern.
-// Only a string value is checked; an absent, empty, or non-string argument never
-// matches, so the tool server's own validation still applies to it.
+// A string, number or boolean value is checked; an absent or empty argument, an object
+// or an array never matches, so the tool server's own validation still applies to it.
 type ToolArgumentRule struct {
 	// Reject is an RE2 regular expression searched anywhere in the argument text
 	// (anchor with ^ and $ to match all of it). A pattern that does not compile is

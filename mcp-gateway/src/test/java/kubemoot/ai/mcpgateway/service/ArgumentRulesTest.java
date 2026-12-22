@@ -73,9 +73,19 @@ class ArgumentRulesTest {
         assertEquals(Optional.empty(), r.check(TOOL, null));
         assertEquals(Optional.empty(), check(r, null));
         assertEquals(Optional.empty(), check(r, ""));
-        assertEquals(Optional.empty(), check(r, 12));
         assertEquals(Optional.empty(), check(r, List.of("a=b")));
         assertEquals(Optional.empty(), check(r, Map.of("a", "b")));
+    }
+
+    @Test
+    void aNumberOrBooleanIsCheckedByItsText() {
+        ArgumentRules flag = rules(new ArgumentRule("(?i)^\\s*true\\s*$", "no"));
+        assertEquals(Optional.of("no"), check(flag, true));
+        assertEquals(Optional.of("no"), check(flag, "true"));
+        assertEquals(Optional.empty(), check(flag, false));
+        ArgumentRules zero = rules(new ArgumentRule("^0$", "no"));
+        assertEquals(Optional.of("no"), check(zero, 0));
+        assertEquals(Optional.empty(), check(zero, 10));
     }
 
     @Test
@@ -91,7 +101,7 @@ class ArgumentRulesTest {
         assertEquals(1, r.invalidRules());
         assertEquals(Optional.of("broken rule"), check(r, "anything at all"));
         assertEquals(Optional.empty(), check(r, ""));
-        assertEquals(Optional.empty(), check(r, 7));
+        assertEquals(Optional.of("broken rule"), check(r, 7));
     }
 
     @Test
