@@ -54,6 +54,22 @@ class DiscussionOrchestratorFailedSourcesTest {
     }
 
     @Test
+    void anAgentWhoseToolsAnswered_isNeverReportedAsAnOutage() {
+        var state = new DiscussionOrchestrator.ThreadState("t1");
+        state.failureSignals.put("curator", "No data: 14 releases, but no app version in the list");
+        state.failureTypes.put("curator", SignalVerdicts.NO_USABLE_DATA);
+
+        var note = DiscussionOrchestrator.failedSourcesNote(state, RESUMES);
+        var context = DiscussionOrchestrator.buildSignalContext(state, 0, RESUMES);
+
+        assertTrue(note.contains("Some sources were reached but gave no usable answer (affected: Ranks results"), note);
+        assertFalse(note.contains("could not be reached"), note);
+        assertTrue(context.contains("(sources reached without a usable answer: Ranks results"), context);
+        assertFalse(context.contains("not reached"), context);
+        assertEquals(DiscussionOrchestrator.GapType.GATHER_GAP, DiscussionOrchestrator.classifyNoAgreeGap(state));
+    }
+
+    @Test
     void severalAgents_areListedInOrder_preferringTheTriageSummary() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.failureSignals.put("library-search", "x");

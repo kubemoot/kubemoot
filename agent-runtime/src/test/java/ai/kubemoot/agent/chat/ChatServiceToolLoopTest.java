@@ -1245,6 +1245,30 @@ class ChatServiceToolLoopTest {
         assertTrue(result.text().endsWith("); this finding rests on the calls that succeeded."), result.text());
         verify(ask, times(2)).execute(any(), any());
         verify(search, times(1)).execute(any(), any());
+        assertEquals(3, result.tools().calls(), "the call after the cut-off never ran");
+        assertEquals(List.of("ask: {\"error\": \"no such tool\"}", "ask: {\"error\": \"no such tool\"}"),
+                result.tools().errors());
+    }
+
+    @Test
+    void theLoopReportsItsToolCallsWhenItEndsByAnswerAndWhenItRunsOutOfTurns() {
+        String longError = "{\"error\": \"" + "x".repeat(2000) + " connection refused\"}";
+        stubTool("search", "{\"hits\": [\"book-a\"]}", longError);
+        when(mcpClient.getToolSpecifications()).thenReturn(toolsByName);
+        for (int turns : List.of(9, 2)) {
+            modelSays(AiMessage.from(List.of(request("a", "search", "{\"q\":1}"))),
+                    AiMessage.from(List.of(request("b", "search", "{\"q\":2}"))), new AiMessage("done"));
+            when(toolsByName.values().iterator().next().execute(any(), any()))
+                    .thenReturn("{\"hits\": [\"book-a\"]}", longError);
+            var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                    dev.langchain4j.data.message.UserMessage.from("q")));
+
+            var tools = createService(turns).callWithToolLoop(messages, chatModel, "s", "test", turns == 2, 0)
+                    .tools();
+
+            assertEquals(2, tools.calls());
+            assertTrue(tools.errors().getFirst().contains("connection refused"), "the cause at the end is kept");
+        }
     }
 
     @Test

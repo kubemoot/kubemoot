@@ -275,8 +275,11 @@ certificate errors, 5xx, 401, 403, 429, an MCP transport error, `-32601`, `page 
 such as "the tool returned an error", ambiguous text, and every other `failureType` (`tools_unavailable`,
 `loop_time_exceeded`, which is the loop's wall-clock cap and names no tool error, `context_exceeded`,
 a model-server sizing matter, and model-server causes such as `server_unreachable`). A failure
-published before a coordinator restart has no recorded evidence and counts as infrastructure. When
-the failures are mixed, the gap is `INFRASTRUCTURE_GAP` and the closing note lists both groups.
+published before a coordinator restart has no recorded evidence and counts as infrastructure. The
+one type that is the agent's own by itself is `no_usable_data`: the agent signalled `no_data`, at least one of
+its tool calls succeeded, and the error of every failed call proves a refusal as above. It still counts as
+infrastructure when the agent's report names a broken backend. A program in a sandbox can fail inside a call
+that succeeds; when the agent's report does not say so either, that outage is not seen. When the failures are mixed, the gap is `INFRASTRUCTURE_GAP` and the closing note lists both groups.
 
 For a `GATHER_GAP` the note reads "Some sources were reached but gave no usable answer (affected: ...)",
 the coordinator logs at info which failure type each tooler reported, and no operator guidance

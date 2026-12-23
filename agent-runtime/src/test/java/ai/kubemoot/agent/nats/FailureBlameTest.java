@@ -74,6 +74,27 @@ class FailureBlameTest {
     }
 
     @Test
+    void noUsableData_isTheAgentsOwn_whateverItsWordsDoNotSay() {
+        String type = SignalVerdicts.NO_USABLE_DATA;
+        assertEquals(Blame.AGENT, FailureBlame.of(type, null, null));
+        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "No data: " + PARAPHRASE));
+        assertEquals(Blame.AGENT, FailureBlame.of(type, "resources_list: unknown resource", "No data: only charts are listed"));
+        assertEquals(Blame.AGENT, FailureBlame.of(type, "", "No data: 14 releases, chart kubemoot-operator@0.359.0-rc.532"),
+                "a number in the agent's report is no HTTP status");
+    }
+
+    @Test
+    void noUsableData_neverHidesAnOutage() {
+        String type = SignalVerdicts.NO_USABLE_DATA;
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, CONNECTION_REFUSED, "No data: one list is missing"));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "query: HTTP 503", ""));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "", "No data: curl said connection refused"),
+                "a program can print an outage in a call that succeeded");
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "", "No data: the API returned HTTP 503"));
+        assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(type, "", "No data: status code 401 from the API"));
+    }
+
+    @Test
     void aBrokenBackendWinsOverARefusalInTheSameText() {
         assertEquals(Blame.INFRASTRUCTURE, FailureBlame.of(SAME_TOOL,
                 "{\"error\": \"HTTP 400 Bad Request after Connection refused retry\"}", ""));
@@ -107,7 +128,7 @@ class FailureBlameTest {
             "service \"x\" not found", "route \"x\" not found", "endpoint \"x\" not found",
             "page \"x\" not found", "{\"error\": \"tool \\\"query\\\" not found\"}",
             "upstream connect error: no healthy upstream", "Connection aborted.", "Error: ECONNREFUSED 127.0.0.1:9090",
-            "503 service temporarily unavailable", "stream closed before the response", "dial tcp 10.0.0.5:9090: i/o error",
+            "getaddrinfo ENOTFOUND prometheus", "503 service temporarily unavailable", "stream closed before the response", "dial tcp 10.0.0.5:9090: i/o error",
             "404 Not Found", "HTTP 404", "status 404", "code: 404");
     }
 
@@ -130,6 +151,8 @@ class FailureBlameTest {
             "deployments.apps \"web\" not found",
             "helmreleases.helm.toolkit.fluxcd.io \"kubemoot\" not found",
             "unknown metric: gpu_foo_bar",
+            "error: ResourceNotFound: no such release",
+            "NamespaceNotFound",
             "status 422",
             "HTTP/1.1 400",
             "invalid argument: namespace is required",

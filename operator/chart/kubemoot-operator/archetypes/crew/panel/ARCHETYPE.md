@@ -31,7 +31,7 @@ phases:
 # which are recorded and shown to the synthesis.
 signals:
   - name: agree
-    meaning: "Your finding stands: it answers your part of the question from what your tools returned."
+    meaning: "Your finding stands: it answers your part of the question, or some of it, from what your tools returned. Say what is missing when it answers only some."
   - name: concern
     meaning: "A finding on the table, yours or another agent's, is wrong or unverified. Say which claim, why, and what shows it. Name in to the agent whose claim you doubt: it is asked to recheck, answers, and you then signal again."
     addressed: true
@@ -45,7 +45,7 @@ signals:
   - name: tool_gap
     meaning: "Answering needs a tool you do not have. Say which tool."
   - name: no_data
-    meaning: "Your tools ran but returned errors or nothing usable, so you have no finding. Say what was missing."
+    meaning: "Your tools ran but returned errors or nothing usable, so you have no finding at all. Say what was missing."
   - name: block
     meaning: "A finding or the emerging answer contradicts what your tools returned and must not stand."
 # One clarifying question per thread, started by a question or by a concern that names the agent

@@ -33,7 +33,8 @@ declares these, each with a plain meaning the model reads:
   [Clarifying questions](#clarifying-questions)).
 - `stand_aside` - no relevant contribution; abstain without blocking.
 - `tool_gap` - answering needs a tool the agent does not have.
-- `no_data` - the agent's tools ran but returned nothing usable.
+- `no_data` - the agent's tools ran but returned nothing usable, so it has no finding at all. A finding
+  that answers only part of the question is an `agree` that says what is missing.
 - `block` - a strong objection.
 
 An agent records its verdict by calling a built-in `signal` tool whose kinds are the
