@@ -678,6 +678,7 @@ chart-value	kubemoot-vllm	sleepLevel
 chart-value	kubemoot-vllm	template
 chart-value	kubemoot-vllm	template.affinity
 chart-value	kubemoot-vllm	template.container
+chart-value	kubemoot-vllm	template.container.env
 chart-value	kubemoot-vllm	template.container.image
 chart-value	kubemoot-vllm	template.container.imagePullPolicy
 chart-value	kubemoot-vllm	template.container.resources

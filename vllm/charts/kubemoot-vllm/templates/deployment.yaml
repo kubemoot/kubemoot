@@ -59,6 +59,10 @@ spec:
             # vLLM serves its sleep and wake endpoints only with this set. They are
             # development endpoints: keep the Service cluster-internal.
             - {name: VLLM_SERVER_DEV_MODE, value: "1"}
+            {{- with .Values.template.container.env }}
+            {{- include "kubemoot-vllm.checkEnv" . }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             {{- range $i, $s := $servers }}
             - {name: vllm-{{ $i }}, containerPort: {{ $s.port }}}

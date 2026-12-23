@@ -242,7 +242,7 @@ What the values mean:
 
 | Value | What it is |
 |-------|------------|
-| `template` | The pod's `nodeSelector`, `tolerations`, `affinity`, and `imagePullSecrets`, and under `container` the image and `resources`. Name the accelerator in `resources` by its resource name, so any vendor works. |
+| `template` | The pod's `nodeSelector`, `tolerations`, `affinity`, and `imagePullSecrets`, and under `container` the image and `resources`. Name the accelerator in `resources` by its resource name, so any vendor works. `container.env` adds environment variables for the servers, such as `NCCL_P2P_DISABLE` when one model runs across two cards that have no direct path between them. The chart refuses the ones it relies on: `HF_HOME`, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `VLLM_CACHE_ROOT`, `VLLM_SERVER_DEV_MODE`, and `VLLM_API_KEY`, because Kubemoot sends no key. |
 | `weights` | A ReadWriteOnce volume (`storageClassName`, `size`) for the downloaded weights and vLLM's compile cache. Helm keeps it when you uninstall, so the weights are never downloaded twice by accident; delete the claim yourself to free the space. |
 | `shmSize` | The memory-backed `/dev/shm` that vLLM's workers share. It counts against the memory limit. Default `8Gi`. |
 | `sleepLevel` | `1` parks sleeping weights in host memory (fast to wake), `2` drops them and reloads from disk. Default `1`. |
