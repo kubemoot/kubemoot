@@ -74,7 +74,9 @@ type calibrationNeed struct {
 
 // needOf reads the server's need from its state and the models bound to it. A
 // pending reset comes first, then a server never calibrated, then a changed
-// engine, then bound models the calibration has not measured.
+// engine, then bound models the calibration has not measured, then a changed context
+// window. The window comes last because a Model may declare another one than its engine
+// serves: that need stays after it was asked for, and must not hide the others.
 func needOf(p *aiv1alpha1.ModelServer, bound []string) calibrationNeed {
 	cal := p.Status.Calibration
 	if token := pendingReset(p); token != "" {
@@ -95,7 +97,32 @@ func needOf(p *aiv1alpha1.ModelServer, bound []string) calibrationNeed {
 		return calibrationNeed{Key: "costs/" + digest(gaps),
 			Reason: "models bound to it have no measured speed or load time: " + strings.Join(gaps, ", ")}
 	}
+	if changed := changedContexts(p, bound); len(changed) > 0 {
+		return calibrationNeed{Key: "context/" + digest(changed),
+			Reason: "the context window changed since the calibration: " + strings.Join(changed, ", ")}
+	}
 	return calibrationNeed{}
+}
+
+// changedContexts names each bound model a vLLM server now serves with another context
+// window than the one it was calibrated with, with both windows, sorted. The window sets how
+// much memory is left to run requests side by side, so speeds measured with another one do
+// not describe the server. Other engines are left out: vLLM fixes the window when it starts,
+// while Ollama sizes it as it loads a model, so a difference there is no change of its setup.
+func changedContexts(p *aiv1alpha1.ModelServer, bound []string) []string {
+	cal := p.Status.Calibration
+	if cal == nil || p.Spec.Type != aiv1alpha1.ServerTypeVLLM {
+		return nil
+	}
+	var changed []string
+	for _, m := range cal.Models {
+		now := maxContextOf(p, m.Model)
+		if m.Fits && m.ContextLength > 0 && now > 0 && now != int64(m.ContextLength) && slices.Contains(bound, m.Model) {
+			changed = append(changed, fmt.Sprintf("%s from %d to %d tokens", m.Model, m.ContextLength, now))
+		}
+	}
+	slices.Sort(changed)
+	return slices.Compact(changed)
 }
 
 // unmeasuredCosts is the bound models the calibration answered as measured and fitting but

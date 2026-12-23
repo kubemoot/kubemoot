@@ -641,7 +641,8 @@ question on a fresh install is not placed blind. Measuring is a fixed recipe, so
 makes decisions in it:
 
 1. The operator sees that a server needs calibrating: it is new, a reset was
-   requested, its engine version changed, Models were bound to it that were never
+   requested, its engine version changed, a vLLM server now gives a
+   model another context window than it was measured with, Models were bound to it that were never
    measured, or a bound model was answered as measured without a generation speed (or,
    on a server whose models are switched, without a load time), so placement would
    have to guess. A server that becomes ready with such a gap is therefore measured
