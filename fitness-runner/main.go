@@ -41,8 +41,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/fitnessscript"
@@ -71,6 +73,9 @@ const (
 
 	// defaultReadinessTimeout bounds the wait for the discussion gateway to be ready.
 	defaultReadinessTimeout = fitnessscript.ReadinessWait
+
+	// recordTimeout bounds writing a run's results, within the 30 seconds a pod gets to end.
+	recordTimeout = 25 * time.Second
 
 	// constQuestion and constMaxDuration are the ADL constants that hold the
 	// question put to the crew and the longest the discussion may run.
@@ -108,7 +113,9 @@ func run() error {
 	fmt.Printf("[fitness-runner] time_scale=%g max_duration=%s question=%q\n",
 		scale, maxDuration, ft.Constants[constQuestion])
 
-	ctx := context.Background()
+	// A cancelled run is asked to end with SIGTERM: it then stops the question it asked.
+	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stopSignals()
 
 	// Readiness gate: wait for the discussion gateway to be ready before testing.
 	client := newHTTPClient()
@@ -119,6 +126,10 @@ func run() error {
 	// Run the test
 	outcome := RunFitnessTest(ctx, ft, endpoint, maxDuration)
 	results := outcome.Assertions
+
+	// The run is over: what it recorded is written even when the pod was asked to end meanwhile.
+	ctx, stopRecording := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer stopRecording()
 
 	// Print results to stdout for debugging
 	printResults(results)
