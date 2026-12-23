@@ -195,6 +195,9 @@ const (
 // all: a template gets its condition and nothing else, and an Agent that carried a removed memory type is
 // rewritten and looked at again.
 func (r *AgentReconciler) reconcileBeforeWorkload(ctx context.Context, agent *kubemootv1alpha1.Agent) (bool, error) {
+	if deleted, err := r.reconcileDeletedAgent(ctx, agent); deleted {
+		return true, err
+	}
 	if isTemplate(agent) {
 		return true, r.reconcileTemplate(ctx, agent)
 	}
