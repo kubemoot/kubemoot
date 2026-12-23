@@ -267,12 +267,23 @@ class Server:
         except ProcessLookupError:
             return False
 
+    def _reap_orphans(self):
+        """Reaps the group's exited processes that vLLM left behind. The launcher is the container's
+        first process, so they become its children, and an unreaped one keeps the group alive."""
+        try:
+            while os.waitpid(-self.proc.pid, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            pass  # none left
+
     def _group_gone(self, timeout):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             beat()
-            if self.proc.poll() is not None and not self._signal(0):
-                return True
+            if self.proc.poll() is not None:
+                self._reap_orphans()
+                if not self._signal(0):
+                    return True
             time.sleep(0.2)
         return False
 
