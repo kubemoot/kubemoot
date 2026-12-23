@@ -45,6 +45,14 @@ class ResumeSearchClientTest {
     }
 
     @Test
+    void queryBody_keepsAQuestionOfSeveralLinesValidJson() throws Exception {
+        var question = "Why does this fail?\n\tError: \"no such host\"\r\nC:\\logs \u0001";
+        var body = mapper.readTree(new ResumeSearchClient(stubProperties(null), mapper).queryBody(question, 7));
+        assertEquals(question, body.get("query").asText());
+        assertEquals(7, body.get("top_k").asInt());
+    }
+
+    @Test
     void testIsAvailable_falseWhenNotConfigured() {
         var client = new ResumeSearchClient(stubProperties(null), mapper);
         assertFalse(client.isAvailable());

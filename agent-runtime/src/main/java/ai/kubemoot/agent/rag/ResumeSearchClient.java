@@ -73,9 +73,7 @@ public class ResumeSearchClient {
         }
 
         try {
-            // Build JSON manually to avoid GraalVM native serialization issues with Map<String, Object>
-            var escapedQuery = query.replace("\\", "\\\\").replace("\"", "\\\"");
-            var body = String.format("{\"query\":\"%s\",\"top_k\":%d}", escapedQuery, topK);
+            var body = queryBody(query, topK);
             var bodyBytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             log.info("Resume search: POST {}/query (query {}, bodyLen={})", endpoint, LogContent.size(query), bodyBytes.length);
             LogContent.debug(log, "Resume search query: {}", truncate(query, LOG_QUERY_CHARS));
@@ -123,6 +121,14 @@ public class ResumeSearchClient {
             LogContent.debug(log, "Resume search failure detail", e);
             return null;
         }
+    }
+
+    /**
+     * The request body. The JSON tree escapes what a question may hold (line breaks, tabs, quotes) and,
+     * unlike a record or a Map, needs no reflection in the native image.
+     */
+    String queryBody(String query, int topK) {
+        return mapper.createObjectNode().put("query", query).put("top_k", topK).toString();
     }
 
     /**
