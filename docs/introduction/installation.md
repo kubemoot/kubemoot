@@ -261,7 +261,6 @@ release installed above:
 modelServers:
   - name: vllm-gpu
     type: vllm
-    sleepLevel: 1            # the same level as the kubemoot-vllm release
     serviceRef: {name: kubemoot-vllm, namespace: vllm}
 ```
 
