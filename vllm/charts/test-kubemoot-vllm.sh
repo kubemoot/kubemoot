@@ -50,6 +50,16 @@ out="$(render -f "$example")"
 [ "$(get "$out" Deployment '.spec.template.spec.containers[0].resources.limits["nvidia.com/gpu"]')" = "1" ] || fail "accelerator resource lost"
 [ "$(get "$out" Deployment '.spec.template.spec.containers[0].resources.limits.memory')" = "44Gi" ] || fail "memory limit lost"
 
+# Extra environment variables follow the chart's own; the ones the chart relies on are refused.
+[ "$(get "$out" Deployment '.spec.template.spec.containers[0].env | length')" = "3" ] || fail "extra variables without any being asked for"
+env_out="$(render -f "$example" --set 'template.container.env[0].name=NCCL_P2P_DISABLE' --set-string 'template.container.env[0].value=1')"
+[ "$(get "$env_out" Deployment '.spec.template.spec.containers[0].env[3] | .name + "=" + .value')" = "NCCL_P2P_DISABLE=1" ] || fail "the extra variable is lost"
+secret_out="$(render -f "$example" --set 'template.container.env[0].name=HF_TOKEN' --set 'template.container.env[0].valueFrom.secretKeyRef.name=hf' --set 'template.container.env[0].valueFrom.secretKeyRef.key=token')"
+[ "$(get "$secret_out" Deployment '.spec.template.spec.containers[0].env[3].valueFrom.secretKeyRef.key')" = "token" ] || fail "a variable from a Secret is lost"
+for name in HF_HOME HF_HUB_CACHE HUGGINGFACE_HUB_CACHE VLLM_CACHE_ROOT VLLM_SERVER_DEV_MODE VLLM_API_KEY; do
+  rejects "template.container.env: $name cannot be set here" -f "$example" --set "template.container.env[0].name=$name" --set-string 'template.container.env[0].value=x'
+done
+
 # The liveness probe runs the rendered command against the launcher's heartbeat file:
 # a fresh file passes, a stale or missing one fails.
 mapfile -t liveness < <(get "$out" Deployment '.spec.template.spec.containers[0].livenessProbe.exec.command[]')

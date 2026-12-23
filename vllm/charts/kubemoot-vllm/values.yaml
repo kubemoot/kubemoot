@@ -29,6 +29,13 @@ template:
     #   requests: {memory: 32Gi, nvidia.com/gpu: 1}
     #   limits: {memory: 44Gi, nvidia.com/gpu: 1}
     resources: {}
+    # Extra environment variables for the servers, as Kubernetes env entries. The chart
+    # refuses the ones it relies on: HF_HOME, HF_HUB_CACHE, HUGGINGFACE_HUB_CACHE, VLLM_CACHE_ROOT,
+    # VLLM_SERVER_DEV_MODE and VLLM_API_KEY (Kubemoot sends no key). One model
+    # across two accelerators (--tensor-parallel-size=2) can need one, for example on cards with
+    # no direct path between them:
+    #   env: [{name: NCCL_P2P_DISABLE, value: "1"}]
+    env: []
 
 # The volume for the downloaded weights and vLLM's compile cache (HF_HOME and
 # VLLM_CACHE_ROOT live on it), so a restart starts in minutes, not tens of minutes.

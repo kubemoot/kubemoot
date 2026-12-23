@@ -144,3 +144,15 @@ ConfigMap, so changing it never rolls the pod.
 {{- define "kubemoot-vllm.objectName" -}}
 {{- regexReplaceAll "[^a-z0-9-]+" (lower .) "-" | trunc 63 | trimSuffix "-" | trimPrefix "-" -}}
 {{- end -}}
+
+{{/*
+Refuses an extra environment variable that breaks what the chart relies on: the ones it sets itself, the
+cache paths that would move the weights off the volume, and an API key, which Kubemoot does not send.
+*/}}
+{{- define "kubemoot-vllm.checkEnv" -}}
+{{- range . -}}
+{{- if has .name (list "HF_HOME" "HF_HUB_CACHE" "HUGGINGFACE_HUB_CACHE" "VLLM_CACHE_ROOT" "VLLM_SERVER_DEV_MODE" "VLLM_API_KEY") -}}
+{{- fail (printf "template.container.env: %s cannot be set here; the chart relies on its own setting" .name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
