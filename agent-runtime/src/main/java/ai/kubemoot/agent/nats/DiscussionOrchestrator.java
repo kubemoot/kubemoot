@@ -1828,11 +1828,15 @@ public class DiscussionOrchestrator {
 
     /** The crew's resumes, or null when they cannot be read. */
     private JsonNode crewResumes() {
+        return readResumes(loadCrewResumes());
+    }
+
+    /** The resumes in a crew resumes JSON array, or null when it is absent or cannot be read. */
+    private JsonNode readResumes(String raw) {
         try {
-            String raw = loadCrewResumes();
             return raw == null || raw.isBlank() ? null : mapper.readTree(raw);
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
-            log.warn("Re-engagement could not read the crew resumes: {}", LogContent.reason(e));
+            log.warn("Could not read the crew resumes: {}", LogContent.reason(e));
             return null;
         }
     }
@@ -2954,10 +2958,10 @@ public class DiscussionOrchestrator {
             int topK = properties.discuss().resumePreFilterTopK();
             var agents = resumeSearchClient.searchResumes(state.userQuery, topK);
             if (agents != null && !agents.isEmpty()) {
-                var candidates = withAlwaysCandidates(agents);
+                var candidates = CrewAnalysts.convenable(withAlwaysCandidates(agents), idleAnalysts(loadCrewResumes()));
                 log.info("Thread {} - resume pre-filter ranked {} candidate agents: {}",
                         state.threadId, candidates.size(), candidates);
-                return candidates;
+                return candidates.isEmpty() ? null : candidates;
             }
             log.info("Thread {} - resume pre-filter returned no matches", state.threadId);
         } catch (Exception e) {
@@ -3023,7 +3027,7 @@ public class DiscussionOrchestrator {
             return names;
         }
         var validated = new ArrayList<String>();
-        for (var name : names) {
+        for (var name : CrewAnalysts.convenable(names, idleAnalysts(loadCrewResumes()))) {
             if (known.contains(name)) {
                 validated.add(name);
             } else {
@@ -5168,9 +5172,13 @@ public class DiscussionOrchestrator {
         if (known.isEmpty()) {
             return agents; // Can't validate without known names
         }
+        var idle = idleAnalysts(loadCrewResumes());
         var validated = new ArrayList<TriageResult.SelectedAgent>();
         for (var agent : agents) {
-            if (known.contains(agent.name())) {
+            if (idle.contains(agent.name())) {
+                log.info("Triage selected analyst '{}', which has no turn in a crew that never reviews - dropping",
+                        agent.name());
+            } else if (known.contains(agent.name())) {
                 validated.add(agent);
             } else {
                 log.warn("Triage selected unknown agent '{}' — dropping (hallucinated name)", agent.name());
@@ -5262,9 +5270,22 @@ public class DiscussionOrchestrator {
      * list, so a non-null candidates list always narrows.
      */
     String buildAdvisoryCatalog(String rawResumes, List<String> candidates) {
-        return candidates != null
-                ? compactCatalog(rawResumes, new LinkedHashSet<>(candidates))
-                : compactCatalog(rawResumes);
+        var idle = idleAnalysts(rawResumes);
+        if (candidates != null) {
+            return compactCatalog(rawResumes, new LinkedHashSet<>(CrewAnalysts.convenable(candidates, idle)));
+        }
+        return idle.isEmpty() ? compactCatalog(rawResumes)
+                : compactCatalog(rawResumes, CrewAnalysts.namesExcept(readResumes(rawResumes), idle));
+    }
+
+    /**
+     * The analysts that would get no turn: every analyst of a crew whose archetype never reviews, since an
+     * analyst acts only in the review; none otherwise. The coordinator is not offered them, so it does not
+     * convene an agent that stays silent, or leave a question to one, and one it names anyway is dropped.
+     */
+    // Visible for testing
+    Set<String> idleAnalysts(String rawResumes) {
+        return reviewPolicy.when() == ReviewConvening.When.NEVER ? analystNamesFromResumes(rawResumes) : Set.of();
     }
 
     /**
