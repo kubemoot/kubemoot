@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.ToolOutcome;
 import ai.kubemoot.agent.signal.SignalCall;
 import ai.kubemoot.agent.signal.SignalEffect;
 
@@ -38,12 +39,24 @@ final class SignalVerdicts {
 
     /** The failure type a no-data verdict is published with: the same as a tooler's failed gather. */
     static final String GATHER_FAILED = "gather_failed";
+    /**
+     * The failure type of a no-data verdict whose agent's sources provably answered (see
+     * {@link FailureBlame#sourcesAnswered}): it found nothing it could use, which is no outage.
+     */
+    static final String NO_USABLE_DATA = "no_usable_data";
 
     /** What is published for a verdict. */
     record Verdict(String signal, String content, Map<String, Object> metadata) {}
 
-    /** The finding the verdict goes with: the agent's reply and the descriptions of its files. */
-    record Finding(String text, String files) {
+    /**
+     * The finding the verdict goes with: the agent's reply, the descriptions of its files, and what its tool
+     * calls came to (null when unknown).
+     */
+    record Finding(String text, String files, ToolOutcome tools) {
+        Finding(String text, String files) {
+            this(text, files, null);
+        }
+
         String contribution() {
             return DiscussionSubscriber.contribution(text, files);
         }
@@ -107,12 +120,18 @@ final class SignalVerdicts {
         return verdict;
     }
 
-    /** No data: a failure, the way a tooler's failed gather is one, with the agent's reason. */
+    /**
+     * No data: a failure, with the agent's reason. It is a failed gather like a tooler's, unless the runtime's
+     * record of the tool calls proves the sources answered.
+     */
     private static Verdict noData(SignalCall call, Finding finding) {
         var verdict = verdict(DiscussionSubscriber.SIGNAL_FAILURE,
                 "No data: " + (call.stated().isEmpty() ? "the tools returned nothing usable" : call.stated()), call);
-        verdict.metadata().put(MetaKeys.FAILURE_TYPE, GATHER_FAILED);
-        verdict.metadata().put(MetaKeys.LAST_ERROR, call.stated());
+        var tools = finding.tools();
+        boolean answered = FailureBlame.sourcesAnswered(tools);
+        String error = tools == null ? "" : FailureBlame.evidenceOf(tools.errors());
+        verdict.metadata().put(MetaKeys.FAILURE_TYPE, answered ? NO_USABLE_DATA : GATHER_FAILED);
+        putIfPresent(verdict.metadata(), MetaKeys.LAST_ERROR, answered || !error.isEmpty() ? error : call.stated());
         return verdict;
     }
 

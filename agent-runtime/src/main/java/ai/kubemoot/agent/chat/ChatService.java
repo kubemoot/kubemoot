@@ -532,7 +532,7 @@ public class ChatService {
                 loopResult.inputTokens(), loopResult.outputTokens(),
                 serverName, loopResult.pickReason(), pick.evicted(),
                 List.of(new ModelUse(pick.modelName(), serverName, pick.call())),
-                filesAndGrounding(loopResult, ledger));
+                filesAndGrounding(loopResult, ledger), loopResult.tools());
     }
 
     /** The files of the agent's calls; for an agent with tools that called none, the line that says so. */
@@ -620,7 +620,19 @@ public class ChatService {
      * is the raw tool output, which must reach the crew byte-identical.
      */
     record ToolLoopResult(String text, String modelText, boolean contributionIsToolOutput,
-                          long inputTokens, long outputTokens, String serverName, String pickReason) {}
+                          long inputTokens, long outputTokens, String serverName, String pickReason,
+                          ToolOutcome tools) {
+        /** A result before the loop adds what its tool calls came to. */
+        ToolLoopResult(String text, String modelText, boolean contributionIsToolOutput,
+                       long inputTokens, long outputTokens, String serverName, String pickReason) {
+            this(text, modelText, contributionIsToolOutput, inputTokens, outputTokens, serverName, pickReason, null);
+        }
+
+        ToolLoopResult withTools(ToolOutcome outcome) {
+            return new ToolLoopResult(text, modelText, contributionIsToolOutput, inputTokens, outputTokens,
+                    serverName, pickReason, outcome);
+        }
+    }
 
     /** Times one tool loop may drop large earlier tool results and retry after the server rejects its prompt. */
     static final int MAX_REJECTION_RECOVERIES = 2;
@@ -752,12 +764,12 @@ public class ChatService {
             var result = toolLoopIteration(state, modelForThisCall, serverName, pickReason,
                     toolerRawOutput, contextLength, loopStart, i);
             if (result.isPresent()) {
-                return withCutOffNote(result.get(), state);
+                return withCutOffNote(result.get(), state).withTools(state.outcome());
             }
         }
 
         return withCutOffNote(exhaustedIterationsResult(state, maxIterations, toolerRawOutput,
-                serverName, pickReason), state);
+                serverName, pickReason), state).withTools(state.outcome());
     }
 
     /**
@@ -1495,6 +1507,8 @@ public class ChatService {
         // Every tool call's outcome as "tool: error text", for the failed-gather rule.
         final List<String> failedCalls = new ArrayList<>();
         final List<String> failedTools = new ArrayList<>();
+        // The same failures with their whole text, for whoever judges the cause.
+        final List<String> toolErrors = new ArrayList<>();
         String lastFailedResult = null;
         boolean toolsExecuted = false;
         int toolCalls = 0;
@@ -1549,8 +1563,14 @@ public class ChatService {
                 failedTools.add(toolName);
                 failedCalls.add(toolName + ": " + truncate(result.strip(),
                         MAX_GATHER_ERROR_CHARS));
+                toolErrors.add(toolName + ": " + result.strip());
                 lastFailedResult = result;
             }
+        }
+
+        /** What the loop's tool calls came to so far. */
+        ToolOutcome outcome() {
+            return new ToolOutcome(toolCalls, toolErrors);
         }
 
         /** True when at least one tool call returned data, so a finding can stand on it. */
@@ -3040,16 +3060,26 @@ public class ChatService {
     /**
      * The outcome of a chat turn. {@code model} and {@code serverName} name where
      * the final inference call ran; {@code modelsUsed} lists the model and server of
-     * each call behind the response, in call order.
+     * each call behind the response, in call order. {@code tools} is what the turn's tool calls came
+     * to; null when the runtime ran no tool loop for it.
      */
     public record ChatResult(String conversationId, String response, String model, String threadId,
                               long inputTokens, long outputTokens,
                               String serverName, String pickReason, List<String> evicted,
-                              List<ModelUse> modelsUsed, String files) {
+                              List<ModelUse> modelsUsed, String files, ToolOutcome tools) {
         public ChatResult {
             evicted = evicted == null ? List.of() : evicted;
             modelsUsed = modelsUsed == null ? List.of() : List.copyOf(modelsUsed);
             files = files == null ? "" : files;
+        }
+        /** A result that says nothing about the turn's tool calls. */
+        @SuppressWarnings("java:S107") // the record's own fields
+        public ChatResult(String conversationId, String response, String model, String threadId,
+                          long inputTokens, long outputTokens,
+                          String serverName, String pickReason, List<String> evicted,
+                          List<ModelUse> modelsUsed, String files) {
+            this(conversationId, response, model, threadId, inputTokens, outputTokens, serverName, pickReason,
+                    evicted, modelsUsed, files, null);
         }
         /** A result whose agent stored no files. */
         public ChatResult(String conversationId, String response, String model, String threadId,

@@ -228,7 +228,7 @@ The runtime knows what these names do in a phase:
 | `question` | `question` | Starts the [clarifying-question round](../../concepts/consensus-model/#clarifying-questions). |
 | `stand_aside` | `stand_aside` | Counts the agent as having nothing to add. |
 | `tool_gap` | `concern` whose content is the missing tool | Weighs it as a concern and feeds gap detection. |
-| `no_data` | `failure` with `failureType: gather_failed` | Counts a failed gather, never an agreement. |
+| `no_data` | `failure` with `failureType: gather_failed`, or `no_usable_data` when the runtime's record of the tool calls proves the sources answered | Counts a failure, never an agreement. |
 | `block` | `block` | Records a strong objection. |
 
 An archetype may declare other names. The runtime publishes such a kind as a `signal` message
@@ -242,7 +242,7 @@ The operator gives the declared kinds to every agent of the crew as
 spec:
   signals:
     - name: agree
-      meaning: "Your finding stands: it answers your part of the question from what your tools returned."
+      meaning: "Your finding stands: it answers your part of the question, or some of it, from what your tools returned. Say what is missing when it answers only some."
     - name: question
       meaning: "You doubt a finding and want the agent that made it to recheck."
       terminal: false

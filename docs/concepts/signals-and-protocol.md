@@ -53,8 +53,10 @@ posted output.
 The runtime publishes each kind it knows by a small table (see the
 [CrewArchetype reference](../../reference/crewarchetype/#signals)): `agree`, `concern`,
 `stand_aside` and `block` as themselves, `question` as `question`, `tool_gap` as a `concern`
-whose content is the missing tool, and `no_data` as a `failure` with `failureType:
-gather_failed`, the same as a failed gather. A `concern`, `block` or `question` posts the
+whose content is the missing tool, and `no_data` as a `failure`. Its `failureType` is
+`gather_failed`, the same as a failed gather, unless the runtime's record of the agent's tool calls proves
+that its sources answered: then it is `no_usable_data`. An agent that found part of the answer signals `agree` and says
+what is missing. A `concern`, `block` or `question` posts the
 statement, reason and evidence first and the finding after them. A kind outside the table is
 published as a `signal` message. Every verdict carries `metadata.signalKind` (the declared name),
 and when given `signalTo`, `signalStatement`, `signalReason` and `signalEvidence`.

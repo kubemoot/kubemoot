@@ -1,7 +1,10 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.ToolOutcome;
 import ai.kubemoot.agent.signal.SignalCall;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -63,6 +66,47 @@ class SignalVerdictsTest {
         assertEquals(SignalVerdicts.GATHER_FAILED, v.metadata().get(MetaKeys.FAILURE_TYPE));
         assertTrue(v.content().startsWith("No data: every query returned"));
         assertEquals("No data: the tools returned nothing usable", of("no_data", "", "").content());
+    }
+
+    private static SignalVerdicts.Verdict noDataAfter(ToolOutcome tools) {
+        return SignalVerdicts.of(new SignalCall("no_data", "", "no app version in the list", "", ""),
+                new SignalVerdicts.Finding("", FILES, tools), true);
+    }
+
+    private static final String REFUSED = "resources_list: unknown resource helm";
+
+    @Test
+    void noDataFromAnAgentWhoseSourcesAnsweredIsNotAFailedGather() {
+        var v = noDataAfter(new ToolOutcome(3, List.of(REFUSED)));
+        assertEquals("failure", v.signal(), "still never an agreement");
+        assertEquals(SignalVerdicts.NO_USABLE_DATA, v.metadata().get(MetaKeys.FAILURE_TYPE));
+        assertEquals(REFUSED, v.metadata().get(MetaKeys.LAST_ERROR), "a real call's error, not the agent's words");
+        var clean = noDataAfter(new ToolOutcome(3, List.of()));
+        assertEquals(SignalVerdicts.NO_USABLE_DATA, clean.metadata().get(MetaKeys.FAILURE_TYPE));
+        assertFalse(clean.metadata().containsKey(MetaKeys.LAST_ERROR));
+    }
+
+    @Test
+    void oneFailedCallThatIsNoProvenRefusalKeepsTheFailedGather() {
+        for (String error : List.of("query: Connection error.", "query: ENOTFOUND", "query: Connection refused",
+                "query: bad request " + "x".repeat(5000) + " connection refused")) {
+            var v = noDataAfter(new ToolOutcome(4, List.of(REFUSED, error)));
+            assertEquals(SignalVerdicts.GATHER_FAILED, v.metadata().get(MetaKeys.FAILURE_TYPE), error);
+            String lastError = (String) v.metadata().get(MetaKeys.LAST_ERROR);
+            assertFalse(lastError.contains("unknown resource"), "the refusal would hide the other error");
+            assertEquals(FailureBlame.Blame.INFRASTRUCTURE,
+                    FailureBlame.of(SignalVerdicts.GATHER_FAILED, lastError, v.content()), error);
+        }
+    }
+
+    @Test
+    void noDataWithoutASuccessfulCallIsAFailedGather() {
+        var none = noDataAfter(new ToolOutcome(0, List.of()));
+        assertEquals(SignalVerdicts.GATHER_FAILED, none.metadata().get(MetaKeys.FAILURE_TYPE), "its tool may be missing");
+        assertEquals("no app version in the list", none.metadata().get(MetaKeys.LAST_ERROR));
+        var all = noDataAfter(new ToolOutcome(2, List.of("a: Connection refused", "b: timed out")));
+        assertEquals(SignalVerdicts.GATHER_FAILED, all.metadata().get(MetaKeys.FAILURE_TYPE));
+        assertEquals("a: Connection refused; b: timed out", all.metadata().get(MetaKeys.LAST_ERROR));
     }
 
     @Test
