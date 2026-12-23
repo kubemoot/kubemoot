@@ -2338,6 +2338,7 @@ crd-field	ModelServer.status.serverInfo.rateLimits.requestsPerMinute
 crd-field	ModelServer.status.serverInfo.rateLimits.requestsRemaining
 crd-field	ModelServer.status.serverInfo.rateLimits.tokensPerMinute
 crd-field	ModelServer.status.serverInfo.version
+crd-field	ModelServer.status.sleepLevel
 crd-field	ModelServer.status.storage
 crd-field	ModelServer.status.storage.freeBytes
 crd-field	ModelServer.status.storage.lastProbed
