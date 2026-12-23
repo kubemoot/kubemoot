@@ -279,7 +279,8 @@ speed with the server's parallel slots in use, and whether it fits or spills to 
 CPU, with a `Calibrated` condition.
 
 **When it runs.** The operator starts a calibration on its own when a server needs one:
-it was never calibrated, a reset was requested, its engine version changed, or Models
+it was never calibrated, a reset was requested, its engine version changed, a vLLM
+server now gives its model another context window than it was measured with, or Models
 were bound to it that the calibration has not measured. It asks once per need. It
 resumes a calibration that paused as `Waiting` (crew calls took the server, or the
 calibration server stopped mid-run) once no call holds the server, and retries one

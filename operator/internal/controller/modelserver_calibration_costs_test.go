@@ -134,3 +134,56 @@ func TestShouldAsk_aGapIsAskedOnceAndResumesOnlyWhenIdle(t *testing.T) {
 		t.Error("a paused run resumes once the server is idle")
 	}
 }
+
+// contextServer is a server calibrated with one context window that now serves the model with another.
+func contextServer(engine aiv1alpha1.ServerType, measured, served int) *aiv1alpha1.ModelServer {
+	m := measuredModel(calTestModelA, 5_000, 50)
+	m.ContextLength = measured
+	p := calServerWith(m)
+	p.Spec.Type = engine
+	p.Status.Models = []aiv1alpha1.CatalogModel{{Name: calTestModelA, ContextLength: served}}
+	return p
+}
+
+// A vLLM server that serves its model with another context window than it was calibrated with is
+// measured again; a window nobody reported, an unbound model and another engine ask for nothing.
+func TestNeedOf_aChangedContextWindowNeedsMeasuring(t *testing.T) {
+	bound := []string{calTestModelA}
+	cases := []struct {
+		name  string
+		p     *aiv1alpha1.ModelServer
+		bound []string
+		want  string
+	}{
+		{"changed", contextServer(aiv1alpha1.ServerTypeVLLM, 16384, 32768), bound, "from 16384 to 32768 tokens"},
+		{"the same", contextServer(aiv1alpha1.ServerTypeVLLM, 32768, 32768), bound, ""},
+		{"window not measured", contextServer(aiv1alpha1.ServerTypeVLLM, 0, 32768), bound, ""},
+		{"window not reported", contextServer(aiv1alpha1.ServerTypeVLLM, 16384, 0), bound, ""},
+		{"model not bound", contextServer(aiv1alpha1.ServerTypeVLLM, 16384, 32768), nil, ""},
+		{"ollama sizes the window as it loads", contextServer(aiv1alpha1.ServerTypeOllama, 16384, 32768), bound, ""},
+	}
+	for _, c := range cases {
+		got := needOf(c.p, c.bound)
+		if (c.want == "") != (got.Key == "") || !strings.Contains(got.Reason, c.want) {
+			t.Errorf("%s: need = %+v, want a reason with %q", c.name, got, c.want)
+		}
+	}
+	changed := needOf(contextServer(aiv1alpha1.ServerTypeVLLM, 16384, 32768), bound)
+	if restorable(changed) {
+		t.Error("a changed window is measured, not answered from an earlier measurement")
+	}
+}
+
+// A Model may declare another window than its engine serves, so the need for its window never
+// clears; a model bound later must still be asked for.
+func TestNeedOf_aContextWindowThatNeverMatchesHidesNoOtherNeed(t *testing.T) {
+	p := contextServer(aiv1alpha1.ServerTypeVLLM, 32768, 16384)
+	need := needOf(p, []string{calTestModelA})
+	p.Status.CalibrationRequest = &aiv1alpha1.CalibrationRequest{Key: need.Key, RequestedAt: metav1.Now()}
+	if ask, _ := shouldAsk(p, need, func() (bool, error) { return true, nil }); ask {
+		t.Error("the same window is asked for once")
+	}
+	if got := needOf(p, []string{calTestModelA, calTestModelB}); !strings.HasPrefix(got.Key, "models/") {
+		t.Errorf("key = %q, want the unmeasured model first", got.Key)
+	}
+}
