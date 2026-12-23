@@ -166,7 +166,9 @@ spec:
                   drops them and reloads from disk on wake (holds no host memory). Unset means
                   1. It cannot change once the server exists, because a sleeping server wakes
                   by the level the server names, and that must be the level it slept at; to
-                  change it, delete and recreate the server.
+                  change it, delete and recreate the server. With spec.serviceRef, the level the
+                  Service declares (the kubemoot-vllm chart does, in the annotation
+                  kubemoot.ai/sleep-level) is used instead of this one.
                 enum:
                 - 1
                 - 2
@@ -912,6 +914,12 @@ spec:
                     description: Version is the server API version
                     type: string
                 type: object
+              sleepLevel:
+                description: |-
+                  SleepLevel is, for a vllm server with spec.serviceRef, the sleep level the
+                  Service declares for the servers behind it. It wins over spec.sleepLevel.
+                  Empty when the Service declares none.
+                type: integer
               storage:
                 description: |-
                   Storage is the disk the server keeps its models on, when the operator

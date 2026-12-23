@@ -94,7 +94,9 @@ type ModelServerSpec struct {
 	// drops them and reloads from disk on wake (holds no host memory). Unset means
 	// 1. It cannot change once the server exists, because a sleeping server wakes
 	// by the level the server names, and that must be the level it slept at; to
-	// change it, delete and recreate the server.
+	// change it, delete and recreate the server. With spec.serviceRef, the level the
+	// Service declares (the kubemoot-vllm chart does, in the annotation
+	// kubemoot.ai/sleep-level) is used instead of this one.
 	// +kubebuilder:validation:Enum=1;2
 	// +optional
 	SleepLevel int `json:"sleepLevel,omitempty"`
@@ -177,12 +179,16 @@ func (p *ModelServer) VLLMServers() []VLLMServer {
 }
 
 // EffectiveSpec is the spec with spec.servers filled in for both ways of naming
-// the servers, so the engine adapter and EndpointFor read one list. It shares
-// nothing with p.
+// the servers, so the engine adapter and EndpointFor read one list, and with the
+// sleep level the servers were started with where their Service declares it. It
+// shares nothing with p.
 func (p *ModelServer) EffectiveSpec() ModelServerSpec {
 	spec := *p.Spec.DeepCopy()
 	if spec.Type == ServerTypeVLLM {
 		spec.Servers = append([]VLLMServer(nil), p.VLLMServers()...)
+		if spec.ServiceRef != nil && p.Status.SleepLevel != 0 {
+			spec.SleepLevel = p.Status.SleepLevel
+		}
 	}
 	return spec
 }
@@ -284,6 +290,12 @@ type ModelServerStatus struct {
 	// Empty with spec.servers, which says it itself.
 	// +optional
 	VLLMServers []VLLMServer `json:"vllmServers,omitempty"`
+
+	// SleepLevel is, for a vllm server with spec.serviceRef, the sleep level the
+	// Service declares for the servers behind it. It wins over spec.sleepLevel.
+	// Empty when the Service declares none.
+	// +optional
+	SleepLevel int `json:"sleepLevel,omitempty"`
 
 	// Storage is the disk the server keeps its models on, when the operator
 	// can find the volume behind the Ollama pod

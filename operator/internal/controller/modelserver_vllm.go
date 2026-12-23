@@ -103,6 +103,12 @@ func (r *ModelServerReconciler) discoverServers(ctx context.Context, server *aiv
 		return true, result, err
 	}
 	server.Status.VLLMServers = servers
+	level, err := r.declaredSleepLevel(ctx, server)
+	if err != nil {
+		result, err := r.updateStatus(ctx, server, false, phaseFailed, err.Error())
+		return true, result, err
+	}
+	server.Status.SleepLevel = level
 	if len(servers) == 0 {
 		msg := fmt.Sprintf("No port of Service %s reports a model yet (the first start downloads and compiles each model): %v", serviceKey(server), skipped)
 		result, err := r.updateStatus(ctx, server, false, statePending, msg)

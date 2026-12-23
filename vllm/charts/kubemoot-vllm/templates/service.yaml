@@ -10,6 +10,8 @@ metadata:
     # The models and what the values declare about them. Kubemoot's operator reads this
     # when a ModelServer names this Service, so a model is declared once, here.
     kubemoot.ai/models: {{ include "kubemoot-vllm.catalog" . | quote }}
+    # The level the launcher sleeps the servers at; the operator wakes them by it.
+    kubemoot.ai/sleep-level: {{ int .Values.sleepLevel | quote }}
 spec:
   selector:
     {{- include "kubemoot-vllm.selectorLabels" . | nindent 4 }}

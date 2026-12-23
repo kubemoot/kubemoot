@@ -44,8 +44,8 @@ shmSize: 8Gi
 
 # How a server is put to sleep when another model takes the accelerator: 1 parks the
 # weights in host memory (fast to wake), 2 drops them and reloads from disk on wake
-# (holds no host memory). The ModelServer you create must name the same level; it is
-# printed for you.
+# (holds no host memory). The chart publishes the level on its Service, where Kubemoot's
+# operator reads it.
 sleepLevel: 1
 
 # Prometheus scraping, off by default. Each vLLM server serves its metrics at /metrics on

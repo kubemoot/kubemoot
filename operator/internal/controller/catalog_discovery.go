@@ -42,6 +42,11 @@ import (
 // model, so vLLM models are declared once, in the chart that starts the servers.
 const AnnotationVLLMModels = "kubemoot.ai/models"
 
+// AnnotationVLLMSleepLevel is the Service annotation the kubemoot-vllm chart sets to the
+// level its launcher sleeps the servers at. A server that slept at level 2 has no weights,
+// so a wake at level 1 leaves it answering from an empty model.
+const AnnotationVLLMSleepLevel = "kubemoot.ai/sleep-level"
+
 // declaredModel is one entry of the models annotation.
 type declaredModel struct {
 	Name         string   `json:"name"`
@@ -208,6 +213,27 @@ func (r *ModelServerReconciler) vllmFacts(ctx context.Context, httpClient *http.
 		facts = append(facts, f)
 	}
 	return facts
+}
+
+// parseSleepLevel reads the sleep level annotation; anything but 1 or 2 declares nothing.
+func parseSleepLevel(value string) int {
+	switch value {
+	case "1":
+		return 1
+	case "2":
+		return 2
+	}
+	return 0
+}
+
+// declaredSleepLevel is the sleep level the Service of a vllm server with spec.serviceRef
+// declares, 0 when it declares none.
+func (r *ModelServerReconciler) declaredSleepLevel(ctx context.Context, server *aiv1alpha1.ModelServer) (int, error) {
+	svc := &corev1.Service{}
+	if err := r.Get(ctx, serviceKey(server), svc); err != nil {
+		return 0, err
+	}
+	return parseSleepLevel(svc.Annotations[AnnotationVLLMSleepLevel]), nil
 }
 
 // declaredVLLMModels reads the models annotation of the Service a vllm server

@@ -92,6 +92,10 @@ grep -qx 'VLLM_SERVER_DEV_MODE=1' <<<"$env" || fail "sleep endpoints are not ena
 # The launcher and its server list, one server per model with its own arguments.
 servers="$(get "$out" ConfigMap '.data["servers.json"]')"
 [ "$(yq -p=json '.sleepLevel' <<<"$servers")" = "1" ] || fail "sleepLevel not in the launcher config"
+for level in 1 2; do
+  declared="$(helm template vg "$chart" --namespace vllm -f "$example" --set sleepLevel="$level" -s templates/service.yaml | yq '.metadata.annotations["kubemoot.ai/sleep-level"]')"
+  [ "$declared" = "$level" ] || fail "the Service must declare sleep level $level, got '$declared'"
+done
 [ "$(yq -p=json '.servers | length' <<<"$servers")" = "2" ] || fail "not two servers"
 [ "$(yq -p=json '.servers[0].name + " " + .servers[0].port' <<<"$servers")" = "qwen3:14b 8000" ] || fail "first server is not qwen3:14b on 8000"
 [ "$(yq -p=json '.servers[1].name + " " + .servers[1].port' <<<"$servers")" = "qwen3:32b 8001" ] || fail "second server is not qwen3:32b on 8001"
@@ -169,7 +173,7 @@ notes="$(helm install vg "$chart" --namespace vllm --dry-run=client -f "$example
 server="$(awk '/^kind: ModelServer/,/^---$/' <<<"$notes")"
 grep -q '^  name: vg-kubemoot-vllm$' <<<"$server" || fail "notes: ModelServer name"
 grep -q '^  type: vllm$' <<<"$server" || fail "notes: ModelServer type"
-grep -q '^  sleepLevel: 1$' <<<"$server" || fail "notes: sleepLevel must match the release"
+! grep -q 'sleepLevel' <<<"$server" || fail "notes: the Service declares the sleep level, the ModelServer names none"
 grep -q '^    name: vg-kubemoot-vllm$' <<<"$server" || fail "notes: serviceRef.name"
 grep -q '^    namespace: vllm$' <<<"$server" || fail "notes: serviceRef.namespace"
 ! grep -q '^kind: Model$' <<<"$notes" || fail "notes: a Model is not needed, the operator reads the Service"

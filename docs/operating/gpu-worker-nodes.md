@@ -279,7 +279,7 @@ vLLM image runs as root, so its namespace needs `baseline`.
 
 The install notes print the ModelServer ready to copy. It names the chart's Service, so you
 write no endpoints; the operator reads the Service's ports and asks each one which model it
-serves. Its `sleepLevel` must equal the release's:
+serves. It reads the release's sleep level from the Service too, so the ModelServer names none:
 
 ```yaml
 apiVersion: kubemoot.ai/v1alpha1
@@ -287,7 +287,6 @@ kind: ModelServer
 metadata: {name: vllm-gpu-kubemoot-vllm, namespace: kubemoot}
 spec:
   type: vllm
-  sleepLevel: 1
   serviceRef: {name: vllm-gpu-kubemoot-vllm, namespace: vllm}
 ```
 

@@ -19,7 +19,6 @@ metadata:
   namespace: kubemoot
 spec:
   type: vllm
-  sleepLevel: {{ int .Values.sleepLevel }}
   serviceRef:
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
