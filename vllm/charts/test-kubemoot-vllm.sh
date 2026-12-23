@@ -96,7 +96,7 @@ servers="$(get "$out" ConfigMap '.data["servers.json"]')"
 [ "$(yq -p=json '.servers[0].name + " " + .servers[0].port' <<<"$servers")" = "qwen3:14b 8000" ] || fail "first server is not qwen3:14b on 8000"
 [ "$(yq -p=json '.servers[1].name + " " + .servers[1].port' <<<"$servers")" = "qwen3:32b 8001" ] || fail "second server is not qwen3:32b on 8001"
 [ "$(yq -p=json '.servers[0].args | join(" ")' <<<"$servers")" = \
-  "serve Qwen/Qwen3-14B-AWQ --revision=31c69efc --served-model-name=qwen3:14b --host=0.0.0.0 --port=8000 --enable-sleep-mode --gpu-memory-utilization=0.85 --max-model-len=16384 --enable-auto-tool-choice --tool-call-parser=hermes --reasoning-parser=qwen3" ] \
+  "serve Qwen/Qwen3-14B-AWQ --revision=31c69efc --served-model-name=qwen3:14b --host=0.0.0.0 --port=8000 --enable-sleep-mode --shutdown-timeout=100 --gpu-memory-utilization=0.85 --max-model-len=16384 --enable-auto-tool-choice --tool-call-parser=hermes --reasoning-parser=qwen3" ] \
   || fail "first server args wrong: $(yq -p=json '.servers[0].args | join(" ")' <<<"$servers")"
 second="$(yq -p=json '.servers[1].args | join(" ")' <<<"$servers")"
 grep -qF -- '--gpu-memory-utilization=0.95' <<<"$second" || fail "second server lost its own memory fraction"
@@ -150,8 +150,13 @@ helm install vg "$chart" --namespace vllm --dry-run=client -f "$example" | grep 
 # Turning it on does not roll the pod.
 [ "$(get "$mon" Deployment '.spec.template.metadata.annotations["checksum/launcher"]')" = "$before" ] || fail "enabling metrics rolled the pod"
 
+# A server told to stop finishes its running requests first, and must be done before the launcher kills it.
+drain="$(yq -p=json '.servers[0].args[]' <<<"$servers" | sed -n 's/^--shutdown-timeout=//p')"
+kill_after="$(sed -n 's/^STOP_TIMEOUT_S = //p' "$chart/files/launcher.py")"
+[ "$drain" -gt 0 ] && [ "$drain" -lt "$kill_after" ] || fail "shutdown timeout '$drain' must be above 0 and below the launcher's $kill_after s"
+
 # ---- arguments the chart owns are rejected ----------------------------------
-for flag in --model --served-model-name --revision --port --host --enable-sleep-mode; do
+for flag in --model --served-model-name --revision --port --host --enable-sleep-mode --shutdown-timeout; do
   rejects "set by the chart" -f "$example" --set "models[0].args[0]=${flag}"
   rejects "set by the chart" -f "$example" --set "models[0].args[0]=${flag}=x"
 done
