@@ -280,6 +280,26 @@ func TestRequestCalibration_resumesACalibrationPausedInTheSecondItWasAskedFor(t 
 	}
 }
 
+func TestACalibrationThatFailedInTheSecondItWasAskedForIsRetriedOnceTheServerRecovers(t *testing.T) {
+	second := time.Now().Truncate(time.Second)
+	failed := metav1.NewTime(second)
+	for name, c := range map[string]struct {
+		readySince time.Time
+		want       bool
+	}{
+		"became ready after the failure": {second.Add(time.Minute), true},
+		"has been ready since before it": {second.Add(-time.Minute), false},
+	} {
+		p := calServer(&aiv1alpha1.ServerCalibration{Phase: calibrationPhaseFailed, UpdatedAt: &failed}, "")
+		p.Status.Ready = true
+		p.Status.Conditions = []metav1.Condition{{Type: conditionTypeReady, Status: metav1.ConditionTrue,
+			LastTransitionTime: metav1.NewTime(c.readySince)}}
+		if got := recoveredSinceFailure(p, failed); got != c.want {
+			t.Errorf("%s: recovered = %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestRequestCalibration_withoutACalibrator(t *testing.T) {
 	r := calReconciler(t, nil)
 	p := calServer(nil, "")

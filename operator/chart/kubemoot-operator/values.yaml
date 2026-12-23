@@ -1120,9 +1120,9 @@ reportsAPI:
 # A vllm server has no endpoint. It sets exactly one of serviceRef ({name,
 # namespace}: the Service of a vLLM install such as the kubemoot-vllm chart; the
 # operator finds the servers from its ports) or servers (a list of {model,
-# endpoint} for vLLM deployed another way), and optionally sleepLevel (it must equal
-# the kubemoot-vllm release's sleepLevel). All three are copied into the ModelServer
-# spec as they are. An ollama server sets endpoint.
+# endpoint} for vLLM deployed another way). With servers, sleepLevel is the level they
+# sleep at (default 1); the kubemoot-vllm chart declares its own on its Service, which
+# wins. All three are copied into the ModelServer spec as they are. An ollama server sets endpoint.
 # models (optional): the cluster's model catalog entries for the server, each rendered as
 # a Model in the server's namespace: {model, parameters, capabilities, contextLength,
 # acceleratorMemoryMiB (vramMib is the deprecated old name), labels, disabled}. An Ollama server downloads each model that is missing. Only
@@ -1135,7 +1135,6 @@ reportsAPI:
 # Example:
 #   - name: vllm-gpu
 #     type: vllm
-#     sleepLevel: 1
 #     serviceRef: {name: kubemoot-vllm, namespace: vllm}
 #   - name: vllm-external
 #     type: vllm

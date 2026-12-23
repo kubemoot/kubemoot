@@ -201,11 +201,11 @@ func shouldAsk(p *aiv1alpha1.ModelServer, need calibrationNeed, idle func() (boo
 	return idle()
 }
 
-// recoveredSinceFailure reports a calibration that Failed after the request, on a
+// recoveredSinceFailure reports a calibration that Failed for the request, on a
 // server that became ready again after that: whatever failed it may have passed.
 func recoveredSinceFailure(p *aiv1alpha1.ModelServer, requested metav1.Time) bool {
 	cal := p.Status.Calibration
-	if cal == nil || cal.Phase != calibrationPhaseFailed || cal.UpdatedAt == nil || !cal.UpdatedAt.After(requested.Time) {
+	if cal == nil || cal.Phase != calibrationPhaseFailed || cal.UpdatedAt == nil || !notBefore(*cal.UpdatedAt, requested) {
 		return false
 	}
 	ready := meta.FindStatusCondition(p.Status.Conditions, conditionTypeReady)
@@ -232,13 +232,18 @@ func failedWithoutResults(cal *aiv1alpha1.ServerCalibration, req *aiv1alpha1.Cal
 		strings.HasPrefix(cal.Message, legacyFailureSummary) && !strings.HasSuffix(req.Reason, retryNote)
 }
 
+// notBefore reports whether recorded is after requested or in the same second: the API
+// server keeps times to the second, so two times in one second cannot be told apart.
+func notBefore(recorded, requested metav1.Time) bool {
+	return !recorded.Time.Before(requested.Truncate(time.Second))
+}
+
 // pausedSince reports whether the calibration was recorded as Waiting for the request:
-// after it, or in the same second, because the API server keeps times to the second and
 // a run that finds crew calls on the server pauses at once. Asking once too often is
 // harmless: a calibration that is already running is not started again.
 func pausedSince(cal *aiv1alpha1.ServerCalibration, requested metav1.Time) bool {
 	return cal != nil && cal.Phase == calibrationPhaseWaiting &&
-		cal.UpdatedAt != nil && !cal.UpdatedAt.Time.Before(requested.Truncate(time.Second))
+		cal.UpdatedAt != nil && notBefore(*cal.UpdatedAt, requested)
 }
 
 // Calibrator starts calibrations.
