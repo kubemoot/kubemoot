@@ -57,6 +57,30 @@ func TestAnOllamaServerHasNoVLLMServersAndKeepsItsEndpoint(t *testing.T) {
 	}
 }
 
+func TestTheSleepLevelTheServiceDeclaresWins(t *testing.T) {
+	level := func(ref *VLLMServiceRef, spec, declared int) int {
+		p := &ModelServer{Spec: ModelServerSpec{Type: ServerTypeVLLM, ServiceRef: ref, SleepLevel: spec}}
+		p.Status.SleepLevel = declared
+		effective := p.EffectiveSpec()
+		return effective.SleepLevelOrDefault()
+	}
+	ref := &VLLMServiceRef{Name: "vllm"}
+	for _, c := range []struct {
+		name                 string
+		ref                  *VLLMServiceRef
+		spec, declared, want int
+	}{
+		{"declared, spec unset", ref, 0, 2, 2},
+		{"declared, spec differs", ref, 2, 1, 1},
+		{"not declared", ref, 2, 0, 2},
+		{"listed servers have no Service to declare it", nil, 1, 2, 1},
+	} {
+		if got := level(c.ref, c.spec, c.declared); got != c.want {
+			t.Errorf("%s: level = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 func TestSleepLevelDefaultsToOne(t *testing.T) {
 	if (&ModelServerSpec{}).SleepLevelOrDefault() != 1 || (&ModelServerSpec{SleepLevel: 2}).SleepLevelOrDefault() != 2 {
 		t.Error("an unset sleep level is 1 and a set one is kept")

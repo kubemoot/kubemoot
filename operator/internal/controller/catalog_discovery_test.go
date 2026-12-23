@@ -221,6 +221,27 @@ func TestVLLMFactsReadTheServiceAnnotationAndServerContext(t *testing.T) {
 	}
 }
 
+func TestDiscoveryReadsTheSleepLevelTheServiceDeclares(t *testing.T) {
+	for value, want := range map[string]int{"2": 2, "1": 1, "": 0, "3": 0, "two": 0} {
+		r, p, httpClient := vllmCatalogFixture(t, "")
+		svc := &corev1.Service{}
+		if err := r.Get(context.Background(), serviceKey(p), svc); err != nil {
+			t.Fatal(err)
+		}
+		svc.Annotations = map[string]string{AnnotationVLLMSleepLevel: value}
+		if err := r.Update(context.Background(), svc); err != nil {
+			t.Fatal(err)
+		}
+		p.Status.SleepLevel = 1 // what an earlier reconcile found
+		if done, _, err := r.discoverServers(context.Background(), p, httpClient); done || err != nil {
+			t.Fatalf("%q: done = %v, err = %v", value, done, err)
+		}
+		if p.Status.SleepLevel != want {
+			t.Errorf("%q: level = %d, want %d", value, p.Status.SleepLevel, want)
+		}
+	}
+}
+
 func TestVLLMFactsWithoutAnAnnotationHaveNoSize(t *testing.T) {
 	r, p, httpClient := vllmCatalogFixture(t, "")
 	facts := r.vllmFacts(context.Background(), httpClient, p, engine.Snapshot{})
