@@ -259,6 +259,27 @@ func TestRequestCalibration_resumesAPausedCalibrationWhenIdle(t *testing.T) {
 	}
 }
 
+func TestRequestCalibration_resumesACalibrationPausedInTheSecondItWasAskedFor(t *testing.T) {
+	second := time.Now().Truncate(time.Second)
+	for name, c := range map[string]struct {
+		asked, paused time.Time
+		want          int
+	}{
+		"both kept to the second":            {second, second, 1},
+		"request not yet read back":          {second.Add(400 * time.Millisecond), second, 1},
+		"paused before the request was made": {second, second.Add(-time.Second), 0},
+	} {
+		paused := metav1.NewTime(c.paused)
+		p := calServer(&aiv1alpha1.ServerCalibration{Phase: calibrationPhaseWaiting, UpdatedAt: &paused}, "")
+		p.Status.CalibrationRequest = &aiv1alpha1.CalibrationRequest{Key: needKeyNew, RequestedAt: metav1.NewTime(c.asked)}
+		idle := &fakeCalibrator{idle: true}
+		calReconciler(t, idle).requestCalibration(context.Background(), p)
+		if len(idle.started) != c.want {
+			t.Errorf("%s: started %v, want %d", name, idle.started, c.want)
+		}
+	}
+}
+
 func TestRequestCalibration_withoutACalibrator(t *testing.T) {
 	r := calReconciler(t, nil)
 	p := calServer(nil, "")

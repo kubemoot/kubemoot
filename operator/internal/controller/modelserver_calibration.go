@@ -232,11 +232,13 @@ func failedWithoutResults(cal *aiv1alpha1.ServerCalibration, req *aiv1alpha1.Cal
 		strings.HasPrefix(cal.Message, legacyFailureSummary) && !strings.HasSuffix(req.Reason, retryNote)
 }
 
-// pausedSince reports whether the calibration was recorded as Waiting after the
-// request was made.
+// pausedSince reports whether the calibration was recorded as Waiting for the request:
+// after it, or in the same second, because the API server keeps times to the second and
+// a run that finds crew calls on the server pauses at once. Asking once too often is
+// harmless: a calibration that is already running is not started again.
 func pausedSince(cal *aiv1alpha1.ServerCalibration, requested metav1.Time) bool {
 	return cal != nil && cal.Phase == calibrationPhaseWaiting &&
-		cal.UpdatedAt != nil && cal.UpdatedAt.After(requested.Time)
+		cal.UpdatedAt != nil && !cal.UpdatedAt.Time.Before(requested.Truncate(time.Second))
 }
 
 // Calibrator starts calibrations.
