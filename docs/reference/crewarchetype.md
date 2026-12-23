@@ -137,7 +137,7 @@ what review buys: review is about two thirds of the time to an answer.
 | `never` | is always skipped, with the reason `review_off` |
 
 An infrastructure failure (every agent failed the same way) skips the review first, whatever `when` says.
-A skipped review goes straight to synthesis, so the analysts never act: nothing they would have checked is
+With `when: never` the coordinator is not offered the crew's analysts when it chooses who takes the turn, since they would have none. A skipped review goes straight to synthesis, so the analysts never act: nothing they would have checked is
 checked, and a thread that would have been corrected by a review is answered from the findings as they stand.
 When the review runs, its rechecks and the concern gate (a concern wakes an agent only when it names the claim
 it doubts and what contradicts it) apply.
