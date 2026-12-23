@@ -335,6 +335,9 @@ func RunFitnessTest(
 	if postOK {
 		streamURL := strings.TrimRight(endpoint, "/") + "/" + conversationID + "/stream"
 		events, timedOut = collectDiscussionStream(ctx, client, streamURL, maxDuration)
+		if !fitnessscript.HasDone(events) {
+			stopUnanswered(client, endpoint, conversationID)
+		}
 	}
 
 	// Step 3: Evaluate assertions
@@ -398,7 +401,7 @@ func collectDiscussionStream(
 		if streamCtx.Err() == context.DeadlineExceeded {
 			return events, true
 		}
-		if fitnessscript.HasDone(events) {
+		if fitnessscript.HasDone(events) || streamCtx.Err() != nil {
 			return events, false
 		}
 		// No 'done' yet and time remains — the drop was transport, not completion.

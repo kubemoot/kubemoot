@@ -577,7 +577,7 @@ Two spec fields control a running suite. `kubectl kmoot fitness pause SUITE`, `k
 
 **Resume** sets `spec.suspend: false`. The phase returns to `Running` and the suite continues at the next iteration it has not yet run. Completed iterations are not repeated.
 
-**Stop** sets `spec.cancel: true`. The operator deletes any iteration in flight (its Job and pod follow through owner references), starts no new iteration, sets `completedAt`, and moves the suite to `Cancelled`. Stop works from `Pending`, `Running`, or `Paused`, takes precedence over `suspend`, and cannot be undone: clearing `cancel` afterwards does not restart the suite. Both fields are ignored once the suite is terminal.
+**Stop** sets `spec.cancel: true`. The operator deletes any iteration in flight (its Job and pod follow through owner references), starts no new iteration, sets `completedAt`, and moves the suite to `Cancelled`. As its pod ends, the test runner asks the crew to stop the question, so the crew does not go on with a question nobody waits for; a run that ends without an answer, because it reached its `MAX_DURATION` or lost the stream, does the same before it is retried. Stop works from `Pending`, `Running`, or `Paused`, takes precedence over `suspend`, and cannot be undone: clearing `cancel` afterwards does not restart the suite. Both fields are ignored once the suite is terminal.
 
 ```bash
 # Pause, resume and stop with kmoot
