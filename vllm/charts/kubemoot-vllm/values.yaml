@@ -17,7 +17,7 @@ template:
   container:
     # The vLLM image, pinned by digest (repo/name:tag@sha256:...). There is no default:
     # a floating tag would change the engine under running models. The image needs
-    # python3, which the launcher uses.
+    # python3, which the launcher uses, and vLLM 0.18 or later (--shutdown-timeout).
     image: ""
     imagePullPolicy: IfNotPresent
     # Host memory and the accelerator. At sleep level 1 every sleeping model's weights

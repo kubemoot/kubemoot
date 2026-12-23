@@ -41,7 +41,7 @@ repository, or revision, on two models with one served name, and on a model argu
 the chart sets itself.
 */}}
 {{- define "kubemoot-vllm.servers" -}}
-{{- $owned := list "--model" "--served-model-name" "--revision" "--port" "--host" "--enable-sleep-mode" -}}
+{{- $owned := list "--model" "--served-model-name" "--revision" "--port" "--host" "--enable-sleep-mode" "--shutdown-timeout" -}}
 {{- if not .Values.models -}}
 {{- fail "models: list at least one model ({servedName, repo, revision, args})" -}}
 {{- end -}}
@@ -91,7 +91,7 @@ the chart sets itself.
 {{- range $i, $name := (keys $byName | sortAlpha) -}}
 {{- $m := get $byName $name -}}
 {{- $port := add 8000 $i | int -}}
-{{- $args := list "serve" $m.repo (printf "--revision=%s" $m.revision) (printf "--served-model-name=%s" $name) "--host=0.0.0.0" (printf "--port=%d" $port) "--enable-sleep-mode" -}}
+{{- $args := list "serve" $m.repo (printf "--revision=%s" $m.revision) (printf "--served-model-name=%s" $name) "--host=0.0.0.0" (printf "--port=%d" $port) "--enable-sleep-mode" "--shutdown-timeout=100" -}}
 {{- if $m.maxConcurrentSequences -}}
 {{- $args = append $args (printf "--max-num-seqs=%d" (int $m.maxConcurrentSequences)) -}}
 {{- end -}}

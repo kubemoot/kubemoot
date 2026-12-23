@@ -274,8 +274,10 @@ use can make that start fail; the launcher retries.
 
 Set the memory limit above the weights of every model plus `shmSize`; the servers are
 ordered by `servedName`, on ports 8000 and up, and adding or removing a model recreates the
-pod. The pod meets the `restricted` Pod Security level except `runAsNonRoot`, because the
-vLLM image runs as root, so its namespace needs `baseline`.
+pod. A server on one accelerator that is told to stop finishes its running requests first, for up
+to 100 seconds (`--shutdown-timeout`, which the chart sets; vLLM 0.18 or later). The pod
+meets the `restricted` Pod Security level except `runAsNonRoot`, because the vLLM image runs as
+root, so its namespace needs `baseline`.
 
 The install notes print the ModelServer ready to copy. It names the chart's Service, so you
 write no endpoints; the operator reads the Service's ports and asks each one which model it
