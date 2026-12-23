@@ -517,6 +517,28 @@ class LauncherTest(unittest.TestCase):
             with self.assertRaises(ProcessLookupError):
                 os.killpg(pid, 0)
 
+    @unittest.skipUnless(sys.platform == "linux", "PR_SET_CHILD_SUBREAPER is Linux only")
+    def test_stop_does_not_wait_for_an_exited_process_the_server_left_behind(self):
+        # In the container the launcher is process 1, so it inherits what vLLM leaves behind.
+        import ctypes
+        libc, set_child_subreaper = ctypes.CDLL(None), 36
+        self.assertEqual(libc.prctl(set_child_subreaper, 1, 0, 0, 0), 0)
+        self.addCleanup(libc.prctl, set_child_subreaper, 0, 0, 0, 0)
+        marker = os.path.join(self.tmp, "started")
+        self.install_vllm("#!/bin/sh\nsleep 30 &\ntouch %s\nexec sleep 30\n" % marker)
+        server = self.make(["a"]).servers[0]
+        server.start()
+        deadline = time.monotonic() + 10
+        while not os.path.exists(marker) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(marker))
+        pid = server.proc.pid
+        start = time.monotonic()
+        server.stop(timeout=10)
+        self.assertLess(time.monotonic() - start, 5)
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(pid, 0)
+
     def test_a_stop_request_ends_the_wait_for_a_server(self):
         self.install_vllm("#!/bin/sh\nsleep 30\n")  # never answers /health
         instance = self.make(["a"])
