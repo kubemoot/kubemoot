@@ -1,6 +1,7 @@
 // The Conversations page when the top bar moves to another Moot: the list, the open conversation
 // and a question in flight stay with the crew they belong to.
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetThreads, handleMessage } from '#lib/stores/discussions.js';
 import { crewDirectory, mootDirectory } from '#lib/stores/crews.js';
@@ -130,6 +131,22 @@ describe('choosing another Moot', () => {
 		expect(page.url.search).not.toContain('c-late');
 		chooseMoot('pilot', 'homelab-pilot');
 		await waitFor(() => expect(titles(container)).toContain('Taken late?'));
+	});
+
+	it('does not open a linked thread that arrives after the person chose another Moot', async () => {
+		holdShell = true;
+		setPageUrl('/dashboard/conversations?conversation=c-live');
+		const { container } = render(Page);
+		await waitFor(() => expect(titles(container)).toEqual([PILOT_QUESTION]));
+		chooseMoot('shell', 'homelab-shell');
+		await waitFor(() => expect(titles(container)).toEqual([]));
+		pilotThreadOnFeed();
+		await tick();
+		expect(bubbles(container)).not.toContain('Live pilot question?');
+		answerShell(json(listed('c-shell', SHELL_QUESTION)));
+		await waitFor(() => expect(bubbles(container)).toContain(SHELL_QUESTION));
+		expect(bubbles(container)).not.toContain('Live pilot question?');
+		expect(page.url.search).not.toContain('c-live');
 	});
 
 	it('keeps a linked conversation open when the person chooses the Moot it belongs to', async () => {

@@ -280,7 +280,8 @@
 		askedId = null;
 		live = null;
 		erasure = null;
-		const open = selectedConversation ?? selectedThreadId;
+		// A link's conversation that has not arrived yet is given up too.
+		const open = selectedConversation ?? selectedThreadId ?? wantedKey;
 		if (!open || (selected && crewThreads([selected], scope).length > 0)) return;
 		selectedThreadId = null;
 		selectedConversation = null;
