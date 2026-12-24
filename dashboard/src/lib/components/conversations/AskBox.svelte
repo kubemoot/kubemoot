@@ -9,6 +9,8 @@
 	export interface Live {
 		question: string;
 		answer: AnswerState;
+		/** The crew it was sent to; the top bar may show another by the time it answers. */
+		askedOf: CrewScope;
 	}
 
 	interface Props {
@@ -66,16 +68,18 @@
 
 	async function send() {
 		if (!scope || sending || text.trim() === '') return;
+		// The top bar may move to another crew before the answer to the request arrives.
+		const askedOf = scope;
 		const question = text.trim();
 		sending = true;
 		refusal = null;
 		stream?.abort();
 		try {
-			const result = await askCrew(call(), scope, question, replying ? conversationId : undefined);
+			const result = await askCrew(call(), askedOf, question, replying ? conversationId : undefined);
 			text = '';
-			live = { question, answer: WORKING };
+			live = { question, answer: WORKING, askedOf };
 			onAsked?.(result.conversationId, question, result.requestedAt);
-			follow(scope, result.conversationId, result.requestedAt, question);
+			follow(askedOf, result.conversationId, result.requestedAt, question);
 		} catch (err) {
 			refuse(err);
 		} finally {
@@ -85,7 +89,7 @@
 
 	function follow(crew: CrewScope, id: string, requestedAt: string | undefined, question: string) {
 		stream = new AbortController();
-		followAnswer(call(), crew, id, requestedAt, (answer) => (live = { question, answer }), stream.signal).catch(
+		followAnswer(call(), crew, id, requestedAt, (answer) => (live = { question, answer, askedOf: crew }), stream.signal).catch(
 			(err: unknown) => {
 				if (stream?.signal.aborted) return;
 				refuse(err);
