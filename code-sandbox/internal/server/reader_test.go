@@ -51,7 +51,7 @@ func TestReaderModeDescriptionNamesTheCapability(t *testing.T) {
 	s := newServer(t)
 	s.Reader = true
 	got := executeDescription(t, s)
-	for _, want := range []string{"kubectl", "ht GET", "$PROMETHEUS_URL", "read-only", "Secrets", "jq", "grep", "sort", "wc", "head"} {
+	for _, want := range []string{"kubectl", "ht GET", "== adds a query parameter", "$PROMETHEUS_URL", "read-only", "Secrets", "jq", "grep", "sort", "wc", "head"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("reader description lacks %q:\n%s", want, got)
 		}

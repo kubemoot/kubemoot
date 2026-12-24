@@ -90,8 +90,9 @@ const (
 const (
 	descReaderLead = descRun + descInputsLead + "and the program opens the file ./inputs/<key>. "
 	descKubectl    = "the cluster with kubectl (it runs as this crew's ServiceAccount)"
-	descHt         = "HTTP services with ht (HTTPie syntax: ht GET <url>); the Prometheus URL is in $PROMETHEUS_URL " +
-		"when the crew sets one"
+	descHt         = "HTTP services with ht (HTTPie syntax: ht GET <url> name==value, where == adds a query parameter, " +
+		"= a field of a request body and : a header; the value needs no URL encoding); " +
+		"the Prometheus URL is in $PROMETHEUS_URL when the crew sets one"
 	descReadOnly    = "Access is read-only: a write is refused, and Secrets cannot be read. "
 	descShellTools  = "grep, sort, uniq, wc and head are there too: "
 	descReaderClose = "pipe the output through them and print only what you need, not a whole listing. " +
