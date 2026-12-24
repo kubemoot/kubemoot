@@ -177,7 +177,9 @@ optional, and a writer that has no trace context omits them.
 
 ## Stand-asides for accelerator capacity
 
-A stand-aside usually means the agent had nothing to add. Three reasons mark a different
+A stand-aside usually means the question was not in the agent's lane, or that what it examined
+holds nothing that bears on it. An agent whose
+evidence shows that the answer is none, or that nothing is wrong, signals `agree` and says so. Three reasons mark a different
 case, where the agent was selected and willing but the cluster could not run it:
 
 | `metadata.reason` | Meaning |

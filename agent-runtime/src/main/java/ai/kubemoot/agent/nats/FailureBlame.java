@@ -32,6 +32,9 @@ final class FailureBlame {
     private static final Set<String> JUDGED_BY_TEXT = Set.of(
             "same_tool_repeated", "too_many_tool_failures", "gather_failed", "iterations_exhausted");
 
+    /** A reply that spent its token limit before an answer: the source was there, the agent did not finish. */
+    private static final String REPLY_CUT = "reply_cut";
+
     /** The tool, its backend or the network could not be reached or failed on its side; checked first. */
     private static final List<String> INFRASTRUCTURE_PHRASES = List.of(
             "connection refused", "connectexception", "connection reset", "connection closed",
@@ -54,9 +57,10 @@ final class FailureBlame {
     private static final String BROKEN_STATUSES = "(?:5\\d\\d|401|403|407|408|429)";
     private static final Pattern INFRASTRUCTURE_STATUS = Pattern.compile("\\b" + BROKEN_STATUSES + "\\b");
     /** The same statuses in HTTP context: in prose a bare number can be a version or a count. */
-    private static final Pattern INFRASTRUCTURE_STATUS_IN_PROSE = Pattern.compile(
-            "\\b(?:status|code|error|https?(?:/[12](?:\\.[01])?)?)[ :=]+" + BROKEN_STATUSES + "\\b"
-                    + "|\\b" + BROKEN_STATUSES + " (?:server|client|error|response|status)\\b");
+    private static final Pattern STATUS_AFTER_ITS_WORD = Pattern.compile(
+            "\\b(?:status|code|error|https?(?:/[12](?:\\.[01])?)?)[ :=]+" + BROKEN_STATUSES + "\\b");
+    private static final Pattern STATUS_BEFORE_ITS_WORD = Pattern.compile(
+            "\\b" + BROKEN_STATUSES + " (?:server|client|error|response|status)\\b");
     /** How much of each end of one error {@link #evidenceOf} keeps, and how many errors. */
     private static final int EVIDENCE_END_CHARS = 200;
     private static final int EVIDENCE_ERRORS = 5;
@@ -105,6 +109,9 @@ final class FailureBlame {
      */
     static Blame of(String failureType, String lastError, String content) {
         String type = failureType == null ? "" : failureType.toLowerCase(Locale.ROOT);
+        if (REPLY_CUT.equals(type)) {
+            return Blame.AGENT;
+        }
         if (SignalVerdicts.NO_USABLE_DATA.equals(type)) {
             return namesBrokenBackend(lower(lastError)) || namesBrokenBackend(lower(content))
                     ? Blame.INFRASTRUCTURE : Blame.AGENT;
@@ -162,7 +169,11 @@ final class FailureBlame {
         return INFRASTRUCTURE_PHRASES.stream().anyMatch(lowerText::contains)
                 || INFRASTRUCTURE_WORDS.matcher(lowerText).find()
                 || GATEWAY_NOT_FOUND.matcher(lowerText).find()
-                || INFRASTRUCTURE_STATUS_IN_PROSE.matcher(lowerText).find();
+                || namesBrokenStatus(lowerText);
+    }
+
+    private static boolean namesBrokenStatus(String lowerText) {
+        return STATUS_AFTER_ITS_WORD.matcher(lowerText).find() || STATUS_BEFORE_ITS_WORD.matcher(lowerText).find();
     }
 
     /** True when the error text shows the tool, its backend or the network failing. */

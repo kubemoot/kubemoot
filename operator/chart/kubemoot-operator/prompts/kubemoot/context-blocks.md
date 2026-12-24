@@ -2,7 +2,7 @@
 name: context-blocks
 description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions and what an agent that ran short left behind"
 use: turn
-placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error"]
+placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error", "limit"]
 marker: []
 ---
 
@@ -50,6 +50,12 @@ the tool '${tool}' was cut off for the rest of this turn after failing twice wit
 
 <!-- section: cut-off-rest -->
 this finding rests on the calls that succeeded.
+
+<!-- section: reply-cut -->
+Note: this reply was cut at its limit of ${limit} tokens, so what it would have said after this point is missing.
+
+<!-- section: reply-cut-empty -->
+the reply reached its limit of ${limit} tokens before it held an answer
 
 <!-- section: unfinished -->
 Unfinished text from its latest reply (not a final answer):

@@ -226,7 +226,7 @@ The runtime knows what these names do in a phase:
 | `agree` | `agree` | Counts the finding as standing. |
 | `concern` | `concern`, or `question` when it names an agent and the kind has `startsRecheck` | Weighs the objection; the phase does not take the early settle while it stands. A concern that starts a recheck is relayed like a question and settles as the asker's verdict after the answer. |
 | `question` | `question` | Starts the [clarifying-question round](../../concepts/consensus-model/#clarifying-questions). |
-| `stand_aside` | `stand_aside` | Counts the agent as having nothing to add. |
+| `stand_aside` | `stand_aside` | The question is not in the agent's lane, or what it examined holds nothing that bears on it. An agent whose evidence shows that the answer is none signals `agree`. |
 | `tool_gap` | `concern` whose content is the missing tool | Weighs it as a concern and feeds gap detection. |
 | `no_data` | `failure` with `failureType: gather_failed`, or `no_usable_data` when the runtime's record of the tool calls proves the sources answered | Counts a failure, never an agreement. |
 | `block` | `block` | Records a strong objection. |

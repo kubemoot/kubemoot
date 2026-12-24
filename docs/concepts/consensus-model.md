@@ -31,9 +31,10 @@ declares these, each with a plain meaning the model reads:
   contradiction, it is a note on the table that wakes nobody.
 - `question` - ask the agent that made a finding to recheck it (see
   [Clarifying questions](#clarifying-questions)).
-- `stand_aside` - no relevant contribution; abstain without blocking.
+- `stand_aside` - the question is not in the agent's lane, or what it examined holds nothing that bears on it; abstain without blocking. An agent whose
+  evidence shows that the answer is none, or that nothing is wrong, signals `agree` and says so.
 - `tool_gap` - answering needs a tool the agent does not have.
-- `no_data` - the agent's tools ran but returned nothing usable, so it has no finding at all. A finding
+- `no_data` - the agent's tools ran but returned errors or nothing usable, so it has no finding at all. A finding
   that answers only part of the question is an `agree` that says what is missing.
 - `block` - a strong objection.
 

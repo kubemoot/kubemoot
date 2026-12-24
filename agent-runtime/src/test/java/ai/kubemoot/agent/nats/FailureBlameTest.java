@@ -34,6 +34,11 @@ class FailureBlameTest {
         return s.toLowerCase(Locale.ROOT);
     }
 
+    @Test
+    void aReplyCutBeforeAnAnswerIsTheAgentsOwn() {
+        assertEquals(FailureBlame.Blame.AGENT, FailureBlame.of("reply_cut", "", "the reply reached its limit of 2048 tokens"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"tools_unavailable", "loop_time_exceeded", "context_exceeded", "model_timeout",
             "model_oom", "internal_exception", "server_unreachable", "operator_unreachable", "model_not_ready",

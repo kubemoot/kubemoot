@@ -31,7 +31,7 @@ phases:
 # which are recorded and shown to the synthesis.
 signals:
   - name: agree
-    meaning: "Your finding stands: it answers your part of the question, or some of it, from what your tools returned. Say what is missing when it answers only some."
+    meaning: "Your answer stands: it answers your part of the question, or some of it, from what you examined. When what you examined shows that the answer is none, or that nothing is wrong, that is your answer: say so. Say what is missing when it answers only some."
   - name: concern
     meaning: "A finding on the table, yours or another agent's, is wrong or unverified. Say which claim, why, and what shows it. Name in to the agent whose claim you doubt: it is asked to recheck, answers, and you then signal again."
     addressed: true
@@ -41,7 +41,7 @@ signals:
     terminal: false
     addressed: true
   - name: stand_aside
-    meaning: "You have nothing to add to this question."
+    meaning: "The question is not in your lane, or what you examined holds nothing that bears on it."
   - name: tool_gap
     meaning: "Answering needs a tool you do not have. Say which tool."
   - name: no_data

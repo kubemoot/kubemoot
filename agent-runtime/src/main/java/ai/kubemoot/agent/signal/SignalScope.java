@@ -67,7 +67,7 @@ public final class SignalScope implements AutoCloseable {
         return Optional.ofNullable(last.get());
     }
 
-    /** True when the verdict says the agent has no finding (no data, a missing tool, nothing to add). */
+    /** True when the verdict says the agent has no finding (no data, a missing tool, not its lane). */
     public boolean declaresNoFinding() {
         return call().map(c -> c.effect().withoutFinding()).orElse(false);
     }

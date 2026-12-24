@@ -16,7 +16,7 @@ public enum SignalEffect {
     CONCERN,
     /** A clarifying question to the agent that made a finding; published as {@code question}. */
     QUESTION,
-    /** Nothing to add; published as {@code stand_aside}. */
+    /** Not in the agent's lane, or nothing that bears on the question; published as {@code stand_aside}. */
     STAND_ASIDE,
     /** A tool the answer needs is missing; published as a {@code concern} whose content is the need. */
     TOOL_GAP,
