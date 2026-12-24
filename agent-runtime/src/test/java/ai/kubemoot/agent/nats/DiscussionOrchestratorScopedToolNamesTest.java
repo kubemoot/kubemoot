@@ -8,11 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** A server-prefixed tool name or a server named in a failure never reaches the answer's closing note. */
 class DiscussionOrchestratorScopedToolNamesTest {
 
-    private static final String RESUMES = "[{\"name\":\"library-search\","
-            + "\"description\":\"Searches the O'Reilly catalog for books and courses\"}]";
-
     @Test
-    void aFailureThatNamesServersAndPrefixedToolsShowsOnlyTheDeclaredDescription() {
+    void aFailureThatNamesServersAndPrefixedToolsShowsOnlyTheAgent() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.failureSignals.put("library-search",
                 "Tools unavailable: agent library-search declares search_oreilly_content but the MCP tool source"
@@ -20,9 +17,9 @@ class DiscussionOrchestratorScopedToolNamesTest {
                         + " (oreilly-mcp, oreilly-person-mcp); declare it as <server>/search_oreilly_content.");
         state.failedSources.add("oreilly-person-mcp__search_oreilly_content");
 
-        var note = DiscussionOrchestrator.failedSourcesNote(state, RESUMES);
+        var note = DiscussionOrchestrator.failedSourcesNote(state);
 
-        assertTrue(note.contains("Searches the O'Reilly catalog"), note);
+        assertTrue(note.contains("(affected: library-search)"), note);
         assertFalse(note.contains("oreilly-mcp"), note);
         assertFalse(note.contains("oreilly-person-mcp"), note);
         assertFalse(note.contains("__"), note);

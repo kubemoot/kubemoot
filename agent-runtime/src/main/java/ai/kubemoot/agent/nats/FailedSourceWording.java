@@ -8,9 +8,9 @@ import java.util.List;
 import java.util.TreeSet;
 
 /**
- * What a person reads about a source that could not be reached: the declared description of the
- * agent that failed (its triage summary, else its description), taken from the crew's resumes.
- * Tool names, agent names and keys stay in the failure signal, the logs and the dashboard.
+ * What the synthesis is told a failed agent does: its declared triage summary, else its
+ * description, taken from the crew's resumes. The note appended to the answer names the agents
+ * instead. Tool names and keys stay in the failure signal, the logs and the dashboard.
  */
 final class FailedSourceWording {
 

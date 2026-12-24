@@ -3812,14 +3812,13 @@ public class DiscussionOrchestrator {
             publishGapDetected(state.threadId, channel, state.userQuery, Map.of(), gapType);
         }
 
-        return response + failedSourcesNote(state, loadCrewResumes());
+        return response + failedSourcesNote(state);
     }
 
 
-    /** The failed agents' declared descriptions in plain words; never tool names or keys. */
-    private static String failedSourcePhrases(java.util.Collection<String> agents, String resumesJson) {
-        String phrases = String.join("; ", FailedSourceWording.phrases(resumesJson, agents));
-        return phrases.isEmpty() ? "" : " (affected: " + phrases + ")";
+    /** The failed agents by name; never a description, a tool name or a key. */
+    private static String affected(java.util.Collection<String> agents) {
+        return " (affected: " + String.join(", ", agents) + ")";
     }
 
     /** Each failed agent with the failureType it published (blank when none), sorted by agent. */
@@ -3845,13 +3844,13 @@ public class DiscussionOrchestrator {
 
     /**
      * The closing note for an answer written while agents reported failure, so the answer never
-     * reads as complete when a source was missing. It speaks in user terms: what the failed
-     * agents do, in their declared description (see {@link FailedSourceWording}), with no tool
-     * names, agent names, addresses or error text (those stay in the failure signal, the logs
-     * and the dashboard). Empty when no agent failed. The one place the wording lives.
+     * reads as complete when a source was missing. It names each failed agent, whole, and
+     * shows no description, tool name, address or error text (those stay in the failure
+     * signal, the logs and the dashboard). Empty when no agent failed. The one place the
+     * wording lives.
      */
     // Visible for testing
-    static String failedSourcesNote(ThreadState state, String resumesJson) {
+    static String failedSourcesNote(ThreadState state) {
         if (state.failureSignals.isEmpty()) {
             return "";
         }
@@ -3859,11 +3858,11 @@ public class DiscussionOrchestrator {
         var note = new StringBuilder("\n\n---\n");
         if (!split.infrastructure().isEmpty()) {
             note.append("Some sources could not be reached")
-                    .append(failedSourcePhrases(split.infrastructure(), resumesJson)).append(". ");
+                    .append(affected(split.infrastructure())).append(". ");
         }
         if (!split.agent().isEmpty()) {
             note.append("Some sources were reached but gave no usable answer")
-                    .append(failedSourcePhrases(split.agent(), resumesJson)).append(". ");
+                    .append(affected(split.agent())).append(". ");
         }
         return note.append("This answer does not include what they would have provided.").toString();
     }

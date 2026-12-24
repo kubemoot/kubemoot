@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The closing note an answer carries when an agent reported failure: user terms only. */
+/** The closing note an answer carries when an agent reported failure: the agents by name. */
 class DiscussionOrchestratorFailedSourcesTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -29,11 +29,11 @@ class DiscussionOrchestratorFailedSourcesTest {
     void noFailure_addsNothing() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.agreeSignals.put("curator", "ok");
-        assertEquals("", DiscussionOrchestrator.failedSourcesNote(state, RESUMES));
+        assertEquals("", DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
-    void aFailedAgent_isDescribedByItsDeclaredDescriptionAndNothingInternalIsShown() {
+    void aFailedAgent_isNamedAndNeitherItsDescriptionNorAnythingInternalIsShown() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.agreeSignals.put("curator", "ok");
         state.failureSignals.put("library-search",
@@ -41,12 +41,11 @@ class DiscussionOrchestratorFailedSourcesTest {
                         + " does not offer it. http://ocrew-gateway.crew-ocrew.svc:8080 ConnectException");
         state.failedSources.add("search_oreilly_content");
 
-        var note = DiscussionOrchestrator.failedSourcesNote(state, RESUMES);
+        var note = DiscussionOrchestrator.failedSourcesNote(state);
 
-        assertEquals("\n\n---\nSome sources could not be reached (affected: Searches the O'Reilly catalog"
-                + " for books, videos and courses). This answer does not include what they would have provided.",
-                note);
-        assertFalse(note.contains("library-search"), note);
+        assertEquals("\n\n---\nSome sources could not be reached (affected: library-search)."
+                + " This answer does not include what they would have provided.", note);
+        assertFalse(note.contains("O'Reilly"), note);
         assertFalse(note.contains("search_oreilly_content"), note);
         assertFalse(note.contains("curator"), note);
         assertFalse(note.contains("http"), note);
@@ -59,10 +58,10 @@ class DiscussionOrchestratorFailedSourcesTest {
         state.failureSignals.put("curator", "No data: 14 releases, but no app version in the list");
         state.failureTypes.put("curator", SignalVerdicts.NO_USABLE_DATA);
 
-        var note = DiscussionOrchestrator.failedSourcesNote(state, RESUMES);
+        var note = DiscussionOrchestrator.failedSourcesNote(state);
         var context = DiscussionOrchestrator.buildSignalContext(state, 0, RESUMES);
 
-        assertTrue(note.contains("Some sources were reached but gave no usable answer (affected: Ranks results"), note);
+        assertTrue(note.contains("Some sources were reached but gave no usable answer (affected: curator)"), note);
         assertFalse(note.contains("could not be reached"), note);
         assertTrue(context.contains("(sources reached without a usable answer: Ranks results"), context);
         assertFalse(context.contains("not reached"), context);
@@ -70,40 +69,57 @@ class DiscussionOrchestratorFailedSourcesTest {
     }
 
     @Test
-    void severalAgents_areListedInOrder_preferringTheTriageSummary() {
+    void severalAgents_areListedByNameInOrder() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.failureSignals.put("library-search", "x");
         state.failureSignals.put("curator", "y");
 
-        assertTrue(DiscussionOrchestrator.failedSourcesNote(state, RESUMES)
-                .contains("(affected: Ranks results by recency and depth; Searches the O'Reilly catalog"));
+        assertTrue(DiscussionOrchestrator.failedSourcesNote(state)
+                .contains("(affected: curator, library-search)."));
     }
 
     @Test
-    void anAgentWithoutADescriptionOrResume_isStillSaid() {
+    void anAgentWithoutADescriptionOrResume_isStillNamed() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         state.failureSignals.put("bare", "Mulling failed: timeout period of 300s http://x.svc");
         state.failureSignals.put("unknown-agent", "boom");
-        String plain = "\n\n---\nSome sources could not be reached."
-                + " This answer does not include what they would have provided.";
 
-        assertEquals(plain, DiscussionOrchestrator.failedSourcesNote(state, RESUMES));
-        assertEquals(plain, DiscussionOrchestrator.failedSourcesNote(state, null));
-        assertEquals(plain, DiscussionOrchestrator.failedSourcesNote(state, "not json {"));
-        assertEquals(plain, DiscussionOrchestrator.failedSourcesNote(state, "{\"name\":\"bare\"}"));
+        assertEquals("\n\n---\nSome sources could not be reached (affected: bare, unknown-agent)."
+                + " This answer does not include what they would have provided.",
+                DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
-    void aLongDescription_isCutAtAWordBoundary() {
+    void anAgentWithALongName_isNamedWhole() {
+        String name = "kubernetes-live-cluster-state-shell-agent-with-a-long-name";
         var state = new DiscussionOrchestrator.ThreadState("t1");
-        state.failureSignals.put("long", "x");
+        state.failureSignals.put(name, "x");
+
+        var note = DiscussionOrchestrator.failedSourcesNote(state);
+
+        assertTrue(note.contains("(affected: " + name + ")."), note);
+        assertFalse(note.contains("..."), note);
+    }
+
+    @Test
+    void theSynthesisInput_cutsALongDescriptionAtAWordBoundary() {
         String resumes = "[{\"name\":\"long\",\"description\":\"" + "word ".repeat(60) + "\"}]";
 
-        var phrases = FailedSourceWording.phrases(resumes, state.failureSignals.keySet());
+        var phrases = FailedSourceWording.phrases(resumes, List.of("long"));
 
         assertEquals(1, phrases.size());
         assertTrue(phrases.get(0).endsWith("word..."), phrases.get(0));
         assertTrue(phrases.get(0).length() <= FailedSourceWording.MAX_PHRASE_CHARS + 3, phrases.get(0));
+    }
+
+    @Test
+    void theSynthesisInput_hasNoPhraseForAnAgentWithoutADescription() {
+        var agents = List.of("bare", "unknown-agent");
+
+        assertTrue(FailedSourceWording.phrases(RESUMES, agents).isEmpty());
+        assertTrue(FailedSourceWording.phrases(null, agents).isEmpty());
+        assertTrue(FailedSourceWording.phrases("not json {", agents).isEmpty());
+        assertTrue(FailedSourceWording.phrases("{\"name\":\"bare\"}", agents).isEmpty());
     }
 
     @Test

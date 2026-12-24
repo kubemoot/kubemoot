@@ -188,13 +188,13 @@ class DiscussionOrchestratorGatherGapTest {
     }
 
     @Test
-    void theNote_forAgentCausedFailures_saysReachedButNoUsableAnswerWithTheAffectedPhrases() {
+    void theNote_forAgentCausedFailures_saysReachedButNoUsableAnswerWithTheAffectedAgents() {
         var state = failed(GPU, GATHER_FAILED, PROMETHEUS_400, NODES, SAME_TOOL, NODE_404);
 
-        var note = DiscussionOrchestrator.failedSourcesNote(state, RESUMES);
+        var note = DiscussionOrchestrator.failedSourcesNote(state);
 
         assertEquals("\n\n---\n" + NO_ANSWER
-                + " (affected: Reads GPU metrics; Reads node state)."
+                + " (affected: gpu, nodes)."
                 + " " + TAIL, note);
     }
 
@@ -202,28 +202,28 @@ class DiscussionOrchestratorGatherGapTest {
     void theNote_forInfrastructureFailures_keepsTodaysWording() {
         var state = failed(DISK, SAME_TOOL, CONNECTION_REFUSED);
 
-        assertEquals("\n\n---\n" + UNREACHED + " (affected: Reads disk health)."
+        assertEquals("\n\n---\n" + UNREACHED + " (affected: disk)."
                 + " " + TAIL,
-                DiscussionOrchestrator.failedSourcesNote(state, RESUMES));
+                DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
     void theNote_forMixedFailures_listsBoth() {
         var state = failed(GPU, GATHER_FAILED, PROMETHEUS_400, DISK, SAME_TOOL, CONNECTION_REFUSED);
 
-        assertEquals("\n\n---\n" + UNREACHED + " (affected: Reads disk health)."
-                + " " + NO_ANSWER + " (affected: Reads GPU metrics)."
+        assertEquals("\n\n---\n" + UNREACHED + " (affected: disk)."
+                + " " + NO_ANSWER + " (affected: gpu)."
                 + " " + TAIL,
-                DiscussionOrchestrator.failedSourcesNote(state, RESUMES));
+                DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
-    void theNote_withoutResumes_stillNamesNoOneAndKeepsTheCauseWording() {
+    void theNote_needsNoResumesToNameTheAgent() {
         var state = failed(GPU, GATHER_FAILED, PROMETHEUS_400);
 
-        assertEquals("\n\n---\n" + NO_ANSWER + "."
+        assertEquals("\n\n---\n" + NO_ANSWER + " (affected: gpu)."
                 + " " + TAIL,
-                DiscussionOrchestrator.failedSourcesNote(state, null));
+                DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
@@ -233,8 +233,8 @@ class DiscussionOrchestratorGatherGapTest {
         state.failureSignals.put(NODES, "failed");
 
         assertEquals(DiscussionOrchestrator.GapType.INFRASTRUCTURE_GAP, DiscussionOrchestrator.classifyNoAgreeGap(state));
-        assertEquals("\n\n---\n" + UNREACHED + " (affected: Reads GPU metrics; Reads node state). " + TAIL,
-                DiscussionOrchestrator.failedSourcesNote(state, RESUMES));
+        assertEquals("\n\n---\n" + UNREACHED + " (affected: gpu, nodes). " + TAIL,
+                DiscussionOrchestrator.failedSourcesNote(state));
     }
 
     @Test
