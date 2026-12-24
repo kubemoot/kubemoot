@@ -14,7 +14,7 @@ render() { helm template k "$chart" --namespace km "$@"; }
 hooks() { yq -N 'select(.metadata.annotations."helm.sh/hook" == "post-install,post-upgrade") | .kind' | grep -c . || true; }
 [ "$(render | hooks)" = 0 ] || fail "a fresh install (no listed CRD on the cluster) renders hook objects"
 [ "$(render --set 'retiredCRDs=null' --set 'retiredCRDsPresent={}' | hooks)" = 0 ] || fail "an empty list renders hook objects"
-present=(--set 'retiredCRDsPresent={rerankmodels.kubemoot.ai}')
+present=(--set 'retiredCRDsPresent={agentpolicies.kubemoot.ai,modelgroups.kubemoot.ai,rerankmodels.kubemoot.ai}')
 hook() { yq -N "select(.metadata.annotations.\"helm.sh/hook\" == \"post-install,post-upgrade\" and .kind == \"$2\")" <<<"$1"; }
 
 out="$(render "${present[@]}")"
@@ -22,8 +22,8 @@ for kind in ServiceAccount ClusterRole ClusterRoleBinding Job; do
   [ "$(hook "$out" "$kind" | yq -N '.kind' | grep -c .)" = 1 ] || fail "no single $kind hook by default"
 done
 role="$(hook "$out" ClusterRole)"
-[ "$(yq -N '.rules[0].resourceNames | join(",")' <<<"$role")" = "rerankmodels.kubemoot.ai" ] || fail "resourceNames is not the default list"
-[ "$(yq -N '.rules[1].resources | join(",")' <<<"$role")" = "rerankmodels" ] || fail "the listed kinds are not the retired plurals"
+[ "$(yq -N '.rules[0].resourceNames | join(",")' <<<"$role")" = "agentpolicies.kubemoot.ai,modelgroups.kubemoot.ai,rerankmodels.kubemoot.ai" ] || fail "resourceNames is not the default list"
+[ "$(yq -N '.rules[1].resources | join(",")' <<<"$role")" = "agentpolicies,modelgroups,rerankmodels" ] || fail "the listed kinds are not the retired plurals"
 [ "$(yq -N '.rules[1].verbs | join(",")' <<<"$role")" = "list" ] || fail "the kinds are read for more than list"
 grep -q '\*' <<<"$role" && fail "the role has a wildcard"
 job="$(hook "$out" Job)"

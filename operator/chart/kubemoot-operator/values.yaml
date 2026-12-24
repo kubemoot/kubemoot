@@ -578,6 +578,8 @@ uninstallCleanup:
 # holds no objects in any namespace; with objects left it logs their count and keeps the CRD.
 # Empty the list to render no Job.
 retiredCRDs:
+  - agentpolicies.kubemoot.ai
+  - modelgroups.kubemoot.ai
   - rerankmodels.kubemoot.ai
 # Internal render-test switch, not for users: names treated as present without asking the cluster, so a render test
 # (helm template has no cluster) sees the hook. Leave empty: the hook then runs only for a listed CRD that exists.
