@@ -15,6 +15,7 @@ You may obtain a copy of the License at
 package controller
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"sort"
@@ -54,7 +55,8 @@ type judgeBatch struct {
 }
 
 // judgeWork is everything the judge has to score for one scenario: the documents
-// to dispatch (one unless the answers did not fit the judge's window together) and
+// to dispatch (one unless the iterations asked different questions or their answers
+// did not fit the judge's window together) and
 // the iterations that were gated without a judge call.
 type judgeWork struct {
 	Batches []judgeBatch
@@ -84,6 +86,62 @@ func (w judgeWork) gatedRecords() []answerRecord {
 type answerOf struct {
 	iteration int
 	answer    judgeAnswer
+	claim     claimOf
+}
+
+// claimOf is what one iteration asked and what its answer is checked against.
+// A scenario with a planted fixture words both differently in every iteration.
+type claimOf struct {
+	question, reference string
+}
+
+// orElse fills an empty question or reference from the fallback.
+func (c claimOf) orElse(fallback claimOf) claimOf {
+	return claimOf{
+		question:  cmp.Or(c.question, fallback.question),
+		reference: cmp.Or(c.reference, fallback.reference),
+	}
+}
+
+// groupByClaim splits the answers into groups that share a question and a
+// reference, the groups and their answers in iteration order.
+func groupByClaim(fallback claimOf, items []answerOf) [][]answerOf {
+	var groups [][]answerOf
+	at := map[claimOf]int{}
+	for _, it := range items {
+		it.claim = it.claim.orElse(fallback)
+		i, ok := at[it.claim]
+		if !ok {
+			i = len(groups)
+			at[it.claim] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], it)
+	}
+	return groups
+}
+
+// planByClaim plans the documents of a scenario so that every answer is judged
+// against the question and reference of its own iteration. base carries the
+// fallback question and reference and the scenario's counts. Answers that all
+// share one claim are planned as one scenario; otherwise each claim's documents
+// count only their own answers, as the parts of a split document do.
+func planByClaim(base judgeComparisonDoc, items []answerOf, budgetChars int, log logr.Logger) ([]judgeBatch, error) {
+	groups := groupByClaim(claimOf{question: base.Question, reference: base.Reference}, items)
+	var batches []judgeBatch
+	for _, g := range groups {
+		cd := base
+		cd.Question, cd.Reference = g[0].claim.question, g[0].claim.reference
+		if len(groups) > 1 {
+			cd.Gated, cd.Total = 0, len(g)
+		}
+		planned, err := planBatches(cd, g, budgetChars, log)
+		if err != nil {
+			return nil, err
+		}
+		batches = append(batches, planned...)
+	}
+	return batches, nil
 }
 
 // planBatches splits a scenario's answers into comparison documents that each fit
