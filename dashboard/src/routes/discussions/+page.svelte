@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -31,6 +31,7 @@
 	import { ListCard, ListDetailLayout } from '#lib/components/layout/index.js';
 	import { listMine } from '#lib/ask-client.js';
 	import { mineScopesFor } from '#lib/list-scope.js';
+	import { belongsTo, scopeSwitches } from '#lib/thread-scope.js';
 	import { conversationQuery, requestedThread, withThread, type ThreadTarget } from '#lib/moot-open.js';
 	import { NO_FILTER, emptyBecauseOfFilter, matchesFilter } from '#lib/conversation-filter.js';
 	import { createListFilter } from '#lib/list-filter.svelte.js';
@@ -54,7 +55,7 @@
 	// top-bar "Crew:" selector, loaded by the root layout. The
 	// `namespace` store holds the chosen Moot's namespace ('' = none readable). Threads
 	// carry the namespace from their subject, so the list filters by namespace and
-	// same-named crews in other namespaces stay out of view.
+	// same-named crews in other namespaces stay out of view, as do other crews of the Moot.
 	const selectedScope = $derived<CrewScope | null>($chosenScope);
 	const selectedCrew = $derived(selectedScope?.crew ?? null);
 	// Where the empty list is empty, in words: the chosen crew, else the chosen Moot, else nothing.
@@ -90,10 +91,13 @@
 		});
 	});
 
+	/** Whether the thread is the chosen crew's; with no crew, the chosen Moot's; with neither, any. */
+	function inChosen(thread: Thread, scope: CrewScope | null, ns: string): boolean {
+		if (scope) return belongsTo(thread, scope);
+		return ns === '' || thread.namespace === ns;
+	}
 	const visibleThreads = $derived(
-		($namespace === '' ? $sortedThreads : $sortedThreads.filter((t) => t.namespace === $namespace)).filter((t) =>
-			matchesFilter(t, filter, mine)
-		)
+		$sortedThreads.filter((t) => inChosen(t, selectedScope, $namespace) && matchesFilter(t, filter, mine))
 	);
 
 	// Per-synthesis expand toggle (keyed by thread:messageId): a long synthesis
@@ -197,6 +201,25 @@
 		const next = withThread(page.url.search, target).toString();
 		if (next === new URLSearchParams(page.url.search).toString()) return;
 		void goto(resolve('/discussions') + `?${next}`, { replace: true, reset: false });
+	});
+
+	// Switching the top bar to another crew closes a thread that does not belong to it, one a link
+	// opened too; the link keeps it open under whatever crew the selector first shows.
+	const switchedScope = scopeSwitches();
+	function leaveScope(scope: CrewScope) {
+		if (!selectedThread || belongsTo(selectedThread, scope)) return;
+		requested = null;
+		selectedThreadId = visibleThreads[0]?.threadId ?? null;
+		if (selectedThreadId) return;
+		const next = new URLSearchParams(page.url.search);
+		next.delete('thread');
+		void goto(resolve('/discussions') + `?${next}`, { replace: true, reset: false });
+	}
+	$effect(() => {
+		const scope = selectedScope;
+		untrack(() => {
+			if (switchedScope(scope) && scope) leaveScope(scope);
+		});
 	});
 
 	// A thread outside the filter is shown anyway, with a note and a way to clear the filter.
@@ -330,9 +353,8 @@
 		}
 		// Auto-select first thread once history loads (if nothing selected)
 		const unsub = sortedThreads.subscribe((sorted) => {
-			if (sorted.length > 0 && !selectedThreadId) {
-				selectedThreadId = sorted[0].threadId;
-			}
+			const newest = sorted.find((t) => inChosen(t, selectedScope, $namespace));
+			if (newest && !selectedThreadId) selectedThreadId = newest.threadId;
 		});
 		return () => {
 			unsub();

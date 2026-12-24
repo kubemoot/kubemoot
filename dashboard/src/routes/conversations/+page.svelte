@@ -20,6 +20,7 @@
 	import { groupConversations, onBus, withPending, type Conversation, type PendingAsk } from '#lib/conversation-group.js';
 	import { threadStartedAt } from '#lib/stores/discussions.js';
 	import { openRef, withOpen } from '#lib/conversation-url.js';
+	import { scopeKeyOf, scopeSwitches } from '#lib/thread-scope.js';
 		import { formatTimestamp } from '#lib/discussion-timing.js';
 	import { ConversationDownload, CopyIcon, HoverActions, Markdown } from '#lib/components/common/index.js';
 	import { copyText } from '#lib/clipboard.js';
@@ -66,14 +67,18 @@
 	// first question (what kmoot shows), and with a reason every caller's. The live feed shows only
 	// what happens while the page is open, so this list is what names the conversations that began
 	// before. A refusal of the door is shown in its words and never turned into an empty list.
-	let ownList = $state<DoorConversation[]>([]);
-	let allList = $state<DoorConversation[]>([]);
-	let listError = $state('');
+	// What the door answered, with the crew it was asked about: another crew's answer is never read.
+	const NOTHING_LISTED = { scope: '', own: [] as DoorConversation[], all: [] as DoorConversation[], error: '' };
+	let fetched = $state(NOTHING_LISTED);
 	let listVersion = $state(0);
 	// The cross-person view, asked for one crew with a reason; it is open only for that crew, so
 	// choosing another crew never sends the reason along.
 	let allAsked = $state<{ scope: string; reason: string } | null>(null);
-	const scopeKey = $derived(selectedScope ? `${selectedScope.namespace}/${selectedScope.crew}` : '');
+	const scopeKey = $derived(scopeKeyOf(selectedScope));
+	const current = $derived(fetched.scope === scopeKey ? fetched : NOTHING_LISTED);
+	const ownList = $derived(current.own);
+	const allList = $derived(current.all);
+	const listError = $derived(current.error);
 	const viewer = $derived<string | undefined>(page.data.user?.username);
 	function setAllAsked(next: { scope: string; reason: string } | null) {
 		allAsked = next;
@@ -95,8 +100,6 @@
 	/** The reason the cross-person view is open with, or null while the list shows only the person's own. */
 	const allReason = $derived(allAsked && allAsked.scope === scopeKey && mayListAll ? allAsked.reason : null);
 	let loadedList = 0;
-	// Whether the door's list has been read for the chosen crew, so the newest conversation is picked from the whole list.
-	let listLoaded = $state(false);
 
 	const mine = $derived<Set<string> | null>(signedIn && selectedScope ? new Set(ownList.map((c) => c.conversationId)) : null);
 	const listed = $derived(allReason === null ? ownList : allList);
@@ -113,11 +116,13 @@
 			reason === null ? Promise.resolve<DoorConversation[]>([]) : listDoorConversations(fetch, scope, { reason })
 		]);
 		if (run !== loadedList) return;
-		listLoaded = true;
-		ownList = own.status === 'fulfilled' ? own.value : [];
-		allList = all.status === 'fulfilled' ? all.value : [];
 		const refused = [own, all].find((r) => r.status === 'rejected');
-		listError = refused?.status === 'rejected' ? refusalText(refused.reason) : '';
+		fetched = {
+			scope: scopeKeyOf(scope),
+			own: own.status === 'fulfilled' ? own.value : [],
+			all: all.status === 'fulfilled' ? all.value : [],
+			error: refused?.status === 'rejected' ? refusalText(refused.reason) : ''
+		};
 	}
 
 	$effect(() => {
@@ -126,11 +131,8 @@
 		const scope = selectedScope;
 		const reason = allReason;
 		const run = ++loadedList;
-		listLoaded = false;
 		if (!signedIn || !scope) {
-			ownList = [];
-			allList = [];
-			listError = '';
+			fetched = NOTHING_LISTED;
 			return;
 		}
 		void readLists(scope, reason, run);
@@ -172,9 +174,15 @@
 	// The open conversation is in the address (?conversation=<id>): a link shares it and a reload
 	// keeps it. The address is read again whenever it changes, once the conversation has loaded.
 	const wanted = $derived(openRef(new URLSearchParams(page.url.search)));
+	// The one a top-bar switch closed: the address may still name it for a moment, and it is not asked for.
+	let dismissed = $state('');
+	const wantedKey = $derived.by(() => {
+		const key = wanted.conversation ?? wanted.thread ?? '';
+		return key === dismissed ? '' : key;
+	});
 	let appliedFromUrl = '';
 	$effect(() => {
-		const key = wanted.conversation ?? wanted.thread ?? '';
+		const key = wantedKey;
 		if (key === '' || key === appliedFromUrl) return;
 		const found = conversations.find((c) => (wanted.conversation ? threadConversationId(c) === wanted.conversation : c.threadIds.includes(wanted.thread ?? '')));
 		if (!found) return;
@@ -205,6 +213,8 @@
 	let live = $state<Live | null>(null);
 	let askedId = $state<string | null>(null);
 	let openedFor: string | null = null;
+	// The exchange in flight is shown only under the crew it was asked of.
+	const shownLive = $derived(live && scopeKeyOf(live.askedOf) === scopeKey ? live : null);
 
 	$effect(() => {
 		if (!askedId || openedFor === askedId) return;
@@ -219,13 +229,14 @@
 	});
 
 	// The crew has taken a question: list it at once, open it, and put it in the address.
+	// The question belongs to the crew it was sent to, whichever crew the top bar shows by now. A new
+	// question for a crew the person has since left is listed there and not opened here.
 	function asked(id: string, question: string, requestedAt?: string) {
-		const crew = selected ? selectedScopeOfThread : newScope;
-		if (crew) {
-			const fresh: PendingAsk = { conversationId: id, question, namespace: crew.namespace, crew: crew.crew, askedAt: requestedAt ?? new Date().toISOString(), state: 'working' };
-			asks = [...asks.filter((a) => a.conversationId !== id || a.question !== question), fresh];
-		}
-		askedId = id;
+		const askedOf = live?.askedOf;
+		if (!askedOf) return;
+		const fresh: PendingAsk = { conversationId: id, question, namespace: askedOf.namespace, crew: askedOf.crew, askedAt: requestedAt ?? new Date().toISOString(), state: 'working' };
+		asks = [...asks.filter((a) => a.conversationId !== id || a.question !== question), fresh];
+		if (shownLive || selectedConversation === id) askedId = id;
 		listVersion++;
 	}
 
@@ -247,6 +258,7 @@
 	function openConversation(item: Conversation, fromUrl = false) {
 		selectedThreadId = item.threadId;
 		selectedConversation = threadConversationId(item) ?? null;
+		dismissed = '';
 		starting = false;
 		erasure = null;
 		if (!fromUrl) showInUrl({ conversationId: threadConversationId(item), threadId: item.threadId });
@@ -257,16 +269,38 @@
 		openConversation(item);
 	}
 
+	// Switching the top bar to another crew closes what does not belong to it. A conversation a link
+	// names stays open under whatever crew the selector first shows.
+	const switchedScope = scopeSwitches();
+	function leaveScope(scope: CrewScope) {
+		askedId = null;
+		live = null;
+		erasure = null;
+		const open = selectedConversation ?? selectedThreadId;
+		if (!open || (selected && crewThreads([selected], scope).length > 0)) return;
+		selectedThreadId = null;
+		selectedConversation = null;
+		showInUrl(null);
+		dismissed = open;
+	}
+	$effect(() => {
+		const scope = selectedScope;
+		untrack(() => {
+			if (switchedScope(scope) && scope) leaveScope(scope);
+		});
+	});
+
 	// A deleted conversation leaves the list at once. When it was the open one, the page says what was removed.
 	let erasure = $state<{ report: ErasureReport; question: string } | null>(null);
 	// A new conversation: nothing selected or in flight, so the question field sits in the middle of the pane;
 	// once a conversation is open or the first question is sent it returns to the bottom.
-	const centred = $derived(signedIn && !!newScope && !selected && !live && !erasure);
+	const centred = $derived(signedIn && !!newScope && !selected && !shownLive && !erasure);
 
 	// With nothing chosen and none in the address, the newest conversation opens, as the newest thread does on
 	// Discussions. A new conversation, an erasure notice and a question in flight keep the pane as it is.
-	const nothingChosen = $derived(!selected && !starting && !live && !erasure && !askedId && !wanted.conversation && !wanted.thread);
-	const listReady = $derived(!(signedIn && selectedScope) || listLoaded);
+	const nothingChosen = $derived(!selected && !starting && !shownLive && !erasure && !askedId && !wantedKey);
+	// The newest conversation is picked once the door's list for the chosen crew has been read.
+	const listReady = $derived(!(signedIn && selectedScope) || fetched.scope === scopeKey);
 	$effect(() => {
 		const newest = nothingChosen && listReady ? chats[0] : undefined;
 		if (newest) untrack(() => openConversation(newest));
@@ -390,7 +424,7 @@
 	});
 </script>
 
-<ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!live || !!erasure}>
+<ListDetailLayout route="/conversations" detailOpen={!!selected || starting || !!shownLive || !!erasure}>
 	{#snippet titleActions()}
 		{#if signedIn}
 			<button type="button" class="new-btn" aria-label="New conversation" onclick={startNew} use:tooltip={ACTIONS.newConversation}>
@@ -507,19 +541,19 @@
 					{#if waiting}
 						<div class="waiting">{waiting}</div>
 					{/if}
-				{:else if live}
-					<div class="bubble you has-hover-actions"><HoverActions actions={messageActions({ from: 'you', text: live.question })} label="Message actions" /><div class="bubble-head"><span class="who">You</span></div><div class="plain">{live.question}</div></div>
+				{:else if shownLive}
+					<div class="bubble you has-hover-actions"><HoverActions actions={messageActions({ from: 'you', text: shownLive.question })} label="Message actions" /><div class="bubble-head"><span class="who">You</span></div><div class="plain">{shownLive.question}</div></div>
 					<div class="bubble crew has-hover-actions">
-						{#if live.answer.answer}<HoverActions actions={messageActions({ from: 'crew', text: live.answer.answer })} label="Message actions" />{/if}
+						{#if shownLive.answer.answer}<HoverActions actions={messageActions({ from: 'crew', text: shownLive.answer.answer })} label="Message actions" />{/if}
 						<div class="bubble-head"><span class="who">{newScope ? crewLabel($crewDirectory, newScope.namespace, newScope.crew) : 'Crew'}</span></div>
-						{#if live.answer.answer}
-							<div class="markdown"><Markdown bare breaks source={live.answer.answer} /></div>
-						{:else if live.answer.stopped}
+						{#if shownLive.answer.answer}
+							<div class="markdown"><Markdown bare breaks source={shownLive.answer.answer} /></div>
+						{:else if shownLive.answer.stopped}
 							<div class="stopped"><strong>Stopped</strong> <span>You stopped this turn; the crew did not answer.</span></div>
-						{:else if live.answer.phase === 'error'}
-							<div class="error" role="alert">{live.answer.error}</div>
+						{:else if shownLive.answer.phase === 'error'}
+							<div class="error" role="alert">{shownLive.answer.error}</div>
 						{:else}
-							<div class="waiting">The crew is working on an answer{live.answer.agents.length ? ` (${live.answer.agents.join(', ')})` : ''}...</div>
+							<div class="waiting">The crew is working on an answer{shownLive.answer.agents.length ? ` (${shownLive.answer.agents.join(', ')})` : ''}...</div>
 						{/if}
 					</div>
 				{:else}

@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { readFileSync } from 'node:fs';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleMessage, streamReady } from '#lib/stores/discussions.js';
-import { crew, namespace } from '#lib/stores/index.js';
+import { crew, crewDirectory, namespace } from '#lib/stores/index.js';
 import { page as mockPage, setPageData, setPageUrl } from '../../../vitest-mocks/app-state.svelte.js';
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
 import Page from './+page.svelte';
@@ -245,5 +245,73 @@ describe('the empty list', () => {
 		expect(get(crew)).toBe('quiet');
 		namespace.set('');
 		crew.set('');
+	});
+});
+
+describe('the chosen Moot and crew', () => {
+	const PILOT = 'Pilot pods question?';
+	const SHELL = 'Shell question?';
+	const rows = (container: HTMLElement) => [...container.querySelectorAll('.card .query')].map((e) => e.textContent?.trim());
+	const open = (container: HTMLElement) => container.querySelector('.thread-query-full')?.textContent ?? '';
+	const choose = (ns: string, name: string) => {
+		namespace.set(ns);
+		crew.set(name);
+	};
+	const ask = (id: string, question: string, scope: string) =>
+		handleMessage(msg('human', 'thread_start', question, { threadId: id, timestamp: '2026-11-22T05:30:00.000Z' }), `kubemoot.discuss.${scope}.general.${id}`);
+
+	beforeAll(() => {
+		ask('s-pilot', PILOT, 'pilot.homelab-pilot');
+		ask('s-shell', SHELL, 'shell.homelab-shell');
+		ask('s-other', 'Other crew question?', 'shell.other');
+		handleMessage(msg('human', 'thread_start', 'Question of no known crew?', { threadId: 's-unknown', timestamp: '2026-11-22T05:30:00.000Z' }));
+	});
+	beforeEach(() => {
+		setPageData({});
+		setPageUrl('/dashboard/discussions');
+		history.replaceState({}, '', '/dashboard/discussions');
+		crewDirectory.set([
+			{ namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Pilot' },
+			{ namespace: 'shell', crew: 'homelab-shell', displayName: 'Shell' },
+			{ namespace: 'shell', crew: 'other', displayName: 'Other' }
+		]);
+		choose('pilot', 'homelab-pilot');
+	});
+	afterAll(() => {
+		crewDirectory.set([]);
+		choose('', '');
+	});
+
+	it('lists only the chosen crew, and only that one again after a switch', async () => {
+		const { container } = render(Page);
+		await waitFor(() => expect(rows(container)).toEqual([PILOT]));
+		await waitFor(() => expect(open(container)).toContain(PILOT));
+		await act(() => choose('shell', 'homelab-shell'));
+		await waitFor(() => expect(rows(container)).toEqual([SHELL]));
+		expect(open(container)).toContain(SHELL);
+	});
+
+	it('closes a thread a link opened once the person chooses another Moot', async () => {
+		history.replaceState({}, '', '/dashboard/discussions?thread=s-pilot');
+		const { container } = render(Page);
+		await waitFor(() => expect(open(container)).toContain(PILOT));
+		await act(() => choose('shell', 'homelab-shell'));
+		await waitFor(() => expect(open(container)).toContain(SHELL));
+		expect(open(container)).not.toContain(PILOT);
+		expect(mockPage.url.search).not.toContain('s-pilot');
+	});
+
+	it('leaves nothing open, and no thread in the address, when the new crew has none', async () => {
+		crewDirectory.set([
+			{ namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Pilot' },
+			{ namespace: 'quiet', crew: 'quiet', displayName: 'Quiet' }
+		]);
+		history.replaceState({}, '', '/dashboard/discussions?thread=s-pilot');
+		const { container } = render(Page);
+		await waitFor(() => expect(open(container)).toContain(PILOT));
+		await act(() => choose('quiet', 'quiet'));
+		await waitFor(() => expect(container.querySelector('.thread-query-full')).toBeNull());
+		expect(rows(container)).toEqual([]);
+		expect(mockPage.url.search).not.toContain('s-pilot');
 	});
 });
