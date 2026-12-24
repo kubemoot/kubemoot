@@ -301,6 +301,20 @@ describe('the chosen Moot and crew', () => {
 		expect(mockPage.url.search).not.toContain('s-pilot');
 	});
 
+	it('does not open a linked thread that arrives after the person chose another Moot', async () => {
+		// The feed is still connecting, so the linked thread is not yet known to be missing.
+		streamReady.set(false);
+		history.replaceState({}, '', '/dashboard/discussions?thread=s-late');
+		const { container } = render(Page);
+		await waitFor(() => expect(rows(container)).toEqual([PILOT]));
+		expect(open(container)).toBe('');
+		await act(() => choose('shell', 'homelab-shell'));
+		await act(() => ask('s-late', 'Late pilot question?', 'pilot.homelab-pilot'));
+		await waitFor(() => expect(open(container)).toContain(SHELL));
+		expect(open(container)).not.toContain('Late pilot question?');
+		expect(mockPage.url.search).not.toContain('s-late');
+	});
+
 	it('leaves nothing open, and no thread in the address, when the new crew has none', async () => {
 		crewDirectory.set([
 			{ namespace: 'pilot', crew: 'homelab-pilot', displayName: 'Pilot' },

@@ -207,7 +207,8 @@
 	// opened too; the link keeps it open under whatever crew the selector first shows.
 	const switchedScope = scopeSwitches();
 	function leaveScope(scope: CrewScope) {
-		if (!selectedThread || belongsTo(selectedThread, scope)) return;
+		// A linked thread that has not arrived yet is given up too.
+		if (!selectedThreadId || (selectedThread && belongsTo(selectedThread, scope))) return;
 		requested = null;
 		selectedThreadId = visibleThreads[0]?.threadId ?? null;
 		if (selectedThreadId) return;
