@@ -150,7 +150,7 @@ once.
 ## Reader mode
 
 The same server and image, with `SANDBOX_MODE=reader`, let a bash program read the cluster with
-`kubectl` and HTTP services with `curl` or `ht` (httpie-go, `ht GET <url>`), and pipe the output through
+`kubectl` and HTTP services with `curl` or `ht` (httpie-go, `ht GET <url> name==value`), and pipe the output through
 `jq`, `grep`, `sort`, `uniq`, `wc` and `head` to return only what it needs. Compute mode (the default,
 `SANDBOX_MODE` unset or `compute`) is unchanged: its tools, descriptions and program environment stay as
 above, and its `execute_code` description still says there is no kubectl and no credentials.

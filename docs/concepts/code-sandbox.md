@@ -132,8 +132,8 @@ the time limit ends it.
 
 The same server, in the same image, has a second mode for an agent that reads live state itself.
 Set `SANDBOX_MODE=reader` and a bash program that `execute_code` runs may use `kubectl` against the
-cluster and `curl` or `ht` (an HTTP client with HTTPie syntax, `ht GET <url>`) against HTTP services such as
-Prometheus, and pipe the output through `jq`, `grep`, `sort`, `uniq`, `wc` and `head`. The agent reads
+cluster and `curl` or `ht` (an HTTP client with HTTPie syntax, `ht GET <url> name==value`, where `==` adds a query
+parameter and `=` a field of a request body) against HTTP services such as Prometheus, and pipe the output through `jq`, `grep`, `sort`, `uniq`, `wc` and `head`. The agent reads
 eight lines instead of a whole result: the pipe reduces the output at the source.
 
 The tool description says this in general terms, lists the commands of the tools directories, and holds no
