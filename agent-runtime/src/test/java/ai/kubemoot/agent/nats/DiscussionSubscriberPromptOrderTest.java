@@ -54,7 +54,7 @@ class DiscussionSubscriberPromptOrderTest {
                 + "contribute to answering it?\n\n"
                 + "Reply with EXACTLY one of:\n"
                 + "- CONTRIBUTE - if your tools or knowledge can help answer this question\n"
-                + "- NOTHING_TO_ADD - if this is outside your expertise or you have nothing useful to add\n\n"
+                + "- NOTHING_TO_ADD - if this is outside your tools and expertise\n\n"
                 + "Do not explain your reasoning. Reply with only one of the above.";
     }
 

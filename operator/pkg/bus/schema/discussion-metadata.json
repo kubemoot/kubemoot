@@ -122,7 +122,7 @@
     },
     "failureType": {
       "type": "string",
-      "description": "The kind of failure on a failure signal, such as gather_failed, no_usable_data (a no_data signal from an agent whose sources provably answered), same_tool_repeated, too_many_tool_failures, iterations_exhausted, loop_time_exceeded, model_timeout, model_oom, server_unreachable, operator_unreachable, model_not_ready, internal_exception or evaluation_timeout."
+      "description": "The kind of failure on a failure signal, such as gather_failed, no_usable_data (a no_data signal from an agent whose sources provably answered), same_tool_repeated, too_many_tool_failures, iterations_exhausted, loop_time_exceeded, reply_cut (the reply reached its token limit before it held an answer), model_timeout, model_oom, server_unreachable, operator_unreachable, model_not_ready, internal_exception or evaluation_timeout."
     },
     "failureCause": {
       "type": "string",

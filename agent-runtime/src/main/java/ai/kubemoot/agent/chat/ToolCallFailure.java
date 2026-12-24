@@ -61,6 +61,12 @@ public class ToolCallFailure extends RuntimeException {
          */
         CONTEXT_EXCEEDED,
         /**
+         * The reply reached the agent's token limit (spec.maxTokens) before it held any answer, for
+         * example because the model spent it on reasoning. Without this the empty reply would read as
+         * an agent with nothing to say.
+         */
+        REPLY_CUT,
+        /**
          * The tools the agent's spec declares were not on the gateway's (or servers')
          * tool list when the evaluation began: the gateway was unreachable, the MCP
          * server was not registered, or the list lacked them. The model is not called

@@ -76,6 +76,7 @@ public class ChatService {
 
     /** The prompt file that holds the headings and notes written around the context of a turn. */
     private static final String BLOCKS_FILE = "context-blocks.md";
+    private static final String LIMIT_KEY = "limit";
 
     private final ChatModel chatModel;
     private final RagClient ragClient;
@@ -1053,6 +1054,11 @@ public class ChatService {
         var aiMessage = response.aiMessage();
         state.allMessages.add(aiMessage);
         state.recordTurn(usage);
+        state.replyCut = dev.langchain4j.model.output.FinishReason.LENGTH == response.finishReason();
+        if (state.replyCut) {
+            log.warn("agent {}: the reply was cut at its limit of {} tokens", properties.agentName(),
+                    properties.model().maxTokens());
+        }
         return aiMessage;
     }
 
@@ -1128,7 +1134,7 @@ public class ChatService {
         if (state.ledger != null && !finalText.isEmpty() && !isInstructionEcho(finalText, loadSystemPrompt())) {
             // The tooler saw its results (a table by its leading columns, see TablePreview) and wrote what
             // it found: that statement leads, and the descriptions of its files follow (see filesOf).
-            return new ToolLoopResult(finalText, state.modelText(), false,
+            return new ToolLoopResult(state.replyCut ? cutReply(finalText, state) : finalText, state.modelText(), false,
                     state.totalInput, state.totalOutput, serverName, pickReason);
         }
         return rawOutputResult(state, serverName, pickReason);
@@ -1166,6 +1172,9 @@ public class ChatService {
                     properties.agentName(), state.emptyNoToolsRetries, EMPTY_NO_TOOLS_MAX_RETRIES);
             return java.util.Optional.empty();
         }
+        if (state.replyCut) {
+            text = cutReply(text, state);
+        }
         if (isInstructionEcho(text, loadSystemPrompt())) {
             log.info("agent {} echoed an instruction instead of answering - dropping to stand_aside",
                     properties.agentName());
@@ -1173,6 +1182,30 @@ public class ChatService {
         }
         return java.util.Optional.of(new ToolLoopResult(text, state.modelText(), false,
                 state.totalInput, state.totalOutput, serverName, pickReason));
+    }
+
+    /**
+     * A reply that ended at the token limit says so, so nobody reads half a finding as a whole one. One
+     * that held no answer yet, or only the start of its reasoning, is a failure, never an agent with
+     * nothing to say. A verdict the agent already recorded with the signal tool stands.
+     */
+    private String cutReply(String text, ToolLoopState state) {
+        String limit = String.valueOf(properties.model().maxTokens());
+        if (holdsNoAnswer(text)) {
+            var scope = SignalScope.current();
+            if (scope != null && scope.call().isPresent()) {
+                return "";
+            }
+            throw new ToolCallFailure(ToolCallFailure.FailureType.REPLY_CUT, null, null, state.modelCalls,
+                    PromptFiles.render(BLOCKS_FILE, "reply-cut-empty", Map.of(LIMIT_KEY, limit)));
+        }
+        return text + "\n\n" + PromptFiles.render(BLOCKS_FILE, "reply-cut", Map.of(LIMIT_KEY, limit));
+    }
+
+    /** True when a cut reply is blank, or is reasoning the limit ended before the answer began. */
+    private static boolean holdsNoAnswer(String text) {
+        String answer = THINK_BLOCK.matcher(text).replaceAll("").strip();
+        return answer.isEmpty() || answer.toLowerCase(java.util.Locale.ROOT).startsWith("<think>");
     }
 
     /**
@@ -1518,6 +1551,8 @@ public class ChatService {
         // The files this loop's tool calls were stored as; null when the loop has no discussion thread.
         ToolCallLedger ledger;
         int emptyNoToolsRetries = 0;
+        // Whether the latest reply ended at the token limit instead of where the model meant to end.
+        boolean replyCut = false;
 
         // The engine's reported prompt and reply sizes for the last turn, and the
         // message count right after its reply, so the next prompt's size can be

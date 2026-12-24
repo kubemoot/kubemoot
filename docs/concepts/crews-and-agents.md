@@ -84,7 +84,9 @@ Within a crew an agent plays a **role** (`spec.discussRole`):
   participates as a general contributor without the Tooler contract (state what the calls found, then the stored results).
 - An **Analyst** (`discussRole: analyst`) acts in the REVIEW phase with thinking ON.
   It carries RAG sources and reasons over the data Toolers gathered, weighing the
-  evidence before synthesis. Analysts hold no live MCP tools.
+  evidence before synthesis. An Analyst can
+  hold read-only tools to check a finding at its source; it does not gather the evidence. See the
+  [agent patterns](https://kubemoot.org/docs/agent-patterns/) for worked examples.
 - A **researcher** contributes to synthesis but is excluded from settle triggers and
   gap detection. Used for non-settle-gating augmentation such as internet search,
   where you want context without requiring a definitive answer.

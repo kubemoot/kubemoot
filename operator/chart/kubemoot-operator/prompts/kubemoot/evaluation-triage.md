@@ -14,7 +14,7 @@ contribute to answering it?
 
 Reply with EXACTLY one of:
 - CONTRIBUTE - if your tools or knowledge can help answer this question
-- NOTHING_TO_ADD - if this is outside your expertise or you have nothing useful to add
+- NOTHING_TO_ADD - if this is outside your tools and expertise
 
 Do not explain your reasoning. Reply with only one of the above.
 

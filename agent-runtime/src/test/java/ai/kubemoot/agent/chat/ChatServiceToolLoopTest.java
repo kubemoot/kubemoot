@@ -1221,6 +1221,66 @@ class ChatServiceToolLoopTest {
                 responses.subList(1, responses.size()).toArray(new ChatResponse[0]));
     }
 
+    private java.util.function.Supplier<String> cutReplySays(String text) {
+        var cut = ChatResponse.builder().aiMessage(new AiMessage(text))
+                .finishReason(dev.langchain4j.model.output.FinishReason.LENGTH).build();
+        when(chatModel.chat(any(ChatRequest.class))).thenReturn(cut);
+        var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                dev.langchain4j.data.message.UserMessage.from("q")));
+        return () -> createService(9).callWithToolLoop(messages, chatModel, "s", "test", false, 0).text();
+    }
+
+    @Test
+    void aReplyCutAtItsTokenLimitSaysSo() {
+        String text = cutReplySays("The first passage is").get();
+
+        assertTrue(text.startsWith("The first passage is\n\nNote: this reply was cut at its limit of "), text);
+        assertTrue(text.endsWith(" tokens, so what it would have said after this point is missing."), text);
+    }
+
+    @Test
+    void aReplyCutBeforeAnyAnswerIsAFailureNotSilence() {
+        var reply = cutReplySays("");
+
+        var failure = assertThrows(ToolCallFailure.class, reply::get);
+        assertEquals(ToolCallFailure.FailureType.REPLY_CUT, failure.failureType());
+        assertTrue(failure.getMessage().contains("before it held an answer"), failure.getMessage());
+    }
+
+    @Test
+    void reasoningCutBeforeTheAnswerIsAFailureToo() {
+        var reply = cutReplySays("<think>First I look at");
+
+        assertEquals(ToolCallFailure.FailureType.REPLY_CUT,
+                assertThrows(ToolCallFailure.class, reply::get).failureType());
+    }
+
+    @Test
+    void aWholeReplyAfterACutOneCarriesNoNote() {
+        var cut = ChatResponse.builder().aiMessage(new AiMessage(""))
+                .finishReason(dev.langchain4j.model.output.FinishReason.LENGTH).build();
+        var whole = ChatResponse.builder().aiMessage(new AiMessage("The whole answer."))
+                .finishReason(dev.langchain4j.model.output.FinishReason.STOP).build();
+        when(chatModel.chat(any(ChatRequest.class))).thenReturn(cut, whole);
+        var messages = new ArrayList<dev.langchain4j.data.message.ChatMessage>(List.of(
+                dev.langchain4j.data.message.UserMessage.from("q")));
+
+        assertEquals("The whole answer.",
+                createService(9).callWithToolLoop(messages, chatModel, "s", "test", false, 0).text());
+    }
+
+    @Test
+    void aRecordedSignalStandsWhenTheClosingReplyIsCut() {
+        var declared = ai.kubemoot.agent.signal.DeclaredSignals.parse(
+                "[{\"name\":\"agree\",\"meaning\":\"it stands\"}]");
+        try (var scope = ai.kubemoot.agent.signal.SignalScope.bind(declared)) {
+            scope.handle("{\"kind\":\"agree\",\"statement\":\"it holds\"}");
+            assertTrue(scope.call().isPresent(), "the signal was recorded");
+
+            assertEquals("", cutReplySays("").get());
+        }
+    }
+
     private final Map<ToolSpecification, ToolExecutor> toolsByName = new LinkedHashMap<>();
 
     @Test
