@@ -25,11 +25,12 @@ import (
 	"github.com/go-logr/logr"
 )
 
-// The judge reads one comparison document per scenario. Its question, reference and
-// each answer's synthesis are the claims the judge checks and are always sent in
-// full. The evidence behind the answers (tool output such as a hypervisor's
-// per-VM metric rows) can be many times larger than the model's window, so when
-// the document does not fit, the evidence is cut to fit and the cut is marked.
+// The judge reads comparison documents (see planByClaim and planBatches). A
+// document's question, reference and each answer's synthesis are the claims the
+// judge checks and are always sent in full. The evidence behind the answers (tool
+// output such as a hypervisor's per-VM metric rows) can be many times larger than
+// the model's window, so when the document does not fit, the evidence is cut to
+// fit and the cut is marked.
 const (
 	// judgeCharsPerToken is how many characters one token is taken to hold. It is
 	// the dense ratio agent-runtime assumes for JSON and tool output (CharsPerToken.DENSE),

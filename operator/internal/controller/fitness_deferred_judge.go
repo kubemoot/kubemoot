@@ -440,8 +440,10 @@ type judgeComparisonDoc struct {
 // iteration transcripts (which the operator already has in the object store),
 // reproducing what the collect_scenario tool returned crew-side. Every judgeable
 // (non-gated) iteration is an answer in a document; the gated ones are listed
-// apart. A windowTokens above zero is the judge model's context window: answers
-// that do not fit it together are split over several documents (see planBatches).
+// apart. A document holds one question and one reference, so iterations that asked
+// different ones are judged in different documents (see planByClaim). A
+// windowTokens above zero is the judge model's context window: answers that do
+// not fit it together are split over several documents (see planBatches).
 func buildComparisonDoc(store objectStore, prefix string, scriptIdx int, keyword string, windowTokens int, log logr.Logger) (judgeWork, error) {
 	scenarioPrefix := fmt.Sprintf("%ss%d-i", strings.TrimRight(prefix, "/")+"/", scriptIdx)
 	keys, lErr := store.ListObjects(FitnessArtifactsBucket, scenarioPrefix)
@@ -459,14 +461,15 @@ func buildComparisonDoc(store objectStore, prefix string, scriptIdx int, keyword
 		}
 		iter := iterationNumber(key)
 		if ans, judged := addTranscriptToDoc(&cd, td, keyword); judged {
-			items = append(items, answerOf{iteration: iter, answer: ans})
+			claim := claimOf{question: td.Question, reference: referenceForKeyword(td, keyword)}
+			items = append(items, answerOf{iteration: iter, answer: ans, claim: claim})
 		} else {
 			work.Gated = append(work.Gated, iter)
 		}
 	}
 	work.Total = cd.Total
 	budget, _ := judgeDocBudgetChars(windowTokens)
-	batches, pErr := planBatches(cd, items, budget, log)
+	batches, pErr := planByClaim(cd, items, budget, log)
 	if pErr != nil {
 		return judgeWork{}, pErr
 	}
@@ -492,7 +495,8 @@ func loadTranscript(store objectStore, key string) (transcriptDoc, bool) {
 }
 
 // addTranscriptToDoc folds one iteration transcript into the comparison doc:
-// it fills question/reference once, counts the iteration, and either gates the
+// it keeps the scenario's first question and reference as the fallback for an
+// iteration that recorded none, counts the iteration, and either gates the
 // run (consensus failed or empty synthesis) or returns it as a judgeable answer.
 func addTranscriptToDoc(cd *judgeComparisonDoc, td transcriptDoc, keyword string) (judgeAnswer, bool) {
 	cd.Total++
@@ -748,7 +752,8 @@ func (r *CrewFitnessSuiteReconciler) deferredJudgeWorker(suite *kubemootv1alpha1
 		log:       log,
 	}
 
-	// One discussion per scenario. The operator discovers the scenario's DEFER
+	// One discussion per distinct question and reference of a scenario, more when the
+	// answers do not fit the judge's window. The operator discovers the scenario's DEFER
 	// keyword (from one transcript — the stored Raw is canonical for .adl and .md
 	// alike), builds the comparison document from all iterations (buildComparisonDoc,
 	// applying the consensus gate operator-side), and hands it to the judge in the
