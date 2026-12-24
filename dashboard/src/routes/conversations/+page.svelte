@@ -204,7 +204,11 @@
 		void goto(resolve('/conversations') + (query ? `?${query}` : ''), { replace: true, reset: false });
 	}
 	const turns = $derived(selected ? chatTurns(selected.messages) : []);
-	const selectedScopeOfThread = $derived(selected ? tryCrewScope(selected.namespace, selected.crew) : null);
+	// Worked out from the two names, not from `selected`, which is rebuilt whenever a read arrives: an
+	// equal scope must stay the same value, or the effects that read the conversation run again for ever.
+	const openNamespace = $derived(selected?.namespace);
+	const openCrew = $derived(selected?.crew);
+	const selectedScopeOfThread = $derived(tryCrewScope(openNamespace, openCrew));
 	const selectedConversationId = $derived(selected ? threadConversationId(selected) : undefined);
 
 	// A new conversation: the question field at the bottom starts one with the selected crew; the
