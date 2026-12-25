@@ -416,7 +416,7 @@ The chart renders a CloudNativePG `Cluster` named `kubemoot-vectors` with the pg
 cluster serves the `postgresql.cnpg.io` API, and points the operator at its read-write Service and
 superuser Secret. The extension is mounted as an image volume: that needs Kubernetes 1.35 or later and
 containerd 2.1 or CRI-O 1.31 or later (PostgreSQL 18). The chart pins both images by digest. Backups,
-replicas beyond `instances` and storage classes are CloudNativePG's to configure; the chart sets none of them.
+replicas beyond `instances` and storage classes are CloudNativePG's to configure; the chart sets none of them. With one instance (the default) the chart turns CloudNativePG's disruption budget off, so draining the node evicts the store's pod: retrieval is down until the pod runs again, and the data stays on its volume. With two or more instances the budget stays.
 With `security.networkPolicies` on, the Cluster admits PostgreSQL only from Kubemoot's pods (see
 [Network policies](../../concepts/network-policies/#the-vector-store)).
 

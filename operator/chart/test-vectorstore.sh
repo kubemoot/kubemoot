@@ -33,6 +33,7 @@ cluster="$(q "$out" 'select(.kind == "Cluster")')"
 [ "$(q "$cluster" '.metadata.name')" = kubemoot-vectors ] || fail "the Cluster is not named kubemoot-vectors"
 [ "$(q "$cluster" '.metadata.namespace')" = kubemoot ] || fail "the Cluster is not in the release namespace"
 [ "$(q "$cluster" '.spec.enableSuperuserAccess')" = true ] || fail "the operator has no superuser Secret to read"
+[ "$(q "$cluster" '.spec.enablePDB')" = false ] || fail "a single instance keeps a disruption budget that blocks every node drain"
 q "$cluster" '.spec.postgresql.extensions[0].image.reference' | grep -q '^ghcr.io/cloudnative-pg/pgvector:.*@sha256:' || fail "the pgvector image is not pinned by digest"
 q "$cluster" '.spec.imageName' | grep -q '@sha256:' || fail "the PostgreSQL image is not pinned by digest"
 [ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.vectorStore.endpoint')" = "kubemoot-vectors-rw.kubemoot.svc:5432/vectors" ] || fail "the KubemootConfig does not point at the Cluster's read-write Service"
@@ -41,6 +42,7 @@ q "$cluster" '.spec.imageName' | grep -q '@sha256:' || fail "the PostgreSQL imag
 
 out="$(cnpg --set kubemootConfig.vectorStore.cloudNativePG.instances=3 --set kubemootConfig.vectorStore.cloudNativePG.storage.size=50Gi --set kubemootConfig.vectorStore.cloudNativePG.name=pg)"
 [ "$(q "$out" 'select(.kind == "Cluster") | .spec.instances')" = 3 ] || fail "instances are not honoured"
+[ "$(q "$out" 'select(.kind == "Cluster") | .spec.enablePDB')" = null ] || fail "several instances lose CloudNativePG's disruption budget"
 [ "$(q "$out" 'select(.kind == "Cluster") | .spec.storage.size')" = 50Gi ] || fail "the storage size is not honoured"
 [ "$(q "$out" 'select(.kind == "KubemootConfig") | .spec.vectorStore.adminSecretRef.name')" = pg-superuser ] || fail "a renamed Cluster is not followed"
 
