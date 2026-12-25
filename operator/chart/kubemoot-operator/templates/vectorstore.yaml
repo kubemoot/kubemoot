@@ -18,6 +18,12 @@ metadata:
     app.kubernetes.io/component: vectorstore
 spec:
   instances: {{ $c.instances | default 1 }}
+  {{- if le (int ($c.instances | default 1)) 1 }}
+  # One instance has no replica to fail over to, so a disruption budget only blocks a node drain
+  # forever. Without it a drain evicts the pod and the store is down until the pod runs again;
+  # the data stays on its volume.
+  enablePDB: false
+  {{- end }}
   imageName: {{ $c.image | quote }}
   # The operator's own login: the superuser Secret, used over the network and never by a crew.
   enableSuperuserAccess: true

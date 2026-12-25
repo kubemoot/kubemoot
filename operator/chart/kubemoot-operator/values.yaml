@@ -954,6 +954,8 @@ kubemootConfig:
       enabled: false
       # The Cluster, in this release's namespace.
       name: kubemoot-vectors
+      # One instance renders no disruption budget, so a node drain evicts it (the store is down
+      # until the pod runs again). Two or more keep CloudNativePG's budget.
       instances: 1
       storage:
         size: 10Gi
