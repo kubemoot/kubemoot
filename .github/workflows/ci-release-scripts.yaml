@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - '.github/scripts/**'
+      - '.github/release-highlights.md'
       - '.github/workflows/**'
       - 'operator/chart/kubemoot-operator/Chart.yaml'
       - 'operator/chart/kubemoot-operator/values.yaml'
@@ -51,6 +52,7 @@ on:
   push:
     paths:
       - '.github/scripts/**'
+      - '.github/release-highlights.md'
       - '.github/workflows/**'
       - 'operator/chart/kubemoot-operator/Chart.yaml'
       - 'operator/chart/kubemoot-operator/values.yaml'

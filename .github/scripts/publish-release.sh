@@ -71,8 +71,11 @@
 #                     (the workflow's GITHUB_TOKEN; a dry run needs neither)
 #   STANDALONE_IMAGES images released on their own (default below)
 #   OUT_DIR           where packaged charts and notes.md land (default: release-files)
-#   HIGHLIGHTS_FILE   the optional hand-written highlights the operator release notes lead
-#                     with (default: .github/release-highlights.md; see rl_highlights)
+#   RL_HIGHLIGHTS_FILE
+#                     the hand-written highlights the operator release notes lead with, set by
+#                     the workflow (default: .github/release-highlights.md; see rl_highlights).
+#                     Their marker must name the final version, else the run stops before any
+#                     push. HIGHLIGHTS_FILE overrides it.
 #   RELEASE_LIB       release-lib.sh of kubemoot/release-actions (its actions set it)
 set -euo pipefail
 # The release token leaves the environment before any other command runs (see push-token.sh).
@@ -93,7 +96,7 @@ RC_TAG="${RC_TAG:-latest}"
 DRY_RUN="${DRY_RUN:-true}"
 PUBLISH_CANDIDATE="${PUBLISH_CANDIDATE:-false}"
 STANDALONE_IMAGES="${STANDALONE_IMAGES:-code-sandbox workspace-access scheduling-mcp test-runner}"
-HIGHLIGHTS_FILE="${HIGHLIGHTS_FILE:-.github/release-highlights.md}"
+HIGHLIGHTS_FILE="${HIGHLIGHTS_FILE:-${RL_HIGHLIGHTS_FILE:-.github/release-highlights.md}}"
 OUT_DIR="$(mkdir -p "${OUT_DIR:-release-files}" && cd "${OUT_DIR:-release-files}" && pwd)"
 : "${REGISTRY:?REGISTRY required}"
 : "${RELEASE_REGISTRY:?RELEASE_REGISTRY required}"
@@ -377,10 +380,18 @@ previous_release() {
   echo "$prev"
 }
 
+# release_highlights CHART_FINAL: the text of the highlights file for that final, empty when
+# there is no file; fails, with rl_highlights' reason, when the file is for another release.
+release_highlights() {
+  rl_highlights "$HIGHLIGHTS_FILE" "${CHART_PREFIX}$1"
+}
+
 # write_notes COMMIT CHART_FINAL PREVIOUS
 write_notes() {
-  local src="$1" chart_final="$2" prev="$3" i
+  local src="$1" chart_final="$2" prev="$3" i highlights
+  highlights="$(release_highlights "$chart_final")"
   {
+    [ -z "$highlights" ] || printf '%s\n\n## Install\n\n' "$highlights"
     echo "Kubemoot operator chart ${chart_final}."
     echo
     echo '```bash'
@@ -394,7 +405,7 @@ write_notes() {
       echo "| ${PLAN_NAMES[$i]} | \`${RELEASE_REGISTRY}/${PLAN_NAMES[$i]}:$(target_version "${PLAN_RCS[$i]}")\` |"
     done
     echo
-    RL_HIGHLIGHTS_FILE="$HIGHLIGHTS_FILE" rl_notes_document "$prev" "$src" "${CHART_PREFIX}${chart_final}"
+    RL_HIGHLIGHTS_FILE="" rl_notes_document "$prev" "$src" "${CHART_PREFIX}${chart_final}"
   } > "${OUT_DIR}/notes.md"
 }
 
@@ -493,6 +504,8 @@ main() {
   rl_tag_exists "${CHART_PREFIX}${chart_final}" && die "${CHART_PREFIX}${chart_final} is already released"
   target=$(target_version "${chart_rc#"$CHART_PREFIX"}")
   refuse_published_candidate "$target"
+  # A highlights file written for another release stops the run before anything is pushed.
+  is_candidate_mode || release_highlights "$chart_final" >/dev/null
   src=$(git rev-list -n 1 "$chart_rc")
   prev=$(previous_release "$src")
   echo "Publishing ${chart_rc} (commit ${src}) to operator chart ${target}; candidate: ${PUBLISH_CANDIDATE}; dry run: ${DRY_RUN}"

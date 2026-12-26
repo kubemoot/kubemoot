@@ -443,6 +443,13 @@ rc_version=0.92.582-rc.0
 ghcr_chart="${GHCR_STATE}/ghcr.test_kubemoot_charts_kubemoot-operator_${rc_version}"
 tags_before="$(git ls-remote --tags origin | wc -l | tr -d ' ')"
 : > "$LOG"
+# A candidate ignores the highlights, so a file for another release does not stop it.
+mkdir -p .github
+printf '<!-- release: 0.1.0 -->\nStale.\n' > .github/release-highlights.md
+PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish candhl && status=0 || status=$?
+check "a candidate run ignores highlights of another release" "0|0" \
+  "${status}|$(grep -c '^Stale\.$' "${root}/out-candhl/notes.md" || true)"
+rm -f .github/release-highlights.md
 GITHUB_REPOSITORY='' PUBLISH_CANDIDATE=true DRY_RUN=true RC_TAG="$cand" run_publish canddry && status=0 || status=$?
 check "a candidate dry run succeeds" 0 "$status"
 [ "$status" -eq 0 ] || sed 's/^/    /' "${root}/run-canddry.log"
@@ -656,6 +663,22 @@ check "a dry run with a highlights file succeeds" 0 "$status"
 check "the operator notes carry the highlights" 1 "$(grep -c '^A release of streaming\.$' "${root}/out-vllmhl/notes.md")"
 check "the highlights come before the changes list" 1 "$(awk '/^- Streaming tokens\./{h=NR} /^## Changes since/{c=NR} END{print (h && c && h < c) ? 1 : 0}' "${root}/out-vllmhl/notes.md")"
 check "the vllm chart notes carry no highlights" 0 "$(grep -c 'A release of streaming' "${root}/out-vllmhl/notes-vllm.md" || true)"
+check "the highlights lead the operator notes" "A release of streaming." "$(head -n 1 "${root}/out-vllmhl/notes.md")"
+check "the install command follows the highlights" 1 "$(awk '/^- Streaming tokens\./{h=NR} /^helm install kubemoot /{i=NR} END{print (h && i && h < i) ? 1 : 0}' "${root}/out-vllmhl/notes.md")"
+# RL_HIGHLIGHTS_FILE, as the workflow sets it, names the file.
+printf '<!-- release: 0.92.583 -->\nNamed by the workflow.\n' > "${root}/named-highlights.md"
+RL_HIGHLIGHTS_FILE="${root}/named-highlights.md" DRY_RUN=true RC_TAG=latest run_publish namedhl && status=0 || status=$?
+check "the file RL_HIGHLIGHTS_FILE names leads the notes" "0|Named by the workflow." "${status}|$(head -n 1 "${root}/out-namedhl/notes.md")"
+# A file for another release, or with no marker, stops the run before anything is pushed.
+printf '<!-- release: 0.1.0 -->\nStale.\n' > .github/release-highlights.md
+: > "$LOG"
+DRY_RUN=true RC_TAG=latest run_publish stalehl && status=0 || status=$?
+check "a dry run with highlights of another release fails" "1|1" \
+  "${status}|$(grep -c 'is for release 0.1.0, not 0.92.583' "${root}/run-stalehl.log")"
+printf 'No marker.\n' > .github/release-highlights.md
+DRY_RUN=false RC_TAG=latest run_publish nomarker && status=0 || status=$?
+check "a real run with unmarked highlights fails before any push" "1|1|0" \
+  "${status}|$(grep -c 'must open with <!-- release: 0.92.583 -->' "${root}/run-nomarker.log")|$(grep -cE '^(helm push|crane (copy|tag))|publish-release-' "$LOG" || true)"
 rm -f .github/release-highlights.md
 check "dry run creates no vllm tag" "" "$(git tag -l 'vllm-chart-v0.1.0')"
 check "the vllm chart is stamped from its candidate's commit" "$vllm_commit" "$(git rev-list -n 1 vllm-chart-v0.1.0-rc.0)"
@@ -687,6 +710,14 @@ check "without a vllm release everything goes to the operator's" 3 \
 
 # 11. This repository: versions live only in tags.
 cd "$repo_root"
+# The written highlights: valid for the version their marker names, and named by the workflow.
+highlights_version="$(sed -nE '1s/^<!-- release: ([0-9]+\.[0-9]+\.[0-9]+) -->$/\1/p' .github/release-highlights.md)"
+check "the highlights file names the version it is for" 1 "$([ -n "$highlights_version" ] && echo 1 || echo 0)"
+# shellcheck disable=SC2016 # expanded by the inner bash
+check "the highlights file passes rl_highlights" 1 \
+  "$(bash -c 'source "$1"; text="$(rl_highlights .github/release-highlights.md "$2")" && [ -n "$text" ] && echo 1' _ "$RELEASE_LIB" "${highlights_version:-none}")"
+check "publish-release.yaml names the highlights file" 1 \
+  "$(grep -c '^ *RL_HIGHLIGHTS_FILE: \.github/release-highlights\.md$' .github/workflows/publish-release.yaml)"
 for f in $(git ls-files '*Chart.yaml' ':!:architecture/fixtures/**'); do  # fixtures break the rule on purpose
   check "${f} holds version 0.0.0" "0.0.0|0.0.0" \
     "$(sed -nE 's/^version: *"?([^"]*)"?$/\1/p' "$f")|$(sed -nE 's/^appVersion: *"?([^"]*)"?$/\1/p' "$f")"
