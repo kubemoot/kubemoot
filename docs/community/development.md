@@ -112,6 +112,12 @@ repository root (cyclomatic complexity <= 10, duplication, and the rest) at the
 The daily Release Status workflow fails, and lists the workflow, when the latest run on main of any
 component release workflow failed.
 
+**Release highlights.** The operator release notes lead with `.github/release-highlights.md`,
+written during the release wave. Its first line, `<!-- release: X.Y.Z -->`, must name the version
+being published, or Publish Release (a dry run too) stops before it publishes anything. Under it
+come an intro and only the headings Breaking changes, New, Fixed and Faster. Publishing a
+candidate does not read the file.
+
 **Container images** are built with [Paketo buildpacks](https://paketo.io), not Dockerfiles. A Go
 component's CI job builds a static binary with the Go toolchain of its `go.mod`, tests it, and the
 image build packages that same binary. The image's directory (`image/`, or the component directory

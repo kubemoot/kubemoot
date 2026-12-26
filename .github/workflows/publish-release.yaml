@@ -461,6 +461,9 @@ jobs:
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OUT_DIR: release-files
+          # The written highlights the operator release notes lead with; the marker on its
+          # first line must name the final version, or the run (a dry run too) fails.
+          RL_HIGHLIGHTS_FILE: .github/release-highlights.md
         # publish-release.sh takes GH_APP_TOKEN out of the environment before helm, crane or
         # cosign run and uses it only for git push (push-token.sh).
         run: bash .github/scripts/publish-release.sh
