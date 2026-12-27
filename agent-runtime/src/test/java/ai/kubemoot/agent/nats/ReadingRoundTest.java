@@ -47,6 +47,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
     private final List<String> synthesisPrompts = Collections.synchronizedList(new ArrayList<>());
     private volatile String decision = readings(task(COMPUTE, PODS));
     private volatile boolean readersInCrew = true;
+    private volatile String synthesisText = "Eleven pods.";
     private volatile Runnable duringDecision = () -> { };
 
     @Override
@@ -69,7 +70,10 @@ class ReadingRoundTest extends ResumeRestartHarness {
             }
             if (prompt.contains("Discussion thread")) {
                 synthesisPrompts.add(prompt);
-                return new ChatService.SimpleLlmResult("Eleven pods.", 100, 20);
+                if (synthesisText == null) {
+                    throw new IllegalStateException("the model call failed");
+                }
+                return new ChatService.SimpleLlmResult(synthesisText, 100, 20);
             }
             return new ChatService.SimpleLlmResult(selection, 100, 20);
         });
@@ -408,6 +412,63 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
         assertTrue(answer.startsWith("Eleven pods.") && answer.contains("Not read: 2 stored results"), answer);
+    }
+
+    /** The answer of a thread whose two agents said {@code first} and {@code second}, with no reader in the crew. */
+    private String answerWithoutReaders(String first, String second, boolean listUnread) throws Exception {
+        readersInCrew = false;
+        build(true);
+        start();
+        send(T, METRICS, "agree", first, listUnread ? unread(PODS, "pods_list") : null);
+        send(T, WORKLOADS, "agree", second, listUnread ? unread(NODES, "nodes_list") : null);
+        sweepNow();
+        if (state().phase == DiscussionOrchestrator.Phase.REVIEW) {
+            send(T, ANALYST, "agree", second, null);
+            sweepNow();
+        }
+        await(() -> !publishedOfType("synthesis").isEmpty(), "no answer: " + timeline);
+        return publishedOfType("synthesis").get(0).body().path("content").asText();
+    }
+
+    private static final String NOTICE = "Not read: 2 stored results, 10000 bytes in all";
+
+    @Test
+    void anAnswerAfterAFailedSynthesisSaysWhatWasNotRead() throws Exception {
+        synthesisText = null;
+
+        String answer = answerWithoutReaders("eleven pods", "three nodes", true);
+
+        assertTrue(answer.contains(NOTICE), answer);
+    }
+
+    @Test
+    void anAnswerAfterAnEmptySynthesisSaysWhatWasNotRead() throws Exception {
+        synthesisText = "";
+
+        String answer = answerWithoutReaders("eleven pods", "three nodes", true);
+
+        assertTrue(answer.contains(NOTICE), answer);
+    }
+
+    @Test
+    void theNoDataAnswerSaysWhatWasNotRead() throws Exception {
+        var store = natsProvider.getConnection().objectStore(SCOPE.workspaceBucket());
+        when(store.get(anyString(), any(OutputStream.class))).thenThrow(new java.io.IOException("unreadable"));
+        String call = "[CALL key=k8s-metrics/001-pods_list tool=pods_list args={} bytes=5000]";
+
+        String answer = answerWithoutReaders(call, call, true);
+
+        assertTrue(synthesisPrompts.isEmpty(), "answered without the model");
+        assertTrue(answer.contains(NOTICE), answer);
+    }
+
+    @Test
+    void anAnswerWithNothingUnreadHasNoNotice() throws Exception {
+        synthesisText = null;
+
+        String answer = answerWithoutReaders("eleven pods", "three nodes", false);
+
+        assertFalse(answer.contains("Not read:"), answer);
     }
 
     @Test
