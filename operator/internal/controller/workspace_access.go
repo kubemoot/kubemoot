@@ -351,3 +351,25 @@ func workspaceServerChanged() predicate.Predicate {
 		return !ok1 || !ok2 || oldServer.Spec.KubemootImage != newServer.Spec.KubemootImage
 	}}
 }
+
+// storedResultReaders are the workspace tools that return a stored result's rows or lines; the
+// catalog tools (list, describe) only say what there is.
+var storedResultReaders = []string{workspaceQueryTool, "workspace_head", "workspace_tail", "workspace_grep"}
+
+// readsStoredResults is true when the agent ends up holding a tool that reads stored results: by a
+// declared read access, or by naming one in enabledTools when no access is declared. An agent whose
+// turns a sidecar harness runs is not counted, since a reading turn is the agent runtime's.
+func readsStoredResults(agent *kubemootv1alpha1.Agent, res workspaceResolution) bool {
+	if usesSidecar(agent) {
+		return false
+	}
+	held := res.tools.enabled
+	if res.decision.access.CanRead() && len(held) == 0 {
+		held = storedResultReaders
+	}
+	return slices.ContainsFunc(held, func(entry string) bool {
+		name, ok := canonicalWorkspaceTool(entry)
+		return ok && slices.Contains(storedResultReaders, name) && !slices.Contains(res.tools.disabled, name) &&
+			!slices.Contains(res.tools.disabled, entry)
+	})
+}

@@ -290,7 +290,9 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 		if a.Name == coordinator.Name || isCoordinator(a) || isTemplate(a) {
 			continue
 		}
-		resumes = append(resumes, buildAgentResume(a))
+		resume := buildAgentResume(a)
+		resume.ReadsWorkspace = readsStoredResults(a, r.resolveWorkspace(ctx, a))
+		resumes = append(resumes, resume)
 	}
 	sort.Slice(resumes, func(i, j int) bool { return resumes[i].Name < resumes[j].Name })
 	return resumes, nil

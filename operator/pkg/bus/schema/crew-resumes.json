@@ -19,7 +19,8 @@
         "channels": { "type": "array", "items": { "type": "string" }, "description": "The channels the agent listens on." },
         "triageSummary": { "type": "string", "description": "A short summary for triage." },
         "prompt": { "type": "string", "description": "The agent's assembled system prompt." },
-        "order": { "type": "integer", "description": "The skill's position. Skills only." }
+        "order": { "type": "integer", "description": "The skill's position. Skills only." },
+        "readsWorkspace": { "type": "boolean", "description": "The agent holds a tool that reads the discussion's stored results, so the coordinator may ask it to read one. Agents only, sent when true." }
       }
     }
   }

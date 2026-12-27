@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "reading",
+  "description": "The coordinator's decision of who reads which stored results. An empty list asks for no reading.",
+  "type": "object",
+  "required": [
+    "readings"
+  ],
+  "properties": {
+    "readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "reader",
+          "keys",
+          "find"
+        ],
+        "properties": {
+          "reader": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "find": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

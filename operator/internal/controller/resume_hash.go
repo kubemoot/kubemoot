@@ -39,6 +39,9 @@ type AgentResume struct {
 	// Work is the kind of work the agent declares (gather, calculate, fact-check, answer);
 	// the coordinator convenes a calculating analyst for review by it.
 	Work string `json:"work,omitempty"`
+	// ReadsWorkspace is set when the agent holds a tool that reads the discussion's stored
+	// results, by its access or its tool list, so the coordinator can ask it to read one.
+	ReadsWorkspace bool `json:"readsWorkspace,omitempty"`
 }
 
 // writeAgentHashSection writes the deterministic hash contribution for each
@@ -61,6 +64,9 @@ func writeAgentHashSection(h io.Writer, agents []AgentResume) {
 		// Likewise for work: only a declared word adds to the hash.
 		if r.Work != "" {
 			_, _ = fmt.Fprintf(h, "work|%s|%s\n", r.Name, r.Work)
+		}
+		if r.ReadsWorkspace {
+			_, _ = fmt.Fprintf(h, "reads|%s\n", r.Name)
 		}
 	}
 }
