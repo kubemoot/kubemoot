@@ -15,11 +15,15 @@ final class SynthesisFiles {
 
     private SynthesisFiles() {}
 
-    /** The rules, followed by a blank line, when {@code thread} holds file descriptions; otherwise empty. */
+    /**
+     * The rules, followed by a blank line, when {@code thread} holds file descriptions or lines for
+     * unread results ({@link UnreadResults}); otherwise empty.
+     */
     static String rulesFor(String thread) {
         boolean described = thread != null
                 && (CallManifest.CALL_PREFIXES.stream().anyMatch(thread::contains)
-                        || thread.contains(CallManifest.NOT_STORED_PREFIX));
+                        || thread.contains(CallManifest.NOT_STORED_PREFIX)
+                        || UnreadResults.line().matcher(thread).find());
         return described ? PromptFiles.text(FILE) + "\n\n" : "";
     }
 }

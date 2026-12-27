@@ -89,7 +89,8 @@ class UnreadResultsTest {
     }
 
     private static ThreadCatalog.Entry stored(String agent, String name, String tool, long bytes) {
-        return new ThreadCatalog.Entry(PREFIX + agent + "/" + name, agent, tool, "{}", -1, bytes, "text/plain", false);
+        return new ThreadCatalog.Entry(PREFIX + agent + "/" + name, agent, tool, "{\"call\":\"" + name + "\"}", -1, bytes,
+                "text/plain", false);
     }
 
     private static Supplier<StoredResults.Source> source(AtomicInteger reads, ThreadCatalog.Entry... calls) {
@@ -111,7 +112,7 @@ class UnreadResultsTest {
         assertTrue(view.contains("from k8s, tool pods_list, stored results: 2, 150 bytes"), view);
         assertTrue(view.contains("from k8s, tool events, stored results: 1, 7 bytes"), view);
         assertTrue(view.contains("from gpu, tool pods_list, stored results: 1, 3 bytes"), view);
-        assertTrue(view.contains("nobody has read"), view);
+        assertTrue(view.contains("Not read:"), view);
     }
 
     @Test
@@ -126,11 +127,86 @@ class UnreadResultsTest {
     }
 
     @Test
-    void theStoreIsNotReadWhenNothingIsListedOrTheListingWasReplaced() {
+    void theStoreIsNotReadWhenNothingIsListed() {
         var reads = new AtomicInteger();
 
-        assertEquals("", UnreadResults.view(List.of(message("k8s", false), message("gpu", true, "gpu/001-a")),
-                source(reads), Set.of()));
+        assertEquals("", UnreadResults.view(List.of(message("k8s", false)), source(reads), Set.of()));
         assertEquals(0, reads.get());
+    }
+
+    @Test
+    void aReplacedContributionStillCountsItsUnreadResults() {
+        var messages = List.of(message("k8s", true, "k8s/001-pods_list"), message("k8s", false));
+
+        String view = UnreadResults.view(messages,
+                source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100)), Set.of());
+
+        assertTrue(view.contains("stored results: 1, 100 bytes"), view);
+    }
+
+    private static ThreadCatalog.Entry withArgs(String name, String args) {
+        return new ThreadCatalog.Entry(PREFIX + "k8s/" + name, "k8s", "pods_list", args, -1, 100, "text/plain",
+                false);
+    }
+
+    @Test
+    void aRechecksCopyOfTheSameCallCountsOnceAndAnotherCallCountsAgain() {
+        var messages = List.of(message("k8s", true, "k8s/001-pods_list"),
+                message("k8s", false, "k8s/002-pods_list", "k8s/003-pods_list"));
+        var held = source(new AtomicInteger(), withArgs("001-pods_list", "{}"), withArgs("002-pods_list", "{}"),
+                withArgs("003-pods_list", "{\"namespace\":\"a\"}"));
+
+        assertTrue(UnreadResults.view(messages, held, Set.of()).contains("stored results: 2, 200 bytes"));
+        assertTrue(UnreadResults.view(messages, held, Set.of("k8s/002-pods_list"))
+                .contains("stored results: 1, 100 bytes"), "a copy shown whole reads the original too");
+    }
+
+    @Test
+    void callsWhoseArgumentsWereCutAreNotTakenForOneAnother() {
+        String cut = "{\"q\":\"x" + ai.kubemoot.agent.chat.TextCut.MARKER;
+        var held = source(new AtomicInteger(), withArgs("001-pods_list", cut), withArgs("002-pods_list", cut));
+
+        String view = UnreadResults.view(List.of(message("k8s", false, "k8s/001-pods_list", "k8s/002-pods_list")),
+                held, Set.of());
+
+        assertTrue(view.contains("stored results: 2, 200 bytes"), view);
+    }
+
+    @Test
+    void anAnswerDoesNotCarryACopiedUnreadLine() {
+        String view = UnreadResults.view(List.of(message("k8s", false, "k8s/001-pods_list")),
+                source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100)), Set.of());
+        var speakers = new ThreadLabels.Speakers(Set.of(), Set.of());
+
+        String answer = ManifestText.answer("Two pods restart.\n- " + view.strip() + "\nThe pod list was not read.",
+                speakers);
+
+        assertEquals("Two pods restart.\nThe pod list was not read.", answer);
+    }
+
+    @Test
+    void anAnswerKeepsOrdinaryTextAndAFencedCopy() {
+        var speakers = new ThreadLabels.Speakers(Set.of(), Set.of());
+        String ordinary = "Not read: the pod list, which was too large.";
+        String fenced = "The format is:\n```\nNot read: from a, tool b, stored results: 1, 2 bytes in all.\n```";
+
+        assertEquals(ordinary, ManifestText.answer(ordinary, speakers));
+        assertEquals(fenced, ManifestText.answer(fenced, speakers));
+    }
+
+    @Test
+    void theFileRulesApplyToAThreadThatHoldsOnlyUnreadLines() {
+        String view = UnreadResults.view(List.of(message("k8s", false, "k8s/001-pods_list")),
+                source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100)), Set.of());
+
+        assertTrue(SynthesisFiles.rulesFor("a stand-aside" + view).contains("not read is not evidence"));
+        assertEquals("", SynthesisFiles.rulesFor("a stand-aside"));
+    }
+
+    @Test
+    void aValueFromAMessageIsBoundedAndCannotBreakALogLine() {
+        assertEquals("a??b?", UnreadResults.forLog("a\r\nb\u2028"));
+        assertEquals("", UnreadResults.forLog(null));
+        assertTrue(UnreadResults.forLog("x".repeat(10_000)).length() < 2 * UnreadResult.MAX_KEY_CHARS);
     }
 }

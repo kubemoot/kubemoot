@@ -1,30 +1,57 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.TextCut;
 import ai.kubemoot.agent.chat.UnreadResult;
 import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * The stored results of a thread that nobody has read, as the coordinator sees them: what a
  * signal lists ({@link #received}), checked against the thread's stored calls and grouped by
- * producer and tool ({@link #view}). The words are sections of context-blocks.md.
+ * producer and tool ({@link #view}). The words are sections of context-blocks.md, and the pattern
+ * that finds a line of them again ({@link #line}) is made from the same words.
  */
 final class UnreadResults {
 
     private static final Logger log = LoggerFactory.getLogger(UnreadResults.class);
     private static final String FILE = "context-blocks.md";
     private static final String FIELD_METADATA = "metadata";
+    private static final String GROUP_SECTION = "unread-group";
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[A-Za-z]++}");
+    /** What could break a log line or forge one. */
+    private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
 
     private UnreadResults() {}
+
+    /** Matches one whole line of the unread view, as written or copied into a list or a quote. */
+    static Pattern line() {
+        String words = Arrays.stream(PLACEHOLDER.split(PromptFiles.section(FILE, GROUP_SECTION), -1))
+                .map(Pattern::quote).collect(Collectors.joining("[^\\n]*?"));
+        return Pattern.compile("(?m)^[ \\t>*-]*+" + words + "[^\\n]*+$\\n?");
+    }
+
+    /** {@code value} from a message, fit for a log line: bounded, and without control characters. */
+    static String forLog(String value) {
+        if (value == null) {
+            return "";
+        }
+        String bounded = TextCut.truncate(value, UnreadResult.MAX_KEY_CHARS);
+        return UNPRINTABLE.matcher(bounded).replaceAll("?");
+    }
 
     /**
      * The unread results {@code message} lists for its sender; empty when it lists none. An entry that
@@ -36,7 +63,7 @@ final class UnreadResults {
             return List.of();
         }
         if (!listed.isArray() || sender == null || sender.isEmpty()) {
-            log.warn("Dropped the unread results of a signal from '{}': not a list, or no sender", sender);
+            log.warn("Dropped the unread results of a signal from '{}': not a list, or no sender", forLog(sender));
             return List.of();
         }
         var accepted = new ArrayList<UnreadResult>();
@@ -45,7 +72,7 @@ final class UnreadResults {
         }
         if (accepted.size() < listed.size()) {
             log.warn("Dropped {} of {} unread results listed by '{}': malformed, over a bound or not its own",
-                    listed.size() - accepted.size(), listed.size(), sender);
+                    listed.size() - accepted.size(), listed.size(), forLog(sender));
         }
         return List.copyOf(accepted);
     }
@@ -74,19 +101,19 @@ final class UnreadResults {
 
     /**
      * The lines for the coordinator's view, or empty when nothing is unread. A listed key counts only
-     * when {@code stored}, read only when something is listed, holds a successful call under it, and
-     * not when {@code shownWhole} holds it. A replaced contribution lists nothing: its successor does.
+     * when {@code stored}, read only when something is listed, holds a successful call under it. A
+     * contribution a recheck replaced still counts: its results stay stored and unread. Calls of one
+     * agent with the same tool and arguments are one result, and are left out when
+     * {@code shownWhole} holds any of them.
      */
     static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
                        Set<String> shownWhole) {
-        var listed = new LinkedHashMap<String, String>();
-        messages.stream().filter(m -> !m.replaced())
-                .forEach(m -> m.unread().forEach(u -> listed.put(u.key(), m.agentName())));
+        var listed = new LinkedHashSet<String>();
+        messages.forEach(m -> m.unread().forEach(u -> listed.add(u.key())));
         if (listed.isEmpty()) {
             return "";
         }
-        listed.keySet().removeAll(shownWhole);
-        var groups = groups(listed, stored.get());
+        var groups = groups(listed, shownWhole, stored.get());
         return groups.isEmpty() ? "" : render(groups);
     }
 
@@ -98,26 +125,39 @@ final class UnreadResults {
         }
     }
 
+    /** What makes two stored calls the same reading: a recheck re-reads under a new key. */
+    private record Reading(String agent, String tool, String args) {
+        /** Arguments the store cut may differ beyond the cut, so such a call is only itself. */
+        static Reading of(ThreadCatalog.Entry call) {
+            String args = call.args().endsWith(TextCut.MARKER) ? call.args() + call.key() : call.args();
+            return new Reading(call.agent(), call.tool(), args);
+        }
+    }
+
     /** The listed keys that are stored, by producer and tool, with the sizes the store holds. */
-    private static Map<Group, Total> groups(Map<String, String> listed, StoredResults.Source source) {
+    private static Map<Group, Total> groups(Set<String> listed, Set<String> shownWhole,
+                                            StoredResults.Source source) {
         var held = new LinkedHashMap<String, ThreadCatalog.Entry>();
         source.calls().forEach(c -> held.put(c.relativeKey(source.prefix()), c));
-        var groups = new LinkedHashMap<Group, Total>();
-        listed.forEach((key, agent) -> {
+        var readings = new LinkedHashMap<Reading, ThreadCatalog.Entry>();
+        for (String key : listed) {
             var call = held.get(key);
             if (call == null) {
-                log.warn("Dropped the unread result '{}' listed by '{}': the thread holds no stored result under it",
-                        key, agent);
-                return;
+                log.warn("Dropped the unread result '{}': the thread holds no stored result under it", forLog(key));
+            } else {
+                readings.put(Reading.of(call), call);
             }
-            groups.merge(new Group(agent, call.tool()), new Total(1, call.bytes()), Total::plus);
-        });
+        }
+        shownWhole.stream().map(held::get).filter(Objects::nonNull).map(Reading::of).forEach(readings::remove);
+        var groups = new LinkedHashMap<Group, Total>();
+        readings.values().forEach(call -> groups.merge(new Group(call.agent(), call.tool()),
+                new Total(1, call.bytes()), Total::plus));
         return groups;
     }
 
     private static String render(Map<Group, Total> groups) {
         var out = new StringBuilder("\n");
-        groups.forEach((group, total) -> out.append(PromptFiles.render(FILE, "unread-group", Map.of(
+        groups.forEach((group, total) -> out.append(PromptFiles.render(FILE, GROUP_SECTION, Map.of(
                 "agent", group.agent(), "tool", group.tool(),
                 "count", Integer.toString(total.count()), "bytes", Long.toString(total.bytes())))).append('\n'));
         return out.toString();
