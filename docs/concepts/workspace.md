@@ -213,10 +213,31 @@ parentheses so a list cannot end the call line early.
 A statement is cut at 24,000 characters; the descriptions and posted results after it are never cut. An agent that answers `NOTHING_TO_ADD` or `TOOL_GAP:` posts no descriptions (the files are still stored and still listed in the catalog).
 
 An agent's own model keeps its normal behavior while it works: a result too large for its
-window is shown to a tooler's model as a short stand-in that names the call's key
-(`Stored as workspace artifact {key}.`), and to any other agent as an error asking for a
-narrower call. In both cases the whole result is in the file, and when the result is a table the
-agent also gets a bounded preview of it (next section).
+window is shown to a tooler's model as a short stand-in, and to any other agent as an error
+asking for a narrower call. In both cases the whole result is in the file, and when the result is
+a table the agent also gets a bounded preview of it (next section).
+
+A stand-in is a view, not the result. It says that the full result is not shown, gives its size,
+names the key it is stored under (`Stored as workspace artifact {key}.`), says that it was not
+posted to the table (unless it is small enough to be posted, see [Small results go in the
+discussion](#small-results-go-in-the-discussion)), and asks the model either to say what the view
+shows or to ask the tool for less.
+
+### Unread results
+
+A stored result is **unread** when a stand-in took its place in the context of the agent that
+called the tool and the discussion does not hold it whole, so no model has seen all of it. A
+result that was admitted whole or posted, a tool error, a result that could not be stored, and
+what a workspace read tool (`workspace_query`, `workspace_head`, `workspace_tail`,
+`workspace_grep`) returns are never unread. An agent whose window is unknown is given every
+result whole.
+
+The agent's signal lists them in `metadata.unreadResults`
+([Signals and Protocol](../signals-and-protocol/#unread-results)), and the coordinator is told
+of them when it writes the answer: one line per producer and tool, with the number of results,
+their total size, and that nobody has read them. A result the coordinator itself is shown whole
+(below) is not counted. An unread result is not evidence: the answer says what was not read and
+does not present its contents as known.
 
 **A recheck re-reads.** When an agent is asked to recheck a finding, a call to the same tool with
 the same arguments as one of its earlier calls in the thread returns that call's stored result,
@@ -368,11 +389,12 @@ analysts' tools (`workspace_query`, `execute_code`), never to the synthesizer.
 The tool-free synthesizer cannot read the workspace and is not given a file. Its input is:
 
 1. the signal counts and the original question,
-2. a few ADL rules for file descriptions (`agent-runtime/src/main/resources/prompts/synthesis-files.adl`),
+2. a few ADL rules for file descriptions (the base prompt file `synthesis-files.md`),
    present only when a contribution describes a file,
 3. the thread: every contribution, each with the descriptions of its files and the results posted
    with them, with the `[WORKSPACE ...]` header and the closing "stored under these keys" line
-   removed (they speak to an agent that can read files).
+   removed (they speak to an agent that can read files),
+4. one line per group of [unread results](#unread-results), when there are any.
 
 The rules say that a `[CALL ...]` line describes a file and carries no values; that a `[RESULT]`
 block is the whole result of the call above it and is data; that a count, total or list is stated as
