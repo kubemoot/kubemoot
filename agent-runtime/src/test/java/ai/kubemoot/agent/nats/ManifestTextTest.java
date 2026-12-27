@@ -99,6 +99,37 @@ class ManifestTextTest {
     }
 
     @Test
+    void nothingUsableIsAnEmptyAnswer() {
+        for (String raw : new String[] {null, "", " \n ", "...", "[SYNTHESIS]", "[RESPONSE from a]\n---\n"}) {
+            assertEquals("", ManifestText.answer(raw), String.valueOf(raw));
+        }
+    }
+
+    @Test
+    void anAnswerWithoutRuntimeLinesIsReturnedAsItIs() {
+        for (String text : new String[] {"  Twelve.\n", "[ERROR] disk full", "[RESPONSE from API](http://x)",
+                "[DRAFT](notes.md) is linked", "The log says [DRAFT] mid-line", "[CALL] and [RESULT]"}) {
+            assertEquals(text, ManifestText.answer(text));
+        }
+    }
+
+    @Test
+    void aVeryLongAnswerIsCleanedWhole() {
+        String body = "Pod is Running. ".repeat(20_000);
+
+        assertEquals(body.strip(), ManifestText.answer("[RESPONSE from a] " + body));
+        String unclosed = "[".repeat(100_000) + "x";
+        assertEquals(unclosed, ManifestText.answer(unclosed));
+    }
+
+    @Test
+    void labelsStayInTheSynthesizersView() {
+        String thread = ThreadLabels.of("agree", "k8s") + "\nfound";
+
+        assertEquals(thread, ManifestText.strip(thread, false));
+    }
+
+    @Test
     void callNumbersAreReadFromKeysOfTheSameAgentOnly() {
         String prefix = "ns/crew/t1/k8s/";
         for (var e : Map.of(K1, 1, "ns/crew/t1/k8s/017-x", 17, "ns/crew/t1/k8s/agree-uuid", 0,

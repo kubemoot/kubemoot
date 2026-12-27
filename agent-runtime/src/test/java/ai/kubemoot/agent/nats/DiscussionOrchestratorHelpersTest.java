@@ -44,7 +44,7 @@ class DiscussionOrchestratorHelpersTest {
                 + "[CALL key=crew/t/a/001-x tool=x args={} type=application/json bytes=99 rows=2 error=false]\n"
                 + "[NOT STORED tool=y args={} error=false - the result could not be written to the workspace and is not available]\n"
                 + "The results are stored under these keys and are not shown here. Read a key with workspace_query.";
-        String out = DiscussionOrchestrator.publishedContent("synthesis", synth);
+        String out = DiscussionOrchestrator.publishedContent("synthesis", ManifestText.answer(synth));
         assertFalse(out.contains("[CALL key="), "a file description must be stripped from synthesis");
         assertFalse(out.contains("[NOT STORED"), "a not-stored line must be stripped from synthesis");
         assertFalse(out.contains("[WORKSPACE"), "the header must be stripped from synthesis");

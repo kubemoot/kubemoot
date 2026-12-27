@@ -210,7 +210,7 @@ final class RatifyState {
         if (!standing.isEmpty()) {
             out.append("\n\n").append(UNRATIFIED_HEADING);
             standing.forEach(v -> out.append("\n- ").append(v.agent()).append(" (").append(v.kind().signal())
-                    .append("): ").append(v.text().isEmpty() ? "no reason given" : v.text()));
+                    .append("): ").append(reason(v)));
         }
         List<String> absent = absent();
         if (!absent.isEmpty()) {
@@ -218,6 +218,12 @@ final class RatifyState {
             absent.forEach(a -> out.append("\n- ").append(a));
         }
         return out.toString();
+    }
+
+    /** An objection as the answer shows it: it is an agent's text, so it is cleaned like the answer. */
+    private static String reason(Verdict v) {
+        String text = ManifestText.answer(v.text());
+        return text.isEmpty() ? "no reason given" : text;
     }
 
     /** What the bus carries as {@code metadata.ratification}: the state, the rounds, and who said what. */

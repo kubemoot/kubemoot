@@ -35,6 +35,8 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
 
     private volatile String ratify = "true";
     private volatile int maxRounds = 2;
+    private volatile String draftReply = DRAFT;
+    private volatile String revisionReply = REVISION;
     private final List<String> revisionPrompts = new CopyOnWriteArrayList<>();
 
     @Override
@@ -59,9 +61,9 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
             String prompt = call.getArgument(1);
             if (prompt.contains("[OBJECTIONS]")) {
                 revisionPrompts.add(prompt);
-                return new ChatService.SimpleLlmResult(REVISION, 100, 20);
+                return new ChatService.SimpleLlmResult(revisionReply, 100, 20);
             }
-            return new ChatService.SimpleLlmResult(prompt.contains("Discussion thread") ? DRAFT : selection, 100, 20);
+            return new ChatService.SimpleLlmResult(prompt.contains("Discussion thread") ? draftReply : selection, 100, 20);
         });
     }
 
@@ -122,6 +124,33 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
         assertTrue(publishedOfType("synthesis").isEmpty(), "nobody has seen an answer yet");
         assertTrue(forThread(THREAD).stream().noneMatch(e -> e.type().equals("synthesis_done")),
                 "the answer is logged when the phase closes");
+    }
+
+    @Test
+    void theDraftAndTheReleasedAnswerAreTheOneCleanedText() throws Exception {
+        draftReply = "[RESPONSE from k8s-workloads] " + DRAFT;
+        toRatify();
+        assertEquals(DRAFT, publishedOfType("draft").get(0).body().path("content").asText());
+        everyoneAgrees(1);
+        settleRatification();
+
+        assertEquals(DRAFT, theAnswer().path("content").asText());
+        assertEquals(DRAFT, state().answer);
+    }
+
+    @Test
+    void aRevisionThatIsOnlyRuntimeLinesCountsAsEmptyAndTheDraftIsReleased() throws Exception {
+        revisionReply = "[RESPONSE from k8s-metrics]\n[SYNTHESIS]\n";
+        toRatify();
+        answer(METRICS, "block", OBJECTION, 1);
+        answer(WORKLOADS, "agree", "checked", 1);
+        answer(ANALYST, "agree", "checked", 1);
+        settleRatification();
+
+        String text = theAnswer().path("content").asText();
+        assertTrue(text.startsWith(DRAFT), text);
+        assertTrue(text.contains(OBJECTION), text);
+        assertEquals(1, publishedOfType("draft").size());
     }
 
     @Test
