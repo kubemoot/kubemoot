@@ -34,7 +34,7 @@ final class FallbackFindings {
         var out = new StringBuilder();
         for (var finding : findings.entrySet()) {
             out.append("**").append(finding.getKey()).append("**: ")
-                    .append(entry(finding.getKey(), ManifestText.strip(finding.getValue() == null ? "" : finding.getValue(), true, named),
+                    .append(entry(finding.getKey(), ManifestText.forReader(finding.getValue() == null ? "" : finding.getValue(), named),
                             source, total)).append("\n\n");
         }
         return out.toString();
