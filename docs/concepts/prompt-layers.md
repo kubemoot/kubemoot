@@ -109,6 +109,7 @@ List the module in each agent's `spec.promptRefs` (or label it `moot` or `agent`
 
 - its `use` differs from the base file's,
 - its `placeholders` or `marker` lists differ from the base file's, or its text does not contain a declared marker,
+- it lacks a `<!-- section: name -->` that the base file holds: the runtime reads sections by name, so an override carries all of them,
 - it is a schema that drops a field the base schema requires,
 - its file name is a path, holds `..`, or is `system.txt` or `layers.json`.
 
