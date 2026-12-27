@@ -348,6 +348,37 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
+    void aReadingTurnOffersTheWorkspaceToolsAloneAndRefusesAnyOtherAsUnknown() {
+        var ran = new java.util.concurrent.atomic.AtomicInteger();
+        registerTools(r -> "[{\"x\":" + ran.incrementAndGet() + "}]", "workspace_head", "workspace_list", "pods_list",
+                "execute_code");
+        var offered = new ArrayList<List<String>>();
+        var results = new ArrayList<String>();
+        var first = mock(ChatResponse.class);
+        when(first.aiMessage()).thenReturn(AiMessage.from(List.of(call("c1", "pods_list", "{}"))));
+        when(first.tokenUsage()).thenReturn(new TokenUsage(100, 20));
+        var second = mock(ChatResponse.class);
+        when(second.aiMessage()).thenReturn(new AiMessage("done"));
+        when(second.tokenUsage()).thenReturn(new TokenUsage(120, 5));
+        when(chatModel.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            ChatRequest request = inv.getArgument(0);
+            offered.add(request.toolSpecifications().stream().map(ToolSpecification::name).toList());
+            request.messages().stream()
+                    .filter(dev.langchain4j.data.message.ToolExecutionResultMessage.class::isInstance)
+                    .forEach(m -> results.add(((dev.langchain4j.data.message.ToolExecutionResultMessage) m).text()));
+            return offered.size() == 1 ? first : second;
+        });
+
+        try (var reading = ReadingScope.bind()) {
+            unreadAfter(false, 32_768);
+        }
+
+        assertEquals(List.of("workspace_head", "workspace_list"), offered.get(0));
+        assertEquals(0, ran.get(), "the tool was not run");
+        assertTrue(results.stream().anyMatch(t -> t.contains("Unknown tool: pods_list")), results.toString());
+    }
+
+    @Test
     void theKeysOfSuccessfulWorkspaceReadsAreNoted() {
         registerTools(r -> r.arguments().contains("broken") ? "{\"error\": \"no such key\"}" : "[{\"x\":1}]",
                 "workspace_grep", "workspace_query", "workspace_list", "pods_list");

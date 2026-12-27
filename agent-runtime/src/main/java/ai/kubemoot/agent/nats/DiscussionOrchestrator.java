@@ -1446,12 +1446,12 @@ public class DiscussionOrchestrator {
         void apply(ThreadState state, String agentName, String content, JsonNode msg);
     }
 
+    private final ReadingRound reading = new ReadingRound(this);
+
     /**
      * The handler for each agent signal type; other message types (advisory, proposal, consent)
      * need no signal tracking.
      */
-    private final ReadingRound reading = new ReadingRound(this);
-
     private final Map<String, SignalHandler> signalHandlers = Map.ofEntries(
             Map.entry("triaging", (s, a, c, m) -> handleTriagingSignal(s, a)),
             Map.entry("evaluating", (s, a, c, m) -> handleEvaluatingSignal(s, a, m)),
@@ -2051,6 +2051,11 @@ public class DiscussionOrchestrator {
         }
     }
 
+    /** What opens every stored key of the thread. */
+    String keyPrefix(ThreadState state) {
+        return DiscussionArtifacts.threadPrefix(natsProvider.scope(), state.threadId);
+    }
+
     /** The unread groups of the thread, without those a reader has read. */
     List<UnreadResults.Unread> unreadGroups(ThreadState state) {
         return UnreadResults.unread(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys());
@@ -2098,7 +2103,7 @@ public class DiscussionOrchestrator {
         state.pendingEvaluations.clear();
         state.ratify.reset();
         state.recheck.reset();
-        state.readings.dropOpen();
+        state.readings.newQuestion();
         state.declaredSignals.clear();
         state.reviewSecondPass.set(List.of());
         state.reviewFirstPass.set(List.of());
@@ -4056,6 +4061,7 @@ public class DiscussionOrchestrator {
         publishThreadClose(state.threadId, channel, OUTCOME_STOPPED.equals(outcome));
         state.answer = response;
         state.phase = Phase.CLOSED;
+        state.readings.dropOpen();
         closedThread(state, outcome, channel);
         events.get().checkAtClose(state);
         metrics.threadCompleted(Duration.between(state.threadCreated, Instant.now()));
@@ -5935,8 +5941,25 @@ public class DiscussionOrchestrator {
     /** The answer of a thread that overran the hard ceiling: the draft with its objections while in RATIFY. */
     private String ceilingAnswer(ThreadState state) {
         return state.phase == Phase.RATIFY && state.ratify.active()
-                ? state.ratify.releaseText() : buildFallbackResponse(state);
+                ? state.ratify.releaseText() : buildFallbackResponse(state) + notReadNotice(state);
     }
+
+    /**
+     * What an answer written at the hard ceiling says of stored results nobody read: how many and how large,
+     * with no agent or tool named. Empty when everything was read.
+     */
+    private String notReadNotice(ThreadState state) {
+        var groups = unreadGroups(state);
+        if (groups.isEmpty()) {
+            return "";
+        }
+        return String.format(java.util.Locale.ROOT, CEILING_NOT_READ,
+                groups.stream().mapToInt(UnreadResults.Unread::count).sum(),
+                groups.stream().mapToLong(UnreadResults.Unread::bytes).sum());
+    }
+
+    static final String CEILING_NOT_READ = "\n\nNot read: %d stored results (%d bytes) were gathered and "
+            + "not read, so this answer does not cover what they hold.";
 
     /** What the hard ceiling allows for ratification: every round's wait for the roster and, for a revision, the call. */
     private long ratifyBudgetSeconds() {

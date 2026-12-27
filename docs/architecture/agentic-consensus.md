@@ -369,17 +369,21 @@ the reasoning live in [Scheduler](../scheduler/#jit-per-call-server-selection).
 A tool result too large for the agent that asked for it is stored and not read by any model. So
 before a settled phase advances, a coordinator that holds [unread results](../../concepts/workspace/#unread-results)
 decides what to do about them: one model call, made only when the crew has an agent that can read
-stored results, and only once in a thread. The answer is a list of reading tasks, or none. No rule
+stored results, and only once for a question (a reply that reopens a closed thread is a new one). The answer is a list of reading tasks, or none. No rule
 in code decides which results matter.
 
 An agent can read stored results when its workspace access allows reading, or its enabled tools
-name a workspace read tool, and none of those tools is disabled. An agent that runs in a separate
+name a workspace read tool, and none of those tools is disabled. An agent with neither a declared
+access nor a tool list is given every tool, so it qualifies when the namespace serves the workspace
+tools through a tool gateway. An agent that runs in a separate
 harness is left out. The coordinator sees this as `readsWorkspace` in the crew's resumes. Analysts
 and the agents that gathered the data qualify like any other. A reading is not a review.
 
 The settlement waits for every task to end: a reply, a failure signal, or the reader's missed turn
 deadline. Then the discussion advances as it would have, and what was not read is still said to be
-not read. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
+not read. The thread's hard ceiling is not extended for readings. When it fires with readings open,
+the thread is closed with what it has, the answer says how many stored results, and of what size,
+were not read, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
 
 ## The answer goes back to the table
 

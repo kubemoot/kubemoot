@@ -199,12 +199,15 @@ optional, and a writer that has no trace context omits them.
 ### Reading tasks
 
 The coordinator asks for unread results to be read with one `reading_task` message per task:
-`innerCircle` names the one reader, `metadata.reading` is the task's id (`reading-<n>`), and the
+`innerCircle` names the one reader, `metadata.reading` is the task's id (`reading-<n>`, and
+`reading-q<m>-<n>` for a question asked by the m-th reply that reopened the thread), and the
 content holds the question, the stored keys and what to find. It is exempt from the reader's
 per-thread rate limit, and it is not part of any agent's picture of the thread. The signal that
 ends the reader's turn carries `metadata.reading` and `metadata.readKeys`, the keys the turn's
-successful workspace read calls named, taken from the calls themselves. A reader that has two
-tasks takes them one after the other. An oversized result in a reading turn is answered with a
+successful workspace read calls named, taken from the calls themselves; only keys the task covers
+count, and at most 64. Only a signal that names the task ends it: a late signal of an earlier turn
+does not. One decision gives a reader at most two tasks, taken one after the other. A reading turn
+offers the workspace tools and no other: a call of any other tool is answered as an unknown tool. An oversized result in a reading turn is answered with a
 request for a narrower call, never with a stand-in, and no signal tool is offered, so the turn
 cannot leave the task waiting on a question.
 

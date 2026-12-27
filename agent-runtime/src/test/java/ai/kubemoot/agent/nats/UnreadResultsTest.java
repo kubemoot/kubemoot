@@ -122,6 +122,23 @@ class UnreadResultsTest {
     }
 
     @Test
+    void aReadRemovesOnlyTheResultsItNamesFromTheirGroup() {
+        var messages = List.of(message("k8s", false, "k8s/001-pods_list", "k8s/002-pods_list", "k8s/003-pods_list"));
+        var held = source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100),
+                stored("k8s", "002-pods_list", "pods_list", 50), stored("k8s", "003-pods_list", "pods_list", 7));
+
+        var partly = UnreadResults.unread(messages, held, Set.of(), Set.of("k8s/001-pods_list"));
+
+        assertEquals(1, partly.size());
+        assertEquals(2, partly.get(0).count());
+        assertEquals(57, partly.get(0).bytes());
+        assertEquals(List.of("k8s/002-pods_list", "k8s/003-pods_list"), partly.get(0).keys());
+        String view = UnreadResults.view(messages, held, Set.of(), Set.of(PREFIX + "k8s/001-pods_list"));
+        assertTrue(view.contains("stored results: 2, 57 bytes"), view);
+        assertEquals("", UnreadResults.view(messages, held, Set.of(), Set.of("k8s/*-pods_list")));
+    }
+
+    @Test
     void aKeyTheStoreDoesNotHoldAndAResultShownWholeAreLeftOut() {
         var messages = List.of(message("k8s", false, "k8s/001-pods_list", "k8s/404-gone"));
         var held = source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100));

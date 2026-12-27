@@ -20,7 +20,7 @@ class ReadStateTest {
     private static ReadState decided() {
         var state = new ReadState();
         assertTrue(state.claim("EVALUATING", "quiet"));
-        state.decided(List.of(FIRST, SECOND, OTHER));
+        state.decided(0, List.of(FIRST, SECOND, OTHER));
         return state;
     }
 
@@ -65,7 +65,7 @@ class ReadStateTest {
     void theSettlementIsTakenOnceAfterTheLastReadingAndInItsOwnPhase() {
         var state = new ReadState();
         state.claim("EVALUATING", "quiet");
-        state.decided(List.of(FIRST));
+        state.decided(0, List.of(FIRST));
         state.markSent(FIRST.id());
         assertEquals(Optional.empty(), state.takeSettled("EVALUATING"));
         state.close(FIRST.id(), Set.of());
@@ -98,5 +98,32 @@ class ReadStateTest {
         assertEquals(state.unanswered(), copy.unanswered());
         assertEquals(state.startable(), copy.startable());
         assertTrue(copy.decided());
+    }
+
+    @Test
+    void onlyKeysThatBelongToTheTaskCount() {
+        var state = new ReadState();
+        state.keyPrefix("ns/crew/t/");
+        state.claim("EVALUATING", "quiet");
+        state.decided(0, List.of(new ReadingTask("r1", "compute", List.of("a/001-x", "b/*-y"), "")));
+
+        assertEquals(java.util.Set.of("a/001-x", "b/002-y"),
+                state.readBy("r1", List.of("ns/crew/t/a/001-x", "b/002-y", "c/001-z", "other/t/a/001-x")));
+        assertEquals(java.util.Set.of("a/001-x"), state.readBy("r1", List.of("a/*-x")),
+                "a read pattern counts the task's keys it covers");
+        assertTrue(state.readBy("unknown", List.of("a/001-x")).isEmpty());
+    }
+
+    @Test
+    void aNewQuestionHasADecisionOfItsOwnAndRefusesTheOldOne() {
+        var state = new ReadState();
+        state.claim("EVALUATING", "quiet");
+        state.newQuestion();
+
+        assertFalse(state.decided(), "the new question has not decided");
+        assertFalse(state.decided(0, List.of(new ReadingTask("r1", "compute", List.of("k"), ""))));
+        assertFalse(state.inProgress());
+        assertTrue(state.claim("EVALUATING", "quiet"));
+        assertFalse(state.claim("REVIEW", "quiet"), "once within the question");
     }
 }

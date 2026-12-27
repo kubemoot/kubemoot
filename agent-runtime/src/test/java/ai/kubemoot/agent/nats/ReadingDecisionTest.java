@@ -24,7 +24,7 @@ class ReadingDecisionTest {
             new UnreadResults.Unread("k8s", "pods_list", 1, 5000, List.of(KEY), PATTERN));
 
     private static List<ReadingTask> tasks(String json) throws Exception {
-        return ReadingDecision.tasks(MAPPER.readTree(json), READERS, UNREAD);
+        return ReadingDecision.tasks(MAPPER.readTree(json), READERS, UNREAD, 0);
     }
 
     private static String entry(String reader, String key, String find) {
@@ -72,14 +72,15 @@ class ReadingDecisionTest {
         var wide = List.of(new UnreadResults.Unread("k8s", "pods_list", 100, 1, keys, PATTERN));
         var entries = new ArrayList<String>();
         for (int i = 0; i < 20; i++) {
-            entries.add(entry("compute", keys.get(i), "x".repeat(5000)));
+            entries.add(entry("compute-" + i, keys.get(i), "x".repeat(5000)));
         }
-        var tasks = ReadingDecision.tasks(MAPPER.readTree(readings(entries.toArray(String[]::new))), READERS, wide);
+        var readers = IntStream.range(0, 20).mapToObj(i -> "compute-" + i).collect(Collectors.toSet());
+        var tasks = ReadingDecision.tasks(MAPPER.readTree(readings(entries.toArray(String[]::new))), readers, wide, 0);
         assertEquals(ReadingDecision.MAX_TASKS, tasks.size());
         assertTrue(tasks.get(0).find().length() <= ReadingDecision.MAX_FIND_CHARS + 32);
 
         String all = keys.stream().collect(Collectors.joining("\",\""));
-        var one = ReadingDecision.tasks(MAPPER.readTree(readings(entry("compute", all, "x"))), READERS, wide);
+        var one = ReadingDecision.tasks(MAPPER.readTree(readings(entry("compute", all, "x"))), READERS, wide, 0);
         assertEquals(ReadingDecision.MAX_KEYS_PER_TASK, one.get(0).keys().size());
     }
 
@@ -125,5 +126,16 @@ class ReadingDecisionTest {
         assertFalse(UnreadResults.names("k8s/*-nodes_list", KEY));
         assertFalse(UnreadResults.names("k8s/001-pods_list*list", KEY));
         assertFalse(UnreadResults.names("*nope*", KEY));
+    }
+
+    @Test
+    void oneReaderIsGivenAtMostTwoTasksAndALaterQuestionNumbersItsOwn() throws Exception {
+        var answer = MAPPER.readTree(readings(entry("compute", KEY, "one"), entry("compute", PATTERN, "two"),
+                entry("compute", KEY + "\",\"" + PATTERN, "three"), entry("analyst", KEY, "four")));
+
+        var tasks = ReadingDecision.tasks(answer, READERS, UNREAD, 2);
+
+        assertEquals(List.of("compute", "compute", "analyst"), tasks.stream().map(ReadingTask::reader).toList());
+        assertEquals("reading-q2-1", tasks.get(0).id());
     }
 }

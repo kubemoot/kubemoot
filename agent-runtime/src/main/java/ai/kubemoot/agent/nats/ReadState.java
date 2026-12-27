@@ -10,12 +10,14 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The reading round of one thread: whether its one reading decision was made, the tasks still open,
+ * The reading round of one thread's current question: whether its one reading decision was made, the tasks still open,
  * the keys the readers read, and the phase that had settled and waits for them. The live coordinator
  * and the log's reducer each hold one. All methods are synchronized.
  */
 final class ReadState {
 
+    private int question;
+    private String keyPrefix = "";
     private boolean decided;
     private boolean deciding;
     private String settledPhase = "";
@@ -24,13 +26,57 @@ final class ReadState {
     private final Set<String> sent = new HashSet<>();
     private final Set<String> readKeys = new TreeSet<>();
 
-    /** True once the thread's reading decision is made or being made. */
+    /** Which question of the thread this is: 0 for the first, one more for each reply that reopened it. */
+    synchronized int question() {
+        return question;
+    }
+
+    /** What opens every stored key of the thread, so a reader may name a key with it or without it. */
+    synchronized void keyPrefix(String prefix) {
+        keyPrefix = prefix;
+    }
+
+    /** A new question on the thread: it has a reading decision of its own. What was read stays read. */
+    synchronized void newQuestion() {
+        dropOpen();
+        question++;
+        decided = false;
+    }
+
+    /**
+     * The keys of {@code read} that belong to the open task {@code id}: a key or pattern the task names,
+     * one a task's pattern covers, or the task's own keys a read pattern covers.
+     */
+    synchronized Set<String> readBy(String id, Collection<String> read) {
+        var task = open.get(id);
+        var out = new TreeSet<String>();
+        if (task != null) {
+            read.forEach(key -> addBelonging(task.keys(), relative(key), out));
+        }
+        return out;
+    }
+
+    private String relative(String key) {
+        return !keyPrefix.isEmpty() && key.startsWith(keyPrefix) ? key.substring(keyPrefix.length()) : key;
+    }
+
+    private static void addBelonging(List<String> taskKeys, String read, Set<String> out) {
+        for (String own : taskKeys) {
+            if (UnreadResults.names(own, read)) {
+                out.add(read);
+            } else if (UnreadResults.names(read, own)) {
+                out.add(own);
+            }
+        }
+    }
+
+    /** True once the question's reading decision is made or being made. */
     synchronized boolean decided() {
         return decided;
     }
 
     /**
-     * Takes the thread's one reading decision for the settled {@code phase}, which then waits; false
+     * Takes the question's one reading decision for the settled {@code phase}, which then waits; false
      * when the thread had it already.
      */
     synchronized boolean claim(String phase, String basis) {
@@ -50,10 +96,17 @@ final class ReadState {
         deciding = false;
     }
 
-    /** The decision is made: {@code tasks} are open, none when there is nothing to ask for. */
-    synchronized void decided(List<ReadingTask> tasks) {
+    /**
+     * The decision of question {@code asked} is made: {@code tasks} are open, none when there is nothing to
+     * ask for. False, and nothing changes, when the thread has moved to another question.
+     */
+    synchronized boolean decided(int asked, List<ReadingTask> tasks) {
+        if (asked != question) {
+            return false;
+        }
         deciding = false;
         tasks.forEach(t -> open.put(t.id(), t));
+        return true;
     }
 
     /** The open tasks that can be sent now. */
@@ -114,7 +167,7 @@ final class ReadState {
         settledPhase = "";
     }
 
-    /** Drops the open tasks, of a thread that closed or reopened. The decision stays taken. */
+    /** Drops the open tasks of a thread that closed. The decision stays taken. */
     synchronized void dropOpen() {
         deciding = false;
         open.clear();
@@ -128,6 +181,8 @@ final class ReadState {
 
     synchronized void copyFrom(ReadState other) {
         synchronized (other) {
+            question = other.question;
+            keyPrefix = other.keyPrefix;
             decided = other.decided;
             deciding = other.deciding;
             settledPhase = other.settledPhase;
