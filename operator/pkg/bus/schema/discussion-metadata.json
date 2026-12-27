@@ -279,6 +279,15 @@
       "type": "boolean",
       "description": "On a signal message: whether the archetype declares the kind as ending the agent's turn."
     },
+    "reading": {
+      "type": "string",
+      "description": "On reading_task, and on a signal sent in answer to it: the reading task."
+    },
+    "readKeys": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "On a signal that answers a reading task: the keys, or key patterns, the agent read with a successful workspace read call."
+    },
     "questionId": {
       "type": "string",
       "description": "On question_asked and question_answered: the clarifying question."

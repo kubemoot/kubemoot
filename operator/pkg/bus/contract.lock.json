@@ -1,5 +1,5 @@
 {
-  "version": "3.1.0",
+  "version": "3.2.0",
   "surface": {
     "agent-activity.json#": {
       "type": "object"
@@ -670,6 +670,18 @@
     "coordinator-event.json#/definitions/CoordinatorEventFields/questionId": {
       "type": "string"
     },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/readKeys": {
+      "type": "array"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/readKeys[]": {
+      "type": "string"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/reader": {
+      "type": "string"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/reading": {
+      "type": "string"
+    },
     "coordinator-event.json#/definitions/CoordinatorEventFields/reason": {
       "type": "string"
     },
@@ -758,6 +770,31 @@
     "coordinator-event.json#/definitions/CoordinatorEventFields/taskFallbacks[]": {
       "type": "string"
     },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks": {
+      "type": "array"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]": {
+      "type": "object"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]/find": {
+      "type": "string",
+      "required": true
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]/keys": {
+      "type": "array",
+      "required": true
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]/keys[]": {
+      "type": "string"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]/reader": {
+      "type": "string",
+      "required": true
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/tasks[]/reading": {
+      "type": "string",
+      "required": true
+    },
     "coordinator-event.json#/definitions/CoordinatorEventFields/technologies": {
       "type": "array"
     },
@@ -812,6 +849,8 @@
         "phase_entered",
         "question_answered",
         "question_asked",
+        "reading_decided",
+        "reading_sent",
         "review_started",
         "settled",
         "signal_applied",
@@ -866,6 +905,9 @@
     "crew-resumes.json#/definitions/CrewResume/prompt": {
       "type": "string"
     },
+    "crew-resumes.json#/definitions/CrewResume/readsWorkspace": {
+      "type": "boolean"
+    },
     "crew-resumes.json#/definitions/CrewResume/role": {
       "type": "string"
     },
@@ -917,6 +959,7 @@
         "question",
         "question_answered",
         "question_asked",
+        "reading_task",
         "ready",
         "reminder",
         "reply",
@@ -1543,6 +1586,15 @@
     },
     "discussion-metadata.json#/ratifies": {
       "type": "integer"
+    },
+    "discussion-metadata.json#/readKeys": {
+      "type": "array"
+    },
+    "discussion-metadata.json#/readKeys[]": {
+      "type": "string"
+    },
+    "discussion-metadata.json#/reading": {
+      "type": "string"
     },
     "discussion-metadata.json#/reason": {
       "type": "string"
