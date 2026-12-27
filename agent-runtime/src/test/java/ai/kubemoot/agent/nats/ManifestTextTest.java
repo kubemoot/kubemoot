@@ -196,6 +196,22 @@ class ManifestTextTest {
     }
 
     @Test
+    void anInlineFenceMarkerOpensNoBlock() {
+        for (String inline : new String[] {"```x```", "~~~x~~~", "``` a `b`"}) {
+            assertEquals(inline + "\n" + WORDS, cleaned(inline + "\n" + RESPONSE + "\n" + WORDS), inline);
+        }
+    }
+
+    @Test
+    void theFactsCheckKeepsFixedLabelsAndDelimitersAsText() {
+        String text = DRAFT_LABEL + "\n" + StoredResults.CLOSE;
+
+        assertEquals(text, ManifestText.strip(text, true));
+        assertEquals(text, DiscussionFacts.ownText(text));
+        assertEquals("", ManifestText.forReader(text, SPEAKERS));
+    }
+
+    @Test
     void labelsStayInTheSynthesizersView() {
         String thread = RESPONSE + "\nfound";
 

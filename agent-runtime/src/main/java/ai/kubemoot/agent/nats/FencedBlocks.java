@@ -33,6 +33,9 @@ final class FencedBlocks {
         int start = 0;
         while (fence.find()) {
             if (opener == null) {
+                if (!opens(fence)) {
+                    continue;
+                }
                 opener = fence.group(1);
                 start = fence.start();
             } else if (closes(fence, opener)) {
@@ -44,6 +47,11 @@ final class FencedBlocks {
             blocks.put(start, text.length());
         }
         return blocks;
+    }
+
+    /** A marker with at most an info string: one repeated on the same line is inline code, not a block. */
+    private static boolean opens(Matcher fence) {
+        return fence.group(2).indexOf(fence.group(1).charAt(0)) < 0;
     }
 
     private static boolean closes(Matcher fence, String opener) {

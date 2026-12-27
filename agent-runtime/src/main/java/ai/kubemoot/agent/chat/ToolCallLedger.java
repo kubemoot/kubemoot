@@ -1,7 +1,5 @@
 package ai.kubemoot.agent.chat;
 
-import ai.kubemoot.agent.mcp.WorkspaceTools;
-import ai.kubemoot.agent.prompt.PromptFiles;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
