@@ -180,6 +180,10 @@ rules:
   - apiGroups: [{{ $group | quote }}]
     resources: ["moots"]
     verbs: ["list"]
+  # Clearing the Moot's memory is a DELETE with no object name, which the API server authorizes as deletecollection.
+  - apiGroups: [{{ $group | quote }}]
+    resources: ["moot-memory"]
+    verbs: ["deletecollection"]
 {{- if .Values.reportsAPI.rbac.bindAuthenticated }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

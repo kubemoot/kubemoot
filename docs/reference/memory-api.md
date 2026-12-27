@@ -38,6 +38,10 @@ The Moot's memory outlives every crew, so it is reachable by the Moot's namespac
 
 The query parameters, bodies, answers, receipts and audit entries are the crew routes' (`report=true`, `dryRun`, `mode`, and the rest). A namespace that no Moot owns answers 404 only to a caller who passed the access check, so an anonymous caller learns nothing about which namespaces hold a Moot; a Moot whose owner cannot be read answers 503. A client that renames a Moot with no crews exports with the first route, imports into the new Moot's with the second once that Moot is Ready, compares the counts of the receipt with the export's `memories`, and only then deletes the old Moot.
 
+**Kubernetes verbs.** `moot-memory` is a namespaced resource with no stored objects, so discovery lists only `update` for it, and deleting a namespace never involves this API. The `DELETE` calls above are served. To clear the Moot's memory, send the `DELETE` on `.../moot-memory` with no body; the API server authorizes it as `deletecollection`, which the chart's ClusterRole grants. A `DELETE` there with any body, such as the `DeleteOptions` of a client library's `DeleteCollection` call, answers 405 for every caller.
+
+The API server reads `.../moot-memory/{topic}/{key}` as the subresource `moot-memory/{key}`, which the chart's ClusterRole does not name. Writing or deleting a single Moot fact through the aggregated API therefore needs wider RBAC rights; the report service routes need no such rule.
+
 ## Authorization
 
 | Route | The caller must be allowed to |
