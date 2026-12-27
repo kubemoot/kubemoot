@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.UnreadResult;
 import ai.kubemoot.agent.prompt.PromptFiles;
 import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.signal.SignalEffect;
@@ -1076,7 +1077,7 @@ public class DiscussionOrchestrator {
             return; // a call began or a request moved: state for the coordinator, no evidence
         }
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
-                claimsWiring.evidenceOf(msg, FIELD_METADATA));
+                claimsWiring.evidenceOf(msg, FIELD_METADATA), UnreadResults.received(msg, agentName));
         state.messages.add(messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
         if (DegradedNotices.MSG_NOTICE.equals(messageType) || MSG_PEER_ANSWER.equals(messageType)) {
@@ -4113,7 +4114,7 @@ public class DiscussionOrchestrator {
         try {
             return new StoredResults(natsProvider, chatService).source(state.threadId);
         } catch (RuntimeException e) {
-            log.warn("Could not read the stored results for the fallback of thread {}: {}", state.threadId,
+            log.warn("Could not read the stored results of thread {}: {}", state.threadId,
                     LogContent.reason(e));
             return StoredResults.Source.empty();
         }
@@ -4247,16 +4248,17 @@ public class DiscussionOrchestrator {
      * {@link DiscussionFacts}): a synthesizer with nothing to answer from invents, so the stored
      * results of the successful calls are read for it ({@link StoredResults}) and returned as text
      * to append to the discussion; when none can be shown, the thread is closed here with the
-     * no-data answer for the reason the read found, without the model, and null is returned. An
-     * empty string when the discussion holds facts (nothing to add).
+     * no-data answer for the reason the read found, without the model, and null is returned. Both
+     * end with the lines for the results nobody has read ({@link UnreadResults}); when the discussion
+     * holds facts and nothing is unread, the string is empty.
      */
     private String storedResultsForSynthesis(ThreadState state, Instant synthesisStart) {
         if (!DiscussionFacts.noData(discussionMessages(state))) {
-            return "";
+            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of());
         }
         var read = new StoredResults(natsProvider, chatService).read(state.threadId);
         if (read.status() == StoredResults.Status.READ) {
-            return "\n" + read.text();
+            return "\n" + read.text() + UnreadResults.view(state.messages, () -> storedSource(state), read.whole());
         }
         log.info("Thread {} - tools ran and no fact could be read ({}); answering that no data was obtained, "
                 + "without the synthesis call", state.threadId, read.status());
@@ -5902,13 +5904,21 @@ public class DiscussionOrchestrator {
      * finding that a later recheck replaced: the synthesis is told it was replaced, not its text.
      */
     record MessageRecord(String agentName, String messageType, String content,
-                                  String channel, Instant timestamp, boolean replaced, JsonNode evidence) {
+                                  String channel, Instant timestamp, boolean replaced, JsonNode evidence,
+                                  List<UnreadResult> unread) {
         MessageRecord(String agentName, String messageType, String content, String channel, Instant timestamp) {
-            this(agentName, messageType, content, channel, timestamp, false, null);
+            this(agentName, messageType, content, channel, timestamp, false, null, List.of());
+        }
+
+        /** A message whose sender listed no unread result. */
+        @SuppressWarnings("java:S107") // the record's own fields
+        MessageRecord(String agentName, String messageType, String content, String channel, Instant timestamp,
+                      boolean replaced, JsonNode evidence) {
+            this(agentName, messageType, content, channel, timestamp, replaced, evidence, List.of());
         }
 
         MessageRecord asReplaced() {
-            return new MessageRecord(agentName, messageType, content, channel, timestamp, true, evidence);
+            return new MessageRecord(agentName, messageType, content, channel, timestamp, true, evidence, unread);
         }
     }
 

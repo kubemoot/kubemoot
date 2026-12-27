@@ -46,6 +46,14 @@ class StoredResultsTest {
     }
 
     @Test
+    void theKeysShownWholeAreNamedAndACutResultIsNotOneOfThem() {
+        var result = render(List.of(MEMORY, PODS), Map.of(MEMORY.key(), "short", PODS.key(), "y".repeat(900)), 500,
+                4_000);
+
+        assertEquals(java.util.Set.of(MEMORY.relativeKey(PREFIX)), result.whole());
+    }
+
+    @Test
     void aSmallResultIsShownAsTheToolReturnedItWithItsType() {
         String pretty = "{\n  \"big\": 12345678901234567890,\n  \"big\": 2\n}";
 

@@ -1,8 +1,8 @@
 ---
 name: context-blocks
-description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions and what an agent that ran short left behind"
+description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions what an agent that ran short left behind and the stored results nobody has read"
 use: turn
-placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error", "limit"]
+placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error", "limit", "agent", "count", "bytes"]
 marker: []
 ---
 
@@ -59,3 +59,6 @@ the reply reached its limit of ${limit} tokens before it held an answer
 
 <!-- section: unfinished -->
 Unfinished text from its latest reply (not a final answer):
+
+<!-- section: unread-group -->
+Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all; nobody has read them.

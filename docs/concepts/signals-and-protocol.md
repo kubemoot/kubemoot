@@ -170,6 +170,25 @@ about stored keys. See the
 Agents that read files add the facts they find to their own contribution; the synthesizer answers
 from the discussion only.
 
+### Unread results
+
+A signal of a turn in which a [stand-in](../workspace/#unread-results) took the place of a stored
+result lists it in `metadata.unreadResults`, one entry per result:
+
+| Field | Meaning |
+|---|---|
+| `key` | The result's key relative to the thread, `<agent>/<nnn>-<tool>`. |
+| `tool` | The tool that returned it. |
+| `bytes` | Its size. |
+| `rows` | Its row count; absent when unknown. |
+
+The producer is the signal's sender. A signal without the field says nothing about unread
+results. A signal lists at most 64 entries, a key has at most 256 characters and a tool name at
+most 128. The coordinator drops and logs an entry that is malformed, over a bound, not under the
+sender's own keys, or, when it writes the answer, not a successful stored call of the thread; the
+tool and size it reports are those of the stored object. A contribution that a recheck replaced
+lists nothing: the new one does.
+
 A message can also carry `traceparent` and `tracestate`, the W3C Trace Context of the
 span that published it, so one trace follows a question across the crew. The same
 value travels in the `traceparent` header of the NATS message. Both fields are

@@ -14,8 +14,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -68,8 +70,15 @@ final class StoredResults {
         NO_ROOM
     }
 
-    /** The outcome: the blocks to give the synthesizer when {@code status} is READ, else empty. */
-    record Result(Status status, String text) {}
+    /**
+     * The outcome: the blocks to give the synthesizer when {@code status} is READ, else empty.
+     * {@code whole} holds the keys, relative to the thread, of the results the blocks show in full.
+     */
+    record Result(Status status, String text, Set<String> whole) {
+        Result(Status status, String text) {
+            this(status, text, Set.of());
+        }
+    }
 
     /** One object read: its text (null when unreadable), and whether the text is less than the object. */
     record Fetched(String text, boolean cut) {}
@@ -185,6 +194,7 @@ final class StoredResults {
     /** What the read of the calls has produced so far. */
     private static final class Tally {
         final StringBuilder out = new StringBuilder();
+        final Set<String> whole = new HashSet<>();
         int left;
         int shown;
         int notShown;
@@ -210,6 +220,9 @@ final class StoredResults {
             }
             String block = block(call, prefix, clipped);
             out.append(block).append('\n');
+            if (!clipped.cut()) {
+                whole.add(call.relativeKey(prefix));
+            }
             left -= block.length();
             shown++;
         }
@@ -222,7 +235,7 @@ final class StoredResults {
                 out.append("[").append(notShown).append(notShown == 1 ? " more stored result" : " more stored results")
                         .append(" not shown: no room left in the discussion, or the content could not be shown]\n");
             }
-            return new Result(Status.READ, out.toString());
+            return new Result(Status.READ, out.toString(), whole);
         }
     }
 
