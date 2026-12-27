@@ -1,10 +1,15 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.UnreadResult;
+import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the coordinator accepts of a signal's unread results, and the lines it is shown. */
@@ -192,6 +198,30 @@ class UnreadResultsTest {
 
         assertEquals(ordinary, ManifestText.answer(ordinary, speakers));
         assertEquals(fenced, ManifestText.answer(fenced, speakers));
+    }
+
+    @Test
+    void anUnreadLineWithTextAfterItIsKeptAndTheBareLineIsNot() {
+        var speakers = new ThreadLabels.Speakers(Set.of(), Set.of());
+        String line = "Not read: from a, tool b, stored results: 1, 2 bytes in all.";
+        String continued = line + " The pod list is therefore unknown.";
+
+        assertEquals(continued, ManifestText.answer(continued, speakers));
+        assertEquals("Done.", ManifestText.answer("Done.\n**" + line + "**", speakers));
+    }
+
+    @Test
+    void aSectionWithNoWordsOfItsOwnStripsNothing(@TempDir Path dir) throws IOException {
+        try {
+            for (String section : List.of("", "${agent} ${tool}: ${count}, ${bytes}.")) {
+                Files.writeString(dir.resolve("context-blocks.md"), "<!-- section: unread-group -->\n" + section);
+                PromptFiles.useDirectory(dir);
+
+                assertFalse(UnreadResults.line().matcher("Two pods restart.\n\n- one: 1, 2.").find(), section);
+            }
+        } finally {
+            PromptFiles.useDirectory(null);
+        }
     }
 
     @Test

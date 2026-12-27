@@ -32,16 +32,24 @@ final class UnreadResults {
     private static final String FIELD_METADATA = "metadata";
     private static final String GROUP_SECTION = "unread-group";
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[A-Za-z]++}");
+    private static final Pattern NOTHING = Pattern.compile("(?!)");
     /** What could break a log line or forge one. */
     private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
 
     private UnreadResults() {}
 
-    /** Matches one whole line of the unread view, as written or copied into a list or a quote. */
+    /**
+     * Matches one whole line of the unread view, as written or copied into a list or a quote; a line
+     * with more text after it is not one. When the section has no words of its own (empty, or only
+     * placeholders and punctuation), nothing matches.
+     */
     static Pattern line() {
-        String words = Arrays.stream(PLACEHOLDER.split(PromptFiles.section(FILE, GROUP_SECTION), -1))
-                .map(Pattern::quote).collect(Collectors.joining("[^\\n]*?"));
-        return Pattern.compile("(?m)^[ \\t>*-]*+" + words + "[^\\n]*+$\\n?");
+        String[] literals = PLACEHOLDER.split(PromptFiles.section(FILE, GROUP_SECTION), -1);
+        if (Arrays.stream(literals).noneMatch(part -> part.chars().anyMatch(Character::isLetter))) {
+            return NOTHING;
+        }
+        String words = Arrays.stream(literals).map(Pattern::quote).collect(Collectors.joining("[^\\n]*?"));
+        return Pattern.compile("(?m)^[ \\t>*-]*+" + words + "[ \\t*]*+$\\n?");
     }
 
     /** {@code value} from a message, fit for a log line: bounded, and without control characters. */
@@ -103,8 +111,8 @@ final class UnreadResults {
      * The lines for the coordinator's view, or empty when nothing is unread. A listed key counts only
      * when {@code stored}, read only when something is listed, holds a successful call under it. A
      * contribution a recheck replaced still counts: its results stay stored and unread. Calls of one
-     * agent with the same tool and arguments are one result, and are left out when
-     * {@code shownWhole} holds any of them.
+     * agent with the same tool and arguments, a recheck's copy or a fresh call, are one result of the
+     * size of the last one listed, and are left out when {@code shownWhole} holds any of them.
      */
     static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
                        Set<String> shownWhole) {
@@ -125,7 +133,7 @@ final class UnreadResults {
         }
     }
 
-    /** What makes two stored calls the same reading: a recheck re-reads under a new key. */
+    /** What makes two stored calls count once: the same agent, tool and arguments. */
     private record Reading(String agent, String tool, String args) {
         /** Arguments the store cut may differ beyond the cut, so such a call is only itself. */
         static Reading of(ThreadCatalog.Entry call) {
