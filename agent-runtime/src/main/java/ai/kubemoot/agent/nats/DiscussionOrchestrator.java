@@ -96,13 +96,13 @@ public class DiscussionOrchestrator {
 
     // Message type constants
     static final String MSG_ADVISORY = "advisory";
-    private static final String MSG_STAND_ASIDE = "stand_aside";
-    private static final String MSG_AGREE = "agree";
-    private static final String MSG_CONTRIBUTION = "contribution";
-    private static final String MSG_CONCERN = "concern";
-    private static final String MSG_DECLINE = "decline";
-    private static final String MSG_BLOCK = "block";
-    private static final String LABEL_BLOCK = "BLOCK";
+    static final String MSG_STAND_ASIDE = "stand_aside";
+    static final String MSG_AGREE = "agree";
+    static final String MSG_CONTRIBUTION = "contribution";
+    static final String MSG_CONCERN = "concern";
+    static final String MSG_DECLINE = "decline";
+    static final String MSG_BLOCK = "block";
+    static final String LABEL_BLOCK = "BLOCK";
     /**
      * First-class consensus signal for infrastructure failure during agent
      * evaluation (MCP tool timeout exhaustion, model OOM, tool-loop iteration
@@ -3463,11 +3463,11 @@ public class DiscussionOrchestrator {
                     .append("\n\n");
         }
         for (var concern : state.concernSignals.entrySet()) {
-            out.append("[CONCERN from ").append(concern.getKey()).append("] ")
+            out.append(ThreadLabels.of(MSG_CONCERN, concern.getKey())).append(' ')
                     .append(shown(concern.getValue(), extras, MSG_CONCERN, concern.getKey())).append("\n\n");
         }
         for (String name : firstPass) {
-            if (state.standAsideSignals.contains(name)) out.append("[STAND ASIDE from ").append(name).append("]\n\n");
+            if (state.standAsideSignals.contains(name)) out.append(ThreadLabels.of(MSG_STAND_ASIDE, name)).append("\n\n");
             appendFirstPassSignal(out, LABEL_BLOCK, name, state.blockSignals, extras);
             appendFirstPassSignal(out, "FAILURE", name, state.failureSignals, extras);
         }
@@ -3615,7 +3615,7 @@ public class DiscussionOrchestrator {
             publishAdvisory(state.threadId, reasoning.technologies(), List.of(),
                     reasoning.brief(), reasoning.inferenceMs(), state.advisoryModelUse.get());
         }
-        completeSynthesisPhase(state, channel, reasoning.brief(), Instant.now(), PHASE_DIRECT);
+        completeDirectAnswer(state, channel, reasoning.brief());
     }
 
     /**
@@ -3631,7 +3631,17 @@ public class DiscussionOrchestrator {
             enterPhase(state, PHASE_DIRECT);
         }
         publishAdvisory(state.threadId, technologies, List.of(), brief, 0, state.advisoryModelUse.get());
-        completeSynthesisPhase(state, resolveChannel(state), brief, Instant.now(), PHASE_DIRECT);
+        completeDirectAnswer(state, resolveChannel(state), brief);
+    }
+
+    /** The brief as the answer, cleaned; a brief with nothing left is an empty synthesis. */
+    private void completeDirectAnswer(ThreadState state, String channel, String brief) {
+        String answer = ManifestText.answer(brief);
+        if (answer.isEmpty()) {
+            handleEmptySynthesisResponse(state);
+            return;
+        }
+        completeSynthesisPhase(state, channel, answer, Instant.now(), PHASE_DIRECT);
     }
 
     /**
@@ -3687,14 +3697,15 @@ public class DiscussionOrchestrator {
             state.synthesisInput = threadPrefix + threadText;
             var synthesisResult = synthesize(systemPromptFor(state), threadPrefix + threadText,
                     state.threadId);
-            String response = synthesisResult.text();
+            // Cleaned here, once: the draft, the caller, memory and the bus all get this text.
+            String response = ManifestText.answer(synthesisResult.text());
             state.synthesisInputTokens = synthesisResult.inputTokens();
             state.synthesisOutputTokens = synthesisResult.outputTokens();
             if (state.stopped) {
                 return;
             }
 
-            if (response == null || response.isEmpty()) {
+            if (response.isEmpty()) {
                 handleEmptySynthesisResponse(state);
                 return;
             }
@@ -4514,32 +4525,6 @@ public class DiscussionOrchestrator {
         }
     }
 
-    // The coordinator's view of the thread. DiscussionSubscriber.threadLabel labels the
-    // same message types for an agent's view in its own format; a new message type
-    // gets a label in both tables.
-    /** Thread labels for message types that carry no author. */
-    private static final Map<String, String> FIXED_THREAD_LABELS = Map.of(
-            MSG_THREAD_START, "[USER QUESTION]",
-            MSG_ADVISORY_READY, "[ADVISORY READY]",
-            MSG_REVIEW_READY, "[REVIEW READY]",
-            "reply", "[USER REPLY]",
-            "follow_up", "[FACILITATOR FOLLOW-UP]",
-            DegradedNotices.MSG_NOTICE, "[NOTICE FROM KUBEMOOT]",
-            MSG_SYNTHESIS, "[SYNTHESIS]",
-            RatifyText.MSG_DRAFT, "[DRAFT]");
-
-    /** Thread labels for message types shown as "[LABEL from agent]". */
-    private static final Map<String, String> AUTHORED_THREAD_LABELS = Map.of(
-            MSG_ADVISORY, "ADVISORY",
-            MSG_AGREE, "RESPONSE",
-            MSG_CONTRIBUTION, "RESPONSE",
-            MSG_CONCERN, "CONCERN",
-            MSG_BLOCK, LABEL_BLOCK,
-            MSG_STAND_ASIDE, "STAND ASIDE",
-            MSG_DECLINE, "STAND ASIDE",
-            "proposal", "PROPOSAL",
-            SignalVerdicts.MSG_QUESTION, "QUESTION");
-
     /**
      * The label a thread message gets in the coordinator's view of the thread.
      * Unknown types show the upper-cased type with the author.
@@ -4548,12 +4533,7 @@ public class DiscussionOrchestrator {
         if (MSG_PEER_ANSWER.equals(messageType)) {
             return PeerAnswerLabel.coordinator();
         }
-        String fixed = FIXED_THREAD_LABELS.get(messageType);
-        if (fixed != null) {
-            return fixed;
-        }
-        String kind = AUTHORED_THREAD_LABELS.getOrDefault(messageType, messageType.toUpperCase());
-        return "[" + kind + " from " + agentName + "]";
+        return ThreadLabels.of(messageType, agentName);
     }
 
     /** For tests: the reading of claims this coordinator uses. */
@@ -4569,8 +4549,7 @@ public class DiscussionOrchestrator {
         var claimsOfThread = claimsWiring.reading().of(state.threadId);
         for (var msg : state.messages) {
             if (msg.replaced()) {
-                sb.append("[EARLIER FINDING from ").append(msg.agentName)
-                        .append(", replaced by its recheck below]\n\n");
+                sb.append(ThreadLabels.earlierFinding(msg.agentName)).append("\n\n");
                 continue;
             }
             String label = threadLabel(msg.messageType, msg.agentName);
@@ -4743,15 +4722,12 @@ public class DiscussionOrchestrator {
     }
 
     // Content as published for a message type. The synthesis is the user-facing
-    // terminal answer, so it is delivered WHOLE (no 5000-char bus truncation) with
-    // the internal file-description lines stripped; every other message type keeps the
-    // bus-hygiene cap. See [[Measurement Integrity - Grade Inflation and Fabrication]].
+    // terminal answer, so it is delivered WHOLE (no 5000-char bus truncation); every
+    // other message type keeps the bus-hygiene cap. It arrives already cleaned
+    // (ManifestText.answer, where it is produced), so nothing is rewritten here.
+    // See [[Measurement Integrity - Grade Inflation and Fabrication]].
     static String publishedContent(String messageType, String content) {
-        if (!MSG_SYNTHESIS.equals(messageType)) {
-            return truncate(content, PUBLISHED_CONTENT_CHARS);
-        }
-        String cleaned = ManifestText.strip(content == null ? "" : content, true);
-        return truncate(cleaned, SYNTHESIS_CONTENT_CHARS);
+        return truncate(content, MSG_SYNTHESIS.equals(messageType) ? SYNTHESIS_CONTENT_CHARS : PUBLISHED_CONTENT_CHARS);
     }
 
     // Visible for testing
@@ -5860,10 +5836,11 @@ public class DiscussionOrchestrator {
             if (state.phase != Phase.RATIFY) {
                 return;
             }
-            if (result.text() == null || result.text().isBlank()) {
+            String revised = ManifestText.answer(result.text());
+            if (revised.isEmpty()) {
                 throw new IllegalStateException("the revision came back empty");
             }
-            if (!state.ratify.revise(result.text())) {
+            if (!state.ratify.revise(revised)) {
                 return; // released meanwhile: nothing more goes on the table
             }
             seedRatifyRoster(state, state.ratify.roster());

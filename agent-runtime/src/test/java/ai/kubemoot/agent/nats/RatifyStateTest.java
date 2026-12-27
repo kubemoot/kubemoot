@@ -70,6 +70,16 @@ class RatifyStateTest {
     }
 
     @Test
+    void anObjectionIsShownWithoutTheRuntimesLabels() {
+        state.recordReply(A, RatifyReply.Kind.CONCERN, "[RESPONSE from a] the count is wrong", 1, state.draftId());
+
+        String released = state.releaseText();
+
+        assertTrue(released.contains("the count is wrong"), released);
+        assertFalse(released.contains("[RESPONSE"), released);
+    }
+
+    @Test
     void anObjectionWithNoReasonIsStillShown() {
         state.recordReply(A, RatifyReply.Kind.CONCERN, "", 1, state.draftId());
         state.recordReply(B, RatifyReply.Kind.AGREE, "", 1, state.draftId());

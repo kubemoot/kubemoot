@@ -10,12 +10,15 @@ final class PeerAnswerLabel {
 
     private static final String FILE = "peer-answer.md";
 
+    /** Opens the coordinator's view of the label. */
+    static final String PREFIX = "[ANSWER FROM ANOTHER CREW: ";
+
     private PeerAnswerLabel() {
     }
 
     /** The coordinator's view: {@code [ANSWER FROM ANOTHER CREW: ...]}. */
     static String coordinator() {
-        return "[ANSWER FROM ANOTHER CREW: " + PromptFiles.text(FILE) + "]";
+        return PREFIX + PromptFiles.text(FILE) + "]";
     }
 
     /** An agent's view: {@code Answer from another crew (...)}. */
