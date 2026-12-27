@@ -1077,7 +1077,7 @@ class ChatServiceToolLoopTest {
 
         var sent = toolResultsSentOnTurn(2);
         assertEquals(1, sent.size());
-        assertTrue(sent.get(0).startsWith("[resources_list] The full result is kept for the crew"), sent.get(0));
+        assertTrue(sent.get(0).startsWith("[resources_list] " + ToolResultStandIn.marker()), sent.get(0));
         assertTrue(sent.get(0).contains("330 items"), sent.get(0));
         assertTrue(sent.get(0).contains("pod-0"), "the head shows the first lines");
         assertFalse(sent.get(0).contains("pod-329"), "the model does not see the tail");

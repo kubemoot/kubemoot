@@ -52,6 +52,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -1292,7 +1293,10 @@ public class ChatService {
                 ? ToolResultBudget.errorJson("Unknown tool: " + toolRequest.name())
                 : storedForRecheck(toolRequest, state).orElseGet(() -> tracedToolCall(executor, toolRequest));
         String artifactKey = storeCall(state, toolRequest, started, (System.nanoTime() - startNanos) / 1_000_000, raw);
-        var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey);
+        boolean posted = isPosted(state, artifactKey);
+        var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey, posted);
+        // Only a tooler's replaced result is a stand-in; another agent is told to ask for less.
+        noteUnread(state, toolRequest.name(), toolerRawOutput ? admitted : null, artifactKey, raw);
         state.allMessages.add(new ToolExecutionResultMessage(
                 toolRequest.id(), toolRequest.name(), admitted.text()));
         state.toolsExecuted = true;
@@ -1301,9 +1305,9 @@ public class ChatService {
             log.info("agent {}: tool '{}' result (~{} tokens) does not fit the {} tokens left of the {}-token "
                     + "context; the model sees {}", properties.agentName(), toolRequest.name(),
                     admitted.resultTokens(), admitted.roomTokens(), contextLength,
-                    toolerRawOutput ? "a stand-in and the crew gets the full result" : "an error asking for less");
+                    toolerRawOutput ? "a stand-in" : "an error asking for less");
         }
-        // A tooler's contribution is the full result, whatever its model was shown. Any other
+        // Without a workspace a tooler's contribution is the full result, whatever its model was shown. Any other
         // agent has only what its model saw, so a replaced result counts as an error there.
         String kept = toolerRawOutput ? raw : admitted.text();
         if (admitted.replaced() && !toolerRawOutput) {
@@ -1314,6 +1318,34 @@ public class ChatService {
         appendToolOutput(state, toolRequest.name(), kept);
         state.recordGatherResult(toolRequest.name(), raw);
         recordToolFailure(toolRequest.name(), toolRequest.arguments(), raw, false, state);
+    }
+
+    /** True when the discussion holds the result stored under {@code artifactKey} whole. */
+    private static boolean isPosted(ToolLoopState state, String artifactKey) {
+        return artifactKey != null && state.ledger.posted(artifactKey);
+    }
+
+    /** True when the result is stored under {@code artifactKey} and only there. */
+    private static boolean isUnpostedStore(ToolLoopState state, String artifactKey) {
+        return artifactKey != null && !isPosted(state, artifactKey);
+    }
+
+    /**
+     * Records a result as unread when a stand-in took its place ({@code standIn}, null when none could), it is
+     * stored under {@code artifactKey} and the discussion does not hold it whole. An error is not a result,
+     * and what a workspace read tool returns is a reading, not a result to read.
+     */
+    private static void noteUnread(ToolLoopState state, String toolName, ToolResultBudget.Admission standIn,
+                                   String artifactKey, String raw) {
+        boolean onlyViewed = standIn != null && standIn.replaced();
+        if (!onlyViewed || !isUnpostedStore(state, artifactKey)) {
+            return;
+        }
+        if (WorkspaceTools.readsData(toolName) || isGatherErrorResult(raw)) {
+            return;
+        }
+        state.unread.add(new UnreadResult(state.ledger.shortKey(artifactKey), toolName,
+                raw.getBytes(StandardCharsets.UTF_8).length, ToolResultShape.of(raw).rows()));
     }
 
     /**
@@ -1550,6 +1582,8 @@ public class ChatService {
         final StringBuilder toolOutput = new StringBuilder();
         // The files this loop's tool calls were stored as; null when the loop has no discussion thread.
         ToolCallLedger ledger;
+        // The stored results the model saw only a view of.
+        final List<UnreadResult> unread = new ArrayList<>();
         int emptyNoToolsRetries = 0;
         // Whether the latest reply ended at the token limit instead of where the model meant to end.
         boolean replyCut = false;
@@ -1605,7 +1639,7 @@ public class ChatService {
 
         /** What the loop's tool calls came to so far. */
         ToolOutcome outcome() {
-            return new ToolOutcome(toolCalls, toolErrors);
+            return new ToolOutcome(toolCalls, toolErrors, unread);
         }
 
         /** True when at least one tool call returned data, so a finding can stand on it. */

@@ -12,10 +12,10 @@ class ToolResultStandInTest {
 
         String standIn = ToolResultStandIn.of("pods_list", result);
 
-        assertTrue(standIn.startsWith("[pods_list] The full result is kept for the crew"), standIn);
+        assertTrue(standIn.startsWith("[pods_list] " + ToolResultStandIn.marker()), standIn);
         assertTrue(standIn.contains("Size: 29 bytes, 3 lines."), standIn);
         assertTrue(standIn.contains("line one\nline two\nline three"), standIn);
-        assertTrue(standIn.contains("If this is the data you asked for, stop"), standIn);
+        assertTrue(standIn.contains("say what the view shows and stop"), standIn);
     }
 
     @Test
@@ -75,7 +75,7 @@ class ToolResultStandInTest {
         assertTrue(summary.contains("Size: 18 bytes, 2 lines."), summary);
         assertFalse(summary.contains("line one"), summary);
         assertFalse(summary.contains("First "), summary);
-        assertTrue(summary.contains("If this is the data you asked for, stop"), summary);
+        assertTrue(summary.contains("say what the view shows and stop"), summary);
         assertTrue(summary.length() < ToolResultStandIn.of("pods_list", "line one\nline two\n").length());
     }
 }

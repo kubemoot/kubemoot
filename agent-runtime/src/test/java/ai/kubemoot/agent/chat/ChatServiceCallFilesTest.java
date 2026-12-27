@@ -276,6 +276,73 @@ class ChatServiceCallFilesTest {
         assertFalse(result.text().contains("[RESULT]"), "a result over its share stays in the file only");
     }
 
+    /** A window smaller than the reply reserve, so no result fits it. */
+    private static final long NO_ROOM_WINDOW = 1_000;
+
+    private static final String BIG_LIST = "[" + "{\"row\":1},".repeat(3_000) + "{\"row\":2}]";
+
+    private List<UnreadResult> unreadAfter(boolean tooler, long window) {
+        var ledger = ToolCallLedger.forLoop(store, THREAD, AGENT, java.util.OptionalLong.empty());
+        return service().callWithToolLoop(question(), chatModel, "s", "test", tooler, window, ledger)
+                .tools().unread();
+    }
+
+    @Test
+    void aResultReplacedByAStandInIsUnread() {
+        registerTools(r -> BIG_LIST, "pods_list");
+        modelCalls(call("c1", "pods_list", "{}"));
+
+        var unread = unreadAfter(true, NO_ROOM_WINDOW);
+
+        assertEquals(List.of(new UnreadResult("test-agent/001-pods_list", "pods_list", BIG_LIST.length(), 3_001)),
+                unread);
+    }
+
+    @Test
+    void aResultAdmittedWholeIsNotUnread() {
+        registerTools(r -> "[{\"x\":1}]", "pods_list");
+        modelCalls(call("c1", "pods_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(true, 32_768));
+    }
+
+    @Test
+    void anUnknownWindowAdmitsEveryResultSoNoneIsUnread() {
+        registerTools(r -> BIG_LIST, "pods_list");
+        modelCalls(call("c1", "pods_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(true, 0));
+    }
+
+    @Test
+    void anErrorAWorkspaceReadingAndAPostedResultAreNotUnread() {
+        registerTools(r -> switch (r.name()) {
+            case "failing" -> "{\"error\": \"" + "boom ".repeat(400) + "\"}";
+            case "workspace_query" -> BIG_LIST;
+            default -> "[{\"x\":1}]";
+        }, "failing", "workspace_query", "pods_list");
+        modelCalls(call("c1", "failing", "{}"), call("c2", "workspace_query", "{}"), call("c3", "pods_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(true, NO_ROOM_WINDOW));
+    }
+
+    @Test
+    void anAgentToldToAskForLessKeepsNothingUnread() {
+        registerTools(r -> BIG_LIST, "pods_list");
+        modelCalls(call("c1", "pods_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(false, NO_ROOM_WINDOW));
+    }
+
+    @Test
+    void aResultThatCouldNotBeStoredIsNotListedAsUnread() {
+        store.failWrites = true;
+        registerTools(r -> BIG_LIST, "pods_list");
+        modelCalls(call("c1", "pods_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(true, NO_ROOM_WINDOW));
+    }
+
     @Test
     void aFailedWriteIsNamedNotStoredAndNoResultDataIsPosted() {
         store.failWrites = true;

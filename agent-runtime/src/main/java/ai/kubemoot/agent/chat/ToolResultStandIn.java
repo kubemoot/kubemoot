@@ -6,11 +6,10 @@ import java.util.Map;
 
 /**
  * What a tooler's model sees in place of a tool result too large for its context
- * window. A tooler's contribution is the raw tool output, which the crew receives
- * whole, so its model never needs to read the result: it only judges whether the call
- * returned what it asked for and then stops or calls another tool. The stand-in is
- * built in code from the result alone: the tool name, that the full result is kept
- * for the crew, its size, and a bounded view to judge it by: a {@link TablePreview} of a table
+ * window. The model judges from the view whether the call returned what it asked for,
+ * and then says what the view shows or asks a tool for less. The stand-in is
+ * built in code from the result alone: the tool name, that the full result is not shown,
+ * where it is stored and that it was not posted, its size, and a bounded view to judge it by: a {@link TablePreview} of a table
  * (every row, by its leading columns), else its first lines.
  */
 final class ToolResultStandIn {
@@ -73,18 +72,30 @@ final class ToolResultStandIn {
      * names the workspace object that holds this call's result.
      */
     static String of(String toolName, String result, boolean withHead, String artifactKey) {
+        return of(toolName, result, withHead, artifactKey, false);
+    }
+
+    /** As above; {@code posted} is true when the stored result is posted in the discussion whole. */
+    static String of(String toolName, String result, boolean withHead, String artifactKey, boolean posted) {
         String text = result == null ? "" : result;
         StringBuilder out = new StringBuilder();
         out.append(PromptFiles.renderHolding(FILE, "header", "${marker}", Map.of("tool", toolName, MARKER_SECTION, marker()))).append('\n');
         out.append(size(text)).append('\n');
         if (artifactKey != null) {
             out.append(PromptFiles.render(FILE, "stored", Map.of("key", artifactKey))).append('\n');
+            appendNotPosted(out, posted);
         }
         if (withHead) {
             appendView(out, text);
         }
         out.append(PromptFiles.section(FILE, "advice"));
         return out.toString();
+    }
+
+    private static void appendNotPosted(StringBuilder out, boolean posted) {
+        if (!posted) {
+            out.append(PromptFiles.section(FILE, "not-posted")).append('\n');
+        }
     }
 
     private static String size(String text) {

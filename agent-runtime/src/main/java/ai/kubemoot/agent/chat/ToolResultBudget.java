@@ -10,10 +10,9 @@ import ai.kubemoot.agent.mcp.WorkspaceTools;
  * Results are admitted in the order they arrive and each one that fits uses up
  * room. A result that does not fit is never shown to the model in part, because half
  * a JSON list misleads it. What replaces it depends on who needs the data: an agent
- * that reads results itself gets a tool error telling it to ask for less; a tooler
- * whose raw output is its contribution gets a {@link ToolResultStandIn}, since the
- * crew receives the full result and the tooler's model only decides what to call
- * next; when less than twice the reply reserve is left in the window, that stand-in drops the
+ * that reads results itself gets a tool error telling it to ask for less; a tooler,
+ * whose results are kept for the discussion, gets a {@link ToolResultStandIn}, since its
+ * model only says what the view shows and decides what to call next; when less than twice the reply reserve is left in the window, that stand-in drops the
  * head lines and keeps only the one-line summary, so more calls fit before the tooler has to
  * stop. A window of zero or less means the window is unknown, and every result is
  * admitted.
@@ -86,6 +85,11 @@ final class ToolResultBudget {
 
     /** As {@link #admit(String, String, boolean)}; a stand-in names {@code artifactKey} when it is not null. */
     Admission admit(String toolName, String result, boolean keptForTheCrew, String artifactKey) {
+        return admit(toolName, result, keptForTheCrew, artifactKey, false);
+    }
+
+    /** As above; {@code posted} is true when the discussion holds the stored result whole, which a stand-in then does not deny. */
+    Admission admit(String toolName, String result, boolean keptForTheCrew, String artifactKey, boolean posted) {
         if (!known) {
             return new Admission(result, false, 0, 0);
         }
@@ -96,7 +100,7 @@ final class ToolResultBudget {
             return new Admission(result, false, tokens, available);
         }
         String replacement = keptForTheCrew
-                ? ToolResultStandIn.of(toolName, result, room >= replyReserve, artifactKey)
+                ? ToolResultStandIn.of(toolName, result, room >= replyReserve, artifactKey, posted)
                 : errorFor(toolName, tokens, available, result);
         room -= tokens(length(toolName) + replacement.length() + ToolResultStandIn.extraChars(replacement));
         return new Admission(replacement, true, tokens, available);
