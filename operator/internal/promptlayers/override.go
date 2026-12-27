@@ -22,11 +22,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/operator/pkg/promptfiles"
 )
 
 // CheckOverride reports why file over cannot replace file base: the runtime fills the same
-// placeholders and matches the same markers in both, and reads the same required fields of an
-// answer. The nil result means over may replace base.
+// placeholders and matches the same markers in both, reads the same sections by name, and reads
+// the same required fields of an answer. The nil result means over may replace base.
 func CheckOverride(base, over File) error {
 	if base.Use != over.Use {
 		return fmt.Errorf("file %s is use %s in the base layer, not %s", base.Name, base.Use, over.Use)
@@ -43,6 +45,9 @@ func CheckOverride(base, over File) error {
 		return err
 	}
 	if err := checkMarkersPresent(over); err != nil {
+		return err
+	}
+	if err := checkSectionsPresent(base, over); err != nil {
 		return err
 	}
 	if base.Use == UseSchema {
@@ -76,6 +81,18 @@ func checkMarkersPresent(f File) error {
 	for _, m := range f.Meta.Marker {
 		if !strings.Contains(f.Body, m) {
 			return fmt.Errorf("file %s declares the marker %q and its text does not contain it", f.Name, m)
+		}
+	}
+	return nil
+}
+
+// checkSectionsPresent refuses a file that lacks a section the base file holds: the runtime
+// reads a section by name, and a missing one fails the turn.
+func checkSectionsPresent(base, over File) error {
+	have := promptfiles.SectionNames(over.Body)
+	for _, name := range promptfiles.SectionNames(base.Body) {
+		if !slices.Contains(have, name) {
+			return fmt.Errorf("file %s lacks the section %q of the base file", over.Name, name)
 		}
 	}
 	return nil

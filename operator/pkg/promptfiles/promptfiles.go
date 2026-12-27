@@ -17,9 +17,11 @@ package promptfiles
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -87,6 +89,12 @@ func withoutFrontmatter(text string) string {
 		return rest
 	}
 	return text
+}
+
+// SectionNames are the names of the sections a prompt file's text marks, sorted; none for a
+// file that holds one text.
+func SectionNames(text string) []string {
+	return slices.Sorted(maps.Keys(sections(text)))
 }
 
 func sections(text string) map[string]string {

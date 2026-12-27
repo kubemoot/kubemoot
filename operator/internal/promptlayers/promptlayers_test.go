@@ -177,6 +177,27 @@ func TestCheckOverride(t *testing.T) {
 	}
 }
 
+func TestCheckOverrideSections(t *testing.T) {
+	base := file(t, "<!-- section: header -->\nh\n\n<!-- section: not-posted -->\nn", "tool")
+	for name, c := range map[string]struct {
+		content string
+		ok      bool
+	}{
+		"every section":            {"<!-- section: not-posted -->\nx\n<!-- section: header -->\ny", true},
+		"a section of its own too": {"<!-- section: header -->\n<!-- section: not-posted -->\n<!-- section: mine -->", true},
+		"a section missing":        {"<!-- section: header -->\ny", false},
+		"no section at all":        {"plain words", false},
+	} {
+		err := CheckOverride(base, file(t, c.content, "tool"))
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "lacks the section") {
+			t.Errorf("%s: the error does not name the section: %v", name, err)
+		}
+	}
+}
+
 func TestCheckOverrideSchemaRequired(t *testing.T) {
 	base := file(t, `{"required":["a","b"],"properties":{}}`, "schema")
 	if err := CheckOverride(base, file(t, `{"required":["b","a","c"]}`, "schema")); err != nil {
