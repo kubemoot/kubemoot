@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# Rule: stored-results-are-read
+# ADL: ASSERT [stored-results-are-read] a stored tool result that no model read is never taken as evidence without the table knowing: before a settled phase goes on to the answer the coordinator decides, once per question and by its own model call, which unread results get a reader and who reads each; a result counts as read only after a successful read call on it; and what stays unread is stated to the coordinator so the answer says what was not read
+# Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
+# Engine: the production-code reader, with awk and grep over Java method bodies; reading.md and the test sources are read directly, having no reader.
+set -uo pipefail
+# shellcheck source=lib/lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
+arch_init stored-results-are-read "${1:-}"
+
+nats=agent-runtime/src/main/java/ai/kubemoot/agent/nats
+chatdir=agent-runtime/src/main/java/ai/kubemoot/agent/chat
+round=${nats}/ReadingRound.java
+rstate=${nats}/ReadState.java
+decision=${nats}/ReadingDecision.java
+order=${nats}/ReadingOrder.java
+unread=${nats}/UnreadResults.java
+orch=${nats}/DiscussionOrchestrator.java
+sub=${nats}/DiscussionSubscriber.java
+reducer=${nats}/CoordinatorStateReducer.java
+manifest=${nats}/ManifestText.java
+chat=${chatdir}/ChatService.java
+scope=${chatdir}/ReadingScope.java
+words=operator/chart/kubemoot-operator/prompts/kubemoot/reading.md
+
+# stored-results-are-read/nothing-read
+missing=0
+for f in "${round}" "${rstate}" "${decision}" "${order}" "${unread}" "${orch}" "${sub}" "${reducer}" "${manifest}" "${chat}" "${scope}" "${words}"; do
+  [ -f "${f}" ] && continue
+  arch_fail nothing-read "${f} is missing, so nothing was checked"
+  missing=1
+done
+[ "${missing}" -eq 0 ] || arch_done
+
+if ! code="$(arch_read_production_code)"; then code=""; fi
+
+# file_lines <path>: the non-comment lines of one production file, without the path and line prefix.
+file_lines() { awk -v p="./$1:" 'index($0, p) == 1' <<<"${code}" | sed -E 's/^[^:]*:[0-9]+://; s#[[:space:]]+//[^"]*$##'; }
+
+# body_of <path> <method>: every declaration of the method, from its signature to the closing brace at its indent.
+body_of() {
+  file_lines "$1" | awk -v decl="^ +([][A-Za-z0-9_<>,?.@]+ +)+$2[(]" '
+    !on && $0 ~ decl && $0 !~ /^ +(return|new|else|throw) / && $0 !~ /;[[:space:]]*$/ {
+      on = 1; match($0, /^ +/); end = substr($0, 1, RLENGTH) "}"
+      print; if ($0 ~ /[}][[:space:]]*$/) on = 0; next
+    }
+    on { print; if ($0 == end) on = 0 }'
+}
+
+# join_lines: stdin as one line with single spaces.
+join_lines() { tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/ \./\./g; s/\( /(/g'; }
+
+# flat <path> <method>: the method on one line, string literals emptied.
+flat() { body_of "$1" "$2" | sed -E 's/"(\\.|[^"\\])*"/""/g' | join_lines; }
+
+# has <regex> <text>
+has() { grep -qE -- "$1" <<<"$2"; }
+
+# statements <text>: one statement or block opening per line.
+statements() { sed -E 's/[;{}]/\n/g' <<<"$1"; }
+
+# need <case> <path> <method>: sets BODY to the flat method, or fails the case and returns 1.
+BODY=""
+need() {
+  BODY="$(flat "$2" "$3")"
+  [ -n "${BODY}" ] && return 0
+  arch_fail "$1" "$2 has no method $3, so nothing can be checked"
+  return 1
+}
+
+# must <case> <regex> <message>: the BODY matches the regex.
+must() { has "$2" "${BODY}" || arch_fail "$1" "$3"; }
+
+# must_in <case> <path> <method> <regex> <message>
+must_in() { need "$1" "$2" "$3" && must "$1" "$4" "$5"; }
+
+# guarded <call-regex> <text>: the boolean call decides whether to go on, in a condition or through a variable.
+guarded() {
+  local var
+  has "if \(!([A-Za-z_]+\.)*$1|\|\| !([A-Za-z_]+\.)*$1" "$2" && return 0
+  has "if \(([A-Za-z_]+\.)*$1[^;{]*\{? *return|if \(([A-Za-z_]+\.)*$1[^;{]*\{[^}]*\} *else" "$2" && return 0
+  var="$(sed -nE "s/.*[^A-Za-z_]([a-z][A-Za-z0-9_]*) = ([A-Za-z_]+\.)*$1.*/\1/p" <<<"$2")"
+  [ -n "${var}" ] && has "if \(!${var}[^A-Za-z0-9_]|if \(${var}\) *\{? *return" "$2"
+}
+
+# tainted <text> <seed-regex>: the variables assigned, directly or in steps, from an expression matching the seed.
+tainted() {
+  statements "$1" | seed="$2" awk '
+    BEGIN { seed = ENVIRON["seed"] }
+    match($0, /[A-Za-z_][A-Za-z0-9_]* = /) {
+      name = substr($0, RSTART, RLENGTH - 3); rhs = substr($0, RSTART + RLENGTH)
+      hit = rhs ~ seed
+      for (v in t) if (rhs ~ ("(^|[^A-Za-z0-9_.])" v "($|[^A-Za-z0-9_])")) hit = 1
+      if (hit) { t[name] = 1; printf "%s|", name }
+    }' | sed 's/|$//'
+}
+
+# stored-results-are-read/settle-skips-reading
+# stored-results-are-read/nothing-to-read-proceeds: allowed, settle calls advance at once when begin answers false.
+calls='(^|[^.A-Za-z0-9_])advance\(|this\.advance\(|::advance([^A-Za-z]|$)'
+# advance_calls: the lines on stdin that call advance, declarations left out.
+advance_calls() { grep -E "${calls}" | grep -vE '^ +([A-Za-z]+ +)*void +advance\(' || true; }
+allowed="$({ body_of "${orch}" settle; body_of "${orch}" heldOrAdvancedAfterReadings; } | advance_calls)"
+while IFS= read -r line; do
+  [ -n "${line}" ] || continue
+  grep -qxF -- "${line}" <<<"${allowed}" || arch_fail settle-skips-reading "${orch}: advance is called outside settle and heldOrAdvancedAfterReadings: ${line}"
+done <<<"$(file_lines "${orch}" | advance_calls)"
+runs='\.advance\(\)|PhaseSettle::advance'
+inside="$(body_of "${orch}" advance | grep -cE "${runs}")"
+total="$(file_lines "${orch}" | grep -cE "${runs}")"
+[ "${total}" -eq "${inside}" ] || arch_fail settle-skips-reading "${orch}: a method other than advance runs the advance of a PhaseSettle"
+if need settle-skips-reading "${orch}" settle; then
+  if ! { guarded 'begin\(' "${BODY}" && has 'begin\(.*advance\(' "${BODY}"; }; then
+    arch_fail settle-skips-reading "${orch}: settle calls advance without asking ReadingRound.begin first"
+  fi
+fi
+
+# stored-results-are-read/settlement-not-held
+must_in settlement-not-held "${orch}" holdsForTurns 'readings\.inProgress\(\)' "${orch}: holdsForTurns leaves out readings.inProgress"
+must_in settlement-not-held "${orch}" holdsPhase 'holdsForTurns\(\)' "${orch}: holdsPhase does not ask holdsForTurns"
+must_in settlement-not-held "${orch}" settlePhase 'heldOrAdvancedAfterReadings\(' "${orch}: settlePhase does not ask heldOrAdvancedAfterReadings"
+
+# stored-results-are-read/decision-without-the-model
+check_reply() {
+  local prompts replies
+  prompts="$(tainted "${BODY}" 'ReadingDecision\.prompt\(')"
+  replies="$(tainted "${BODY}" "decisionCall\([^)]*(ReadingDecision\.prompt\(|[^A-Za-z0-9_](${prompts:-NONE})[^A-Za-z0-9_])")"
+  has "ReadingDecision\.tasks\((${replies:-NONE})[,.]|ReadingDecision\.tasks\([^;]*decisionCall\(" "${BODY}" ||
+    arch_fail decision-without-the-model "${round}: ask does not give ReadingDecision.tasks the reply of decisionCall made on ReadingDecision.prompt"
+}
+need decision-without-the-model "${round}" ask && check_reply
+must_in decision-without-the-model "${orch}" decisionCall 'simpleLlmCallWithTokens\(' "${orch}: decisionCall does not call the model through simpleLlmCallWithTokens"
+
+# stored-results-are-read/code-chooses-the-results
+texts='\.(equals|equalsIgnoreCase|contains|matches|matcher|startsWith|endsWith|indexOf|compareTo|toLowerCase|toUpperCase|regionMatches)\('
+for f in "${decision}" "${round}"; do
+  lines="$(file_lines "${f}")"
+  sizes="$(sed -E 's/(Integer|Long)\.toString\([a-z][A-Za-z0-9_]*\.(bytes|count|rows)\(\)\)//g' <<<"${lines}" |
+    grep -E '(^|[^A-Za-z0-9_])[a-z][A-Za-z0-9_]*\.(bytes|count|rows)\(\)|::(bytes|count|rows)([^A-Za-z]|$)' || true)"
+  [ -z "${sizes}" ] || arch_fail code-chooses-the-results "${f}: the size of a group is used for more than the prompt: ${sizes}"
+  aliases="$(tainted "$(join_lines <<<"${lines}")" '(userQuery|\.tool\(\))[[:space:]]*$')"
+  tested="$(grep -E "(^|[^A-Za-z0-9_])(query|userQuery|toolName${aliases:+|${aliases}})([^A-Za-z0-9_]|$)|\.tool\(\)" <<<"${lines}" | grep -E "${texts}" || true)"
+  [ -z "${tested}" ] || arch_fail code-chooses-the-results "${f}: the text of the question or of a tool name is tested: ${tested}"
+done
+
+# stored-results-are-read/decided-twice
+if need decided-twice "${round}" begin; then
+  if ! { guarded 'claim\(' "${BODY}" && has 'readings\.claim\(.*submit' "${BODY}"; }; then
+    arch_fail decided-twice "${round}: begin submits the decision without taking readings.claim"
+  fi
+fi
+must_in decided-twice "${rstate}" claim 'if \((this\.)?decided( \|\|[^{;]*)?\) *\{? *return false|if \(!(this\.)?decided\).*return true.*return false' \
+  "${rstate}: claim no longer returns false for a question already decided"
+
+# stored-results-are-read/claim-lost-on-restart
+replay="$(file_lines "${reducer}" | sed -nE 's/.*READING_DECIDED, *CoordinatorStateReducer::([A-Za-z]+).*/\1/p')"
+if [ -z "${replay}" ]; then
+  arch_fail claim-lost-on-restart "${reducer}: no handler replays a reading decision"
+else
+  must_in claim-lost-on-restart "${reducer}" "${replay}" 'readings\.claim\(' "${reducer}: ${replay} replays a reading decision without readings.claim"
+fi
+
+# stored-results-are-read/failed-call-counts-as-read
+if need failed-call-counts-as-read "${scope}" note; then
+  must failed-call-counts-as-read 'if \([^{]*(\(|\|\| )failed( \|\||\))[^{]*\{? *return|if \([^{|]*!failed[ )]' "${scope}: note keeps the keys of a failed call"
+  must failed-call-counts-as-read 'if \([^{]*(\(|\|\| )!WorkspaceTools\.readsData\([^{]*\{? *return|if \([^{|!]*WorkspaceTools\.readsData\(' \
+    "${scope}: note keeps the keys of a tool that does not read stored data"
+fi
+check_note() {
+  local told name
+  told="$(sed -nE 's/.*ReadingScope\.note\(([^;]*)\);.*/\1/p' <<<"${BODY}")"
+  name="$(sed -nE 's/.*, ([a-z][A-Za-z0-9_]*)$/\1/p' <<<"${told}")"
+  [ -z "${name}" ] || told="$(statements "${BODY}" | grep -E "boolean ${name} = " || true)"
+  if ! { has 'replaced\(\)' "${told}" && has 'isGatherErrorResult\(' "${told}" && has '\|\|' "${told}" && ! has '&&' "${told}"; }; then
+    arch_fail failed-call-counts-as-read "${chat}: executeToolCall does not tell note that a replaced or an error result failed"
+  fi
+}
+need failed-call-counts-as-read "${chat}" executeToolCall && check_note
+
+# stored-results-are-read/reply-lists-other-keys
+check_named() {
+  local var puts other
+  var="$(sed -nE 's/.*[^A-Za-z0-9_]([a-z][A-Za-z0-9_]*) = readingScope\.get\(\).*/\1/p' <<<"${BODY}")"
+  puts="$(file_lines "${sub}" | grep -E 'put[A-Za-z]*\(.*FIELD_READ_KEYS|FIELD_READ_KEYS,' || true)"
+  other="$(grep -vE "put\(ReadingRound\.FIELD_READ_KEYS, *((List|Set)\.copyOf\(|new ArrayList<>\()?${var:-NONE}\.keys\(\)\)?\);" <<<"${puts}" || true)"
+  if ! { [ -n "${puts}" ] && [ -z "${other}" ]; }; then
+    arch_fail reply-lists-other-keys "${sub}: the signal of a reading turn lists as read something other than the keys of its ReadingScope: ${other}"
+  fi
+}
+need reply-lists-other-keys "${sub}" nameReading && check_named
+
+# stored-results-are-read/reply-alone-marks-read
+closes="$(file_lines "${round}" | grep -E 'readings\.close\(' || true)"
+[ -n "${closes}" ] || arch_fail reply-alone-marks-read "${round}: no task is closed, so nothing can be checked"
+value='((List|Set)\.of\(\)|(state\.)?readings\.readBy\([A-Za-z]+, *readKeys\([A-Za-z]+\)\))'
+while IFS= read -r line; do
+  [ -n "${line}" ] || continue
+  has "readings\.close\([A-Za-z.()]+, *([^?,]+\? *)?${value}( *: *${value})?\);" "${line}" ||
+    arch_fail reply-alone-marks-read "${round}: a task is closed with keys other than readBy of the reply's readKeys: ${line}"
+done <<<"${closes}"
+
+# stored-results-are-read/synthesis-not-told
+check_returns() {
+  local told returned
+  told="$(tainted "${BODY}" 'UnreadResults\.view\(')"
+  returned="$(statements "${BODY}" | grep -E '(^|[^A-Za-z0-9_])return ' | grep -vE 'return null *$' || true)"
+  if ! { [ -n "${returned}" ] && ! grep -qvE "UnreadResults\.view\(|[^A-Za-z0-9_](${told:-NONE})([^A-Za-z0-9_]|$)" <<<"${returned}"; }; then
+    arch_fail synthesis-not-told "${orch}: storedResultsForSynthesis returns a text without UnreadResults.view"
+  fi
+}
+check_added() {
+  local from
+  from="$(tainted "${BODY}" 'storedResultsForSynthesis\(')"
+  has "synthesize\([^;]*[^A-Za-z0-9_.](${from:-NONE})[^A-Za-z0-9_]" "${BODY}" ||
+    arch_fail synthesis-not-told "${orch}: runSynthesis does not add what storedResultsForSynthesis returns to the discussion it synthesizes from"
+}
+need synthesis-not-told "${orch}" storedResultsForSynthesis && check_returns
+need synthesis-not-told "${orch}" runSynthesis && check_added
+
+# stored-results-are-read/key-without-a-stored-call
+check_lookup() {
+  local v
+  v="$(sed -nE 's/.*[^A-Za-z0-9_]([a-z][A-Za-z0-9_]*) = held\.get\(key\).*/\1/p' <<<"${BODY}")"
+  v="${v:-NONE}"
+  if ! { has "if \(${v} == null\) \{([^}]|\{\})*\} else|if \(${v} == null\) *\{?([^}]|\{\})*continue;|if \(${v} != null\) \{" "${BODY}" &&
+    ! has "if \(${v} == null\) \{[^}]*(keys|readings)\." "${BODY}"; }; then
+    arch_fail key-without-a-stored-call "${unread}: groups no longer drops a key that no stored call holds"
+  fi
+}
+need key-without-a-stored-call "${unread}" groups && check_lookup
+
+# stored-results-are-read/another-agents-key
+must_in another-agents-key "${unread}" entry 'ownKey\(' "${unread}: entry no longer asks ownKey"
+
+# stored-results-are-read/task-outside-the-unread
+if need task-outside-the-unread "${decision}" tasks; then
+  must task-outside-the-unread 'if \(([^{]*&& )?[A-Za-z]+\.contains\(reader\)( &&[^{|]*)?\)? .*new ReadingTask\(' "${decision}: a task is kept for a reader that is not eligible"
+  must task-outside-the-unread 'keys\([^;]*, *allowed\)' "${decision}: the keys of a task are not limited to the unread ones"
+  widened="$(statements "${BODY}" | grep -E 'allowed\.add(All)?\(' | grep -vE '\.(pattern|keys)\(\)\)' || true)"
+  [ -z "${widened}" ] || arch_fail task-outside-the-unread "${decision}: something other than an unread group's keys and pattern is allowed: ${widened}"
+fi
+if need task-outside-the-unread "${decision}" keys; then
+  must task-outside-the-unread '\.filter\([^;]*allowed\.contains\(' "${decision}: keys does not filter by the unread keys"
+  has '\|\| *allowed\.contains|allowed\.contains\([a-z]+\) *\|\|' "${BODY}" && arch_fail task-outside-the-unread "${decision}: the unread filter has a way around it"
+fi
+
+# stored-results-are-read/reader-without-read-tools
+if need reader-without-read-tools "${round}" readers; then
+  must reader-without-read-tools '(filter\(|if \()[^;{]*\.path\(RESUME_READS\)\.asBoolean\((false)?\).*readers\.put' "${round}: readers takes an agent without asking for readsWorkspace"
+fi
+consts="$(file_lines "${round}")"
+has 'RESUME_READS = "readsWorkspace"' "${consts}" || arch_fail reader-without-read-tools "${round}: RESUME_READS is not readsWorkspace"
+
+# stored-results-are-read/reading-turn-unbound
+must_in reading-turn-unbound "${sub}" readAndRespond 'try \([^{]*ReadingScope\.bind\(\).*runTurn\(' "${sub}: readAndRespond runs the turn without binding a ReadingScope"
+
+# stored-results-are-read/reading-turn-offers-other-tools
+if need reading-turn-offers-other-tools "${chat}" loopSpecs; then
+  must reading-turn-offers-other-tools 'turnSpecs\(\)' "${chat}: loopSpecs does not build its list from turnSpecs"
+  has 'tools\(\)\.specs\(\)' "${BODY}" && arch_fail reading-turn-offers-other-tools "${chat}: loopSpecs reads the unfiltered tool list"
+fi
+must_in reading-turn-offers-other-tools "${chat}" turnSpecs 'filter\([^;]*offeredThisTurn\(' "${chat}: turnSpecs does not filter by offeredThisTurn"
+must_in reading-turn-offers-other-tools "${chat}" offeredThisTurn 'return !ReadingScope\.active\(\) \|\| WorkspaceTools\.isWorkspace\([A-Za-z]+\);' \
+  "${chat}: offeredThisTurn does not ask both ReadingScope.active and WorkspaceTools.isWorkspace"
+
+# stored-results-are-read/reading-turn-runs-other-tools
+must_in reading-turn-runs-other-tools "${chat}" findExecutor 'if \(!offeredThisTurn\([A-Za-z]+\)\) *\{? *return null.*getValue\(\)|if \(offeredThisTurn\(.*getValue\(\)' \
+  "${chat}: findExecutor hands out an executor without asking offeredThisTurn"
+
+# stored-results-are-read/reading-turn-gets-a-stand-in
+must_in reading-turn-gets-a-stand-in "${chat}" contributesRawOutput '&& !ReadingScope\.active\(\)|!ReadingScope\.active\(\) &&' "${chat}: contributesRawOutput does not ask ReadingScope.active"
+if need reading-turn-gets-a-stand-in "${chat}" directChat; then
+  must reading-turn-gets-a-stand-in 'contributesRawOutput\(\)' "${chat}: directChat does not take its raw output setting from contributesRawOutput"
+  other="$(statements "${BODY}" | grep -E 'toolerRawOutput = |discuss\(\)' | grep -vE 'toolerRawOutput = contributesRawOutput\(\) *$' || true)"
+  [ -z "${other}" ] || arch_fail reading-turn-gets-a-stand-in "${chat}: directChat sets raw output another way: ${other}"
+fi
+
+# stored-results-are-read/waits-by-the-clock
+# stored-results-are-read/deadline-is-a-safety-net: allowed, coordinator.openTurnDeadline gives the reader's deadline; none of the patterns names it.
+clock='sleep\(|\.wait\(|await[A-Za-z]*\(|\.poll\(|orTimeout|completeOnTimeout|[Ss]chedule[A-Za-z]*\(|@Scheduled|TimeUnit|Duration|Instant\.|currentTimeMillis|nanoTime|LocalDateTime|Clock|TIMEOUT|Timeout|_(SECONDS|MILLIS|MS|MINUTES)([^A-Za-z]|$)|\.get\([^()]*,[^()]*SECONDS'
+for f in "${round}" "${rstate}" "${decision}" "${order}"; do
+  hit="$(file_lines "${f}" | sed -E 's/"(\\.|[^"\\])*"/""/g' | grep -E "${clock}" || true)"
+  [ -z "${hit}" ] || arch_fail waits-by-the-clock "${f}: a reading waits by time: ${hit}"
+done
+
+# stored-results-are-read/unread-line-reaches-the-asker
+must_in unread-line-reaches-the-asker "${manifest}" answer 'removeOutside\(UnreadResults\.line\(\), *cleaned\)' "${manifest}: answer no longer removes UnreadResults.line"
+
+# stored-results-are-read/task-line-reaches-the-asker
+must_in task-line-reaches-the-asker "${manifest}" answer 'removeOutside\(ReadingDecision\.MARKER_LINE, *cleaned\)' "${manifest}: answer no longer removes ReadingDecision.MARKER_LINE"
+task="$(awk '/^<!-- section: / { on = ($0 == "<!-- section: task -->"); next } on && NF' "${words}")"
+if [ -z "${task}" ]; then
+  arch_fail task-line-reaches-the-asker "${words}: there is no task section"
+elif grep -qvE '^\[READING\]' <<<"${task}"; then
+  arch_fail task-line-reaches-the-asker "${words}: a line of the task section does not open with the READING marker"
+fi
+
+# stored-results-are-read/ceiling-answer-silent
+if need ceiling-answer-silent "${orch}" ceilingAnswer; then
+  must ceiling-answer-silent '\+ *notReadNotice\(|notReadNotice\([a-z]*\) *\+' "${orch}: ceilingAnswer does not add notReadNotice"
+  bare="$(statements "${BODY}" | grep -E 'return .*buildFallbackResponse\(' | grep -v 'notReadNotice(' || true)"
+  [ -z "${bare}" ] || arch_fail ceiling-answer-silent "${orch}: ceilingAnswer returns the fallback findings without notReadNotice"
+fi
+
+# stored-results-are-read/reading-words-in-code
+literals="$(file_lines "${decision}" | join_lines | sed -E 's/" ?\+ ?"//g' | grep -oE '"(\\.|[^"\\])*"' || true)"
+prose="$(awk '{ n = 0; for (i = 1; i <= NF; i++) if ($i ~ /[A-Za-z]/) n++; if (n >= 4) print }' <<<"${literals}")"
+[ -z "${prose}" ] || arch_fail reading-words-in-code "${decision}: words are written in Java: ${prose}"
+# renders <method> <section>: the method renders that section of reading.md.
+renders() {
+  local text
+  text="$(body_of "${decision}" "$1" | join_lines)"
+  has "PromptFiles\.render\(FILE, \"$2\"" "${text}" || arch_fail reading-words-in-code "${decision}: $1 does not render the $2 section of reading.md"
+}
+renders prompt decide
+renders taskText task
+consts="$(file_lines "${decision}")"
+has 'FILE = "reading\.md"' "${consts}" || arch_fail reading-words-in-code "${decision}: FILE is not reading.md"
+
+# stored-results-are-read/proving-tests-kept
+for t in aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead aReplyWithoutASuccessfulReadLeavesTheGroupNotRead \
+  aThreadGetsOneReadingDecision aCrewWithNoReaderHasNoReadingRound withNothingUnreadThereIsNoDecision \
+  theHardCeilingAnswersAndSaysWhatWasNotRead aReadingTurnOffersTheWorkspaceToolsAloneAndRefusesAnyOtherAsUnknown \
+  aReadingTurnIsAskedForLessAndLeavesNothingUnread theKeysOfSuccessfulWorkspaceReadsAreNoted \
+  malformedOverlongAndForgedEntriesAreDropped aKeyTheStoreDoesNotHoldAndAResultShownWholeAreLeftOut \
+  aCopiedTaskLineIsRemovedFromAnAnswer; do
+  grep -rqE "^[[:space:]]*([a-z]+[[:space:]]+)*void[[:space:]]+${t}\(" agent-runtime/src/test --include='*.java' 2>/dev/null ||
+    arch_fail proving-tests-kept "the test ${t} is gone"
+done
+arch_done
