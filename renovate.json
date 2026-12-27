@@ -3,6 +3,20 @@
   "extends": [
     "github>kubemoot/.github"
   ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "**/.mise/locks/**",
+    "**/.config/mise/locks/**",
+    "architecture/fixtures/**",
+    "architecture/healthy/**"
+  ],
   "packageRules": [
     {
       "description": "Kubernetes libraries (k8s.io/*, sigs.k8s.io/*, controller-runtime among them) get their own pull request so their API migrations do not hold back low-risk bumps",
