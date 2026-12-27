@@ -767,7 +767,7 @@ public class DiscussionOrchestrator {
      * See [[Discussion Request Pump Can Wedge a Crew]].
      */
     private int totalBudgetSeconds() {
-        return Math.toIntExact(hardCeilingSeconds() + 60);
+        return Math.toIntExact(hardCeilingSeconds() + readingBudgetSeconds() + 60);
     }
 
     /**
@@ -2089,6 +2089,7 @@ public class DiscussionOrchestrator {
         state.phaseRoster.set(PhaseRoster.unknown());
         state.phase = Phase.EVALUATING;
         state.phaseStarted = Instant.now();
+        state.reopenedAt = state.phaseStarted;
         state.agreeSignals.clear();
         state.concernSignals.clear();
         state.standAsideSignals.clear();
@@ -2217,8 +2218,9 @@ public class DiscussionOrchestrator {
         // PAUSED is a deliberate human suspension; cleanupOldThreads reaps abandoned
         // pauses. Don't force-close a paused discussion.
         if (state.phase == Phase.PAUSED) return false;
-        long age = Duration.between(state.threadCreated, now).getSeconds();
-        if (age <= hardCeilingSeconds()) return false;
+        long age = Duration.between(state.questionStarted(), now).getSeconds();
+        long ceiling = hardCeilingSeconds() + (state.readings.decided() ? readingBudgetSeconds() : 0);
+        if (age <= ceiling) return false;
         if (!state.transitioning.compareAndSet(false, true)) return true; // another sweep owns it
         try {
             if (state.phase == Phase.CLOSED) return true; // closed normally between checks
@@ -4511,7 +4513,7 @@ public class DiscussionOrchestrator {
 
             var meta = new HashMap<String, Object>();
             meta.put("failureType", "evaluation_timeout");
-            meta.put("synthesizedBy", "coordinator");
+            meta.put(MetaKeys.SYNTHESIZED_BY, MetaKeys.BY_COORDINATOR);
             meta.put("lastError",
                     "Evaluation did not complete within the deadline; agent stopped responding");
             meta.putAll(extra);
@@ -5940,8 +5942,9 @@ public class DiscussionOrchestrator {
 
     /** The answer of a thread that overran the hard ceiling: the draft with its objections while in RATIFY. */
     private String ceilingAnswer(ThreadState state) {
-        return state.phase == Phase.RATIFY && state.ratify.active()
-                ? state.ratify.releaseText() : buildFallbackResponse(state) + notReadNotice(state);
+        String answer = state.phase == Phase.RATIFY && state.ratify.active()
+                ? state.ratify.releaseText() : buildFallbackResponse(state);
+        return answer + notReadNotice(state);
     }
 
     /**
@@ -5953,13 +5956,19 @@ public class DiscussionOrchestrator {
         if (groups.isEmpty()) {
             return "";
         }
-        return String.format(java.util.Locale.ROOT, CEILING_NOT_READ,
-                groups.stream().mapToInt(UnreadResults.Unread::count).sum(),
-                groups.stream().mapToLong(UnreadResults.Unread::bytes).sum());
+        return "\n\n" + PromptFiles.render(BLOCKS_FILE, "ceiling-not-read", Map.of(
+                "count", Integer.toString(groups.stream().mapToInt(UnreadResults.Unread::count).sum()),
+                "bytes", Long.toString(groups.stream().mapToLong(UnreadResults.Unread::bytes).sum())));
     }
 
-    static final String CEILING_NOT_READ = "\n\nNot read: %d stored results (%d bytes) were gathered and "
-            + "not read, so this answer does not cover what they hold.";
+    /**
+     * What the hard ceiling allows a question that has a reading round: the decision call, then a reader's
+     * tasks one after another, each with a turn's wait to start and to answer. Readers work at once.
+     */
+    private long readingBudgetSeconds() {
+        return synthesisTimeoutSeconds + (long) ReadingOrder.MAX_PER_READER
+                * (properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds);
+    }
 
     /** What the hard ceiling allows for ratification: every round's wait for the roster and, for a revision, the call. */
     private long ratifyBudgetSeconds() {
@@ -6136,6 +6145,13 @@ public class DiscussionOrchestrator {
     static class ThreadState {
         final String threadId;
         Instant threadCreated = Instant.now(); // not final: tests age a thread past the ceiling
+        /** When the reply that reopened the thread arrived; null until one does. */
+        Instant reopenedAt;
+
+        /** Where the hard ceiling counts from: the question being answered now. */
+        Instant questionStarted() {
+            return reopenedAt == null ? threadCreated : reopenedAt;
+        }
         final List<MessageRecord> messages = new CopyOnWriteArrayList<>();
 
         /** The agents and message types of this thread: whose labels its answer can hold. */

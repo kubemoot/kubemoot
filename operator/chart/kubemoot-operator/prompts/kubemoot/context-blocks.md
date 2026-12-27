@@ -1,6 +1,6 @@
 ---
 name: context-blocks
-description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions, what an agent that ran short left behind and the stored results nobody has read"
+description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions, what an agent that ran short left behind and the stored results nobody has read, and the note an answer cut short by the thread ceiling ends with"
 use: turn
 placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error", "limit", "agent", "count", "bytes"]
 marker: []
@@ -62,3 +62,6 @@ Unfinished text from its latest reply (not a final answer):
 
 <!-- section: unread-group -->
 Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
+
+<!-- section: ceiling-not-read -->
+Not read: ${count} stored results, ${bytes} bytes in all, were gathered and not read, so this answer does not cover what they hold. A narrower question gathers less and can be read in full.

@@ -101,16 +101,22 @@ final class ReadingRound {
             log.warn("Thread {} - no reading decision: {}", state.threadId, LogContent.reason(e));
         }
         // A stop and a reply during the call made this the decision of a question nobody is asking now.
-        if (question != state.readings.question()) {
-            return;
+        var asked = tasks;
+        boolean unread = !nothingUnread;
+        if (state.readings.whileAsking(question, () -> conclude(state, question, basis, unread, asked))) {
+            send(state);
         }
-        if (nothingUnread) {
+    }
+
+    /** What the decision call leaves: the decision given back, dropped with its thread, or logged and open. */
+    private void conclude(ThreadState state, int question, String basis, boolean unread, List<ReadingTask> tasks) {
+        if (!unread) {
             state.readings.release();
         } else if (state.phase == DiscussionOrchestrator.Phase.CLOSED) {
             state.readings.dropOpen();
-        } else if (state.readings.decided(question,
-                coordinator.recorder().readingDecided(state, basis, tasks) ? tasks : List.of())) {
-            send(state);
+        } else {
+            boolean logged = coordinator.recorder().readingDecided(state, basis, tasks);
+            state.readings.decided(question, logged ? tasks : List.of());
         }
     }
 
@@ -190,7 +196,7 @@ final class ReadingRound {
 
     /** True for the failure the coordinator itself published for an agent that missed its deadline. */
     static boolean isCoordinatorMade(JsonNode msg) {
-        return "coordinator".equals(msg.path("metadata").path("synthesizedBy").asText(""));
+        return MetaKeys.BY_COORDINATOR.equals(msg.path("metadata").path(MetaKeys.SYNTHESIZED_BY).asText(""));
     }
 
     /** The keys a reply lists, bounded: at most {@value #MAX_READ_KEYS} of at most a key's length. */

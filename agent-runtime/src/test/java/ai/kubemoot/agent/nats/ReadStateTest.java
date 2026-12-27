@@ -126,4 +126,23 @@ class ReadStateTest {
         assertTrue(state.claim("EVALUATING", "quiet"));
         assertFalse(state.claim("REVIEW", "quiet"), "once within the question");
     }
+
+    @Test
+    void aNewQuestionWaitsForAConclusionInProgressAndAnOldOneIsNotConcluded() throws Exception {
+        var state = new ReadState();
+        state.claim("EVALUATING", "quiet");
+        var reopen = new Thread(state::newQuestion);
+
+        assertTrue(state.whileAsking(0, () -> {
+            reopen.start();
+            while (reopen.getState() != Thread.State.BLOCKED) {
+                Thread.onSpinWait();
+            }
+            assertEquals(0, state.question(), "the reply cannot reopen the thread half way");
+        }));
+        reopen.join();
+
+        assertEquals(1, state.question());
+        assertFalse(state.whileAsking(0, () -> org.junit.jupiter.api.Assertions.fail("concluded late")));
+    }
 }

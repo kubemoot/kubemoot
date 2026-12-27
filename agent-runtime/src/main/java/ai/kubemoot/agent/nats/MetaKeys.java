@@ -9,6 +9,11 @@ final class MetaKeys {
     /** The gapType wire value of a gap the agents caused themselves; the name of {@code GapType.GATHER_GAP}. */
     static final String GAP_GATHER = "GATHER_GAP";
 
+    /** Says who wrote a failure on an agent's behalf. */
+    static final String SYNTHESIZED_BY = "synthesizedBy";
+    /** The {@link #SYNTHESIZED_BY} value of the coordinator's own failure for a missed deadline. */
+    static final String BY_COORDINATOR = "coordinator";
+
     private MetaKeys() {
     }
 }

@@ -16,6 +16,8 @@ import java.util.TreeSet;
  */
 final class ReadState {
 
+    /** Held while a decision is concluded, so a reply cannot reopen the thread in the middle of it. */
+    private final Object turn = new Object();
     private int question;
     private String keyPrefix = "";
     private boolean decided;
@@ -37,10 +39,28 @@ final class ReadState {
     }
 
     /** A new question on the thread: it has a reading decision of its own. What was read stays read. */
-    synchronized void newQuestion() {
-        dropOpen();
-        question++;
-        decided = false;
+    void newQuestion() {
+        synchronized (turn) {
+            synchronized (this) {
+                dropOpen();
+                question++;
+                decided = false;
+            }
+        }
+    }
+
+    /**
+     * Runs {@code action} while the thread still asks question {@code asked}, with no new question starting
+     * until it returns. False, and it does not run, when the thread has moved on.
+     */
+    boolean whileAsking(int asked, Runnable action) {
+        synchronized (turn) {
+            if (asked != question()) {
+                return false;
+            }
+            action.run();
+            return true;
+        }
     }
 
     /**
