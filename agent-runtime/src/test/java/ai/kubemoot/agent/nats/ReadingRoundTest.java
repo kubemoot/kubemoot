@@ -356,12 +356,58 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
         String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
-        assertTrue(answer.contains("Not read: 2 stored results (10000 bytes)"), answer);
+        assertTrue(answer.contains("Not read: 2 stored results, 10000 bytes in all"), answer);
         String notice = answer.substring(answer.indexOf("Not read:"));
         assertFalse(notice.contains("k8s") || notice.contains("pods_list"), "no agent or tool named: " + notice);
         assertFalse(state().readings.inProgress());
         reply(tasks().get(0), "agree", PODS);
         assertEquals(1, tasks().size(), "a late reply sends nothing");
+    }
+
+    private boolean ceilingFiresAt(long secondsFromCreation) {
+        boolean fired = orchestrator.forceCloseIfOverCeiling(state(), state().threadCreated.plusSeconds(secondsFromCreation));
+        return fired && state().phase == DiscussionOrchestrator.Phase.CLOSED;
+    }
+
+    @Test
+    void theCeilingAllowsForAReadingRoundAndOnlyThen() throws Exception {
+        start();
+        long base = orchestrator.hardCeilingSeconds();
+        assertTrue(ceilingFiresAt(base + 2), "with no reading round the ceiling is what it was");
+
+        build(true);
+        settleWithUnread();
+
+        assertFalse(ceilingFiresAt(base + 2), "the readers have their time");
+        assertTrue(ceilingFiresAt(base * 10));
+    }
+
+    @Test
+    void theCeilingCountsFromTheReplyThatReopenedTheThread() throws Exception {
+        settleWithUnread();
+        reply(tasks().get(0), "agree");
+        synthesisPrompt();
+        await(() -> state().phase == DiscussionOrchestrator.Phase.CLOSED, "not closed: " + timeline);
+        state().threadCreated = Instant.now().minusSeconds(100_000);
+
+        send(T, "human", "reply", "And how many nodes?", null);
+
+        assertFalse(orchestrator.forceCloseIfOverCeiling(state(), Instant.now().plusSeconds(10)));
+        var resumed = ThreadRebuilder.build(CoordinatorStateReducer.reduce(forThread(T)));
+        assertFalse(orchestrator.forceCloseIfOverCeiling(resumed, Instant.now().plusSeconds(10)),
+                "a resumed thread counts from its resume");
+    }
+
+    @Test
+    void aCeilingHitWhileTheDraftIsRatifiedStillSaysWhatWasNotRead() throws Exception {
+        settleWithUnread();
+        state().phase = DiscussionOrchestrator.Phase.RATIFY;
+        state().ratify.begin("Eleven pods.", java.util.Set.of(METRICS), Instant.now());
+
+        assertTrue(ceilingFiresAt(100_000));
+
+        String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
+        assertTrue(answer.startsWith("Eleven pods.") && answer.contains("Not read: 2 stored results"), answer);
     }
 
     @Test

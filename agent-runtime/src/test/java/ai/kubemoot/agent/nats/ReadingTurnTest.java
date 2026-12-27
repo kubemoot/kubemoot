@@ -103,6 +103,20 @@ class ReadingTurnTest {
     }
 
     @Test
+    void aReadingTurnThatFailsSaysWhichTaskItFailed() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.directChat(any(), anyBoolean(), any())).thenThrow(new IllegalStateException("model gone"));
+        var sub = subscriber(conn, chat);
+
+        sub.readAndRespond(SUBJECT, sub.admitForEvaluation(task("reading-1", "m1", AGENT)));
+
+        JsonNode signal = lastPublished(conn);
+        assertEquals("failure", signal.path("messageType").asText());
+        assertEquals("reading-1", signal.path("metadata").path("reading").asText());
+    }
+
+    @Test
     void aSignalOfAnotherTurnNamesNoTask() throws Exception {
         var conn = mock(Connection.class);
         var sub = subscriber(conn, mock(ChatService.class));
