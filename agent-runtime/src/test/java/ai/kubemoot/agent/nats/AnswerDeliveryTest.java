@@ -28,6 +28,13 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
 
     private static final String CONVERSATION = "conv-1";
     private static final String ANSWER = "Eleven pods.";
+    private static final String METRICS = "k8s-metrics";
+    private static final String WORKLOADS = "k8s-workloads";
+    private static final String ANALYST = "k8s-analyst";
+    private static final String FINDING = "11 pods";
+    private static final String QUESTION = "How many pods?";
+    private static final String STARTED = "phase_entered";
+    private static final String NOT_STARTED = "the thread did not start";
     private static final String FALLBACK_LEAD = "Here's what the toolers found:";
     private static final String QUOTED = "See [ERROR] in the log line \"[WARN] retry [3]\" and [the docs](http://x/y).";
 
@@ -59,16 +66,16 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
         String unstored = CallManifest.UNSTORED_CALL_PREFIX + "x args={} stored=no]";
         String stored = StoredResults.OPEN + "key=a/001-x tool=x type=t bytes=1 shown=1 complete=true]";
         return Stream.of(
-                ThreadLabels.of("agree", "k8s-workloads") + " ",
-                ThreadLabels.of("contribution", "other-d") + "\n",
-                ThreadLabels.of("concern", "k8s-analyst") + " ",
-                ThreadLabels.of("block", "other-e") + "\n",
-                ThreadLabels.of("stand_aside", "other-b") + "\n",
-                ThreadLabels.of("advisory", "coordinator") + "\n",
-                ThreadLabels.of("thread_start", "human") + "\n",
-                ThreadLabels.of("synthesis", "coordinator") + " ",
-                ThreadLabels.of("draft", "coordinator") + "\n",
-                ThreadLabels.earlierFinding("k8s-metrics") + "\n",
+                ThreadLabels.of("agree", WORKLOADS) + " ",
+                ThreadLabels.of("contribution", METRICS) + "\n",
+                ThreadLabels.of("concern", ANALYST) + " ",
+                ThreadLabels.of("block", METRICS) + "\n",
+                ThreadLabels.of("stand_aside", WORKLOADS) + "\n",
+                ThreadLabels.of("failure", WORKLOADS) + " ",
+                ThreadLabels.of("thread_start", METRICS) + "\n",
+                ThreadLabels.of("synthesis", METRICS) + "\n",
+                ThreadLabels.of("draft", METRICS) + "\n",
+                ThreadLabels.earlierFinding(METRICS) + "\n",
                 PeerAnswerLabel.coordinator() + "\n",
                 CallManifest.HEADER_PREFIX + "agent=a calls=1 errors=0 prefix=p/]\n",
                 call + "\n",
@@ -88,14 +95,14 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
     private OrchestrateResult askAndSettle() throws Exception {
         selection = SELECT_TWO;
         build(false);
-        var asked = callers.submit(() -> orchestrator.orchestrate("How many pods?", CONVERSATION, "crew", null, 0));
-        await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
+        var asked = callers.submit(() -> orchestrator.orchestrate(QUESTION, CONVERSATION, "crew", null, 0));
+        await(() -> eventLog.types().contains(STARTED), NOT_STARTED);
         String thread = eventLog.events().get(0).threadId();
         advanceThroughAdvisory(thread);
-        send(thread, "k8s-metrics", "agree", "11 pods", null);
-        send(thread, "k8s-workloads", "agree", "11 pods", null);
+        send(thread, METRICS, "agree", FINDING, null);
+        send(thread, WORKLOADS, "agree", FINDING, null);
         settle(thread, EVALUATION_TO_REVIEW);
-        send(thread, "k8s-analyst", "agree", "11 pods", null);
+        send(thread, ANALYST, "agree", FINDING, null);
         settle(thread, REVIEW_TO_SYNTHESIS);
         return asked.get(20, TimeUnit.SECONDS);
     }
@@ -126,7 +133,7 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"[RESPONSE from k8s-workloads]", "[SYNTHESIS]\n---\n", "  ...  ", ""})
+    @ValueSource(strings = {"[RESPONSE from k8s-workloads]", "[SYNTHESIS]\n---\n", "   ", ""})
     void aSynthesisWithNothingLeftTakesTheEmptySynthesisPath(String reply) throws Exception {
         synthesis = reply;
 
@@ -137,7 +144,7 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
 
     @Test
     void aDirectAnswerIsCleanedTheSameWay() throws Exception {
-        selection = "{\"selected\":[],\"brief\":\"[RESPONSE from a] Four.\",\"technologies\":[]}";
+        selection = "{\"selected\":[],\"brief\":\"[SYNTHESIS]\\nFour.\",\"technologies\":[]}";
 
         assertEquals("Four.", theOneAnswer(askDirectly()));
     }
@@ -153,7 +160,7 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
 
     private OrchestrateResult askDirectly() throws Exception {
         var asked = callers.submit(() -> orchestrator.orchestrate("What is 2+2?", CONVERSATION, "crew", null, 0));
-        await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
+        await(() -> eventLog.types().contains(STARTED), NOT_STARTED);
         orchestrator.checkThreadTransition(orchestrator.threadForTest(eventLog.events().get(0).threadId()),
                 java.time.Instant.now());
         return asked.get(20, TimeUnit.SECONDS);

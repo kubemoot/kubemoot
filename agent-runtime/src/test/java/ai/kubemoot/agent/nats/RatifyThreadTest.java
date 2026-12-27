@@ -128,7 +128,7 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
 
     @Test
     void theDraftAndTheReleasedAnswerAreTheOneCleanedText() throws Exception {
-        draftReply = "[RESPONSE from k8s-workloads] " + DRAFT;
+        draftReply = ThreadLabels.of("agree", WORKLOADS) + " " + DRAFT;
         toRatify();
         assertEquals(DRAFT, publishedOfType("draft").get(0).body().path("content").asText());
         everyoneAgrees(1);
@@ -140,7 +140,7 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
 
     @Test
     void aRevisionThatIsOnlyRuntimeLinesCountsAsEmptyAndTheDraftIsReleased() throws Exception {
-        revisionReply = "[RESPONSE from k8s-metrics]\n[SYNTHESIS]\n";
+        revisionReply = ThreadLabels.of("agree", METRICS) + "\n[SYNTHESIS]\n";
         toRatify();
         answer(METRICS, "block", OBJECTION, 1);
         answer(WORKLOADS, "agree", "checked", 1);
@@ -151,6 +151,23 @@ class RatifyThreadTest extends CoordinatorThreadTestBase {
         assertTrue(text.startsWith(DRAFT), text);
         assertTrue(text.contains(OBJECTION), text);
         assertEquals(1, publishedOfType("draft").size());
+    }
+
+    @Test
+    void anObjectionReachesTheMetadataAsCleanedAsTheAnswer() throws Exception {
+        maxRounds = 1;
+        build(true);
+        toRatify();
+        String quoted = "DEBUG " + ThreadLabels.of("agree", ANALYST) + " 200";
+        answer(WORKLOADS, "concern", ThreadLabels.of("agree", ANALYST) + " " + OBJECTION, 1);
+        answer(METRICS, "concern", quoted, 1);
+        answer(ANALYST, "agree", "checked", 1);
+        settleRatification();
+
+        var contents = new java.util.ArrayList<String>();
+        theAnswer().path("metadata").path("ratification").path("objections")
+                .forEach(o -> contents.add(o.path("content").asText()));
+        assertEquals(List.of(OBJECTION, quoted).stream().sorted().toList(), contents.stream().sorted().toList());
     }
 
     @Test

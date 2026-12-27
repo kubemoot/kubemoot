@@ -103,6 +103,7 @@ public class DiscussionOrchestrator {
     static final String MSG_DECLINE = "decline";
     static final String MSG_BLOCK = "block";
     static final String LABEL_BLOCK = "BLOCK";
+    static final String LABEL_FAILURE = "FAILURE";
     /**
      * First-class consensus signal for infrastructure failure during agent
      * evaluation (MCP tool timeout exhaustion, model OOM, tool-loop iteration
@@ -110,7 +111,7 @@ public class DiscussionOrchestrator {
      * block transitions) but counts it separately so GapDetector can
      * distinguish missing-tooler gaps from broken-infrastructure gaps.
      */
-    private static final String MSG_FAILURE = "failure";
+    static final String MSG_FAILURE = "failure";
     /** An agent started waiting for accelerator capacity. */
     private static final String MSG_WAITING = "waiting";
     /** Stand-aside reason: every accelerator that could hold the model stayed busy. */
@@ -3469,7 +3470,7 @@ public class DiscussionOrchestrator {
         for (String name : firstPass) {
             if (state.standAsideSignals.contains(name)) out.append(ThreadLabels.of(MSG_STAND_ASIDE, name)).append("\n\n");
             appendFirstPassSignal(out, LABEL_BLOCK, name, state.blockSignals, extras);
-            appendFirstPassSignal(out, "FAILURE", name, state.failureSignals, extras);
+            appendFirstPassSignal(out, LABEL_FAILURE, name, state.failureSignals, extras);
         }
         return out.toString();
     }
@@ -3484,7 +3485,7 @@ public class DiscussionOrchestrator {
         var extras = new HashMap<String, String>();
         addWorking(extras, MSG_CONCERN, state.concernSignals, null, working);
         addWorking(extras, LABEL_BLOCK, state.blockSignals, firstPass, working);
-        addWorking(extras, "FAILURE", state.failureSignals, firstPass, working);
+        addWorking(extras, LABEL_FAILURE, state.failureSignals, firstPass, working);
         addWorking(extras, MSG_AGREE, state.agreeSignals, null, working);
         return extras;
     }
@@ -3502,7 +3503,7 @@ public class DiscussionOrchestrator {
                                               Map<String, String> signals, Map<String, String> extras) {
         String content = signals.get(name);
         if (content != null) {
-            out.append("[").append(label).append(" from ").append(name).append("] ")
+            out.append(ThreadLabels.authored(label, name)).append(' ')
                     .append(shown(content, extras, label, name)).append("\n\n");
         }
     }
@@ -3636,7 +3637,7 @@ public class DiscussionOrchestrator {
 
     /** The brief as the answer, cleaned; a brief with nothing left is an empty synthesis. */
     private void completeDirectAnswer(ThreadState state, String channel, String brief) {
-        String answer = ManifestText.answer(brief);
+        String answer = ManifestText.answer(brief, state.speakers());
         if (answer.isEmpty()) {
             handleEmptySynthesisResponse(state);
             return;
@@ -3698,7 +3699,7 @@ public class DiscussionOrchestrator {
             var synthesisResult = synthesize(systemPromptFor(state), threadPrefix + threadText,
                     state.threadId);
             // Cleaned here, once: the draft, the caller, memory and the bus all get this text.
-            String response = ManifestText.answer(synthesisResult.text());
+            String response = ManifestText.answer(synthesisResult.text(), state.speakers());
             state.synthesisInputTokens = synthesisResult.inputTokens();
             state.synthesisOutputTokens = synthesisResult.outputTokens();
             if (state.stopped) {
@@ -4087,7 +4088,7 @@ public class DiscussionOrchestrator {
         if (!state.agreeSignals.isEmpty()) {
             var fb = new StringBuilder(state.synthesisPromptTooLarge ? SYNTHESIS_TOO_LARGE_PREFIX : "");
             fb.append("Here's what the toolers found:\n\n");
-            return fb.append(FallbackFindings.render(state.agreeSignals, storedSource(state))).toString();
+            return fb.append(FallbackFindings.render(state.agreeSignals, storedSource(state), state.speakers())).toString();
         }
         String capacity = capacityMessage(state);
         if (capacity != null) {
@@ -5655,6 +5656,7 @@ public class DiscussionOrchestrator {
             return false;
         }
         state.ratify.begin(draft, roster, synthesisStart);
+        state.ratify.naming(state.speakers());
         seedRatifyRoster(state, roster);
         state.phase = Phase.RATIFY;
         state.phaseStarted = Instant.now();
@@ -5836,7 +5838,7 @@ public class DiscussionOrchestrator {
             if (state.phase != Phase.RATIFY) {
                 return;
             }
-            String revised = ManifestText.answer(result.text());
+            String revised = ManifestText.answer(result.text(), state.speakers());
             if (revised.isEmpty()) {
                 throw new IllegalStateException("the revision came back empty");
             }
@@ -6044,6 +6046,22 @@ public class DiscussionOrchestrator {
         final String threadId;
         Instant threadCreated = Instant.now(); // not final: tests age a thread past the ceiling
         final List<MessageRecord> messages = new CopyOnWriteArrayList<>();
+
+        /** The agents and message types of this thread: whose labels its answer can hold. */
+        ThreadLabels.Speakers speakers() {
+            var agents = new java.util.HashSet<String>();
+            var types = new java.util.HashSet<String>();
+            messages.forEach(m -> {
+                agents.add(m.agentName());
+                types.add(m.messageType());
+            });
+            agents.addAll(agreeSignals.keySet());
+            agents.addAll(concernSignals.keySet());
+            agents.addAll(blockSignals.keySet());
+            agents.addAll(standAsideSignals);
+            agents.addAll(failureSignals.keySet());
+            return new ThreadLabels.Speakers(agents, types);
+        }
         /** What the thread cost and how it went, published on thread_close. */
         final DiscussionReceipt receipt = new DiscussionReceipt(threadCreated);
         final Set<String> seenMessageIds = ConcurrentHashMap.newKeySet();
