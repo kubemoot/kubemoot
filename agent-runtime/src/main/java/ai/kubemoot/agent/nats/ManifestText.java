@@ -43,6 +43,7 @@ final class ManifestText {
         for (Pattern marker : markers(CallManifest.wholeFooterLine(), Optional.of(speakers))) {
             cleaned = FencedBlocks.removeOutside(marker, cleaned);
         }
+        cleaned = FencedBlocks.removeOutside(UnreadResults.line(), cleaned);
         if (cleaned.equals(raw)) {
             return raw;
         }

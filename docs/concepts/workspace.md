@@ -235,9 +235,10 @@ result whole.
 The agent's signal lists them in `metadata.unreadResults`
 ([Signals and Protocol](../signals-and-protocol/#unread-results)), and the coordinator is told
 of them when it writes the answer: one line per producer and tool, with the number of results,
-their total size, and that nobody has read them. A result the coordinator itself is shown whole
-(below) is not counted. An unread result is not evidence: the answer says what was not read and
-does not present its contents as known.
+and their total size, each line marked as not read. A result the coordinator itself is shown whole
+(below) is not counted. An unread result is not evidence: the answer says what was not read, by
+what the data is about and not by agent or tool name, and does not present its contents as known.
+A line of that view that the answer repeats is removed from it.
 
 **A recheck re-reads.** When an agent is asked to recheck a finding, a call to the same tool with
 the same arguments as one of its earlier calls in the thread returns that call's stored result,

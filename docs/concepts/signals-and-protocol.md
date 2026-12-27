@@ -187,7 +187,8 @@ results. A signal lists at most 64 entries, a key has at most 256 characters and
 most 128. The coordinator drops and logs an entry that is malformed, over a bound, not under the
 sender's own keys, or, when it writes the answer, not a successful stored call of the thread; the
 tool and size it reports are those of the stored object. A contribution that a recheck replaced
-lists nothing: the new one does.
+still counts, because its results stay stored and unread. Stored calls of one agent with the same
+tool and arguments (a recheck's copy of an earlier call) count once.
 
 A message can also carry `traceparent` and `tracestate`, the W3C Trace Context of the
 span that published it, so one trace follows a question across the crew. The same

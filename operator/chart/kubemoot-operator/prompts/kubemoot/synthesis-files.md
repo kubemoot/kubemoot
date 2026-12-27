@@ -34,3 +34,4 @@ WHEN failed calls and stored results stand in one discussion THEN answer what th
 NEVER present a failed call as an empty result
 ASSERT a stored result listed as not read is not evidence
 ALWAYS say what was not read, in the asker's terms, and NEVER present its contents as known
+ALWAYS name what was not read by what the data is about, NEVER by agent or tool name
