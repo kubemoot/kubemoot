@@ -219,6 +219,11 @@ final class ToolCallLedger {
         return key.substring(key.lastIndexOf('/') + 1);
     }
 
+    /** True when the result stored under {@code key} is also posted in the contribution, so the discussion holds it whole. */
+    boolean posted(String key) {
+        return calls.stream().anyMatch(c -> c.stored() && c.hasInline() && c.key().equals(key));
+    }
+
     /** True when the agent made a tool call, so its contribution has a manifest to carry. */
     boolean holdsOutput() {
         return !calls.isEmpty();
@@ -361,7 +366,7 @@ final class ToolCallLedger {
     }
 
     /** The key relative to the thread: {@code <agent>/<nnn>-<tool>}. */
-    private String shortKey(String key) {
+    String shortKey(String key) {
         return key.startsWith(threadPrefix) ? key.substring(threadPrefix.length()) : key;
     }
 

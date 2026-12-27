@@ -3,17 +3,17 @@ name: tool-result-standin
 description: "What a model sees in place of a tool result that does not fit the context window"
 use: tool
 placeholders: ["tool", "marker", "bytes", "lines", "items", "key", "table", "rows", "chars", "shown", "left"]
-marker: ["The full result is kept for the crew and posted with your output"]
+marker: ["The full result does not fit the context window and is not shown here"]
 ---
 
 <!-- section: marker -->
-The full result is kept for the crew and posted with your output
+The full result does not fit the context window and is not shown here
 
 <!-- section: header -->
-[${tool}] ${marker}; it is not shown here because it does not fit the context window.
+[${tool}] ${marker}.
 
 <!-- section: advice -->
-If this is the data you asked for, stop: the crew receives all of it. Call another tool only for different data.
+You have seen only this view. If this was the right call for the question, say what the view shows and stop. If you need a part of the result, ask the tool for less (a selector, a filter or a narrower query).
 
 <!-- section: size -->
 Size: ${bytes} bytes, ${lines} lines.
@@ -23,6 +23,9 @@ Size: ${bytes} bytes, ${lines} lines, ${items} items.
 
 <!-- section: stored -->
 Stored as workspace artifact ${key}.
+
+<!-- section: not-posted -->
+The full result was not posted to the table.
 
 <!-- section: table-preview -->
 Table preview: ${table}

@@ -29,12 +29,14 @@ class MovedPromptTextTest {
     @Test
     void standInKeepsItsWordsByteForByte() {
         String text = "line one\nline two\nline three\n";
-        String expected = "[pods_list] The full result is kept for the crew and posted with your output; it is not shown"
-                + " here because it does not fit the context window.\n"
+        String expected = "[pods_list] The full result does not fit the context window and is not shown here.\n"
                 + "Size: 29 bytes, 3 lines.\n"
                 + "Stored as workspace artifact a/001-pods_list.\n"
+                + "The full result was not posted to the table.\n"
                 + "First 20 lines (cut at 1500 characters):\nline one\nline two\nline three\n"
-                + "If this is the data you asked for, stop: the crew receives all of it. Call another tool only for different data.";
+                + "You have seen only this view. If this was the right call for the question, say what the view shows"
+                + " and stop. If you need a part of the result, ask the tool for less (a selector, a filter or a"
+                + " narrower query).";
 
         assertEquals(expected, ToolResultStandIn.of("pods_list", text, true, "a/001-pods_list"));
         assertTrue(ToolResultStandIn.of("t", "[1,2,3]", false).contains("Size: 7 bytes, 1 lines, 3 items.\n"));
@@ -42,7 +44,7 @@ class MovedPromptTextTest {
 
     @Test
     void standInMarkerIsTheFilesAndMatchesTheStandIn() {
-        assertEquals("The full result is kept for the crew and posted with your output", ToolResultStandIn.marker());
+        assertEquals("The full result does not fit the context window and is not shown here", ToolResultStandIn.marker());
         assertTrue(ToolResultStandIn.isStandIn(ToolResultStandIn.of("t", "x")));
         assertFalse(ToolResultStandIn.isStandIn("an ordinary result"));
     }

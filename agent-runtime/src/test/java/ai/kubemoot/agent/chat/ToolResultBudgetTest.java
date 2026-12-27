@@ -126,7 +126,7 @@ class ToolResultBudgetTest {
         var admission = budget.admit("pods_list", result, true);
 
         assertTrue(admission.replaced());
-        assertTrue(admission.text().startsWith("[pods_list] The full result is kept for the crew"), admission.text());
+        assertTrue(admission.text().startsWith("[pods_list] " + ToolResultStandIn.marker()), admission.text());
         assertTrue(admission.text().contains("20001 items"), admission.text());
     }
 
@@ -173,6 +173,6 @@ class ToolResultBudgetTest {
         assertTrue(admission.replaced());
         assertFalse(admission.text().contains("First "), admission.text());
         assertTrue(admission.text().contains("Size: 240000 bytes, 60000 lines."), admission.text());
-        assertTrue(admission.text().contains("stop: the crew receives all of it"), admission.text());
+        assertTrue(admission.text().contains("say what the view shows and stop"), admission.text());
     }
 }

@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.UnreadResult;
 import ai.kubemoot.agent.prompt.PromptFiles;
 import ai.kubemoot.agent.util.Stopwatch;
 import ai.kubemoot.agent.modelserver.AgentWork;
@@ -1501,9 +1502,19 @@ public class DiscussionSubscriber {
         return result == null ? fallback : ModelAttribution.acceleratorLabel(result.modelsUsed(), fallback);
     }
 
-    /** The model metadata of the evaluation's calls; empty when there is no result. */
+    /**
+     * The model metadata of the evaluation's calls, and the stored results no model saw whole
+     * ({@link UnreadResult}) when there are any; empty when there is no result.
+     */
     private static Map<String, Object> ranOn(ChatService.ChatResult result) {
-        return result == null ? Map.of() : ModelAttribution.of(result.modelsUsed());
+        if (result == null) {
+            return Map.of();
+        }
+        var meta = new HashMap<String, Object>(ModelAttribution.of(result.modelsUsed()));
+        if (result.tools() != null && !result.tools().unread().isEmpty()) {
+            meta.put(UnreadResult.METADATA_KEY, UnreadResult.toMetadata(result.tools().unread()));
+        }
+        return meta;
     }
 
     /**

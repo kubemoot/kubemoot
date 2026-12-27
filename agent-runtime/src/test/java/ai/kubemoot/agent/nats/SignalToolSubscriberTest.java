@@ -93,6 +93,24 @@ class SignalToolSubscriberTest {
     }
 
     @Test
+    void aSignalListsTheTurnsUnreadResultsAndOnlyWhenThereAreSome() throws Exception {
+        var conn = mock(Connection.class);
+        var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
+        var unread = new ai.kubemoot.agent.chat.UnreadResult(AGENT + "/001-pods_list", "pods_list", 90, 3);
+        var withUnread = new ChatService.ChatResult("c", "3 pods.", "m", "t1", 10, 5, "s", "", List.of(), List.of(), "",
+                new ai.kubemoot.agent.chat.ToolOutcome(1, List.of(), List.of(unread)));
+
+        sub.classifyAndPublishResult(SUBJECT, "t1", withUnread, DiscussionSubscriber.SignalTiming.NONE, "static", null);
+        var listed = last(conn).path("metadata").path("unreadResults");
+        sub.classifyAndPublishResult(SUBJECT, "t2", result("7 nodes"), DiscussionSubscriber.SignalTiming.NONE,
+                "static", null);
+
+        assertEquals(MAPPER.valueToTree(ai.kubemoot.agent.chat.UnreadResult.toMetadata(List.of(unread))).toString(),
+                listed.toString());
+        assertTrue(last(conn).path("metadata").path("unreadResults").isMissingNode());
+    }
+
+    @Test
     void aReplyThatOpensWithAnAgreeWordIsStillTheToolsVerdict() throws Exception {
         var conn = mock(Connection.class);
         var sub = subscriber(conn, mock(ChatService.class), SignalTestKinds.PANEL);
