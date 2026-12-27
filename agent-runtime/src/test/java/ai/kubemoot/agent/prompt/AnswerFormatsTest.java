@@ -57,6 +57,7 @@ class AnswerFormatsTest {
         assertEquals(AnswerFormats.SUBCOMMITTEE_SELECTION, required(schemaFile("subcommittee-selection")));
         assertEquals(AnswerFormats.TRIAGE, required(schemaFile("triage")));
         assertEquals(List.of("claim", "refs"), required(schemaFile("claims")));
+        assertEquals(AnswerFormats.READING, required(schemaFile("reading")));
         assertEquals(AnswerFormats.TRIAGE_AGENT, required(schemaFile("triage").path("properties").path("agents")));
     }
 

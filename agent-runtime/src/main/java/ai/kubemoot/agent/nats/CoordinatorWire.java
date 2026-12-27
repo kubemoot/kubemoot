@@ -55,6 +55,20 @@ final class CoordinatorWire {
     /** On signal_applied: the signal answers a clarifying question, so it replaces the agent's earlier verdict. */
     static final String REVISES = "revises";
 
+    // --- fields of reading_decided and reading_sent, and of a signal that ends a reading ---
+    /** The reading task an event is about. */
+    static final String READING = "reading";
+    /** On reading_sent: the agent asked to read. */
+    static final String READER = "reader";
+    /** On a signal that ends a reading: the keys its reader read. */
+    static final String READ_KEYS = "readKeys";
+    /** On reading_decided: the tasks the coordinator gave. */
+    static final String TASKS = "tasks";
+    /** In a task of reading_decided: the keys to read. */
+    static final String KEYS = "keys";
+    /** In a task of reading_decided: what to find. */
+    static final String FIND = "find";
+
     // --- values of the synthesis_done outcome that are not the synthesis call's ---
     /** Tools ran and the discussion held no fact, so the answer says no data was obtained and the model was not called. */
     static final String NO_DATA = "no_data";

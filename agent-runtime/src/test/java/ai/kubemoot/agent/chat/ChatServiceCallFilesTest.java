@@ -335,6 +335,38 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
+    void aReadingTurnIsAskedForLessAndLeavesNothingUnread() {
+        assertTrue(service().contributesRawOutput(), "a tooler's turn contributes its output");
+        try (var reading = ReadingScope.bind()) {
+            assertFalse(service().contributesRawOutput(), "its reading turn answers with what it found");
+            registerTools(r -> BIG_LIST, "workspace_query");
+            modelCalls(call("c1", "workspace_query", "{\"artifacts\":{\"p\":\"k8s/001-pods_list\"}}"));
+
+            assertEquals(List.of(), unreadAfter(service().contributesRawOutput(), NO_ROOM_WINDOW));
+            assertEquals(java.util.Set.of(), reading.keys(), "a result refused as too large was not read");
+        }
+    }
+
+    @Test
+    void theKeysOfSuccessfulWorkspaceReadsAreNoted() {
+        registerTools(r -> r.arguments().contains("broken") ? "{\"error\": \"no such key\"}" : "[{\"x\":1}]",
+                "workspace_grep", "workspace_query", "workspace_list", "pods_list");
+        modelCalls(call("c1", "workspace_grep", "{\"key\":\"k8s/001-pods_list\",\"pattern\":\"Running\"}"),
+                call("c2", "workspace_query", "{\"artifacts\":{\"a\":\"k8s/*-nodes_list\",\"b\":\"k8s/002-top\"}}"),
+                call("c3", "workspace_grep", "{\"key\":\"broken/001-x\"}"),
+                call("c4", "workspace_list", "{\"key\":\"k8s/003-listed\"}"),
+                call("c5", "pods_list", "{\"key\":\"k8s/004-other\"}"),
+                call("c6", "workspace_query", "not json"));
+
+        try (var reading = ReadingScope.bind()) {
+            unreadAfter(false, 32_768);
+
+            assertEquals(java.util.Set.of("k8s/001-pods_list", "k8s/*-nodes_list", "k8s/002-top"), reading.keys());
+        }
+        assertFalse(ReadingScope.active());
+    }
+
+    @Test
     void aResultThatCouldNotBeStoredIsNotListedAsUnread() {
         store.failWrites = true;
         registerTools(r -> BIG_LIST, "pods_list");

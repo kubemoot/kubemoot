@@ -44,6 +44,7 @@ final class ManifestText {
             cleaned = FencedBlocks.removeOutside(marker, cleaned);
         }
         cleaned = FencedBlocks.removeOutside(UnreadResults.line(), cleaned);
+        cleaned = FencedBlocks.removeOutside(ReadingDecision.MARKER_LINE, cleaned);
         if (cleaned.equals(raw)) {
             return raw;
         }

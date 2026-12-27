@@ -22,7 +22,8 @@ class DiscussionSubscriberTriggerTypesTest {
         assertTrue(t.contains("draft"), "analyst ratifies the coordinator's draft");
         assertTrue(t.contains("question_asked"), "an analyst asked to recheck its finding answers");
         assertTrue(t.contains("question_answered"), "an analyst whose question was answered signals again");
-        assertEquals(4, t.size(), "analyst triggers on review_ready, the draft and the question round only");
+        assertTrue(t.contains("reading_task"), "an analyst that can read stored results is asked to");
+        assertEquals(5, t.size(), "analyst triggers on review_ready, the draft, the question round and reading only");
     }
 
     @Test

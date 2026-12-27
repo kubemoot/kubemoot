@@ -17,6 +17,7 @@ import ai.kubemoot.agent.signal.DeclaredSignals;
 import ai.kubemoot.agent.signal.SignalCall;
 import ai.kubemoot.agent.signal.SignalScope;
 import ai.kubemoot.agent.chat.ContextRejection;
+import ai.kubemoot.agent.chat.ReadingScope;
 import ai.kubemoot.agent.chat.RecheckScope;
 import ai.kubemoot.agent.chat.ToolCallFailure;
 import ai.kubemoot.agent.config.AgentProperties;
@@ -168,6 +169,9 @@ public class DiscussionSubscriber {
      * thread never counts as the answer.
      */
     private final ThreadLocal<String> answering = new ThreadLocal<>();
+    /** The reading task of the turn on this thread, and the reads it has made. */
+    private final ThreadLocal<String> readingTask = new ThreadLocal<>();
+    private final ThreadLocal<ReadingScope> readingScope = new ThreadLocal<>();
 
     private final ConcurrentHashMap<String, List<ThreadMessage>> threadContext = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<String>> threadTechnologies = new ConcurrentHashMap<>();
@@ -220,7 +224,7 @@ public class DiscussionSubscriber {
     // question is answered (each scoped by the message's inner circle to the one agent).
     private static final Set<String> TOOLER_TRIGGERS = Set.of(
             MSG_ADVISORY_READY, "follow_up", MSG_REPLY, RatifyText.MSG_DRAFT,
-            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED
+            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED, ReadingRound.MSG_READING_TASK
     );
     // Analyst agents act in the REVIEW phase only. review_ready is re-enabled as a
     // trigger SCOPED to this role — only analysts wake on it, so the old storm
@@ -232,7 +236,7 @@ public class DiscussionSubscriber {
     // analyst reasons over the callers' gathered data the EVALUATING phase produced
     // (already accumulated in thread context).
     private static final Set<String> ANALYST_TRIGGERS = Set.of(MSG_REVIEW_READY, RatifyText.MSG_DRAFT,
-            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED);
+            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED, ReadingRound.MSG_READING_TASK);
 
     /** The trigger message types an agent acts on, by its discuss-role. */
     static Set<String> triggerTypesFor(String role) {
@@ -527,6 +531,8 @@ public class DiscussionSubscriber {
                         evaluation.draftId());
             } else if (isRecheckTrigger(evaluation.trigger())) {
                 recheckAndRespond(subject, evaluation);
+            } else if (isReadingTask(evaluation.trigger())) {
+                readAndRespond(subject, evaluation);
             } else {
                 evaluateAndRespond(subject, evaluation.threadId(), evaluation.conversation(), evaluation.selected());
             }
@@ -540,7 +546,12 @@ public class DiscussionSubscriber {
 
     /** A discussion message this agent will evaluate, with the thread formatted for the prompt. */
     record PendingEvaluation(String threadId, String conversation, boolean selected, String trigger, int round,
-                             String draftId, Recheck recheck) {
+                             String draftId, Recheck recheck, String readingTask) {
+        PendingEvaluation(String threadId, String conversation, boolean selected, String trigger, int round,
+                          String draftId, Recheck recheck) {
+            this(threadId, conversation, selected, trigger, round, draftId, recheck, "");
+        }
+
         PendingEvaluation(String threadId, String conversation, boolean selected, String trigger, int round,
                           String draftId) {
             this(threadId, conversation, selected, trigger, round, draftId, Recheck.NONE);
@@ -575,7 +586,8 @@ public class DiscussionSubscriber {
         }
 
         int ratifyRound = msg.path(FIELD_METADATA).path(RatifyText.FIELD_RATIFIES).asInt(0);
-        if (ratifyRound == 0) {
+        // A reading task is for one agent's turn alone, so it stays out of the thread the agents reason over.
+        if (ratifyRound == 0 && !isReadingTask(messageType)) {
             // Replies to a draft are verdicts, not findings: they stay out of the thread the agents reason over.
             trackThreadState(threadId, agentName, messageType, ownAdvisory(msg, messageType, content),
                     claimsWiring.evidenceOf(msg, FIELD_METADATA));
@@ -592,15 +604,25 @@ public class DiscussionSubscriber {
         // dropped non-selected agents; a redundant agent-side keyword gate only
         // vetoed correct semantic picks (e.g. "activity" vs literal "utilization"),
         // so there is none. A selected agent is relevant by definition.
-        var messages = threadContext.get(threadId);
         log.info("Evaluating thread {} on trigger '{}' for agent {} (selected by coordinator)",
                 threadId, messageType, properties.agentName());
+        return evaluationOf(data, msg, messageType, threadId, content);
+    }
+
+    /** The turn a message that selects this agent asks for. */
+    private PendingEvaluation evaluationOf(String data, JsonNode msg, String messageType, String threadId,
+                                           String content) {
         boolean draft = RatifyText.MSG_DRAFT.equals(messageType);
         int round = draft ? msg.path(FIELD_METADATA).path("round").asInt(1) : 0;
         String draftId = draft ? msg.path(FIELD_METADATA).path(RatifyText.FIELD_DRAFT_ID).asText("") : "";
         var recheck = isRecheckTrigger(messageType) ? Recheck.of(msg.path(FIELD_METADATA)) : Recheck.NONE;
-        return new PendingEvaluation(threadId, formatThreadForTurn(messages, threadId), isExplicitlySelected(data),
-                messageType, round, draftId, recheck);
+        if (isReadingTask(messageType)) {
+            // A reader starts fresh: the task is all it is given of the thread.
+            return new PendingEvaluation(threadId, content, isExplicitlySelected(data), messageType, round, draftId,
+                    recheck, msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText(""));
+        }
+        return new PendingEvaluation(threadId, formatThreadForTurn(threadContext.get(threadId), threadId),
+                isExplicitlySelected(data), messageType, round, draftId, recheck);
     }
 
     /**
@@ -646,12 +668,20 @@ public class DiscussionSubscriber {
     }
 
     /**
-     * Ratifying the draft and answering a clarifying question are owed to the thread, not
-     * contributions the limit may refuse; anything else takes a permit.
+     * Ratifying the draft, answering a clarifying question and reading a stored result are owed to the
+     * thread, not contributions the limit may refuse; anything else takes a permit.
      */
     private boolean withinRateLimit(String messageType, String threadId) {
+        return isOwedTurn(messageType) || rateLimiter.tryAcquire(threadId);
+    }
+
+    private static boolean isOwedTurn(String messageType) {
         return RatifyText.MSG_DRAFT.equals(messageType) || isRecheckTrigger(messageType)
-                || rateLimiter.tryAcquire(threadId);
+                || isReadingTask(messageType);
+    }
+
+    private static boolean isReadingTask(String messageType) {
+        return ReadingRound.MSG_READING_TASK.equals(messageType);
     }
 
     /** True for the two messages of the clarifying-question round that wake an agent. */
@@ -1103,7 +1133,7 @@ public class DiscussionSubscriber {
         ChatService.ChatResult result = null;
         SignalCall verdict = null;
         boolean failed = false;
-        try (var signalScope = SignalScope.bind(declaredSignals)) {
+        try (var signalScope = SignalScope.bind(readingTask.get() == null ? declaredSignals : null)) {
             result = runMullingInference(conversation, threadId,
                     new ThreadCapacityWait(subject, threadId));
             verdict = signalScope.call().orElse(null);
@@ -1155,6 +1185,37 @@ public class DiscussionSubscriber {
         } finally {
             answering.remove();
         }
+    }
+
+    /**
+     * A reading turn: a fresh conversation that holds the task alone. The calls that read stored data are
+     * noted, and the agent's signal says which task it answers and which keys it read. No signal tool is
+     * offered: the reply is an ordinary finding, so a reader cannot leave its task waiting on a question.
+     */
+    // Visible for testing
+    void readAndRespond(String subject, PendingEvaluation evaluation) {
+        String threadId = evaluation.threadId();
+        if (closedThreads.contains(threadId)) {
+            return;
+        }
+        readingTask.set(evaluation.readingTask());
+        Stopwatch startMs = Stopwatch.start();
+        try (var scope = ReadingScope.bind()) {
+            readingScope.set(scope);
+            runTurn(threadId, "Reading",
+                    () -> runMullingPhase(subject, threadId, evaluation.conversation(), 0L, startMs),
+                    e -> publishExceptionAsFailure(subject, threadId, e, "Reading", 0L, startMs, NOT_PLACED));
+        } finally {
+            chatService.clearConversation(conversationFor(threadId));
+            readingTask.remove();
+            readingScope.remove();
+        }
+    }
+
+    /** The model conversation of the turn: the thread's, or one of its own for a reading task. */
+    private String conversationFor(String threadId) {
+        String task = readingTask.get();
+        return task == null ? threadId : threadId + "#" + task;
     }
 
     private static String recheckInstruction(Recheck recheck, boolean asked) {
@@ -1454,7 +1515,8 @@ public class DiscussionSubscriber {
         // to what it was before skills were introduced.
         String skillContext = skillBodyLoader.load(threadSelectedSkills.get(threadId));
         String message = skillContext.isEmpty() ? conversation : skillContext + conversation;
-        var request = new ChatService.ChatRequest(threadId, message, null, threadId, retrievalQueryFor(threadId),
+        var request = new ChatService.ChatRequest(conversationFor(threadId), message, null, threadId,
+                retrievalQueryFor(threadId),
                 requesterFor(threadId), callerFor(threadId));
         return chatService.directChat(request, false, wait);
     }
@@ -1816,7 +1878,17 @@ public class DiscussionSubscriber {
         if (answers != null && TurnSignals.endsRun(signal)) {
             metadata.put(RecheckText.FIELD_ANSWERS, answers);
         }
+        nameReading(signal, metadata);
         return metadata;
+    }
+
+    /** On the signal that ends a reading turn: the task it answers and the keys it read. */
+    private void nameReading(String signal, Map<String, Object> metadata) {
+        var scope = readingScope.get();
+        if (scope != null && TurnSignals.endsRun(signal)) {
+            metadata.put(ReadingRound.FIELD_READING, readingTask.get());
+            metadata.put(ReadingRound.FIELD_READ_KEYS, List.copyOf(scope.keys()));
+        }
     }
 
     private void publishSignal(String originalSubject, String threadId, String signal, String content,

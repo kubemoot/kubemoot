@@ -37,7 +37,9 @@ final class CoordinatorStateReducer {
             Map.entry(THREAD_CLOSED, CoordinatorStateReducer::threadClosed),
             Map.entry(COORDINATOR_RESUMED, CoordinatorStateReducer::resumed),
             Map.entry(QUESTION_ASKED, CoordinatorStateReducer::questionAsked),
-            Map.entry(QUESTION_ANSWERED, CoordinatorStateReducer::questionAnswered));
+            Map.entry(QUESTION_ANSWERED, CoordinatorStateReducer::questionAnswered),
+            Map.entry(READING_DECIDED, CoordinatorStateReducer::readingDecided),
+            Map.entry(READING_SENT, CoordinatorStateReducer::readingSent));
 
     private static final Map<String, BiConsumer<CoordinatorThreadState, CoordinatorEvent>> SIGNALS = Map.ofEntries(
             Map.entry(TRIAGING, CoordinatorStateReducer::triaging),
@@ -109,6 +111,7 @@ final class CoordinatorStateReducer {
     }
 
     private static void phaseEntered(CoordinatorThreadState s, CoordinatorEvent e) {
+        s.readings.clearSettled();
         JsonNode d = e.data();
         s.phase = text(d, PHASE);
         s.phaseStartedAt = instant(d, PHASE_STARTED_AT);
@@ -147,7 +150,37 @@ final class CoordinatorStateReducer {
         newRoster(s, e.data().path(ROSTER));
     }
 
+    private static void readingDecided(CoordinatorThreadState s, CoordinatorEvent e) {
+        JsonNode d = e.data();
+        s.readings.claim(text(d, PHASE), text(d, "basis"));
+        var tasks = new java.util.ArrayList<ReadingTask>();
+        d.path(TASKS).forEach(t -> {
+            var keys = new java.util.ArrayList<String>();
+            t.path(KEYS).forEach(k -> keys.add(k.asText()));
+            tasks.add(new ReadingTask(text(t, READING), text(t, READER), keys, text(t, FIND)));
+        });
+        s.readings.decided(tasks);
+        // as the live coordinator: the settlement waits for no one it did not wait for
+        s.pending.clear();
+    }
+
+    private static void readingSent(CoordinatorThreadState s, CoordinatorEvent e) {
+        s.readings.markSent(text(e.data(), READING));
+        pendingUntil(s, text(e.data(), READER), e.data());
+    }
+
+    /** Ends the reading a signal or failure names; the live coordinator writes the name only when it ends one. */
+    private static void endReading(CoordinatorThreadState s, CoordinatorEvent e) {
+        String task = text(e.data(), READING);
+        if (task != null) {
+            var keys = new java.util.ArrayList<String>();
+            e.data().path(READ_KEYS).forEach(k -> keys.add(k.asText()));
+            s.readings.close(task, keys);
+        }
+    }
+
     private static void reviewStarted(CoordinatorThreadState s, CoordinatorEvent e) {
+        s.readings.clearSettled();
         s.reviewRosterWritten = true;
         s.pending.clear();
         e.data().path(PENDING).fields().forEachRemaining(entry -> s.pending.put(entry.getKey(),
@@ -162,6 +195,7 @@ final class CoordinatorStateReducer {
 
     private static void signalApplied(CoordinatorThreadState s, CoordinatorEvent e) {
         noteMessage(s, e);
+        endReading(s, e);
         var handler = SIGNALS.get(text(e.data(), SIGNAL));
         if (handler != null) {
             handler.accept(s, e);
@@ -227,6 +261,7 @@ final class CoordinatorStateReducer {
         s.failure.put(agent(e), text(d, CAUSE));
         // A failed agent answers no question; the concern it leaves comes as question_answered.
         s.recheck.abandonedBy(agent(e));
+        endReading(s, e);
         d.path(FAILED_SOURCES).forEach(n -> s.failedSources.add(n.asText()));
         s.lastSignalAt = instant(d, LAST_SIGNAL_AT);
         s.recordTerminal(agent(e));
@@ -252,6 +287,7 @@ final class CoordinatorStateReducer {
 
     private static void threadReopened(CoordinatorThreadState s, CoordinatorEvent e) {
         s.round = e.round();
+        s.readings.dropOpen();
         s.phase = "EVALUATING";
         s.phaseStartedAt = instant(e.data(), PHASE_STARTED_AT);
         s.reviewRosterWritten = false;

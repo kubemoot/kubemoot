@@ -196,6 +196,18 @@ span that published it, so one trace follows a question across the crew. The sam
 value travels in the `traceparent` header of the NATS message. Both fields are
 optional, and a writer that has no trace context omits them.
 
+### Reading tasks
+
+The coordinator asks for unread results to be read with one `reading_task` message per task:
+`innerCircle` names the one reader, `metadata.reading` is the task's id (`reading-<n>`), and the
+content holds the question, the stored keys and what to find. It is exempt from the reader's
+per-thread rate limit, and it is not part of any agent's picture of the thread. The signal that
+ends the reader's turn carries `metadata.reading` and `metadata.readKeys`, the keys the turn's
+successful workspace read calls named, taken from the calls themselves. A reader that has two
+tasks takes them one after the other. An oversized result in a reading turn is answered with a
+request for a narrower call, never with a stand-in, and no signal tool is offered, so the turn
+cannot leave the task waiting on a question.
+
 ## Stand-asides for accelerator capacity
 
 A stand-aside usually means the question was not in the agent's lane, or that what it examined
@@ -411,6 +423,8 @@ Every message is an event:
 | `question_asked` | an agent asks another to recheck | `questionId`, `asker`, `target`, `relayed`; when relayed `deadlineAt` (the target's), when not `refusal` (`round_off`, `round_limit`, `unknown_agent`, `self`, `busy` or `phase`) and `reason`, and the question is the asker's concern |
 | `question_asked` (re-engagement) | a concern or question named a domain whose owner had not weighed in | as above with `reengaged: true`; the `asker` is the agent whose concern it is and the `target` the owner. It uses no recheck round and has no `refusal` |
 | `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason`; `changed: true` when the extra round changed the finding or the answer (see [Extra rounds](../consensus-model/#extra-rounds-are-counted)) |
+| `reading_decided` | unread results are about to be read, or the decision asked for nothing | `tasks`, each with `reading`, `reader`, `keys` and `find` |
+| `reading_sent` | a reading task goes to its reader | `reading`, `reader`, `deadlineAt` |
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
 | `synthesis_started` | the synthesis call begins | the signal counts |
@@ -443,6 +457,12 @@ A few rules hold for every event:
   signalled, the signals by agent, the agents still pending and the deadline an event last
   set for each (a heartbeat can have pushed the live deadline later), and the answer. A
   coordinator that starts with [resume](#resume) on rebuilds its threads this way.
+
+A `signal_applied` for a signal that answers a reading task also carries `reading` and
+`readKeys`, and a `failure_recorded` carries `reading` when the failed agent owed one. A
+coordinator that resumes a thread publishes again the tasks that were sent and not answered,
+under the same message id, and sends the ones still waiting. A coordinator of an earlier release
+skips the two reading events.
 
 ### Write-ahead
 

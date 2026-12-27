@@ -1,0 +1,460 @@
+package ai.kubemoot.agent.nats;
+
+import ai.kubemoot.agent.chat.CallHeaders;
+import ai.kubemoot.agent.chat.ChatService;
+import ai.kubemoot.agent.chat.UnreadResult;
+import ai.kubemoot.agent.config.AgentProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import io.nats.client.Connection;
+import io.nats.client.ObjectStore;
+import io.nats.client.api.ObjectInfo;
+import io.nats.client.impl.Headers;
+import org.junit.jupiter.api.Test;
+
+import java.io.OutputStream;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * The reading round: once a phase has settled with stored results unread and an agent able to read
+ * them, the coordinator decides who reads what, and the settlement waits for the readers.
+ */
+class ReadingRoundTest extends ResumeRestartHarness {
+
+    private static final String T = "t-read";
+    private static final String METRICS = "k8s-metrics";
+    private static final String WORKLOADS = "k8s-workloads";
+    private static final String ANALYST = "k8s-analyst";
+    private static final String COMPUTE = "compute";
+    private static final CrewScope SCOPE = CrewScope.of("ns", "crew");
+    private static final String PODS = METRICS + "/001-pods_list";
+    private static final String NODES = WORKLOADS + "/001-nodes_list";
+    private static final String DECIDE = "Stored results nobody has read";
+
+    private final List<String> decisionPrompts = Collections.synchronizedList(new ArrayList<>());
+    private final List<String> synthesisPrompts = Collections.synchronizedList(new ArrayList<>());
+    private volatile String decision = readings(task(COMPUTE, PODS));
+    private volatile boolean readersInCrew = true;
+
+    @Override
+    protected String resumesJson() {
+        String reads = readersInCrew ? ",\"readsWorkspace\":true" : "";
+        return "[{\"name\":\"" + METRICS + "\",\"description\":\"Metrics\",\"tools\":[]},"
+                + "{\"name\":\"" + WORKLOADS + "\",\"description\":\"Workloads\",\"tools\":[]},"
+                + "{\"name\":\"" + ANALYST + "\",\"role\":\"analyst\",\"description\":\"Checks\"" + reads + "},"
+                + "{\"name\":\"" + COMPUTE + "\",\"description\":\"Reads stored results\"" + reads + "}]";
+    }
+
+    @Override
+    protected void configureDiscuss(AgentProperties.Discuss discuss) {
+        when(chatService.simpleLlmCallWithTokens(any(), anyString())).thenAnswer(call -> {
+            String prompt = call.getArgument(1);
+            if (prompt.contains(DECIDE)) {
+                decisionPrompts.add(prompt);
+                return new ChatService.SimpleLlmResult(decision, 10, 5);
+            }
+            if (prompt.contains("Discussion thread")) {
+                synthesisPrompts.add(prompt);
+                return new ChatService.SimpleLlmResult("Eleven pods.", 100, 20);
+            }
+            return new ChatService.SimpleLlmResult(selection, 100, 20);
+        });
+        when(chatService.simpleCallContextTokens()).thenReturn(java.util.OptionalLong.empty());
+        storeCalls(natsProvider.getConnection());
+    }
+
+    /** The thread's stored results: the calls {@link #PODS} and {@link #NODES}, whichever thread asks. */
+    private static void storeCalls(Connection conn) {
+        try {
+            var store = mock(ObjectStore.class);
+            var infos = List.of(info(METRICS, "pods_list"), info(WORKLOADS, "nodes_list"));
+            when(conn.objectStore(SCOPE.workspaceBucket())).thenReturn(store);
+            when(store.getList()).thenReturn(infos);
+            for (ObjectInfo info : infos) {
+                String key = info.getObjectName();
+                when(store.getInfo(key)).thenReturn(info);
+            }
+            when(store.get(anyString(), any(OutputStream.class))).thenReturn(infos.get(0));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static ObjectInfo info(String agent, String tool) {
+        var headers = new Headers();
+        headers.put(CallHeaders.OPERATION_NAME, CallHeaders.OPERATION_EXECUTE_TOOL);
+        headers.put(CallHeaders.TOOL_NAME, tool);
+        headers.put(CallHeaders.AGENT_NAME, agent);
+        var info = mock(ObjectInfo.class);
+        String key = DiscussionArtifacts.callKey(SCOPE, T, agent, 1, tool);
+        when(info.getObjectName()).thenReturn(key);
+        when(info.getSize()).thenReturn(5000L);
+        when(info.getHeaders()).thenReturn(headers);
+        return info;
+    }
+
+    private static String task(String reader, String... keys) {
+        return "{\"reader\":\"" + reader + "\",\"keys\":[\"" + String.join("\",\"", keys)
+                + "\"],\"find\":\"the pod count\"}";
+    }
+
+    private static String readings(String... tasks) {
+        return "{\"readings\":[" + String.join(",", tasks) + "]}";
+    }
+
+    private DiscussionOrchestrator.ThreadState state() {
+        return orchestrator.threadForTest(T);
+    }
+
+    private static String unread(String key, String tool) {
+        return "{\"" + UnreadResult.METADATA_KEY + "\":[{\"key\":\"" + key + "\",\"tool\":\"" + tool
+                + "\",\"bytes\":5000,\"rows\":-1}]}";
+    }
+
+    /** Both toolers agree, each with a result nobody read, and the evaluation settles. */
+    private void settleWithUnread() throws Exception {
+        start();
+        send(T, METRICS, "agree", "eleven pods, I think", unread(PODS, "pods_list"));
+        send(T, WORKLOADS, "agree", "three nodes", unread(NODES, "nodes_list"));
+        sweepNow();
+    }
+
+    private void start() throws Exception {
+        selection = SELECT_TWO;
+        send(T, "human", "thread_start", "How many pods run?", "{\"crew\":\"crew\",\"namespace\":\"ns\"}");
+        advanceThroughAdvisory(T);
+    }
+
+    private void sweepNow() throws InterruptedException {
+        orchestrator.checkThreadTransition(state(), Instant.now().plusSeconds(60));
+        quiesce();
+    }
+
+    private List<Published> tasks() {
+        return publishedOfType(ReadingRound.MSG_READING_TASK);
+    }
+
+    private static String taskId(Published task) {
+        return task.body().path("metadata").path("reading").asText();
+    }
+
+    private static String readerOf(Published task) {
+        return task.body().path("metadata").path("innerCircle").get(0).asText();
+    }
+
+    private void reply(Published task, String type, String... readKeys) throws Exception {
+        String keys = readKeys.length == 0 ? "" : "\"" + String.join("\",\"", readKeys) + "\"";
+        send(T, readerOf(task), type, "read it: 11 pods",
+                "{\"reading\":\"" + taskId(task) + "\",\"readKeys\":[" + keys + "]}");
+        quiesce();
+    }
+
+    private String synthesisPrompt() throws Exception {
+        sweepNow();
+        if (state().phase == DiscussionOrchestrator.Phase.REVIEW) {
+            // the crew reviews once the readings are in
+            send(T, ANALYST, "agree", "the findings hold", null);
+            sweepNow();
+        }
+        await(() -> !synthesisPrompts.isEmpty(), "no synthesis: " + timeline);
+        return synthesisPrompts.get(0);
+    }
+
+    private List<CoordinatorEvent> events(String type) {
+        return forThread(T).stream().filter(e -> e.type().equals(type)).toList();
+    }
+
+    @Test
+    void aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead() throws Exception {
+        settleWithUnread();
+
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase, "the settlement waits");
+        assertEquals(1, decisionPrompts.size());
+        assertTrue(decisionPrompts.get(0).contains(PODS), decisionPrompts.get(0));
+        assertTrue(decisionPrompts.get(0).contains(METRICS + "/*-pods_list"), "the group's pattern is offered");
+        assertTrue(decisionPrompts.get(0).contains("- compute"), "the readers are listed from their resumes");
+        assertFalse(decisionPrompts.get(0).contains("- k8s-metrics"), "an agent that cannot read is not offered");
+        var task = tasks().get(0);
+        assertEquals(COMPUTE, readerOf(task));
+        String content = task.body().path("content").asText();
+        assertTrue(content.contains("How many pods run?") && content.contains("the pod count")
+                && content.contains(PODS), content);
+        assertTrue(content.lines().allMatch(l -> l.startsWith(ReadingDecision.MARKER)), content);
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE), "the reader is waited for");
+        assertEquals(1, events("reading_decided").size());
+        assertEquals(1, events("reading_sent").size());
+        agreesNow(T, "the log and the live state agree while the reading is open");
+        sweepNow();
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase);
+        assertTrue(synthesisPrompts.isEmpty());
+        BusContractTest.assertMessageConforms(task.body());
+
+        reply(task, "agree", PODS);
+        agreesNow(T, "the log and the live state agree after the reading");
+        String prompt = synthesisPrompt();
+
+        assertFalse(prompt.contains("from " + METRICS + ", tool pods_list"), "the read group is not listed: " + prompt);
+        assertTrue(prompt.contains("from " + WORKLOADS + ", tool nodes_list"), "the other group stays: " + prompt);
+        assertTrue(prompt.contains("eleven pods, I think") && prompt.contains("read it: 11 pods"),
+                "both findings are in the thread");
+        for (var event : forThread(T)) {
+            BusContractTest.assertEventConforms(event);
+        }
+    }
+
+    @Test
+    void aReplyWithoutASuccessfulReadLeavesTheGroupNotRead() throws Exception {
+        settleWithUnread();
+
+        reply(tasks().get(0), "agree");
+
+        assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+    }
+
+    @Test
+    void aPatternOrAFullKeyCountsAsARead() throws Exception {
+        decision = readings(task(COMPUTE, METRICS + "/*-pods_list"), task(ANALYST, NODES));
+        settleWithUnread();
+
+        reply(tasks().get(0), "agree", METRICS + "/*-pods_list");
+        reply(tasks().get(1), "agree", DiscussionArtifacts.callKey(SCOPE, T, WORKLOADS, 1, "nodes_list"));
+
+        assertFalse(synthesisPrompt().contains("Not read:"));
+    }
+
+    @Test
+    void twoReadersWorkAtOnceAndAnAnalystIsAReader() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(ANALYST, NODES));
+
+        settleWithUnread();
+
+        assertEquals(List.of(COMPUTE, ANALYST), tasks().stream().map(ReadingRoundTest::readerOf).toList());
+        assertNotEquals(taskId(tasks().get(0)), taskId(tasks().get(1)));
+        assertNotEquals(tasks().get(0).messageId(), tasks().get(1).messageId());
+        reply(tasks().get(0), "agree", PODS);
+        sweepNow();
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase, "one reading is still open");
+        reply(tasks().get(1), "stand_aside");
+        assertTrue(synthesisPrompt().contains("from " + WORKLOADS + ", tool nodes_list"));
+    }
+
+    @Test
+    void twoTasksForOneReaderRunOneAfterTheOther() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        assertEquals(1, tasks().size(), "the second waits for the first");
+
+        reply(tasks().get(0), "agree", PODS);
+
+        assertEquals(2, tasks().size());
+        assertTrue(tasks().get(1).body().path("content").asText().contains(NODES));
+        agreesNow(T, "the log holds the second task too");
+        reply(tasks().get(1), "agree", NODES);
+        assertFalse(synthesisPrompt().contains("Not read:"));
+    }
+
+    @Test
+    void aReaderThatFailsLeavesTheGroupNotReadAndTheThreadProceeds() throws Exception {
+        settleWithUnread();
+
+        send(T, COMPUTE, "failure", "the store did not answer", null);
+        quiesce();
+        agreesNow(T, "the log closes the reading of a failed reader");
+
+        assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+    }
+
+    @Test
+    void aReaderThatMissesItsDeadlineEndsItsReadingAndTheNextOneIsSent() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        state().pendingEvaluations.put(COMPUTE, 0L);
+
+        sweepNow();
+
+        assertEquals(2, tasks().size(), "the first is over, the second goes out");
+        assertTrue(state().failureSignals.containsKey(COMPUTE));
+        // the coordinator's own failure message for the missed deadline comes back to it
+        send(T, COMPUTE, "failure", "Evaluation timed out", "{\"synthesizedBy\":\"coordinator\"}");
+        assertTrue(state().readings.sentTo(COMPUTE).isPresent(), "its echo does not end the second reading");
+        reply(tasks().get(1), "agree", NODES);
+        assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+    }
+
+    @Test
+    void aLateSignalOfAnEarlierTurnLeavesTheReaderAwaited() throws Exception {
+        settleWithUnread();
+
+        send(T, COMPUTE, "stand_aside", "nothing to add", null);
+
+        assertTrue(state().readings.inProgress());
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
+    }
+
+    @Test
+    void aRepeatedReplyAndAReplyAfterTheThreadMovedOnChangeNothing() throws Exception {
+        settleWithUnread();
+        var task = tasks().get(0);
+        reply(task, "agree", PODS);
+        reply(task, "agree", NODES);
+
+        assertEquals(java.util.Set.of(PODS), state().readings.readKeys(), "the repeat adds no read");
+        synthesisPrompt();
+        reply(task, "agree", NODES);
+        assertEquals(java.util.Set.of(PODS), state().readings.readKeys());
+    }
+
+    @Test
+    void aThreadGetsOneReadingDecision() throws Exception {
+        settleWithUnread();
+        reply(tasks().get(0), "agree");
+
+        synthesisPrompt();
+
+        assertEquals(1, decisionPrompts.size(), "what stayed unread is not decided about again");
+        assertEquals(1, events("reading_decided").size());
+    }
+
+    @Test
+    void anEmptyDecisionOrOneThatCannotBeReadProceeds() throws Exception {
+        decision = "no JSON here";
+        settleWithUnread();
+
+        assertTrue(tasks().isEmpty());
+        assertTrue(synthesisPrompt().contains("Not read:"));
+        assertEquals(1, events("reading_decided").size());
+    }
+
+    @Test
+    void aCrewWithNoReaderHasNoReadingRound() throws Exception {
+        readersInCrew = false;
+        build(true);
+
+        settleWithUnread();
+
+        assertTrue(decisionPrompts.isEmpty());
+        assertNotEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase, "it settles as before");
+        assertTrue(events("reading_decided").isEmpty());
+    }
+
+    @Test
+    void withNothingUnreadThereIsNoDecision() throws Exception {
+        start();
+        send(T, METRICS, "agree", "eleven pods", null);
+        send(T, WORKLOADS, "agree", "three nodes", null);
+
+        sweepNow();
+
+        assertTrue(decisionPrompts.isEmpty());
+        assertNotEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase);
+    }
+
+    @Test
+    void aListedKeyWithNoStoredResultNeedsNoDecisionAndTheThreadKeepsIt() throws Exception {
+        start();
+        send(T, METRICS, "agree", "eleven pods", unread(METRICS + "/009-gone", "pods_list"));
+        send(T, WORKLOADS, "agree", "three nodes", null);
+
+        sweepNow();
+        sweepNow();
+
+        assertTrue(decisionPrompts.isEmpty());
+        assertFalse(state().readings.decided(), "the thread has not used its decision");
+        assertNotEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase);
+    }
+
+    @Test
+    void aStopWhileAReaderWorksClosesTheThread() throws Exception {
+        settleWithUnread();
+
+        send(T, "human", "stop_requested", "", null);
+
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
+        assertTrue(synthesisPrompts.isEmpty());
+    }
+
+    @Test
+    void theReadingTaskIsNotPartOfTheCoordinatorsThread() throws Exception {
+        settleWithUnread();
+        var task = tasks().get(0).body();
+
+        orchestrator.handleMessage(MAPPER.writeValueAsString(task));
+
+        assertTrue(state().messages.stream().noneMatch(m -> m.messageType().equals(ReadingRound.MSG_READING_TASK)));
+    }
+
+    @Test
+    void aRestartedCoordinatorSendsTheOpenTaskAgainAndFinishesTheRound() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        var sentBefore = tasks().get(0);
+        var events = List.copyOf(eventLog.events());
+        var subject = eventLog.subjects().get(0);
+        var said = List.copyOf(inbound);
+
+        published.clear();
+        build(true);
+        eventLog.preload(subject, events);
+        startResume(said.stream().map(i -> new TimedMessage(i.position(), 0, i.subject(), i.json())).toList());
+
+        assertEquals(1, tasks().size(), "only what was sent is sent again");
+        assertEquals(sentBefore.messageId(), tasks().get(0).messageId(), "with the same id, so it is dropped as a repeat");
+        assertTrue(state().readings.inProgress());
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
+        reply(tasks().get(0), "agree", PODS);
+        reply(tasks().get(1), "agree", NODES);
+        assertFalse(synthesisPrompt().contains("Not read:"));
+        assertEquals(1, decisionPrompts.size(), "the decision is not made again");
+    }
+
+    @Test
+    void aRestartAfterTheReplyAppliesItAndProceeds() throws Exception {
+        settleWithUnread();
+        var events = List.copyOf(eventLog.events());
+        var subject = eventLog.subjects().get(0);
+        reply(tasks().get(0), "agree", PODS);
+        var said = List.copyOf(inbound);
+
+        published.clear();
+        build(true);
+        eventLog.preload(subject, events);
+        startResume(said.stream().map(i -> new TimedMessage(i.position(), 0, i.subject(), i.json())).toList());
+
+        assertFalse(state().readings.inProgress(), "the reply sent while no coordinator ran ends the reading");
+        assertFalse(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+    }
+
+    @Test
+    void aLogWithoutReadingEventsLeavesTheReadingRoundUnused() throws Exception {
+        start();
+        send(T, METRICS, "agree", "eleven pods", null);
+        send(T, WORKLOADS, "agree", "three nodes", null);
+        sweepNow();
+
+        var rebuilt = CoordinatorStateReducer.reduce(forThread(T));
+
+        assertFalse(rebuilt.readings.decided());
+        assertFalse(rebuilt.readings.inProgress());
+        assertEquals(java.util.Optional.empty(), rebuilt.readings.takeSettled("EVALUATING"));
+    }
+
+    @Test
+    void theReaderListIgnoresTheCoordinatorAndAgentsWithoutTheMark() throws Exception {
+        JsonNode resumes = MAPPER.readTree(resumesJson());
+        assertEquals(4, resumes.size());
+        settleWithUnread();
+        assertFalse(decisionPrompts.get(0).contains("- coordinator"));
+    }
+}

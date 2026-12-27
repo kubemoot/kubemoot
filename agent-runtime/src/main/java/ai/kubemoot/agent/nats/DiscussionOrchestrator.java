@@ -1161,7 +1161,8 @@ public class DiscussionOrchestrator {
     /** The control messages the coordinator publishes and hears again: the close, the two wake-ups and the draft. */
     private static final Set<String> OWN_CONTROL_ECHOES =
             Set.of(MSG_THREAD_CLOSE, MSG_ADVISORY_READY, MSG_REVIEW_READY, RatifyText.MSG_DRAFT,
-                    RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED);
+                    RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED,
+            ReadingRound.MSG_READING_TASK);
 
     /** Dedup by messageId; an already-seen id is a redelivery to drop. */
     private boolean isDuplicateMessage(ThreadState state, JsonNode msg) {
@@ -1349,6 +1350,7 @@ public class DiscussionOrchestrator {
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
             followRecheck(state, agentName, applied, content, answering ? answers : "", new VerdictMove(earlier, now));
+            reading.signalled(state, agentName, applied, msg);
         }
     }
 
@@ -1448,6 +1450,8 @@ public class DiscussionOrchestrator {
      * The handler for each agent signal type; other message types (advisory, proposal, consent)
      * need no signal tracking.
      */
+    private final ReadingRound reading = new ReadingRound(this);
+
     private final Map<String, SignalHandler> signalHandlers = Map.ofEntries(
             Map.entry("triaging", (s, a, c, m) -> handleTriagingSignal(s, a)),
             Map.entry("evaluating", (s, a, c, m) -> handleEvaluatingSignal(s, a, m)),
@@ -1687,7 +1691,7 @@ public class DiscussionOrchestrator {
             relayUnwritten(state, question, e);
             return;
         }
-        long deadline = openRecheckDeadline(state, question.target());
+        long deadline = openTurnDeadline(state, question.target());
         if (events.get().questionAsked(state, question, null, deadline)) {
             publishRecheckMessage(state, RecheckText.MSG_QUESTION_ASKED, question.target(), text, question);
         }
@@ -1858,7 +1862,7 @@ public class DiscussionOrchestrator {
             abandonQuestions(state, agent, "it failed");
         } else if (state.recheck.awaitsAnswerFrom(agent)) {
             // A late signal from its earlier run: its recheck is still owed, so it stays pending.
-            openRecheckDeadline(state, agent);
+            openTurnDeadline(state, agent);
         }
         if (state.recheck.settle(agent) != null) {
             log.info("Thread {} - {} signalled {} after its question was answered", state.threadId, agent, signal);
@@ -1910,7 +1914,7 @@ public class DiscussionOrchestrator {
             events.get().questionAnswered(state, question.answered(MSG_FAILURE, why), 0L, why);
             return;
         }
-        long deadline = openRecheckDeadline(state, question.asker());
+        long deadline = openTurnDeadline(state, question.asker());
         log.info("Thread {} - {} rechecked ({}); waking {} with the revised finding", state.threadId, agent, signal,
                 question.asker());
         if (events.get().questionAnswered(state, question, deadline, "")) {
@@ -1919,11 +1923,11 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * The agent woken in the round is pending from now until the deadline a triaging agent gets:
+     * The agent woken for a turn of its own (a recheck, a reading) is pending from now until the deadline a triaging agent gets:
      * it starts with no triage, publishes {@code evaluating} at once (which sets its P90 deadline)
      * and heartbeats while it works, as in any phase. Returns the deadline.
      */
-    private long openRecheckDeadline(ThreadState state, String agent) {
+    long openTurnDeadline(ThreadState state, String agent) {
         long deadline = System.currentTimeMillis() + properties.triageModel().timeoutSeconds() * 1000L;
         state.pendingEvaluations.put(agent, deadline);
         metrics.setPendingEvaluations(state.pendingEvaluations.size());
@@ -2001,26 +2005,36 @@ public class DiscussionOrchestrator {
 
     /**
      * Publishes a message of the round to one agent: the relayed question to its target, or the
-     * answer to its asker. The inner circle wakes only {@code recipient}.
+     * answer to its asker.
      */
     private void publishRecheckMessage(ThreadState state, String messageType, String recipient, String content,
                                        RecheckState.Question question) {
+        var metadata = new HashMap<String, Object>();
+        metadata.put(RecheckText.FIELD_QUESTION_ID, question.id());
+        metadata.put(RecheckText.FIELD_ASKED_BY, question.asker());
+        metadata.put(RecheckText.FIELD_ANSWERED_BY, question.target());
+        metadata.put(SignalVerdicts.FIELD_STATEMENT, question.text());
+        if (question.reengaged()) {
+            metadata.put(RecheckText.FIELD_REENGAGED, true);
+        }
+        String event = RecheckText.MSG_QUESTION_ASKED.equals(messageType)
+                ? CoordinatorEvent.QUESTION_ASKED : CoordinatorEvent.QUESTION_ANSWERED;
+        publishDirected(state, recipient, messageType, content, metadata,
+                events.get().messageId(state, event, messageType));
+    }
+
+    /**
+     * Publishes a message that wakes one agent for a turn of its own: the inner circle names only
+     * {@code recipient}. {@code derivedId} is the message's id, or null for a random one.
+     */
+    void publishDirected(ThreadState state, String recipient, String messageType, String content,
+                         Map<String, Object> extra, String derivedId) {
         try {
             var conn = natsProvider.getConnection();
             if (conn == null) return;
-            var metadata = new HashMap<String, Object>();
+            var metadata = new HashMap<>(extra);
             metadata.put(FIELD_USER_QUERY, state.userQuery);
             metadata.put(FIELD_INNER_CIRCLE, List.of(recipient));
-            metadata.put(RecheckText.FIELD_QUESTION_ID, question.id());
-            metadata.put(RecheckText.FIELD_ASKED_BY, question.asker());
-            metadata.put(RecheckText.FIELD_ANSWERED_BY, question.target());
-            metadata.put(SignalVerdicts.FIELD_STATEMENT, question.text());
-            if (question.reengaged()) {
-                metadata.put(RecheckText.FIELD_REENGAGED, true);
-            }
-            String event = RecheckText.MSG_QUESTION_ASKED.equals(messageType)
-                    ? CoordinatorEvent.QUESTION_ASKED : CoordinatorEvent.QUESTION_ANSWERED;
-            String derivedId = events.get().messageId(state, event, messageType);
             var message = Map.of(
                     FIELD_MESSAGE_ID, DerivedIds.idOrRandom(derivedId),
                     FIELD_THREAD_ID, state.threadId,
@@ -2035,6 +2049,23 @@ public class DiscussionOrchestrator {
         } catch (Exception e) {
             log.warn("Failed to publish {} for thread {}: {}", messageType, state.threadId, LogContent.reason(e));
         }
+    }
+
+    /** The unread groups of the thread, without those a reader has read. */
+    List<UnreadResults.Unread> unreadGroups(ThreadState state) {
+        return UnreadResults.unread(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys());
+    }
+
+    /** The coordinator's model call for a decision of the thread; recorded on its receipt. */
+    String decisionCall(ThreadState state, String prompt) {
+        var result = chatService.simpleLlmCallWithTokens(systemPromptFor(state), prompt);
+        recordPlacedCall(state, PHASE_SELECTION, result);
+        return result.text();
+    }
+
+    /** A restarted coordinator takes up the readings its log holds open. */
+    void resumeReadings(ThreadState state) {
+        reading.resume(state);
     }
 
     /**
@@ -2067,6 +2098,7 @@ public class DiscussionOrchestrator {
         state.pendingEvaluations.clear();
         state.ratify.reset();
         state.recheck.reset();
+        state.readings.dropOpen();
         state.declaredSignals.clear();
         state.reviewSecondPass.set(List.of());
         state.reviewFirstPass.set(List.of());
@@ -2290,7 +2322,7 @@ public class DiscussionOrchestrator {
         // A clarifying question holds the phase until its asker has signalled again, whoever
         // is pending at the moment and whether or not the asker is on the roster. A deadline
         // that passes ends the question (checkEvaluationTimeouts), so this never holds forever.
-        if (holdsPhase(state)) return;
+        if (heldOrAdvancedAfterReadings(state, cfg)) return;
 
         // State first: once every participant the phase waits for has published a
         // terminal signal in this phase, it advances without waiting out the floor or
@@ -2299,8 +2331,7 @@ public class DiscussionOrchestrator {
         if (rosterSignalled(state)) {
             log.info("Thread {} every participant of {} has signalled after {}s - transitioning",
                     state.threadId, state.phase, elapsed);
-            events.get().settled(state, "roster_signalled");
-            cfg.advance().run();
+            settle(state, cfg, "roster_signalled");
             return;
         }
 
@@ -2311,8 +2342,7 @@ public class DiscussionOrchestrator {
         if (cfg.fastPath() && hasSufficientConsensus(state, now)) {
             log.info("Thread {} sufficient consensus ({} agrees), settling - {} pending dropped",
                     state.threadId, toolerAgreeCount(state), state.pendingEvaluations.size());
-            events.get().settled(state, "fast_path");
-            cfg.advance().run();
+            settle(state, cfg, "fast_path");
             return;
         }
 
@@ -2325,27 +2355,50 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * True while something outside the roster holds the phase: a clarifying question, or a call to another crew that
+     * True while something outside the roster holds the phase: a clarifying question, a reading round, or a call to another crew that
      * has no outcome (its answer is evidence the table has not weighed). The call's outcome, whether an answer, a
      * refusal or the callee being unavailable, ends the hold, and so does a person's stop, which closes the thread.
      */
     private static boolean holdsPhase(ThreadState state) {
-        return state.recheck.inProgress() || state.peerCalls.holding();
+        return state.holdsForTurns() || state.peerCalls.holding();
+    }
+
+    /**
+     * True when there is nothing to settle now: something holds the phase, or it had settled and waited for
+     * the readings, which are over, so it has just advanced.
+     */
+    private boolean heldOrAdvancedAfterReadings(ThreadState state, PhaseSettle cfg) {
+        if (holdsPhase(state)) {
+            return true;
+        }
+        var waited = state.readings.takeSettled(state.phase.name());
+        waited.ifPresent(basis -> advance(state, cfg, basis));
+        return waited.isPresent();
+    }
+
+    /** The phase has settled on {@code basis}: it advances, unless the thread's reading round starts first. */
+    private void settle(ThreadState state, PhaseSettle cfg, String basis) {
+        if (!reading.begin(state, basis)) {
+            advance(state, cfg, basis);
+        }
+    }
+
+    private void advance(ThreadState state, PhaseSettle cfg, String basis) {
+        events.get().settled(state, basis);
+        cfg.advance().run();
     }
 
     /** Advance once the roster has settled; otherwise hold inside the cold-start grace. */
     private void advanceIfSettled(ThreadState state, Instant now, long elapsed, PhaseSettle cfg) {
         if (hasSubstantiveSignal(state, toolerAgreeCount(state)) && isQuiet(state, now)) {
             log.info("Thread {} all participants settled after {}s - transitioning", state.threadId, elapsed);
-            events.get().settled(state, "quiet");
-            cfg.advance().run();
+            settle(state, cfg, "quiet");
             return;
         }
         if (!state.pendingEvaluations.isEmpty()) return;        // someone still pending
         if (isColdStartWaiting(state, elapsed, cfg)) return;    // 0 signals, agents scaling from zero
         log.info("Thread {} no pending participants after {}s - transitioning", state.threadId, elapsed);
-        events.get().settled(state, "no_pending");
-        cfg.advance().run();
+        settle(state, cfg, "no_pending");
     }
 
     /**
@@ -4254,11 +4307,12 @@ public class DiscussionOrchestrator {
      */
     private String storedResultsForSynthesis(ThreadState state, Instant synthesisStart) {
         if (!DiscussionFacts.noData(discussionMessages(state))) {
-            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of());
+            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys());
         }
         var read = new StoredResults(natsProvider, chatService).read(state.threadId);
         if (read.status() == StoredResults.Status.READ) {
-            return "\n" + read.text() + UnreadResults.view(state.messages, () -> storedSource(state), read.whole());
+            return "\n" + read.text() + UnreadResults.view(state.messages, () -> storedSource(state), read.whole(),
+                    state.readings.readKeys());
         }
         log.info("Thread {} - tools ran and no fact could be read ({}); answering that no data was obtained, "
                 + "without the synthesis call", state.threadId, read.status());
@@ -4383,7 +4437,7 @@ public class DiscussionOrchestrator {
     // Visible for testing
     boolean hasSufficientConsensus(ThreadState state, Instant now) {
         if (!state.concernSignals.isEmpty() || !state.blockSignals.isEmpty()) return false;
-        if (state.recheck.inProgress()) return false;
+        if (state.holdsForTurns()) return false;
         if (toolerAgreeCount(state) < SUFFICIENT_AGREES_THRESHOLD) return false;
         return state.lastSignalReceived != null
                 && Duration.between(state.lastSignalReceived, now).getSeconds() >= settleSeconds;
@@ -4405,6 +4459,7 @@ public class DiscussionOrchestrator {
      */
     private void checkEvaluationTimeouts(ThreadState state) {
         long now = System.currentTimeMillis();
+        var missed = new ArrayList<String>();
         state.pendingEvaluations.entrySet().removeIf(entry -> {
             if (entry.getValue() < now) {
                 String timedOutAgent = entry.getKey();
@@ -4419,10 +4474,13 @@ public class DiscussionOrchestrator {
                 publishSyntheticFailure(timedOutAgent, state.threadId,
                         state.primaryChannel != null ? state.primaryChannel : CHANNEL_GENERAL);
                 abandonQuestions(state, timedOutAgent, "it missed its deadline");
+                missed.add(timedOutAgent);
                 return true;
             }
             return false;
         });
+        // after the removals: ending a reading sends the reader's next one, which makes it pending again
+        missed.forEach(agent -> reading.ended(state, agent));
         // Update gauge after all removals are complete
         metrics.setPendingEvaluations(state.pendingEvaluations.size());
     }
@@ -6221,6 +6279,14 @@ public class DiscussionOrchestrator {
         final RatifyState ratify = new RatifyState();
         /** The turn's clarifying questions (see RecheckState). */
         final RecheckState recheck = new RecheckState();
+        /** The thread's reading round; it outlives a reopen, since a thread has one reading decision. */
+        final ReadState readings = new ReadState();
+
+        /** True while a clarifying question or a reading round waits for an agent. */
+        boolean holdsForTurns() {
+            return recheck.inProgress() || readings.inProgress();
+        }
+
         /** The calls this thread made to other crews that have no outcome yet; they hold the thread open. */
         final PeerCallHold peerCalls = new PeerCallHold();
         /** Declared kinds outside the runtime's table that agents signalled: agent to "kind: content". */

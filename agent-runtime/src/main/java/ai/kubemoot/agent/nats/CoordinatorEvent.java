@@ -44,6 +44,10 @@ record CoordinatorEvent(String eventId, String type, String threadId, int round,
     static final String QUESTION_ASKED = "question_asked";
     /** The agent asked rechecked and answered, or failed to; the asker is woken or keeps its concern. */
     static final String QUESTION_ANSWERED = "question_answered";
+    /** The thread's one reading decision, and the phase that waits for its readings. */
+    static final String READING_DECIDED = "reading_decided";
+    /** A reading task went to its reader. */
+    static final String READING_SENT = "reading_sent";
 
     /** The event as the JSON object that goes on the bus. */
     ObjectNode toJson(ObjectMapper mapper) {
