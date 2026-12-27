@@ -473,6 +473,13 @@ class BusContractTest {
     }
 
     /** Asserts that a discussion message another test captured matches the contract. */
+    static void assertEventConforms(CoordinatorEvent event) throws IOException {
+        if (registry == null) {
+            loadSchemas();
+        }
+        assertConforms("coordinator-event.json", event.toJson(MAPPER));
+    }
+
     static void assertMessageConforms(JsonNode node) throws IOException {
         if (registry == null) {
             loadSchemas();

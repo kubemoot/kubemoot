@@ -28,6 +28,9 @@ public final class AnswerFormats {
     /** What each agent of a triage answer carries. */
     public static final List<String> TRIAGE_AGENT = List.of("name");
 
+    /** The reading decision: the tasks, possibly none. */
+    public static final List<String> READING = List.of("readings");
+
     private AnswerFormats() {
     }
 

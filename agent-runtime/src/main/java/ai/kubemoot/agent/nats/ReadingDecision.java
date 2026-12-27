@@ -1,0 +1,97 @@
+package ai.kubemoot.agent.nats;
+
+import ai.kubemoot.agent.chat.TextCut;
+import ai.kubemoot.agent.chat.UnreadResult;
+import ai.kubemoot.agent.prompt.PromptFiles;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
+
+/**
+ * The words and the answer of the coordinator's one reading decision: the question it is asked, the
+ * tasks its JSON reply holds, and the text each reader is given. The words are the sections of
+ * reading.md; this class holds no rule about which results matter. A task is kept only when it names
+ * an eligible reader and keys of results that are unread.
+ */
+final class ReadingDecision {
+
+    static final String FILE = "reading.md";
+    /** Opens every line of a reading task, so a copy of one is removed from an answer. */
+    static final String MARKER = "[READING]";
+    /** A whole line of a reading task, as written or copied into a list or a quote. */
+    static final Pattern MARKER_LINE = Pattern.compile("(?m)^[ \\t>*-]*+" + Pattern.quote(MARKER) + "[^\\n]*+$\\n?");
+
+    static final int MAX_TASKS = 8;
+    static final int MAX_KEYS_PER_TASK = 32;
+    static final int MAX_FIND_CHARS = 1000;
+    /** The keys of a group listed by name; its pattern covers the rest. */
+    static final int KEYS_SHOWN = 20;
+
+    private static final Pattern SPACES = Pattern.compile("\\s++");
+    private static final String KEY_QUERY = "query";
+    private static final String KEY_KEYS = "keys";
+
+    private ReadingDecision() {
+    }
+
+    static String prompt(String query, List<UnreadResults.Unread> groups, String readers) {
+        String lines = groups.stream().map(ReadingDecision::line).collect(Collectors.joining("\n"));
+        return PromptFiles.render(FILE, "decide", Map.of(KEY_QUERY, query == null ? "" : query, "groups", lines,
+                "readers", readers, "shape", PromptFiles.section(FILE, "shape")));
+    }
+
+    private static String line(UnreadResults.Unread group) {
+        return PromptFiles.render(FILE, "group", Map.of("agent", group.agent(), "tool", group.tool(),
+                "count", Integer.toString(group.count()), "bytes", Long.toString(group.bytes()),
+                "pattern", group.pattern(),
+                KEY_KEYS, group.keys().stream().limit(KEYS_SHOWN).collect(Collectors.joining(", "))));
+    }
+
+    /** The text {@code task}'s reader is given, each line opened by {@link #MARKER}. */
+    static String taskText(String query, ReadingTask task) {
+        return PromptFiles.render(FILE, "task", Map.of(KEY_QUERY, oneLine(query), "find", oneLine(task.find()),
+                KEY_KEYS, String.join(", ", task.keys())));
+    }
+
+    private static String oneLine(String text) {
+        return text == null ? "" : SPACES.matcher(text).replaceAll(" ").strip();
+    }
+
+    /** The tasks of the decision's {@code answer}, bounded, numbered from 1; empty when it asks for none. */
+    static List<ReadingTask> tasks(JsonNode answer, Set<String> readers, List<UnreadResults.Unread> groups) {
+        var allowed = new LinkedHashSet<String>();
+        groups.forEach(g -> {
+            allowed.add(g.pattern());
+            allowed.addAll(g.keys());
+        });
+        var tasks = new ArrayList<ReadingTask>();
+        var seen = new LinkedHashSet<String>();
+        for (JsonNode entry : answer.path("readings")) {
+            if (tasks.size() == MAX_TASKS) {
+                break;
+            }
+            String reader = entry.path("reader").asText("");
+            List<String> keys = keys(entry.path(KEY_KEYS), allowed);
+            if (readers.contains(reader) && !keys.isEmpty() && seen.add(reader + " " + keys)) {
+                tasks.add(new ReadingTask("reading-" + (tasks.size() + 1), reader, keys,
+                        TextCut.truncate(entry.path("find").asText(""), MAX_FIND_CHARS)));
+            }
+        }
+        return tasks;
+    }
+
+    private static List<String> keys(JsonNode listed, Set<String> allowed) {
+        return StreamSupport.stream(listed.spliterator(), false)
+                .map(n -> n.asText(""))
+                .filter(k -> k.length() <= UnreadResult.MAX_KEY_CHARS && allowed.contains(k))
+                .distinct()
+                .limit(MAX_KEYS_PER_TASK)
+                .toList();
+    }
+}

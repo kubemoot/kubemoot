@@ -6,6 +6,7 @@ import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -116,22 +117,56 @@ final class UnreadResults {
      */
     static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
                        Set<String> shownWhole) {
-        var listed = new LinkedHashSet<String>();
-        messages.forEach(m -> m.unread().forEach(u -> listed.add(u.key())));
-        if (listed.isEmpty()) {
-            return "";
-        }
-        var groups = groups(listed, shownWhole, stored.get());
+        return view(messages, stored, shownWhole, Set.of());
+    }
+
+    /** As {@link #view(List, Supplier, Set)}, without the groups a reader read one of ({@code readKeys}). */
+    static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
+                       Set<String> shownWhole, Set<String> readKeys) {
+        var groups = unread(messages, stored, shownWhole, readKeys);
         return groups.isEmpty() ? "" : render(groups);
     }
 
-    private record Group(String agent, String tool) {}
-
-    private record Total(int count, long bytes) {
-        Total plus(Total other) {
-            return new Total(count + other.count, bytes + other.bytes);
-        }
+    /** One group of unread results: its producer and tool, their size and keys, and the pattern that reads them all. */
+    record Unread(String agent, String tool, int count, long bytes, List<String> keys, String pattern) {
     }
+
+    /**
+     * The groups nobody has read, as {@link #view(List, Supplier, Set, Set)} describes them. A group is
+     * read when a key in {@code readKeys}, a key or a pattern with {@code *}, names one of its results.
+     */
+    static List<Unread> unread(List<DiscussionOrchestrator.MessageRecord> messages,
+                               Supplier<StoredResults.Source> stored, Set<String> shownWhole, Set<String> readKeys) {
+        var listed = new LinkedHashSet<String>();
+        messages.forEach(m -> m.unread().forEach(u -> listed.add(u.key())));
+        if (listed.isEmpty()) {
+            return List.of();
+        }
+        return groups(listed, shownWhole, readKeys, stored.get());
+    }
+
+    /** True when {@code read} is {@code key}, or a pattern that {@code *} stands for part of it in. */
+    static boolean names(String read, String key) {
+        String[] parts = read.split(Pattern.quote("*"), -1);
+        if (parts.length == 1) {
+            return read.equals(key);
+        }
+        String last = parts[parts.length - 1];
+        if (!key.startsWith(parts[0]) || !key.endsWith(last)) {
+            return false;
+        }
+        int at = parts[0].length();
+        for (int i = 1; i < parts.length - 1; i++) {
+            at = key.indexOf(parts[i], at);
+            if (at < 0) {
+                return false;
+            }
+            at += parts[i].length();
+        }
+        return at <= key.length() - last.length();
+    }
+
+    private record Group(String agent, String tool) {}
 
     /** What makes two stored calls count once: the same agent, tool and arguments. */
     private record Reading(String agent, String tool, String args) {
@@ -142,32 +177,50 @@ final class UnreadResults {
         }
     }
 
-    /** The listed keys that are stored, by producer and tool, with the sizes the store holds. */
-    private static Map<Group, Total> groups(Set<String> listed, Set<String> shownWhole,
-                                            StoredResults.Source source) {
+    /** The listed keys that are stored and unread, by producer and tool, with the sizes the store holds. */
+    private static List<Unread> groups(Set<String> listed, Set<String> shownWhole, Set<String> readKeys,
+                                       StoredResults.Source source) {
         var held = new LinkedHashMap<String, ThreadCatalog.Entry>();
         source.calls().forEach(c -> held.put(c.relativeKey(source.prefix()), c));
         var readings = new LinkedHashMap<Reading, ThreadCatalog.Entry>();
+        var keys = new LinkedHashMap<Group, List<String>>();
         for (String key : listed) {
             var call = held.get(key);
             if (call == null) {
                 log.warn("Dropped the unread result '{}': the thread holds no stored result under it", forLog(key));
             } else {
                 readings.put(Reading.of(call), call);
+                keys.computeIfAbsent(new Group(call.agent(), call.tool()), g -> new ArrayList<>()).add(key);
             }
         }
         shownWhole.stream().map(held::get).filter(Objects::nonNull).map(Reading::of).forEach(readings::remove);
-        var groups = new LinkedHashMap<Group, Total>();
-        readings.values().forEach(call -> groups.merge(new Group(call.agent(), call.tool()),
-                new Total(1, call.bytes()), Total::plus));
-        return groups;
+        keys.entrySet().removeIf(group -> anyRead(group.getValue(), readKeys, source.prefix()));
+        return keys.entrySet().stream()
+                .map(group -> unreadOf(group.getKey(), group.getValue(), readings.values(), source.prefix()))
+                .filter(u -> u.count() > 0)
+                .toList();
     }
 
-    private static String render(Map<Group, Total> groups) {
+    private static boolean anyRead(List<String> keys, Set<String> readKeys, String prefix) {
+        return keys.stream().anyMatch(key -> readKeys.stream()
+                .anyMatch(read -> names(read, key) || names(read, prefix + key)));
+    }
+
+    private static Unread unreadOf(Group group, List<String> keys, Collection<ThreadCatalog.Entry> readings,
+                                   String prefix) {
+        var own = readings.stream()
+                .filter(c -> c.agent().equals(group.agent()) && c.tool().equals(group.tool()))
+                .toList();
+        String pattern = own.isEmpty() ? "" : own.get(0).pattern(prefix);
+        return new Unread(group.agent(), group.tool(), own.size(),
+                own.stream().mapToLong(ThreadCatalog.Entry::bytes).sum(), List.copyOf(keys), pattern);
+    }
+
+    private static String render(List<Unread> groups) {
         var out = new StringBuilder("\n");
-        groups.forEach((group, total) -> out.append(PromptFiles.render(FILE, GROUP_SECTION, Map.of(
+        groups.forEach(group -> out.append(PromptFiles.render(FILE, GROUP_SECTION, Map.of(
                 "agent", group.agent(), "tool", group.tool(),
-                "count", Integer.toString(total.count()), "bytes", Long.toString(total.bytes())))).append('\n'));
+                "count", Integer.toString(group.count()), "bytes", Long.toString(group.bytes())))).append('\n'));
         return out.toString();
     }
 }

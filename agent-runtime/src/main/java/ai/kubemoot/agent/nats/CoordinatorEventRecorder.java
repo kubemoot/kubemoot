@@ -329,6 +329,39 @@ final class CoordinatorEventRecorder {
         return write(s, () -> failure(s, agent, MissingNode.getInstance(), true));
     }
 
+    /**
+     * The thread's reading decision: the settled phase that now waits for it, and the tasks, none when
+     * there is nothing to ask for.
+     */
+    boolean readingDecided(ThreadState s, String basis, List<ReadingTask> tasks) {
+        return write(s, () -> {
+            ObjectNode d = mapper.createObjectNode();
+            d.put(PHASE, s.phase.name());
+            d.put("basis", basis);
+            var listed = d.putArray(TASKS);
+            tasks.forEach(task -> listed.addObject().put(READING, task.id()).put(READER, task.reader())
+                    .put(FIND, task.find()).set(KEYS, strings(task.keys())));
+            return emit(s, READING_DECIDED, keyed(s, "reading-decided"), d);
+        });
+    }
+
+    /** A reading task goes to its reader, pending until {@code deadlineAt}. */
+    boolean readingSent(ThreadState s, ReadingTask task, long deadlineAt) {
+        return write(s, () -> {
+            ObjectNode d = mapper.createObjectNode();
+            d.put(READING, task.id());
+            d.put(READER, task.reader());
+            d.put(DEADLINE_AT, deadlineAt);
+            return emit(s, READING_SENT, keyed(s, "reading-sent/" + task.id()), d);
+        });
+    }
+
+    /** The id of the message that carries {@code taskId}: the same after a restart, or null without a log. */
+    String taskMessageId(ThreadState s, String taskId, String messageType) {
+        boolean logged = enabled && s.trace.opened() && !s.trace.unlogged();
+        return logged ? keyed(s, "reading/" + taskId) + MESSAGE_SUFFIX + messageType : null;
+    }
+
     /** A phase ended because its participants settled; {@code basis} says why. */
     boolean settled(ThreadState s, String basis) {
         return write(s, () -> {
@@ -502,6 +535,11 @@ final class CoordinatorEventRecorder {
         if (!msg.path(FIELD_METADATA).path(RecheckText.FIELD_ANSWERS).asText("").isEmpty()) {
             d.put(REVISES, true);
         }
+        String reading = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
+        if (s.readings.isOpenTo(reading, agent)) {
+            d.put(READING, reading);
+            d.set(READ_KEYS, strings(ReadingRound.readKeys(msg)));
+        }
         return emit(s, SIGNAL_APPLIED, keyed(s, "signal/" + agent + "/" + messageKey(s, agent, messageId, msg)), d);
     }
 
@@ -514,6 +552,10 @@ final class CoordinatorEventRecorder {
         d.put(AGENT, agent);
         d.put(CAUSE, synthesized ? CAUSE_TIMEOUT : CAUSE_REPORTED);
         d.put(SYNTHESIZED, synthesized);
+        // The failure the coordinator published for a missed deadline is already recorded as that.
+        if (!ReadingRound.isCoordinatorMade(msg)) {
+            s.readings.sentTo(agent).ifPresent(task -> d.put(READING, task));
+        }
         d.set(FAILED_SOURCES, strings(synthesized ? List.of() : DiscussionOrchestrator.failedSourceNames(msg)));
         String messageId = synthesized ? "" : JsonFields.text(msg, MESSAGE_ID);
         d.put(MESSAGE_ID, messageId);

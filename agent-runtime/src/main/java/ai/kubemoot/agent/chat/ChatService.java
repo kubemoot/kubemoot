@@ -367,9 +367,17 @@ public class ChatService {
      */
     public ChatResult directChat(ChatRequest request, boolean skipRag,
                                  ai.kubemoot.agent.modelserver.CapacityWait wait) {
-        boolean toolerRawOutput = "tooler".equals(properties.discuss().role());
+        boolean toolerRawOutput = contributesRawOutput();
         requireDeclaredTools(toolerRawOutput);
         return directLlmCall(request, skipRag, toolerRawOutput, wait);
+    }
+
+    /**
+     * True when the turn's contribution is its raw tool output. A reading turn answers with what it
+     * found instead, and an oversized result tells it to ask for less.
+     */
+    boolean contributesRawOutput() {
+        return "tooler".equals(properties.discuss().role()) && !ReadingScope.active();
     }
 
     /**
@@ -1295,6 +1303,7 @@ public class ChatService {
         String artifactKey = storeCall(state, toolRequest, started, (System.nanoTime() - startNanos) / 1_000_000, raw);
         boolean posted = isPosted(state, artifactKey);
         var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey, posted);
+        ReadingScope.note(toolRequest.name(), toolRequest.arguments(), admitted.replaced() || isGatherErrorResult(raw));
         // Only a tooler's replaced result is a stand-in; another agent is told to ask for less.
         noteUnread(state, toolRequest.name(), toolerRawOutput ? admitted : null, artifactKey, raw);
         state.allMessages.add(new ToolExecutionResultMessage(

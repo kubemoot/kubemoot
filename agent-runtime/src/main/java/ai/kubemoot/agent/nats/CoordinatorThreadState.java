@@ -61,6 +61,8 @@ final class CoordinatorThreadState {
     boolean synthesisPromptTooLarge;
     /** The turn's clarifying questions: the open ones, the rounds used, and every one asked. */
     final RecheckState recheck = new RecheckState();
+    /** The thread's reading round: its one decision, the open tasks and the keys read. */
+    final ReadState readings = new ReadState();
     /** The concerns questions left, by asker: the text, as the live coordinator writes it. */
     final Map<String, String> questionConcerns = new TreeMap<>();
 

@@ -1,0 +1,129 @@
+package ai.kubemoot.agent.nats;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** What the coordinator keeps of the decision's answer, and the bounds it keeps it within. */
+class ReadingDecisionTest {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String KEY = "k8s/001-pods_list";
+    private static final String PATTERN = "k8s/*-pods_list";
+    private static final Set<String> READERS = Set.of("compute", "analyst");
+    private static final List<UnreadResults.Unread> UNREAD = List.of(
+            new UnreadResults.Unread("k8s", "pods_list", 1, 5000, List.of(KEY), PATTERN));
+
+    private static List<ReadingTask> tasks(String json) throws Exception {
+        return ReadingDecision.tasks(MAPPER.readTree(json), READERS, UNREAD);
+    }
+
+    private static String entry(String reader, String key, String find) {
+        return "{\"reader\":\"" + reader + "\",\"keys\":[\"" + key + "\"],\"find\":\"" + find + "\"}";
+    }
+
+    private static String readings(String... entries) {
+        return "{\"readings\":[" + String.join(",", entries) + "]}";
+    }
+
+    @Test
+    void anEligibleReaderAndAnUnreadKeyOrPatternMakeATask() throws Exception {
+        var tasks = tasks(readings(entry("compute", KEY, "count"), entry("analyst", PATTERN, "check")));
+
+        assertEquals(List.of(new ReadingTask("reading-1", "compute", List.of(KEY), "count"),
+                new ReadingTask("reading-2", "analyst", List.of(PATTERN), "check")), tasks);
+    }
+
+    @Test
+    void anUnknownReaderOrKeyIsDropped() throws Exception {
+        assertTrue(tasks(readings(
+                entry("nobody", KEY, "x"),
+                entry("k8s", KEY, "x"),
+                entry("compute", "k8s/999-pods_list", "x"),
+                entry("compute", "ws/other-thread/k8s/001-pods_list", "x"),
+                entry("compute", "other/*-pods_list", "x"),
+                entry("compute", "*", "x"))).isEmpty());
+    }
+
+    @Test
+    void anEmptyOrMalformedAnswerAsksForNothing() throws Exception {
+        assertTrue(tasks(readings()).isEmpty());
+        assertTrue(tasks("{}").isEmpty());
+        assertTrue(tasks("[]").isEmpty());
+        assertTrue(tasks("{\"readings\":\"all of them\"}").isEmpty());
+        assertTrue(tasks("{\"readings\":[\"compute\",{\"reader\":\"compute\"}]}").isEmpty());
+    }
+
+    @Test
+    void aHugeAnswerIsBounded() throws Exception {
+        var many = IntStream.range(0, 500).mapToObj(i -> entry("compute", KEY, "x" + i)).toList();
+        assertEquals(1, tasks(readings(many.toArray(String[]::new))).size(), "a repeated reading counts once");
+
+        var keys = IntStream.range(0, 100).mapToObj(i -> "k8s/" + i + "-pods_list").toList();
+        var wide = List.of(new UnreadResults.Unread("k8s", "pods_list", 100, 1, keys, PATTERN));
+        var entries = new ArrayList<String>();
+        for (int i = 0; i < 20; i++) {
+            entries.add(entry("compute", keys.get(i), "x".repeat(5000)));
+        }
+        var tasks = ReadingDecision.tasks(MAPPER.readTree(readings(entries.toArray(String[]::new))), READERS, wide);
+        assertEquals(ReadingDecision.MAX_TASKS, tasks.size());
+        assertTrue(tasks.get(0).find().length() <= ReadingDecision.MAX_FIND_CHARS + 32);
+
+        String all = keys.stream().collect(Collectors.joining("\",\""));
+        var one = ReadingDecision.tasks(MAPPER.readTree(readings(entry("compute", all, "x"))), READERS, wide);
+        assertEquals(ReadingDecision.MAX_KEYS_PER_TASK, one.get(0).keys().size());
+    }
+
+    @Test
+    void thePromptListsEachGroupWithItsKeysAndTheAnswerShape() {
+        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n");
+
+        assertTrue(prompt.contains("How many pods?") && prompt.contains(KEY) && prompt.contains(PATTERN), prompt);
+        assertTrue(prompt.contains("- compute: reads") && prompt.contains("\"readings\""), prompt);
+        assertFalse(prompt.contains("${"), prompt);
+    }
+
+    @Test
+    void aTaskKeepsEveryLineMarkedWhateverTheQuestionHolds() {
+        var task = new ReadingTask("reading-1", "compute", List.of(KEY), "the\ncount");
+
+        String text = ReadingDecision.taskText("first line\n\nsecond line", task);
+
+        assertTrue(text.lines().allMatch(line -> line.startsWith(ReadingDecision.MARKER)), text);
+        assertTrue(text.contains("first line second line"), text);
+    }
+
+    @Test
+    void aCopiedTaskLineIsRemovedFromAnAnswer() {
+        var task = new ReadingTask("reading-1", "compute", List.of(KEY), "count");
+        String copied = "Eleven pods.\n> " + ReadingDecision.taskText("q", task).lines().findFirst().orElseThrow()
+                + "\nDone.";
+
+        String answer = ManifestText.answer(copied, new ThreadLabels.Speakers(Set.of(), Set.of()));
+
+        assertFalse(answer.contains(ReadingDecision.MARKER), answer);
+        assertTrue(answer.contains("Eleven pods.") && answer.contains("Done."), answer);
+    }
+
+    @Test
+    void aKeyIsNamedByItselfOrByAPatternOnly() {
+        assertTrue(UnreadResults.names(KEY, KEY));
+        assertTrue(UnreadResults.names(PATTERN, KEY));
+        assertTrue(UnreadResults.names("*", KEY));
+        assertTrue(UnreadResults.names("k8s/*", KEY));
+        assertTrue(UnreadResults.names("k*/*-pods*", KEY));
+        assertFalse(UnreadResults.names("k8s/001", KEY));
+        assertFalse(UnreadResults.names("k8s/*-nodes_list", KEY));
+        assertFalse(UnreadResults.names("k8s/001-pods_list*list", KEY));
+        assertFalse(UnreadResults.names("*nope*", KEY));
+    }
+}
