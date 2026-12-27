@@ -15,6 +15,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ const (
 	// frontProxyRefresh is how often the API server's front proxy CA is read again, so a
 	// rotated CA is trusted within this time.
 	frontProxyRefresh = time.Minute
+
+	// namespacedPrefix starts the aggregated path of a namespaced resource.
+	namespacedPrefix = "/namespaces/{namespace}/"
 )
 
 // aggregatedPaths maps each report service route to its path under the aggregated API:
@@ -59,7 +63,9 @@ var aggregatedPaths = map[string]string{
 	// Importing an OMPI export into a scope: the subresource crews/memory-import with the verb create.
 	"POST /memory-import/{namespace}/{crew}": "/namespaces/{namespace}/crews/{crew}/memory-import",
 	// The Moot's own memory, named by its namespace alone: the namespaced resources moot-memory-export (get),
-	// moot-memory-import (create) and moot-memory (update, delete), for a Moot that has no crews.
+	// moot-memory-import (create) and moot-memory, for a Moot that has no crews. What RBAC grants on moot-memory
+	// is not what discovery advertises: the chart grants deletecollection, the verb the API server gives the
+	// bodiless DELETE that clears, while discovery lists only update (see reportsDiscovery).
 	"GET /moot-memory-export/{namespace}":                 "/namespaces/{namespace}/moot-memory-export",
 	"PUT /moot-memory/{namespace}/facts/{topic}/{key}":    "/namespaces/{namespace}/moot-memory/{topic}/{key}",
 	"DELETE /moot-memory/{namespace}/facts/{topic}/{key}": "/namespaces/{namespace}/moot-memory/{topic}/{key}",
@@ -72,6 +78,10 @@ var errNoForwardedCaller = errors.New("the request carries no caller the API ser
 
 // reportsDiscovery is the APIResourceList of the aggregated API. The reports are
 // subresources of the objects they are built from, and componentstatuses stands alone.
+//
+// No namespaced resource of its own (a name without a slash) lists delete or deletecollection:
+// the namespace controller takes such a resource for content it must remove before a namespace
+// can go, and these hold no objects. moot-memory serves DELETE all the same.
 func reportsDiscovery() *metav1.APIResourceList {
 	get := metav1.Verbs{"get"}
 	return &metav1.APIResourceList{
@@ -84,7 +94,7 @@ func reportsDiscovery() *metav1.APIResourceList {
 			{Name: "crews/memory", Namespaced: true, Kind: "MemoryEdit", Verbs: metav1.Verbs{verbUpdate, "delete"}},
 			{Name: "moot-memory-export", Namespaced: true, Kind: "MootMemoryExport", Verbs: get},
 			{Name: "moot-memory-import", Namespaced: true, Kind: "MootMemoryImport", Verbs: metav1.Verbs{verbCreate}},
-			{Name: "moot-memory", Namespaced: true, Kind: "MootMemoryEdit", Verbs: metav1.Verbs{verbUpdate, "delete"}},
+			{Name: "moot-memory", Namespaced: true, Kind: "MootMemoryEdit", Verbs: metav1.Verbs{verbUpdate}},
 			{Name: "crewfitnesssuites/report", Namespaced: true, Kind: "FitnessReport", Verbs: get},
 			{Name: "componentstatuses", Namespaced: false, Kind: "ComponentStatusList", Verbs: get},
 			{Name: "moots", Namespaced: false, Kind: "MootList", Verbs: metav1.Verbs{"list"}},
@@ -127,9 +137,40 @@ func (a *AggregatedReportServer) Handler() http.Handler {
 		// A subscriber has no Kubernetes identity for the API server to forward, so only
 		// Kubernetes callers reach these routes.
 		method, _, _ := strings.Cut(rt.pattern, " ")
-		mux.HandleFunc(method+" "+aggregatedBase+path, a.Reports.gateWith(a.check, rt.access, false, rt.handler))
+		serve := a.Reports.gateWith(a.check, rt.access, false, rt.handler)
+		if method == http.MethodDelete && isCollectionPath(path) {
+			serve = refuseDeleteCollection(serve)
+		}
+		mux.HandleFunc(method+" "+aggregatedBase+path, serve)
 	}
 	return mux
+}
+
+// isCollectionPath reports whether the aggregated path is that of a namespaced resource with no
+// object name, the path a Kubernetes client's deletecollection is sent to.
+func isCollectionPath(path string) bool {
+	resource, namespaced := strings.CutPrefix(path, namespacedPrefix)
+	return namespaced && !strings.Contains(resource, "/")
+}
+
+// refuseDeleteCollection answers a collection DELETE that has a body with 405, before the caller is
+// identified or authorized. A Kubernetes deletecollection sends DeleteOptions; the API serves none,
+// and the namespace controller reads 405 as "nothing to delete here" where any other refusal keeps
+// the namespace Terminating. Only a DELETE with no body clears, and reaches next.
+func refuseDeleteCollection(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if hasBody(r) {
+			http.Error(w, "deletecollection is not supported; clear with a DELETE that has no body", http.StatusMethodNotAllowed)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// hasBody reads at most one byte. A body that cannot be read counts as one.
+func hasBody(r *http.Request) bool {
+	n, err := io.ReadFull(r.Body, make([]byte, 1))
+	return n > 0 || !errors.Is(err, io.EOF)
 }
 
 // serveDiscovery answers the API server's discovery of this API, which it also uses to

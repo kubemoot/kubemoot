@@ -30,6 +30,9 @@ svc=k-kubemoot-operator-reports-api
 [ "$(sel ClusterRole "$svc" '.rules[0].resources | join(",")' "$out")" = "crews/memory-export,moot-memory-export,crews/conversation-export,crewfitnesssuites/report" ] || fail "door ClusterRole"
 [ "$(sel ClusterRole "$svc" '.rules[2].resources | join(",")' "$out")" = "crews/memory-import,moot-memory-import" ] || fail "import ClusterRole resource"
 [ "$(sel ClusterRole "$svc" '.rules[2].verbs | join(",")' "$out")" = "create" ] || fail "import ClusterRole verb"
+verbs_on() { sel ClusterRole "$svc" ".rules[] | select(.resources | any_c(. == \"$1\")) | .verbs[]" "$out" | paste -sd,; }
+[ "$(verbs_on moot-memory)" = "update,delete,deletecollection" ] || fail "moot-memory verbs: clearing a Moot needs deletecollection"
+[ "$(verbs_on crews/memory)" = "update,delete" ] || fail "crews/memory verbs"
 [ "$(sel ClusterRoleBinding "$svc" '.subjects[0].name' "$out")" = system:authenticated ] || fail "door binding"
 args="$(yq -N 'select(.kind == "Deployment" and .metadata.name == "k-kubemoot-operator") | .spec.template.spec.containers[0].args[]' <<<"$out")"
 grep -q -- '--reports-api-bind-address=:8444' <<<"$args" || fail "listener flag"
