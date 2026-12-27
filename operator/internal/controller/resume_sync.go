@@ -284,6 +284,11 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 		return nil, err
 	}
 
+	offersReaders, err := r.offersStoredResultReaders(ctx, coordinator.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("listing MCPServers for the crew resumes: %w", err)
+	}
+
 	var resumes []AgentResume
 	for i := range agentList.Items {
 		a := &agentList.Items[i]
@@ -291,7 +296,7 @@ func (r *AgentReconciler) compileCrewResumes(ctx context.Context, coordinator *k
 			continue
 		}
 		resume := buildAgentResume(a)
-		resume.ReadsWorkspace = readsStoredResults(a, r.resolveWorkspace(ctx, a))
+		resume.ReadsWorkspace = readsStoredResults(a, r.resolveWorkspace(ctx, a), offersReaders)
 		resumes = append(resumes, resume)
 	}
 	sort.Slice(resumes, func(i, j int) bool { return resumes[i].Name < resumes[j].Name })

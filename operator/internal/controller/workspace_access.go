@@ -251,6 +251,15 @@ func (r *AgentReconciler) hasWorkspaceServer(ctx context.Context, namespace stri
 	return false, nil
 }
 
+// offersStoredResultReaders is true when an agent of the namespace that lists no tools is given the
+// workspace read tools: there is a tool gateway to get them from and a server that has them.
+func (r *AgentReconciler) offersStoredResultReaders(ctx context.Context, namespace string) (bool, error) {
+	if _, ok := r.toolRouteOf(ctx, namespace); !ok {
+		return false, nil
+	}
+	return r.hasWorkspaceServer(ctx, namespace)
+}
+
 // workspaceCondition builds the condition for a resolved access, or nil while it is implicit.
 func workspaceCondition(agent *kubemootv1alpha1.Agent, d workspaceDecision, tools workspaceTools, serverMissing bool) *metav1.Condition {
 	if d.implicit() {
@@ -357,14 +366,16 @@ func workspaceServerChanged() predicate.Predicate {
 var storedResultReaders = []string{workspaceQueryTool, "workspace_head", "workspace_tail", "workspace_grep"}
 
 // readsStoredResults is true when the agent ends up holding a tool that reads stored results: by a
-// declared read access, or by naming one in enabledTools when no access is declared. An agent whose
-// turns a sidecar harness runs is not counted, since a reading turn is the agent runtime's.
-func readsStoredResults(agent *kubemootv1alpha1.Agent, res workspaceResolution) bool {
+// declared read access, by naming one in enabledTools when no access is declared, or, with neither,
+// because an empty enabledTools is every tool and offersReaders says the namespace serves the workspace
+// tools through a tool gateway. An agent whose turns a sidecar harness runs is not counted, since a
+// reading turn is the agent runtime's.
+func readsStoredResults(agent *kubemootv1alpha1.Agent, res workspaceResolution, offersReaders bool) bool {
 	if usesSidecar(agent) {
 		return false
 	}
 	held := res.tools.enabled
-	if res.decision.access.CanRead() && len(held) == 0 {
+	if len(held) == 0 && (res.decision.access.CanRead() || (res.decision.implicit() && offersReaders)) {
 		held = storedResultReaders
 	}
 	return slices.ContainsFunc(held, func(entry string) bool {
