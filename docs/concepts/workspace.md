@@ -241,13 +241,14 @@ what the data is about and not by agent or tool name, and does not present its c
 A line of that view that the answer repeats is removed from it.
 
 **Unread results get a reader before the answer.** When a discussion would settle and results are
-unread, the coordinator decides once in the thread which of them must be read to answer the
+unread, the coordinator decides once for the question which of them must be read to answer the
 question, which agent reads them and what it has to find. It chooses by the agents' descriptions,
 and it may ask for nothing. Each reader takes its task in a fresh conversation, reads with the
-workspace read tools, and posts an ordinary contribution. A group counts as read when a turn taken
-for a reading task made a successful workspace read call on one of its results; it is then no
-longer listed as not read. A group that got no task, whose reader failed or missed its deadline,
-or whose reader answered without such a call stays listed. When and who:
+workspace tools, and posts an ordinary contribution. A result counts as read when a turn taken
+for a reading task made a successful workspace read call that names it, by its key or by a pattern,
+and the task covers it. A group is then listed with what remains, its count and size, and is no
+longer listed when nothing does. A result that got no task, whose reader failed or missed its
+deadline, or whose reader answered without such a call stays listed. When and who:
 [Agentic Consensus](../../architecture/agentic-consensus/#stored-results-nobody-has-read).
 
 **A recheck re-reads.** When an agent is asked to recheck a finding, a call to the same tool with

@@ -538,7 +538,7 @@ final class CoordinatorEventRecorder {
         String reading = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
         if (s.readings.isOpenTo(reading, agent)) {
             d.put(READING, reading);
-            d.set(READ_KEYS, strings(ReadingRound.readKeys(msg)));
+            d.set(READ_KEYS, strings(s.readings.readBy(reading, ReadingRound.readKeys(msg))));
         }
         return emit(s, SIGNAL_APPLIED, keyed(s, "signal/" + agent + "/" + messageKey(s, agent, messageId, msg)), d);
     }
@@ -552,10 +552,12 @@ final class CoordinatorEventRecorder {
         d.put(AGENT, agent);
         d.put(CAUSE, synthesized ? CAUSE_TIMEOUT : CAUSE_REPORTED);
         d.put(SYNTHESIZED, synthesized);
-        // The failure the coordinator published for a missed deadline is already recorded as that.
-        if (!ReadingRound.isCoordinatorMade(msg)) {
-            s.readings.sentTo(agent).ifPresent(task -> d.put(READING, task));
-        }
+        // A missed deadline ends the reading sent; a reported failure only the one it names, so neither a
+        // late failure of an earlier turn nor the echo of the coordinator's own one ends it.
+        String named = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
+        s.readings.sentTo(agent)
+                .filter(task -> synthesized || task.equals(named))
+                .ifPresent(task -> d.put(READING, task));
         d.set(FAILED_SOURCES, strings(synthesized ? List.of() : DiscussionOrchestrator.failedSourceNames(msg)));
         String messageId = synthesized ? "" : JsonFields.text(msg, MESSAGE_ID);
         d.put(MESSAGE_ID, messageId);

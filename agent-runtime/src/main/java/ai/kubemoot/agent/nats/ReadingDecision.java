@@ -63,8 +63,14 @@ final class ReadingDecision {
         return text == null ? "" : SPACES.matcher(text).replaceAll(" ").strip();
     }
 
-    /** The tasks of the decision's {@code answer}, bounded, numbered from 1; empty when it asks for none. */
-    static List<ReadingTask> tasks(JsonNode answer, Set<String> readers, List<UnreadResults.Unread> groups) {
+    /**
+     * The tasks of the decision's {@code answer} to question {@code question} of the thread, bounded, numbered
+     * from 1; empty when it asks for none. The ids of a later question differ from those of an earlier one, so
+     * a late reply never ends a newer task.
+     */
+    static List<ReadingTask> tasks(JsonNode answer, Set<String> readers, List<UnreadResults.Unread> groups,
+                                   int question) {
+        String prefix = question == 0 ? "reading-" : "reading-q" + question + "-";
         var allowed = new LinkedHashSet<String>();
         groups.forEach(g -> {
             allowed.add(g.pattern());
@@ -78,8 +84,9 @@ final class ReadingDecision {
             }
             String reader = entry.path("reader").asText("");
             List<String> keys = keys(entry.path(KEY_KEYS), allowed);
-            if (readers.contains(reader) && !keys.isEmpty() && seen.add(reader + " " + keys)) {
-                tasks.add(new ReadingTask("reading-" + (tasks.size() + 1), reader, keys,
+            if (readers.contains(reader) && !keys.isEmpty() && ReadingOrder.hasRoom(tasks, reader)
+                    && seen.add(reader + " " + keys)) {
+                tasks.add(new ReadingTask(prefix + (tasks.size() + 1), reader, keys,
                         TextCut.truncate(entry.path("find").asText(""), MAX_FIND_CHARS)));
             }
         }

@@ -47,6 +47,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
     private final List<String> synthesisPrompts = Collections.synchronizedList(new ArrayList<>());
     private volatile String decision = readings(task(COMPUTE, PODS));
     private volatile boolean readersInCrew = true;
+    private volatile Runnable duringDecision = () -> { };
 
     @Override
     protected String resumesJson() {
@@ -63,6 +64,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
             String prompt = call.getArgument(1);
             if (prompt.contains(DECIDE)) {
                 decisionPrompts.add(prompt);
+                duringDecision.run();
                 return new ChatService.SimpleLlmResult(decision, 10, 5);
             }
             if (prompt.contains("Discussion thread")) {
@@ -269,8 +271,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
     void aReaderThatFailsLeavesTheGroupNotReadAndTheThreadProceeds() throws Exception {
         settleWithUnread();
 
-        send(T, COMPUTE, "failure", "the store did not answer", null);
-        quiesce();
+        reply(tasks().get(0), "failure");
         agreesNow(T, "the log closes the reading of a failed reader");
 
         assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
@@ -289,6 +290,10 @@ class ReadingRoundTest extends ResumeRestartHarness {
         // the coordinator's own failure message for the missed deadline comes back to it
         send(T, COMPUTE, "failure", "Evaluation timed out", "{\"synthesizedBy\":\"coordinator\"}");
         assertTrue(state().readings.sentTo(COMPUTE).isPresent(), "its echo does not end the second reading");
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE), "which keeps a deadline");
+        var rebuilt = CoordinatorStateReducer.reduce(forThread(T));
+        assertTrue(rebuilt.readings.sentTo(COMPUTE).isPresent(), "replayed, the reading is open");
+        assertTrue(rebuilt.pending.containsKey(COMPUTE), "and it has a deadline");
         reply(tasks().get(1), "agree", NODES);
         assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
     }
@@ -301,6 +306,73 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         assertTrue(state().readings.inProgress());
         assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
+    }
+
+    @Test
+    void aLateFailureOfAnEarlierTurnDoesNotEndTheReading() throws Exception {
+        settleWithUnread();
+
+        send(T, COMPUTE, "failure", "the first pass failed late", null);
+        quiesce();
+
+        assertTrue(state().readings.sentTo(COMPUTE).isPresent());
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
+        var rebuilt = CoordinatorStateReducer.reduce(forThread(T));
+        assertTrue(rebuilt.readings.sentTo(COMPUTE).isPresent());
+        assertTrue(rebuilt.pending.containsKey(COMPUTE));
+    }
+
+    @Test
+    void aReplyOnTheClosedThreadGetsOneNewDecision() throws Exception {
+        settleWithUnread();
+        reply(tasks().get(0), "agree");
+        synthesisPrompt();
+        await(() -> state().phase == DiscussionOrchestrator.Phase.CLOSED, "not closed: " + timeline);
+
+        send(T, "human", "reply", "And how many nodes?", null);
+        decision = readings(task(COMPUTE, NODES));
+        send(T, METRICS, "agree", "three", unread(PODS, "pods_list"));
+        sweepNow();
+
+        assertEquals(2, decisionPrompts.size());
+        assertEquals(2, tasks().size());
+        assertNotEquals(taskId(tasks().get(0)), taskId(tasks().get(1)));
+        assertNotEquals(tasks().get(0).messageId(), tasks().get(1).messageId());
+        var rebuilt = CoordinatorStateReducer.reduce(forThread(T));
+        assertEquals(1, rebuilt.readings.question());
+        assertTrue(rebuilt.readings.sentTo(COMPUTE).isPresent());
+        reply(tasks().get(1), "agree");
+        sweepNow();
+        assertEquals(2, decisionPrompts.size(), "once within the question");
+    }
+
+    @Test
+    void theHardCeilingAnswersAndSaysWhatWasNotRead() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+
+        orchestrator.forceCloseIfOverCeiling(state(), Instant.now().plusSeconds(100_000));
+        quiesce();
+
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
+        String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
+        assertTrue(answer.contains("Not read: 2 stored results (10000 bytes)"), answer);
+        String notice = answer.substring(answer.indexOf("Not read:"));
+        assertFalse(notice.contains("k8s") || notice.contains("pods_list"), "no agent or tool named: " + notice);
+        assertFalse(state().readings.inProgress());
+        reply(tasks().get(0), "agree", PODS);
+        assertEquals(1, tasks().size(), "a late reply sends nothing");
+    }
+
+    @Test
+    void aDecisionMadeForAnEarlierQuestionSendsNothing() throws Exception {
+        duringDecision = () -> state().readings.newQuestion();
+
+        settleWithUnread();
+
+        assertTrue(tasks().isEmpty());
+        assertFalse(state().readings.decided());
+        assertTrue(events("reading_decided").isEmpty());
     }
 
     @Test

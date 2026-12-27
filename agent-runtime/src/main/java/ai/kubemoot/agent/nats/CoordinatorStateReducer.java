@@ -159,7 +159,7 @@ final class CoordinatorStateReducer {
             t.path(KEYS).forEach(k -> keys.add(k.asText()));
             tasks.add(new ReadingTask(text(t, READING), text(t, READER), keys, text(t, FIND)));
         });
-        s.readings.decided(tasks);
+        s.readings.decided(s.readings.question(), tasks);
         // as the live coordinator: the settlement waits for no one it did not wait for
         s.pending.clear();
     }
@@ -254,14 +254,14 @@ final class CoordinatorStateReducer {
     private static void failureRecorded(CoordinatorThreadState s, CoordinatorEvent e) {
         JsonNode d = e.data();
         noteMessage(s, e);
-        s.pending.remove(agent(e));
+        endReading(s, e);
+        endPending(s, agent(e));
         if (!d.path(SYNTHESIZED).asBoolean(false)) {
             s.waiting.remove(agent(e));
         }
         s.failure.put(agent(e), text(d, CAUSE));
         // A failed agent answers no question; the concern it leaves comes as question_answered.
         s.recheck.abandonedBy(agent(e));
-        endReading(s, e);
         d.path(FAILED_SOURCES).forEach(n -> s.failedSources.add(n.asText()));
         s.lastSignalAt = instant(d, LAST_SIGNAL_AT);
         s.recordTerminal(agent(e));
@@ -287,7 +287,7 @@ final class CoordinatorStateReducer {
 
     private static void threadReopened(CoordinatorThreadState s, CoordinatorEvent e) {
         s.round = e.round();
-        s.readings.dropOpen();
+        s.readings.newQuestion();
         s.phase = "EVALUATING";
         s.phaseStartedAt = instant(e.data(), PHASE_STARTED_AT);
         s.reviewRosterWritten = false;
@@ -301,6 +301,7 @@ final class CoordinatorStateReducer {
 
     private static void threadClosed(CoordinatorThreadState s, CoordinatorEvent e) {
         s.phase = "CLOSED";
+        s.readings.dropOpen();
         s.closeReason = text(e.data(), REASON);
         s.advisoryPending = e.data().path(ADVISORY_PENDING).asBoolean(false);
     }
@@ -315,6 +316,13 @@ final class CoordinatorStateReducer {
         }
     }
 
+    /** The agent's turn is no longer awaited, unless it still owes a reading it was sent. */
+    private static void endPending(CoordinatorThreadState s, String agent) {
+        if (s.readings.sentTo(agent).isEmpty()) {
+            s.pending.remove(agent);
+        }
+    }
+
     /** The step every terminal signal takes: the agent is no longer pending or waiting, and the phase roster hears it. */
     private static void endTurn(CoordinatorThreadState s, CoordinatorEvent e) {
         if (e.data().path(REVISES).asBoolean(false)) {
@@ -324,7 +332,7 @@ final class CoordinatorStateReducer {
             s.block.remove(agent(e));
             s.standAside.remove(agent(e));
         }
-        s.pending.remove(agent(e));
+        endPending(s, agent(e));
         s.waiting.remove(agent(e));
         s.lastSignalAt = instant(e.data(), LAST_SIGNAL_AT);
         s.recordTerminal(agent(e));

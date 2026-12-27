@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -120,7 +121,7 @@ final class UnreadResults {
         return view(messages, stored, shownWhole, Set.of());
     }
 
-    /** As {@link #view(List, Supplier, Set)}, without the groups a reader read one of ({@code readKeys}). */
+    /** As {@link #view(List, Supplier, Set)}, without the results a reader read ({@code readKeys}). */
     static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
                        Set<String> shownWhole, Set<String> readKeys) {
         var groups = unread(messages, stored, shownWhole, readKeys);
@@ -132,8 +133,9 @@ final class UnreadResults {
     }
 
     /**
-     * The groups nobody has read, as {@link #view(List, Supplier, Set, Set)} describes them. A group is
-     * read when a key in {@code readKeys}, a key or a pattern with {@code *}, names one of its results.
+     * What nobody has read, by group, as {@link #view(List, Supplier, Set, Set)} describes it. A result is
+     * read when a key in {@code readKeys}, a key or a pattern with {@code *}, names it; a group counts only
+     * what remains, and is gone when nothing does.
      */
     static List<Unread> unread(List<DiscussionOrchestrator.MessageRecord> messages,
                                Supplier<StoredResults.Source> stored, Set<String> shownWhole, Set<String> readKeys) {
@@ -193,17 +195,20 @@ final class UnreadResults {
                 keys.computeIfAbsent(new Group(call.agent(), call.tool()), g -> new ArrayList<>()).add(key);
             }
         }
-        shownWhole.stream().map(held::get).filter(Objects::nonNull).map(Reading::of).forEach(readings::remove);
-        keys.entrySet().removeIf(group -> anyRead(group.getValue(), readKeys, source.prefix()));
+        Stream.concat(shownWhole.stream().map(held::get).filter(Objects::nonNull),
+                        held.values().stream().filter(c -> isRead(c, readKeys, source.prefix())))
+                .map(Reading::of)
+                .forEach(readings::remove);
+        keys.values().forEach(own -> own.removeIf(k -> !readings.containsKey(Reading.of(held.get(k)))));
         return keys.entrySet().stream()
                 .map(group -> unreadOf(group.getKey(), group.getValue(), readings.values(), source.prefix()))
                 .filter(u -> u.count() > 0)
                 .toList();
     }
 
-    private static boolean anyRead(List<String> keys, Set<String> readKeys, String prefix) {
-        return keys.stream().anyMatch(key -> readKeys.stream()
-                .anyMatch(read -> names(read, key) || names(read, prefix + key)));
+    private static boolean isRead(ThreadCatalog.Entry call, Set<String> readKeys, String prefix) {
+        String key = call.relativeKey(prefix);
+        return readKeys.stream().anyMatch(read -> names(read, key) || names(read, prefix + key));
     }
 
     private static Unread unreadOf(Group group, List<String> keys, Collection<ThreadCatalog.Entry> readings,

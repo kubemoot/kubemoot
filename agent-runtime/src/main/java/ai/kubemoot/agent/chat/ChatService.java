@@ -182,6 +182,15 @@ public class ChatService {
         return ToolSet.of(mcpClient.getToolSpecifications(caller));
     }
 
+    /** The agent's tools for this turn: a reading turn has the workspace tools alone, since it gathers nothing. */
+    private List<ToolSpecification> turnSpecs() {
+        return tools().specs().stream().filter(spec -> offeredThisTurn(spec.name())).toList();
+    }
+
+    private static boolean offeredThisTurn(String toolName) {
+        return !ReadingScope.active() || WorkspaceTools.isWorkspace(toolName);
+    }
+
     /**
      * The tools offered in a tool loop: the agent's MCP tools and, during a discussion turn whose
      * archetype declares signals, the built-in signal tool (see {@link SignalScope}). An MCP tool
@@ -190,7 +199,7 @@ public class ChatService {
      * and the model's next reply is its answer.
      */
     private List<ToolSpecification> loopSpecs() {
-        var specs = tools().specs();
+        var specs = turnSpecs();
         var scope = SignalScope.current();
         if (scope == null) {
             return specs;
@@ -692,7 +701,7 @@ public class ChatService {
      * still get JIT selection via this overload.
      */
     ToolLoopResult callWithToolLoop(List<ChatMessage> messages) {
-        MullingPick pick = pickMullingChatModel(PromptSize.chars(messages, tools().specs()), CallObservation.KIND_TOOL_TURN);
+        MullingPick pick = pickMullingChatModel(PromptSize.chars(messages, turnSpecs()), CallObservation.KIND_TOOL_TURN);
         try {
             // Legacy/test entry defaults to reasoning behavior, with no raw output.
             // The tooler raw-output contract is opt-in via the 5-arg overload.
@@ -2401,6 +2410,9 @@ public class ChatService {
     }
 
     private ToolExecutor findExecutor(String toolName) {
+        if (!offeredThisTurn(toolName)) {
+            return null;
+        }
         for (var entry : tools().executors().entrySet()) {
             if (entry.getKey().name().equals(toolName)) {
                 return entry.getValue();
