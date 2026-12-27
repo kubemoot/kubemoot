@@ -3789,7 +3789,7 @@ public class DiscussionOrchestrator {
 
         } catch (Exception e) {
             log.warn("Synthesis failed for thread {}: {}", state.threadId, LogContent.reason(e));
-            closeThread(state, resolveChannel(state), withNotReadNotice(state, fallbackAfterSynthesisFailure(state, e)),
+            closeThread(state, resolveChannel(state), fallbackAfterSynthesisFailure(state, e) + notReadNotice(state),
                     OUTCOME_FALLBACK);
         }
     }
@@ -3806,7 +3806,7 @@ public class DiscussionOrchestrator {
      */
     private void handleEmptySynthesisResponse(ThreadState state) {
         log.warn("Empty LLM response for thread {} synthesis", state.threadId);
-        closeThread(state, resolveChannel(state), withNotReadNotice(state, buildFallbackResponse(state)),
+        closeThread(state, resolveChannel(state), buildFallbackResponse(state) + notReadNotice(state),
                 OUTCOME_FALLBACK);
     }
 
@@ -4327,7 +4327,7 @@ public class DiscussionOrchestrator {
         log.info("Thread {} - tools ran and no fact could be read ({}); answering that no data was obtained, "
                 + "without the synthesis call", state.threadId, read.status());
         closeWith(state, synthesisStart,
-                withNotReadNotice(state, DiscussionFacts.noDataAnswer(state.userQuery, read.status())),
+                DiscussionFacts.noDataAnswer(state.userQuery, read.status()) + notReadNotice(state),
                 CoordinatorWire.NO_DATA);
         return null;
     }
@@ -5947,19 +5947,19 @@ public class DiscussionOrchestrator {
     private String ceilingAnswer(ThreadState state) {
         String answer = state.phase == Phase.RATIFY && state.ratify.active()
                 ? state.ratify.releaseText() : buildFallbackResponse(state);
-        return withNotReadNotice(state, answer);
+        return answer + notReadNotice(state);
     }
 
     /**
-     * {@code answer}, written without a synthesis that saw what was unread, followed by how many stored
-     * results nobody read and how large they are, naming no agent or tool. Unchanged when everything was read.
+     * What follows an answer written without a synthesis that saw what was unread: how many stored results
+     * nobody read and how large they are, naming no agent or tool. Empty when everything was read.
      */
-    private String withNotReadNotice(ThreadState state, String answer) {
+    private String notReadNotice(ThreadState state) {
         var groups = unreadGroups(state);
         if (groups.isEmpty()) {
-            return answer;
+            return "";
         }
-        return answer + "\n\n" + PromptFiles.render(BLOCKS_FILE, "not-read-notice", Map.of(
+        return "\n\n" + PromptFiles.render(BLOCKS_FILE, "not-read-notice", Map.of(
                 "count", Integer.toString(groups.stream().mapToInt(UnreadResults.Unread::count).sum()),
                 "bytes", Long.toString(groups.stream().mapToLong(UnreadResults.Unread::bytes).sum())));
     }
