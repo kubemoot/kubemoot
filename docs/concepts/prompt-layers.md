@@ -160,6 +160,10 @@ The operator hashes every file of an agent's prompt into the pod's prompt hash. 
 
 A module with no `spec.file` is a legacy module: it joins the system prompt under the key `legacy/<module>.md`, which no base file can have, so a module named `ratify` never replaces `ratify.md`.
 
+An override must hold every section of the base file it replaces. An existing override that lacks
+one is rejected: the base file is used, the Agent shows `PromptOverrideRejected`, and the webhook
+refuses a create or update of the module.
+
 A module with a malformed file or frontmatter, or one that replaces a base file and changes what the runtime depends on in it, is left out of the merge. The Agent shows the condition `PromptOverrideRejected` naming the module and the reason, and the other modules still merge.
 
 ## Follow-up after the fitness run
