@@ -2,6 +2,7 @@ package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.CallManifest;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -98,18 +99,90 @@ class ManifestTextTest {
         assertEquals("", ManifestText.strip("", false));
     }
 
-    @Test
-    void nothingUsableIsAnEmptyAnswer() {
-        for (String raw : new String[] {null, "", " \n ", "...", "[SYNTHESIS]", "[RESPONSE from a]\n---\n"}) {
-            assertEquals("", ManifestText.answer(raw), String.valueOf(raw));
+    private static final String AGENT = "k8s-workloads";
+    private static final ThreadLabels.Speakers SPEAKERS =
+            new ThreadLabels.Speakers(Set.of(AGENT), Set.of("agree", "triaging"));
+    private static final String WORDS = "Twelve pods.";
+    private static final String RESPONSE = ThreadLabels.of("agree", AGENT);
+    private static final String DRAFT_LABEL = ThreadLabels.of(RatifyText.MSG_DRAFT, AGENT);
+    private static final String PREFIX = "ns/crew/t1/k8s/";
+
+    private static String cleaned(String raw) {
+        return ManifestText.answer(raw, SPEAKERS);
+    }
+
+    private static void assertSurvives(String... texts) {
+        for (String text : texts) {
+            assertEquals(text, cleaned(text));
+        }
+    }
+
+    private static void assertRemoved(String... runtimeLines) {
+        for (String line : runtimeLines) {
+            assertEquals(WORDS, cleaned(line + "\n" + WORDS), line);
         }
     }
 
     @Test
-    void anAnswerWithoutRuntimeLinesIsReturnedAsItIs() {
-        for (String text : new String[] {"  Twelve.\n", "[ERROR] disk full", "[RESPONSE from API](http://x)",
-                "[DRAFT](notes.md) is linked", "The log says [DRAFT] mid-line", "[CALL] and [RESULT]"}) {
-            assertEquals(text, ManifestText.answer(text));
+    void anAuthoredLabelGoesOnlyAtTheStartOfALineAndForAnAgentOfTheThread() {
+        assertRemoved(RESPONSE, ThreadLabels.of("failure", AGENT), ThreadLabels.of("triaging", AGENT),
+                ThreadLabels.authored(DiscussionOrchestrator.LABEL_FAILURE, AGENT),
+                ThreadLabels.earlierFinding(AGENT));
+        assertEquals(WORDS, cleaned(RESPONSE + " " + WORDS));
+        assertSurvives("DEBUG [RESPONSE from upstream] 200", "[ADVISORY from GitHub] patch now",
+                "DEBUG " + RESPONSE + " 200", ThreadLabels.earlierFinding("upstream"),
+                RESPONSE + "(http://x) is linked");
+    }
+
+    @Test
+    void aFixedLabelGoesOnlyAsAWholeLine() {
+        assertRemoved(DRAFT_LABEL, PeerAnswerLabel.coordinator());
+        assertSurvives("[DRAFT] Quarterly update", "The log says [DRAFT] mid-line", "  " + DRAFT_LABEL,
+                PeerAnswerLabel.coordinator() + " said so");
+    }
+
+    @Test
+    void theClosingLineGoesOnlyAsTheRuntimeWritesItWhole() {
+        assertRemoved(CallManifest.footer(PREFIX), CallManifest.footer(""));
+        assertSurvives("The results are stored under these keys: a, b",
+                "Note: " + CallManifest.footer(PREFIX), CallManifest.footer(PREFIX) + " And more.");
+    }
+
+    @Test
+    void aDelimiterGoesOnlyAsAWholeLine() {
+        assertRemoved(StoredResults.CLOSE, SourcedClaims.CHECKED_OPEN);
+        assertSurvives("the marker " + StoredResults.CLOSE + " ends a block");
+    }
+
+    @Test
+    void nothingInAFencedCodeBlockIsRemoved() {
+        String quoted = String.join("\n", RESPONSE, DRAFT_LABEL, LINE1, CallManifest.emptyResultText(),
+                CallManifest.footer(PREFIX));
+        for (String fenced : new String[] {"```\n" + quoted + "\n```", "~~~~ text\n" + quoted + "\n~~~~",
+                "  ```\n" + quoted + "\n  ```", "```\n" + quoted}) {
+            assertEquals(fenced, cleaned(fenced));
+            assertEquals(fenced, cleaned(RESPONSE + "\n" + fenced));
+        }
+        String closed = "```\ncode\n```";
+        assertEquals(closed + "\n" + WORDS, cleaned(closed + "\n" + RESPONSE + "\n" + WORDS));
+    }
+
+    @Test
+    void aResultBlockWhoseDataOpensAFenceIsStillRemovedWithWhatFollows() {
+        String block = CallManifest.RESULT_OPEN + "\n```\n" + CallManifest.RESULT_CLOSE;
+
+        assertEquals(WORDS, cleaned(block + "\n" + RESPONSE + "\n" + WORDS));
+    }
+
+    @Test
+    void anAnswerNothingWasRemovedFromIsDeliveredAsItIs() {
+        assertSurvives("-", "N/A", "\u2705", "...", "  Twelve.\n", "[ERROR] disk full", "[CALL] and [RESULT]");
+    }
+
+    @Test
+    void nothingLeftAfterRemovalIsAnEmptyAnswer() {
+        for (String raw : new String[] {null, "", " \n ", RESPONSE, DRAFT_LABEL + "\n-\n", RESPONSE + " ..."}) {
+            assertEquals("", cleaned(raw), String.valueOf(raw));
         }
     }
 
@@ -117,14 +190,14 @@ class ManifestTextTest {
     void aVeryLongAnswerIsCleanedWhole() {
         String body = "Pod is Running. ".repeat(20_000);
 
-        assertEquals(body.strip(), ManifestText.answer("[RESPONSE from a] " + body));
+        assertEquals(body.strip(), cleaned(RESPONSE + " " + body));
         String unclosed = "[".repeat(100_000) + "x";
-        assertEquals(unclosed, ManifestText.answer(unclosed));
+        assertEquals(unclosed, cleaned(unclosed));
     }
 
     @Test
     void labelsStayInTheSynthesizersView() {
-        String thread = ThreadLabels.of("agree", "k8s") + "\nfound";
+        String thread = RESPONSE + "\nfound";
 
         assertEquals(thread, ManifestText.strip(thread, false));
     }

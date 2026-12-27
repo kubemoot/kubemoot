@@ -247,23 +247,9 @@ final class ToolCallLedger {
         long errors = calls.stream().filter(ToolCallRecord::error).count();
         String head = CallManifest.HEADER_PREFIX + "agent=" + agent + " calls=" + calls.size() + " errors=" + errors
                 + (store == null ? " stored=no" : " prefix=" + prefix) + "]\n";
-        String foot = store == null ? "" : "\n" + footer(prefix);
+        String foot = store == null ? "" : "\n" + CallManifest.footer(prefix);
         int room = MAX_MANIFEST_CHARS - head.length() - foot.length();
         return head + lines(room) + foot;
-    }
-
-    /** The closing line that says where the results and the workings are, in the words of the prompt file. */
-    private static String footer(String prefix) {
-        String keyHint = prefix.isEmpty()
-                ? PromptFiles.section(CallManifest.FILE, "key-hint-none")
-                : PromptFiles.render(CallManifest.FILE, "key-hint", Map.of("prefix", prefix));
-        return PromptFiles.renderHolding(CallManifest.FILE, "footer", "${footer_prefix}", Map.ofEntries(
-                Map.entry("footer_prefix", CallManifest.footerPrefix()),
-                Map.entry("working_note", CallManifest.workingNote()),
-                Map.entry("query", WorkspaceTools.QUERY), Map.entry("describe", WorkspaceTools.DESCRIBE),
-                Map.entry("head", WorkspaceTools.HEAD), Map.entry("tail", WorkspaceTools.TAIL),
-                Map.entry("grep", WorkspaceTools.GREP), Map.entry("code", WorkspaceTools.CODE_TOOL),
-                Map.entry("mount", WorkspaceTools.MOUNT), Map.entry("key_hint", keyHint)));
     }
 
     /**

@@ -24,18 +24,25 @@ final class FallbackFindings {
 
     /** The entries for {@code findings} (agent name to its finding text), in the order given. */
     static String render(Map<String, String> findings, StoredResults.Source source) {
+        return render(findings, source, ThreadLabels.Speakers.NONE);
+    }
+
+    /** As {@link #render(Map, StoredResults.Source)}, removing the labels of the thread's {@code speakers} too. */
+    static String render(Map<String, String> findings, StoredResults.Source source, ThreadLabels.Speakers speakers) {
+        var named = speakers.and(findings.keySet());
         var total = new Room(source.total());
         var out = new StringBuilder();
         for (var finding : findings.entrySet()) {
             out.append("**").append(finding.getKey()).append("**: ")
-                    .append(entry(finding.getKey(), finding.getValue(), source, total)).append("\n\n");
+                    .append(entry(finding.getKey(), ManifestText.strip(finding.getValue() == null ? "" : finding.getValue(), true, named),
+                            source, total)).append("\n\n");
         }
         return out.toString();
     }
 
     private static String entry(String agent, String finding, StoredResults.Source source, Room total) {
         var parts = new ArrayList<String>();
-        String text = ManifestText.strip(finding == null ? "" : finding, true).strip();
+        String text = finding.strip();
         if (!text.isEmpty()) {
             parts.add(TextCut.truncate(text, FINDING_CHARS));
         }

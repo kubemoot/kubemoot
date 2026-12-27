@@ -2,10 +2,12 @@ package ai.kubemoot.agent.chat;
 
 import ai.kubemoot.agent.mcp.WorkspaceTools;
 import ai.kubemoot.agent.prompt.PromptFiles;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * The text form of the file descriptions an agent's contribution carries, shared by the code that
@@ -128,9 +130,36 @@ public final class CallManifest {
 
     private static final String COUNT = "${count}";
 
-    /** The closing line, up to its end. */
+    /** The closing line that says where the results and the workings of the calls under {@code prefix} are. */
+    public static String footer(String prefix) {
+        String keyHint = prefix.isEmpty()
+                ? PromptFiles.section(FILE, "key-hint-none")
+                : PromptFiles.render(FILE, "key-hint", Map.of("prefix", prefix));
+        return PromptFiles.renderHolding(FILE, "footer", "${footer_prefix}", Map.ofEntries(
+                Map.entry("footer_prefix", footerPrefix()),
+                Map.entry("working_note", workingNote()),
+                Map.entry("query", WorkspaceTools.QUERY), Map.entry("describe", WorkspaceTools.DESCRIBE),
+                Map.entry("head", WorkspaceTools.HEAD), Map.entry("tail", WorkspaceTools.TAIL),
+                Map.entry("grep", WorkspaceTools.GREP), Map.entry("code", WorkspaceTools.CODE_TOOL),
+                Map.entry("mount", WorkspaceTools.MOUNT), Map.entry("key_hint", keyHint)));
+    }
+
+    /** Stands for the prefix while the closing line's pattern is made. */
+    private static final String ANY_PREFIX = "\u0002";
+
+    /** The closing line of an agent's contribution, up to its end, whatever words follow the opening ones. */
     public static Pattern footerLine() {
         return compiled("\\n?" + Pattern.quote(footerPrefix()) + "[^\\n]*+");
+    }
+
+    /**
+     * The closing line as {@link #footer} writes it, whole, with any prefix or none, and the line
+     * break before it. A line that only begins with the same words is not it.
+     */
+    public static Pattern wholeFooterLine() {
+        String prefixed = Arrays.stream(footer(ANY_PREFIX).split(ANY_PREFIX, -1))
+                .map(Pattern::quote).collect(Collectors.joining("[^\\s*]*+"));
+        return compiled("(?m)\\n?^(?:" + prefixed + "|" + Pattern.quote(footer("")) + ")$");
     }
 
     /** Opens the block that holds a call's whole result. */
@@ -202,10 +231,15 @@ public final class CallManifest {
 
     private CallManifest() {}
 
+    /** The patterns of the result blocks: a result, an error text, an empty result. */
+    public static List<Pattern> resultBlocks() {
+        return List.of(RESULT_BLOCK, FAILED_RESULT_BLOCK, emptyResultBlock());
+    }
+
     /** The text without any result block: a result, an error text or an empty result. */
     public static String withoutResultBlocks(String text) {
         String out = text;
-        for (Pattern block : List.of(RESULT_BLOCK, FAILED_RESULT_BLOCK, emptyResultBlock())) {
+        for (Pattern block : resultBlocks()) {
             out = block.matcher(out).replaceAll("");
         }
         return out;

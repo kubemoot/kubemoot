@@ -1,8 +1,13 @@
 package ai.kubemoot.agent.nats;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The labels of the coordinator's view of a thread, and their removal from a text: one definition,
@@ -24,37 +29,23 @@ final class ThreadLabels {
             RatifyText.MSG_DRAFT, "[DRAFT]");
 
     /** Labels for message types shown as "[LABEL from agent]". */
-    private static final Map<String, String> AUTHORED = Map.of(
-            DiscussionOrchestrator.MSG_ADVISORY, "ADVISORY",
-            DiscussionOrchestrator.MSG_AGREE, "RESPONSE",
-            DiscussionOrchestrator.MSG_CONTRIBUTION, "RESPONSE",
-            DiscussionOrchestrator.MSG_CONCERN, "CONCERN",
-            DiscussionOrchestrator.MSG_BLOCK, DiscussionOrchestrator.LABEL_BLOCK,
-            DiscussionOrchestrator.MSG_STAND_ASIDE, "STAND ASIDE",
-            DiscussionOrchestrator.MSG_DECLINE, "STAND ASIDE",
-            "proposal", "PROPOSAL",
-            SignalVerdicts.MSG_QUESTION, "QUESTION");
+    private static final Map<String, String> AUTHORED = Map.ofEntries(
+            Map.entry(DiscussionOrchestrator.MSG_ADVISORY, "ADVISORY"),
+            Map.entry(DiscussionOrchestrator.MSG_AGREE, "RESPONSE"),
+            Map.entry(DiscussionOrchestrator.MSG_CONTRIBUTION, "RESPONSE"),
+            Map.entry(DiscussionOrchestrator.MSG_CONCERN, "CONCERN"),
+            Map.entry(DiscussionOrchestrator.MSG_BLOCK, DiscussionOrchestrator.LABEL_BLOCK),
+            Map.entry(DiscussionOrchestrator.MSG_STAND_ASIDE, "STAND ASIDE"),
+            Map.entry(DiscussionOrchestrator.MSG_DECLINE, "STAND ASIDE"),
+            Map.entry(DiscussionOrchestrator.MSG_FAILURE, DiscussionOrchestrator.LABEL_FAILURE),
+            Map.entry("proposal", "PROPOSAL"),
+            Map.entry(SignalVerdicts.MSG_QUESTION, "QUESTION"));
 
     private static final String FROM = " from ";
     private static final String EARLIER = "EARLIER FINDING";
     private static final String REPLACED = ", replaced by its recheck below";
 
-    /**
-     * A label with the space after it: an authored one anywhere, a fixed one only where it starts a
-     * line. A bracket followed by "(" or ":" is a markdown link and stays.
-     */
-    private static final Pattern LABEL = Pattern.compile(
-            "(?:\\[(?:" + alternatives(AUTHORED) + ")" + FROM + "[^\\]\\s,]++\\]"
-                    + "|\\[" + EARLIER + FROM + "[^\\]\\s,]++" + Pattern.quote(REPLACED) + "\\]"
-                    + "|" + Pattern.quote(PeerAnswerLabel.PREFIX) + "[^\\]]*+\\]"
-                    + "|(?m:^)(?:" + FIXED.values().stream().map(Pattern::quote).collect(Collectors.joining("|")) + "))"
-                    + "(?![(:])[ \\t]*+(?:\\r?\\n)?");
-
     private ThreadLabels() {}
-
-    private static String alternatives(Map<String, String> labels) {
-        return labels.values().stream().distinct().sorted().map(Pattern::quote).collect(Collectors.joining("|"));
-    }
 
     /** The label of a message; a type with no label of its own shows upper-cased with the author. */
     static String of(String messageType, String agentName) {
@@ -70,8 +61,46 @@ final class ThreadLabels {
         return "[" + EARLIER + FROM + agentName + REPLACED + "]";
     }
 
-    /** {@code text} without the labels. */
-    static String remove(String text) {
-        return LABEL.matcher(text).replaceAll("");
+    /** "[LABEL from agent]". */
+    static String authored(String label, String agentName) {
+        return "[" + label + FROM + agentName + "]";
+    }
+
+    /** Whose labels a thread's answer can hold: its agents and the types of its messages. */
+    record Speakers(Set<String> agents, Set<String> types) {
+        static final Speakers NONE = new Speakers(Set.of(), Set.of());
+
+        /** These speakers with {@code more} agents. */
+        Speakers and(Collection<String> more) {
+            var all = new HashSet<>(agents);
+            all.addAll(more);
+            return new Speakers(all, types);
+        }
+    }
+
+    /**
+     * The labels as the runtime writes them, each at the start of a line. A fixed label and the
+     * lines for a replaced finding or another crew's answer are whole lines. An authored label may
+     * have text after it (an agent's finding copied onto its label's line), names an agent of the
+     * thread, and is not the text of a markdown link.
+     */
+    static Pattern pattern(Speakers speakers) {
+        var whole = new ArrayList<>(FIXED.values().stream().map(Pattern::quote).sorted().toList());
+        whole.add(Pattern.quote(PeerAnswerLabel.coordinator()));
+        var lines = new ArrayList<String>();
+        if (!speakers.agents().isEmpty()) {
+            String agent = "(?:" + alternatives(speakers.agents().stream()) + ")";
+            whole.add("\\[" + EARLIER + FROM + agent + Pattern.quote(REPLACED) + "\\]");
+            String kind = "(?:" + alternatives(Stream.concat(AUTHORED.values().stream(),
+                    speakers.types().stream().filter(t -> !FIXED.containsKey(t))
+                            .map(t -> AUTHORED.getOrDefault(t, t.toUpperCase())))) + ")";
+            lines.add("\\[" + kind + FROM + agent + "\\](?!\\()[ \\t]*+(?:\\r?\\n)?");
+        }
+        lines.add("(?:" + String.join("|", whole) + ")$(?:\\r?\\n)?");
+        return Pattern.compile("(?m)^(?:" + String.join("|", lines) + ")");
+    }
+
+    private static String alternatives(Stream<String> words) {
+        return words.distinct().sorted().map(Pattern::quote).collect(Collectors.joining("|"));
     }
 }

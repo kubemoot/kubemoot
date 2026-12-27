@@ -71,12 +71,20 @@ class RatifyStateTest {
 
     @Test
     void anObjectionIsShownWithoutTheRuntimesLabels() {
-        state.recordReply(A, RatifyReply.Kind.CONCERN, "[RESPONSE from a] the count is wrong", 1, state.draftId());
+        state.recordReply(A, RatifyReply.Kind.CONCERN, ThreadLabels.of("agree", A) + " the count is wrong", 1, state.draftId());
 
         String released = state.releaseText();
 
         assertTrue(released.contains("the count is wrong"), released);
         assertFalse(released.contains("[RESPONSE"), released);
+    }
+
+    @Test
+    void anObjectionKeepsALabelThatIsNotOfThisThread() {
+        String quoted = "[ADVISORY from GitHub] patch now";
+        state.recordReply(A, RatifyReply.Kind.CONCERN, quoted, 1, state.draftId());
+
+        assertEquals(quoted, state.objections().get(0).text());
     }
 
     @Test

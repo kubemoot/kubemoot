@@ -33,6 +33,7 @@ final class RatifyState {
     private static final String ABSENT_HEADING = "Not checked by these agents (they did not answer):";
 
     private String draft = "";
+    private ThreadLabels.Speakers speakers = ThreadLabels.Speakers.NONE;
     private int round;
     private Set<String> roster = Set.of();
     private final Map<String, Verdict> replies = new LinkedHashMap<>();
@@ -57,6 +58,11 @@ final class RatifyState {
         revising = false;
     }
 
+    /** Whose labels an objection may hold, besides the roster's. */
+    synchronized void naming(ThreadLabels.Speakers ofThread) {
+        speakers = ofThread;
+    }
+
     synchronized boolean active() {
         return round > 0;
     }
@@ -77,6 +83,7 @@ final class RatifyState {
     synchronized void reset() {
         round = 0;
         draft = "";
+        speakers = ThreadLabels.Speakers.NONE;
         draftId = "";
         roster = Set.of();
         replies.clear();
@@ -123,7 +130,7 @@ final class RatifyState {
                 || replies.containsKey(agent)) {
             return false;
         }
-        replies.put(agent, new Verdict(agent, kind, text == null ? "" : text.strip(), round));
+        replies.put(agent, new Verdict(agent, kind, ManifestText.answer(text, speakers.and(roster)), round));
         return true;
     }
 
@@ -210,7 +217,7 @@ final class RatifyState {
         if (!standing.isEmpty()) {
             out.append("\n\n").append(UNRATIFIED_HEADING);
             standing.forEach(v -> out.append("\n- ").append(v.agent()).append(" (").append(v.kind().signal())
-                    .append("): ").append(reason(v)));
+                    .append("): ").append(v.text().isEmpty() ? "no reason given" : v.text()));
         }
         List<String> absent = absent();
         if (!absent.isEmpty()) {
@@ -218,12 +225,6 @@ final class RatifyState {
             absent.forEach(a -> out.append("\n- ").append(a));
         }
         return out.toString();
-    }
-
-    /** An objection as the answer shows it: it is an agent's text, so it is cleaned like the answer. */
-    private static String reason(Verdict v) {
-        String text = ManifestText.answer(v.text());
-        return text.isEmpty() ? "no reason given" : text;
     }
 
     /** What the bus carries as {@code metadata.ratification}: the state, the rounds, and who said what. */
