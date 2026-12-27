@@ -34,4 +34,4 @@ An empty list means nothing more needs to be read.
 [READING] User question: "${query}"
 [READING] What to find: ${find}
 [READING] Stored results to read: ${keys}
-[READING] Read them with your workspace read tools, asking only for the part you need. Say what you found and which stored results it came from. If a call is refused as too large, ask for less. If you could not read them or make sense of them, say so.
+[READING] Read them with your workspace read tools, asking only for the part you need. Say what you found and which stored results it came from. If a call is refused as too large, ask for less. If you could not read them or make sense of them, say that in your reply.
