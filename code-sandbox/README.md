@@ -57,38 +57,33 @@ before the program runs (`internal/inputs`). Its prefix rules are the gateway's 
 
 ### What a program sees of the workspace
 
-The workspace volume holds every discussion's results and a program runs as the server's user, so each program
-is started in its own user and mount namespace (`internal/confine`, through a re-executed copy of this binary):
+The workspace volume holds every discussion's results. A program sees `/kubemoot/workspace` and the old
+`/artifacts` as the calling discussion's folder, read-only, or an empty directory for a call with no
+discussion. Three settings decide how:
 
-- `/kubemoot/workspace` and the old `/artifacts` show only the calling discussion's folder, read-only (a program
-  cannot plant a link or alter a result), or an empty directory for a call with no discussion.
-- The run directory's parent, the temporary root, is a private tmpfs holding only that run's directory, so
-  concurrent programs cannot read each other's inputs.
-- No capabilities remain, so no mount can be undone (umount, a read-write remount, and a nested user namespace
-  that remounts are tested), and the program runs in its own pid namespace with a fresh `/proc`, so the server and
-  other runs are not listed. A host that refuses the `/proc` mount keeps the old one, where the kernel's ptrace
+- **A second container** (`spec.isolatedExecution` on the MCPServer). The same binary runs as
+  `code-sandbox runner` in a container that mounts none of the server's volumes. For each call the server
+  sends it the program, the inputs and a copy of the view over loopback (`internal/split`), with a key only
+  the two containers have. The runner runs one program at a time (up to 8 calls wait, 30 seconds), ends
+  every process the program started and wipes the writable directories before the next one. A view is at most
+  256 MiB and 20000 entries; links and special files are not copied. It needs no user namespaces.
+- **User and mount namespaces** (the server alone, `internal/confine`, through a re-executed copy of this
+  binary). No capabilities remain, so no mount can be undone, and the program runs in its own pid namespace
+  with a fresh `/proc`. A host that refuses the `/proc` mount keeps the old one, where the kernel's ptrace
   rules deny every entry of a process in another user namespace; the server logs that once, and
-  `SANDBOX_REQUIRE_PROC=1` makes it a failure instead.
-- The discussion's folder is opened by the helper itself, inside the new mount namespace, one component at a time
-  without following a link, and the open directory is what is mounted (`fchdir`, then a bind of `.`), so a link
-  swapped in at any moment is never shown: the program sees the real folder or an empty one. A descriptor opened by
-  the server cannot be used, because it belongs to the server's mount namespace.
-- `internal/inputs` opens each input once, every path component relative to the one before it with
-  `O_NOFOLLOW`, so a symbolic link anywhere in the path (also the thread's folder) is refused and the file that
-  was checked is the file that is copied. It takes regular files only and caps an input at 64 MiB and a call's
-  inputs at 256 MiB. A thread folder that is a link, or has a link in its path, shows the program an empty workspace.
-- The private temporary directory is a tmpfs of `SANDBOX_TMP_SIZE` (default `256m`). Its pages count against the
-  pod's memory limit while a run holds them, so the worst case is the size times the concurrent runs. The run's own
-  directory, where the program starts, is on the pod's disk and is not size-capped: bound it with the pod's
-  ephemeral-storage limit.
+  `SANDBOX_REQUIRE_PROC=1` makes it a failure instead. The discussion's folder is opened by the helper
+  itself, one component at a time without following a link. This needs user namespaces and mounts, which the
+  `RuntimeDefault` seccomp profile blocks on many runtimes.
+- **`SANDBOX_CONFINEMENT=off`**: neither. A program reads every discussion's files and the server's
+  environment, and there is no isolation between concurrent runs.
 
-This needs user namespaces and mounts. gVisor allows them (checked on the homelab's gVisor). A plain runtime with the
-default `RuntimeDefault` seccomp profile blocks them, and then every `execute_code` call fails with an error that
-names the cause until `SANDBOX_CONFINEMENT=off`. Off means no isolation between discussions or between concurrent
-runs. A helper failure is a tool error, never a program exit code. At startup only, the server refuses to start when a
+There is no fallback from one to a weaker one: if the configured way cannot start, every `execute_code` call
+fails with an error that names the cause. A helper failure is a tool error, never a program exit code. The
+server opens an input once, never through a link, takes regular files only, and caps one input at 64 MiB and
+all inputs of a call at 256 MiB. The private temporary directory is a tmpfs of `SANDBOX_TMP_SIZE` (default
+`256m`) that counts against the pod's memory limit. At startup only, the server refuses to start when a
 volume whose mount path is named `workspace` or `artifacts` is mounted somewhere it does not hide (it finds
-volumes by that name, not by content; a volume mounted under another name is not found): list the path in
-`SANDBOX_WORKSPACE_DIRS`.
+volumes by that name, not by content): list the path in `SANDBOX_WORKSPACE_DIRS` or set `WORKSPACE_DIR`.
 
 ## How a program runs
 
@@ -139,7 +134,8 @@ once.
 | `EXECUTION_TIMEOUT` | `30` | seconds a program may run |
 | `MAX_OUTPUT_BYTES` | `65536` | cap on each of stdout and stderr |
 | `SANDBOX_TMPDIR` | OS default | where run directories are created |
-| `SANDBOX_CONFINEMENT` | on | `off` removes all isolation between discussions and runs; use it only where the pod's workspace holds one discussion's data, or the runtime blocks user namespaces |
+| `SANDBOX_CONFINEMENT` | on | `off` removes all isolation between discussions and runs, also on an MCPServer with `isolatedExecution` (one container then); use it only where the pod's workspace holds one discussion's data |
+| `SANDBOX_RUNNER_ADDR`, `SANDBOX_RUNNER_KEY`, `SANDBOX_SCRATCH_DIRS` | set by the operator | the loopback address of the runner, the key of the channel, and the directories the runner empties between runs |
 | `SANDBOX_REQUIRE_PROC` | unset | any value: refuse to run a program whose `/proc` cannot be replaced, instead of logging it once |
 | `SANDBOX_TMP_SIZE` | `256m` | size of each run's private temporary directory (tmpfs, in memory) |
 | `SANDBOX_WORKSPACE_DIRS` | empty | more workspace mount paths to hide, comma separated |
