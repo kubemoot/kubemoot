@@ -159,14 +159,8 @@ func (r *MCPServerReconciler) reconcileManagedMCPServer(ctx context.Context, mcp
 			withCapabilities(mcpServer.Spec.Capabilities))
 	}
 
-	// The egress rule of a pod that runs agent-written programs is in place before the pod is: without
-	// it no pod is made.
-	if err := r.reconcileNetworkPoliciesAt(ctx, mcpServer, true); err != nil {
-		return r.updateStatus(ctx, mcpServer, "Error", false, fmt.Sprintf("Failed to reconcile network policies: %v", err))
-	}
-
 	// Reconcile Deployment
-	deployment, err := r.reconcileDeployment(ctx, mcpServer)
+	deployment, err := r.reconcileGuardedDeployment(ctx, mcpServer)
 	if err != nil {
 		return r.updateStatus(ctx, mcpServer, "Error", false, fmt.Sprintf("Failed to reconcile deployment: %v", err))
 	}
