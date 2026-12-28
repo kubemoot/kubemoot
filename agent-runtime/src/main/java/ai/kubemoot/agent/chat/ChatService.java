@@ -561,12 +561,31 @@ public class ChatService {
             }
         }
 
-        conversation.addMessage(new AiMessage(TurnContribution.join(beside, text)));
+        text = posted(loopResult, request, text);
+
+        conversation.addMessage(new AiMessage(remembered(loopResult, ledger, toolerRawOutput, beside, text)));
         return new ChatResult(request.conversationId(), text, pick.modelName(), null,
                 loopResult.inputTokens(), loopResult.outputTokens(),
                 serverName, loopResult.pickReason(), pick.evicted(),
                 List.of(new ModelUse(pick.modelName(), serverName, pick.call())),
                 filesAndGrounding(loopResult, ledger), loopResult.tools(), beside);
+    }
+
+    /** The reply as a discussion gets it: no line of it can pose as the runtime's own. Raw output is left alone. */
+    private static String posted(ToolLoopResult loopResult, ChatRequest request, String text) {
+        boolean ownWords = !loopResult.contributionIsToolOutput() && request.discussionThreadId() != null;
+        return ownWords ? CallManifest.defuseReplyLines(text) : text;
+    }
+
+    /**
+     * What the conversation keeps of a turn: what the agent wrote, and for a tooler with no statement
+     * after it, the descriptions of its files, which were the whole of its reply.
+     */
+    private static String remembered(ToolLoopResult loopResult, ToolCallLedger ledger, boolean tooler,
+                                     String beside, String text) {
+        String written = TurnContribution.join(beside, text);
+        return tooler && text.isEmpty()
+                ? TurnContribution.leading(written, filesOf(loopResult, ledger)) : written;
     }
 
     /** The files of the agent's calls; for an agent with tools that called none, the line that says so. */
@@ -853,7 +872,8 @@ public class ChatService {
             return;
         }
         String said = TurnContribution.carried(reply.text());
-        if (said.isEmpty() || isInstructionEcho(said, loadSystemPrompt())) {
+        // Only the instructions repeated whole are dropped: a report that quotes them is still a report.
+        if (said.isEmpty() || TurnContribution.sameText(said, loadSystemPrompt())) {
             return;
         }
         state.signalTexts.add(state.replyCut ? said + "\n\n" + cutNote() : said);
@@ -1654,7 +1674,10 @@ public class ChatService {
      */
     private static String unfinishedWork(ToolLoopState state) {
         var work = new StringBuilder();
-        String text = TurnContribution.join(TurnContribution.beside(state.signalTexts), state.lastModelText());
+        // The closing report leads, so the cut below never takes it for what was written earlier.
+        String beside = TurnContribution.beside(state.signalTexts);
+        String last = state.lastModelText();
+        String text = TurnContribution.leading(last, beside);
         if (!text.isEmpty()) {
             work.append(PromptFiles.section(BLOCKS_FILE, "unfinished")).append('\n')
                     .append(truncate(text, MAX_UNFINISHED_TEXT_CHARS));

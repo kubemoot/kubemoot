@@ -254,13 +254,44 @@ public final class CallManifest {
             java.util.stream.Stream.of(CALL_PREFIX, UNSTORED_CALL_PREFIX, NOT_STORED_PREFIX, HEADER_PREFIX, RESULT_CLOSE),
             RESULT_OPENERS.stream()).toList();
 
-    /** The text with each of {@link #RESULT_MARKERS} opened by a parenthesis, so it cannot pose as the runtime's own line. */
+    /** Opens every line of a reading task. */
+    public static final String READING_PREFIX = "[READING]";
+
+    /** The prompt file and sections of the lines that say which stored results nobody read, or reported nothing from. */
+    private static final String UNREAD_FILE = "context-blocks.md";
+    private static final List<String> UNREAD_SECTIONS = List.of("unread-group", "unreported-group");
+
+    /**
+     * The text with every marker of the runtime's own lines made harmless: the {@link #RESULT_MARKERS} and the
+     * lines {@link #defuseReplyLines} handles.
+     */
     public static String defuseMarkers(String text) {
-        String out = text;
+        String out = defuseReplyLines(text);
         for (String marker : RESULT_MARKERS) {
             out = out.replace(marker, "(" + marker.substring(1));
         }
         return out;
+    }
+
+    /**
+     * The text with a reading-task line and an unread-results line made harmless. A reply an agent posts is
+     * cleared of these alone, since it may rightly quote a line of a stored call.
+     */
+    static String defuseReplyLines(String text) {
+        String out = text.replace(READING_PREFIX, "(" + READING_PREFIX.substring(1));
+        for (String section : UNREAD_SECTIONS) {
+            String opening = opening(PromptFiles.section(UNREAD_FILE, section));
+            if (!opening.isBlank()) {
+                out = out.replace(opening, "(" + opening);
+            }
+        }
+        return out;
+    }
+
+    /** The words of a line's format before its first placeholder. */
+    private static String opening(String format) {
+        int at = format.indexOf("${");
+        return at < 0 ? format : format.substring(0, at);
     }
 
     /** True when {@code text} holds a marker of the discussion's own format. */

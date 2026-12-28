@@ -66,6 +66,14 @@ final class SignalVerdicts {
             return DiscussionSubscriber.contribution(TurnContribution.join(beside, text), files);
         }
 
+        /**
+         * The verdict's statement, then what the agent wrote beside its call: what a verdict that stands for no
+         * finding posts, so a report written with it is not lost.
+         */
+        String aside(String stated) {
+            return DiscussionSubscriber.contribution(TurnContribution.leading(stated, beside), "");
+        }
+
         /** The verdict's statement, then the finding: what a concern, a block or a question posts. */
         String after(String stated) {
             String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
@@ -82,8 +90,8 @@ final class SignalVerdicts {
         BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.BLOCK, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_BLOCK, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.QUESTION, (c, f) -> verdict(MSG_QUESTION, f.after(c.stated()), c));
-        BY_EFFECT.put(SignalEffect.STAND_ASIDE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_STAND_ASIDE, c.stated(), c));
-        BY_EFFECT.put(SignalEffect.TOOL_GAP, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, c.stated(), c));
+        BY_EFFECT.put(SignalEffect.STAND_ASIDE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_STAND_ASIDE, f.aside(c.stated()), c));
+        BY_EFFECT.put(SignalEffect.TOOL_GAP, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.aside(c.stated()), c));
         BY_EFFECT.put(SignalEffect.NO_DATA, SignalVerdicts::noData);
         BY_EFFECT.put(SignalEffect.DECLARED, SignalVerdicts::declared);
     }
@@ -132,7 +140,8 @@ final class SignalVerdicts {
      */
     private static Verdict noData(SignalCall call, Finding finding) {
         var verdict = verdict(DiscussionSubscriber.SIGNAL_FAILURE,
-                "No data: " + (call.stated().isEmpty() ? "the tools returned nothing usable" : call.stated()), call);
+                finding.aside("No data: " + (call.stated().isEmpty() ? "the tools returned nothing usable" : call.stated())),
+                call);
         var tools = finding.tools();
         boolean answered = FailureBlame.sourcesAnswered(tools);
         String error = tools == null ? "" : FailureBlame.evidenceOf(tools.errors());

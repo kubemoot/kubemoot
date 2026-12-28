@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -93,8 +94,45 @@ class SignalTextSubscriberTest {
     }
 
     @Test
-    void anAgentThatStandsAsidePostsNoFinding() throws IOException {
-        assertEquals("not mine", content(publish(result("closing", REPORT), call("stand_aside", "not mine"))));
+    void anAgentThatStandsAsideStillPostsWhatItWrote() throws IOException {
+        var message = publish(result("closing", REPORT), call("stand_aside", "not mine"));
+
+        assertEquals("stand_aside", message.path("messageType").asText());
+        assertEquals("not mine\n\n" + REPORT, content(message));
+    }
+
+    @Test
+    void aMissingToolIsNamedFirstThenWhatWasWritten() throws IOException {
+        var message = publish(result("closing", REPORT), call("tool_gap", "a backup lister"));
+
+        assertEquals("concern", message.path("messageType").asText());
+        assertEquals("a backup lister\n\n" + REPORT, content(message));
+    }
+
+    @Test
+    void noDataKeepsWhatWasWritten() throws IOException {
+        var message = publish(result("closing", REPORT), call("no_data", "empty"));
+
+        assertEquals("failure", message.path("messageType").asText());
+        assertEquals("No data: empty\n\n" + REPORT, content(message));
+    }
+
+    @Test
+    void withNothingBesideThoseVerdictsPostTheStatementAlone() throws IOException {
+        for (var expected : java.util.Map.of("stand_aside", "not mine", "tool_gap", "not mine",
+                "no_data", "No data: not mine").entrySet()) {
+            assertEquals(expected.getValue(),
+                    content(publish(result("closing", ""), call(expected.getKey(), "not mine"))));
+        }
+    }
+
+    @Test
+    void aStatementedConcernIsNeverCutByALongTextWrittenBesideIt() throws IOException {
+        String report = "x".repeat(DiscussionSubscriber.STATEMENT_MAX_CHARS) + "\nthe count is wrong";
+
+        var message = publish(result("CONCERN: the count is wrong", report), null);
+
+        assertTrue(content(message).startsWith("the count is wrong\n\nxxx"));
     }
 
     @Test
@@ -110,7 +148,7 @@ class SignalTextSubscriberTest {
         var message = publish(result("CONCERN: the count is wrong", REPORT), null);
 
         assertEquals("concern", message.path("messageType").asText());
-        assertEquals(REPORT + "\n\nthe count is wrong\n\n" + FILES, content(message));
+        assertEquals("the count is wrong\n\n" + REPORT + "\n\n" + FILES, content(message));
     }
 
     @Test

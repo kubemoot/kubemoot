@@ -24,7 +24,7 @@ final class ReadingDecision {
 
     static final String FILE = "reading.md";
     /** Opens every line of a reading task, so a copy of one is removed from an answer. */
-    static final String MARKER = "[READING]";
+    static final String MARKER = CallManifest.READING_PREFIX;
     /** A whole line of a reading task, as written or copied into a list or a quote. */
     static final Pattern MARKER_LINE = Pattern.compile("(?m)^[ \\t>*-]*+" + Pattern.quote(MARKER) + "[^\\n]*+$\\n?");
 
