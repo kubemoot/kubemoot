@@ -40,7 +40,7 @@ const (
 // The call kinds and phases the placement contract defines (placement-call.json).
 var (
 	pathKinds  = []string{"triage", "tool-turn", "simple"}
-	pathPhases = []string{"advisory", "selection", "triage", "evaluation", "synthesis"}
+	pathPhases = []string{"advisory", "selection", "reading", "triage", "evaluation", "synthesis"}
 )
 
 // pathContext is what the run's calls are joined with: the thinking setting of each
