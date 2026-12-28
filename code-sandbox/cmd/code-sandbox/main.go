@@ -37,6 +37,10 @@ func main() {
 		confine.Main(os.Args[2:]) // a program's confining helper, not the server
 	}
 	log.SetOutput(os.Stderr) // in stdio mode stdout carries the MCP protocol
+	if len(os.Args) > 1 && os.Args[1] == runnerArg {
+		runnerMain() // the second container's process, not the server
+		return
+	}
 	transport, err := parseTransport(os.Getenv("MCP_TRANSPORT"))
 	if err != nil {
 		fatal(err)
@@ -60,22 +64,31 @@ func main() {
 		fatal(err)
 	}
 	r.Reader = rc
+	remote := useRunner(r, transport)
 	commands := toolCommands(r)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if !r.Unconfined {
-		if extra := confine.UnlistedWorkspaceMountsOfHost(r.WorkspaceDirs); len(extra) > 0 {
-			fatal(fmt.Errorf("a workspace volume is mounted at %v, which a program would see; "+
-				"name it in WORKSPACE_DIR or SANDBOX_WORKSPACE_DIRS (or set SANDBOX_CONFINEMENT=off)", extra))
-		}
-	}
+	checkMounts(r)
 	log.Printf("code-sandbox up: languages=%v timeout=%s maxOutput=%d transport=%s port=%d "+
-		"workspace=%v confined=%t reader=%t",
-		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, !r.Unconfined, reader)
+		"workspace=%v confinement=%s reader=%t",
+		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, confinementName(r), reader)
 	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}, Reader: reader,
 		Commands: commands}
+	guard(srv, r, remote)
 	if err := serve(ctx, transport, srv, port); err != nil && ctx.Err() == nil {
 		fatal(err)
+	}
+}
+
+// checkMounts stops the server when a confined run would leave a workspace volume out: unlisted, a program
+// would see it here and see it missing in the runner container.
+func checkMounts(r *runner.Runner) {
+	if r.Unconfined {
+		return
+	}
+	if extra := confine.UnlistedWorkspaceMountsOfHost(r.WorkspaceDirs); len(extra) > 0 {
+		fatal(fmt.Errorf("a workspace volume is mounted at %v, which a program would see; "+
+			"name it in WORKSPACE_DIR or SANDBOX_WORKSPACE_DIRS (or set SANDBOX_CONFINEMENT=off)", extra))
 	}
 }
 

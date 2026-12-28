@@ -88,6 +88,10 @@ type Runner struct {
 	// Self is the sandbox binary that confines the program; empty means this executable.
 	Self string
 
+	// Remote runs a program in another container that never mounts the workspace; nil runs it here.
+	// Only Execute uses it: a syntax check runs no code and stays here.
+	Remote Remote
+
 	procOnce    sync.Once
 	beforeStart func() // a test hook, called after the helper's command is built and before it starts
 }
@@ -99,6 +103,7 @@ type job struct {
 	inputs  []inputs.Input
 	thread  string
 	confine bool
+	prepare func(dir string) error
 }
 
 // WithInputs stages stored results as files under inputs/ in the program's directory.
@@ -108,11 +113,19 @@ func WithInputs(in []inputs.Input) Option { return func(j *job) { j.inputs = in 
 // of the workspace is what the program sees in place of the whole workspace.
 func WithThread(prefix string) Option { return func(j *job) { j.thread = prefix } }
 
+// WithPrepare calls prepare on the program's directory before the program starts; an error stops the run.
+func WithPrepare(prepare func(dir string) error) Option {
+	return func(j *job) { j.prepare = prepare }
+}
+
 // Execute runs code in the given language.
 func (r *Runner) Execute(ctx context.Context, language, code string, opts ...Option) (Result, error) {
 	j := job{confine: true}
 	for _, o := range opts {
 		o(&j)
+	}
+	if r.Remote != nil {
+		return r.runRemote(ctx, language, code, j)
 	}
 	return r.withSource(ctx, language, code, func(l Language) []string { return l.Run }, j)
 }
@@ -125,9 +138,9 @@ func (r *Runner) Validate(ctx context.Context, language, code string) (Result, e
 func (r *Runner) withSource(
 	ctx context.Context, language, code string, argv func(Language) []string, j job,
 ) (Result, error) {
-	lang, ok := Languages[language]
-	if !ok {
-		return Result{}, fmt.Errorf("unsupported language %q; use one of %v", language, Names())
+	lang, err := lookupLanguage(language)
+	if err != nil {
+		return Result{}, err
 	}
 	dir, err := os.MkdirTemp(r.TempDir, "code-sandbox-")
 	if err != nil {
@@ -138,7 +151,7 @@ func (r *Runner) withSource(
 	if err := os.WriteFile(file, []byte(code), 0o600); err != nil {
 		return Result{}, err
 	}
-	if err := stage(ctx, dir, j.inputs); err != nil {
+	if err := prepare(ctx, dir, j); err != nil {
 		return Result{}, err
 	}
 	cmdline := append(append([]string{}, argv(lang)...), file)
@@ -146,6 +159,25 @@ func (r *Runner) withSource(
 		return r.run(ctx, cmdline, dir, &syscall.SysProcAttr{Setpgid: true}, nil)
 	}
 	return r.runConfined(ctx, cmdline, dir, j)
+}
+
+func lookupLanguage(language string) (Language, error) {
+	lang, ok := Languages[language]
+	if !ok {
+		return Language{}, fmt.Errorf("unsupported language %q; use one of %v", language, Names())
+	}
+	return lang, nil
+}
+
+// prepare stages the inputs into dir and runs the job's own preparation.
+func prepare(ctx context.Context, dir string, j job) error {
+	if err := stage(ctx, dir, j.inputs); err != nil {
+		return err
+	}
+	if j.prepare != nil {
+		return j.prepare(dir)
+	}
+	return nil
 }
 
 // runConfined runs cmdline through the confining helper.
@@ -215,8 +247,9 @@ func (r *Runner) noteProc(report string) {
 // confinementError turns a helper that could not set the view up, or a program that could not start in
 // the new namespaces, into a tool error rather than the program's own result.
 func confinementError(res Result, err error) error {
-	const hint = "this needs user namespaces and mounts: run the sandbox under a sandboxed runtime such as gVisor, " +
-		"or set SANDBOX_CONFINEMENT=off (which leaves every discussion's files readable to programs)"
+	const hint = "this needs user namespaces and mounts, which the RuntimeDefault seccomp profile refuses: " +
+		"set isolatedExecution on the MCPServer so programs run in a container of their own, or set " +
+		"SANDBOX_CONFINEMENT=off (which leaves every discussion's files readable to programs)"
 	switch {
 	case err != nil:
 		return fmt.Errorf("the program could not start with the workspace hidden (%s): %w", hint, err)

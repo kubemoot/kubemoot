@@ -1,0 +1,228 @@
+package main
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/server"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/split"
+)
+
+// asMain makes a copy of the test binary run the sandbox's main, as one container of a pod does.
+const asMain = "SANDBOX_TEST_AS_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(asMain) != "" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	return ln.Addr().String()
+}
+
+// container starts the test binary as the sandbox with args and env, and waits until url answers.
+func container(t *testing.T, url string, env []string, args ...string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
+	cmd.Env = append(append(os.Environ(), asMain+"=1"), env...)
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		resp, err := http.Get(url)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return cmd
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not answer: %v", url, err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// The two processes as the pod starts them: a program cannot read the environment, so neither the channel
+// key, of the runner or of the server.
+func TestAProgramCannotReadTheServersOrTheRunnersEnvironment(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads every process")
+	}
+	runnerAddr, serverAddr := freeAddr(t), freeAddr(t)
+	key := "the-channel-key"
+	env := []string{envRunnerAddr + "=" + runnerAddr, envRunnerKey + "=" + key}
+	scratch := t.TempDir()
+	r := container(t, "http://"+runnerAddr+"/healthz",
+		append(env, envScratchDirs+"="+scratch, "SANDBOX_TMPDIR="+scratch), runnerArg)
+	_, port, _ := net.SplitHostPort(serverAddr)
+	s := container(t, "http://"+serverAddr+"/readyz",
+		append(env, "MCP_TRANSPORT=http", "PORT="+port, "SANDBOX_WORKSPACE_DIRS=", "WORKSPACE_DIR="+t.TempDir()+"/none"))
+	code := "env; "
+	for _, pid := range []int{r.Process.Pid, s.Process.Pid} {
+		p := "/proc/" + strconv.Itoa(pid)
+		code += "cat " + p + "/environ " + p + "/root/etc/hostname 2>&1; ls " + p + "/cwd/ " + p + "/fd 2>&1; "
+	}
+	program := &runner.Runner{Timeout: 10 * time.Second, MaxOutput: 1 << 16,
+		Remote: split.NewClient(runnerAddr, key)}
+	res, err := program.Execute(context.Background(), "bash", code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.Stdout, key) || strings.Contains(res.Stdout, envRunnerAddr) {
+		t.Fatalf("a program read the channel's settings:\n%s", res.Stdout)
+	}
+	if n := strings.Count(res.Stdout, "Permission denied"); n < 8 {
+		t.Fatalf("want both processes' /proc entries denied, got %d denials:\n%s", n, res.Stdout)
+	}
+	// The server's MCP endpoint refuses a call from this host, which is the pod's own address.
+	resp, err := http.Post("http://"+serverAddr+server.MCPPath, "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("a call from the pod's own address answered %s", resp.Status)
+	}
+}
+
+func TestCallsFromThePodsOwnAddressesAreRefused(t *testing.T) {
+	own := []string{"127.0.0.1:5", "[::1]:5", "127.0.0.6:5", "169.254.42.1:5", "[fe80::1]:5", "not-an-address"}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			own = append(own, net.JoinHostPort(n.IP.String(), "5"))
+		}
+	}
+	for _, a := range own {
+		if !server.FromOwnAddress(a) {
+			t.Errorf("%s: want refused", a)
+		}
+	}
+	if server.FromOwnAddress("192.0.2.7:5") {
+		t.Error("another pod's address must be served")
+	}
+	srv := &server.Server{Runner: &runner.Runner{}, Refuse: server.FromOwnAddress}
+	handler, err := srv.HTTPHandler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]int{server.MCPPath: http.StatusForbidden, server.HealthPath: http.StatusOK} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%s: status %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
+func TestReadinessFollowsTheRunner(t *testing.T) {
+	remote := split.NewClient("127.0.0.1:1", "k")
+	srv := &server.Server{Runner: &runner.Runner{}}
+	guard(srv, &runner.Runner{Remote: remote}, remote)
+	handler, err := srv.HTTPHandler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, server.ReadinessPath, nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d", rec.Code)
+	}
+}
+
+func TestWhichServersRefuseTheirOwnAddresses(t *testing.T) {
+	for _, c := range []struct {
+		host       string
+		unconfined bool
+		want       bool
+	}{{"10.0.0.1", false, true}, {"10.0.0.1", true, false}, {"", false, false}} {
+		t.Setenv("KUBERNETES_SERVICE_HOST", c.host)
+		srv := &server.Server{}
+		guard(srv, &runner.Runner{Unconfined: c.unconfined}, nil)
+		if (srv.Refuse != nil) != c.want {
+			t.Errorf("%+v: refuse=%t", c, srv.Refuse != nil)
+		}
+	}
+}
+
+func TestTheChannelSettings(t *testing.T) {
+	cases := []struct{ addr, key, want string }{
+		{"127.0.0.1:3999", "k", ""}, {"nonsense", "k", "not host:port"}, {"10.0.0.1:1", "k", "not a loopback"},
+		{"127.0.0.1:1", "", "without"},
+	}
+	for _, c := range cases {
+		t.Setenv(envRunnerAddr, c.addr)
+		t.Setenv(envRunnerKey, c.key)
+		_, _, err := channel()
+		if (c.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%+v: %v", c, err)
+		}
+		if _, set := os.LookupEnv(envRunnerKey); set {
+			t.Error("the key must leave the environment")
+		}
+	}
+}
+
+func TestOffAndNoRunnerRunProgramsHere(t *testing.T) {
+	t.Setenv(envRunnerAddr, "")
+	if c, err := remoteRunner(false, transportHTTP); c != nil || err != nil {
+		t.Fatalf("no runner configured: %v %v", c, err)
+	}
+	t.Setenv(envRunnerAddr, "127.0.0.1:3999")
+	if c, err := remoteRunner(true, transportHTTP); c != nil || err != nil {
+		t.Fatalf("SANDBOX_CONFINEMENT=off: %v %v", c, err)
+	}
+	if _, err := remoteRunner(false, transportStdio); err == nil {
+		t.Fatal("stdio with a runner must stop the server")
+	}
+	for r, want := range map[*runner.Runner]string{{}: "namespaces", {Unconfined: true}: "off",
+		{Remote: split.NewClient("127.0.0.1:1", "k")}: "container"} {
+		if got := confinementName(r); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+func TestScratchDirs(t *testing.T) {
+	t.Setenv(envScratchDirs, "")
+	if got := scratchDirs(1); got != nil {
+		t.Fatalf("none named: %v", got)
+	}
+	t.Setenv(envScratchDirs, " /a, /b ")
+	if got := strings.Join(scratchDirs(1), ","); got != "/a,/b,/dev/shm" {
+		t.Fatalf("first process: %s", got)
+	}
+	if got := strings.Join(scratchDirs(7), ","); got != "/a,/b" {
+		t.Fatalf("not the first process: %s", got)
+	}
+}

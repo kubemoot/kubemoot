@@ -98,7 +98,9 @@ func TestImageFilesStartTheServerUnderTini(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(procfile)); got != "web: tini -s -- /workspace/code-sandbox" {
+	// The runner is the process of the second container: no tini, so it is the container's first process.
+	want := "web: tini -s -- /workspace/code-sandbox\nrunner: /workspace/code-sandbox runner"
+	if got := strings.TrimSpace(string(procfile)); got != want {
 		t.Errorf("Procfile = %q", got)
 	}
 	env, err := os.ReadFile("../../image/buildpacks.env")

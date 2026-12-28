@@ -1,7 +1,9 @@
 package server
 
 import (
+	"net"
 	"net/http"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,12 +25,53 @@ func (s *Server) HTTPHandler() (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.Handle(MCPPath, mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
+	mux.Handle(MCPPath, s.guarded(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)))
 	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	}
 	mux.HandleFunc(HealthPath, ok)
-	mux.HandleFunc(ReadinessPath, ok)
+	mux.HandleFunc(ReadinessPath, func(w http.ResponseWriter, req *http.Request) {
+		if s.Ready != nil {
+			if err := s.Ready(req.Context()); err != nil {
+				http.Error(w, "not ready: "+err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+		}
+		ok(w, req)
+	})
 	return mux, nil
+}
+
+// guarded refuses the requests Refuse names.
+func (s *Server) guarded(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if s.Refuse != nil && s.Refuse(req.RemoteAddr) {
+			http.Error(w, "calls from inside this pod are refused", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
+}
+
+// FromOwnAddress reports whether remoteAddr is an address of this pod: the loopback, a link-local address
+// (which a service's way back to its own pod may use) or an address of one of its interfaces. An address
+// that cannot be read counts as one.
+func FromOwnAddress(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(own, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.IP.Equal(ip)
+	})
 }
