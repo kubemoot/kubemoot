@@ -499,6 +499,12 @@
     "coordinator-event.json#/definitions/CoordinatorEventFields/agrees": {
       "type": "integer"
     },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/alsoEnded": {
+      "type": "array"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/alsoEnded[]": {
+      "type": "string"
+    },
     "coordinator-event.json#/definitions/CoordinatorEventFields/asker": {
       "type": "string"
     },
@@ -1605,6 +1611,38 @@
     "discussion-metadata.json#/reading": {
       "type": "string"
     },
+    "discussion-metadata.json#/readingRound": {
+      "type": "object",
+      "constraints": {
+        "additionalProperties": "false"
+      }
+    },
+    "discussion-metadata.json#/readingRound/openedNothing": {
+      "type": "integer",
+      "required": true
+    },
+    "discussion-metadata.json#/readingRound/read": {
+      "type": "integer",
+      "required": true
+    },
+    "discussion-metadata.json#/readingRound/readers": {
+      "type": "integer",
+      "required": true
+    },
+    "discussion-metadata.json#/readingRound/seconds": {
+      "type": "integer"
+    },
+    "discussion-metadata.json#/readingRound/tasks": {
+      "type": "integer",
+      "required": true
+    },
+    "discussion-metadata.json#/readingRound/unread": {
+      "type": "integer",
+      "required": true
+    },
+    "discussion-metadata.json#/readingRunning": {
+      "type": "string"
+    },
     "discussion-metadata.json#/reason": {
       "type": "string"
     },
@@ -2347,6 +2385,7 @@
       "enum": [
         "advisory",
         "evaluation",
+        "reading",
         "selection",
         "synthesis",
         "triage"

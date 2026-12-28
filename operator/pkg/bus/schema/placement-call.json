@@ -11,8 +11,8 @@
     },
     "phase": {
       "type": "string",
-      "enum": ["advisory", "selection", "triage", "evaluation", "synthesis"],
-      "description": "Where in the thread the call happened. advisory, selection and synthesis are the coordinator's calls; triage is an agent deciding whether it has something to add; evaluation is an agent's work on the question."
+      "enum": ["advisory", "selection", "reading", "triage", "evaluation", "synthesis"],
+      "description": "Where in the thread the call happened. advisory, selection, reading (who reads which stored results) and synthesis are the coordinator's calls; triage is an agent deciding whether it has something to add; evaluation is an agent's work on the question."
     },
     "kind": {
       "type": "string",
