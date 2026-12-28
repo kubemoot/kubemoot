@@ -81,21 +81,7 @@ func isoServer(isolated *kubemootv1alpha1.IsolatedExecution, egress *kubemootv1a
 func isoAdmitted(p *networkingv1.NetworkPolicy) []string {
 	var out []string
 	for _, rule := range p.Spec.Egress {
-		var peers []string
-		for _, to := range rule.To {
-			switch {
-			case to.IPBlock != nil:
-				peers = append(peers, to.IPBlock.CIDR)
-			case to.PodSelector != nil:
-				peers = append(peers, fmt.Sprint(to.PodSelector.MatchLabels))
-			default:
-				peers = append(peers, "namespace")
-			}
-		}
-		if len(rule.To) == 0 {
-			peers = []string{"anywhere"}
-		}
-		for _, peer := range peers {
+		for _, peer := range isoPeers(rule) {
 			for _, port := range rule.Ports {
 				out = append(out, fmt.Sprintf("%s %s", peer, port.Port.String()))
 			}
@@ -105,6 +91,24 @@ func isoAdmitted(p *networkingv1.NetworkPolicy) []string {
 		}
 	}
 	return out
+}
+
+func isoPeers(rule networkingv1.NetworkPolicyEgressRule) []string {
+	if len(rule.To) == 0 {
+		return []string{"anywhere"}
+	}
+	var peers []string
+	for _, to := range rule.To {
+		switch {
+		case to.IPBlock != nil:
+			peers = append(peers, to.IPBlock.CIDR)
+		case to.PodSelector != nil:
+			peers = append(peers, fmt.Sprint(to.PodSelector.MatchLabels))
+		default:
+			peers = append(peers, "namespace")
+		}
+	}
+	return peers
 }
 
 func isoSorted(entries []string) string {
@@ -128,20 +132,24 @@ func TestAServerThatRunsProgramsAlwaysHasItsOwnEgressRule(t *testing.T) {
 	for _, mode := range []netpol.EgressMode{netpol.EgressOff, netpol.EgressDeclared, "bogus"} {
 		for name, c := range cases {
 			t.Run(fmt.Sprintf("%s/%s", mode, name), func(t *testing.T) {
-				p := isoEgress(t, gwEgressConfig(mode), isoServer(c.isolated, c.egress))
-				if p == nil {
-					t.Fatal("no egress policy")
-				}
-				if len(p.Spec.PolicyTypes) != 1 || p.Spec.PolicyTypes[0] != networkingv1.PolicyTypeEgress {
-					t.Errorf("policy types %v", p.Spec.PolicyTypes)
-				}
-				// Everything admitted is listed: no gateway, no other server, no bus.
-				got := isoSorted(isoAdmitted(p))
-				if want := isoSorted(c.want); got != want {
-					t.Errorf("admits %q, want %q", got, want)
-				}
+				expectAdmits(t, isoEgress(t, gwEgressConfig(mode), isoServer(c.isolated, c.egress)), c.want)
 			})
 		}
+	}
+}
+
+// expectAdmits fails unless the policy is an egress policy that admits exactly want: no gateway, no
+// other server and no bus beyond it.
+func expectAdmits(t *testing.T, p *networkingv1.NetworkPolicy, want []string) {
+	t.Helper()
+	if p == nil {
+		t.Fatal("no egress policy")
+	}
+	if len(p.Spec.PolicyTypes) != 1 || p.Spec.PolicyTypes[0] != networkingv1.PolicyTypeEgress {
+		t.Errorf("policy types %v", p.Spec.PolicyTypes)
+	}
+	if got, expected := isoSorted(isoAdmitted(p)), isoSorted(want); got != expected {
+		t.Errorf("admits %q, want %q", got, expected)
 	}
 }
 

@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	"github.com/kubemoot/kubemoot/operator/internal/netpol"
@@ -37,4 +40,15 @@ func (r *MCPServerReconciler) reconcileNetworkPoliciesAt(ctx context.Context, mc
 
 func appliesPoliciesAt(mcpServer *kubemootv1alpha1.MCPServer, beforePod bool) bool {
 	return (mcpServer.Spec.IsolatedExecution != nil) == beforePod
+}
+
+// reconcileGuardedDeployment reconciles the Deployment after the egress rule it needs: a pod that runs
+// agent-written programs is not made without one.
+func (r *MCPServerReconciler) reconcileGuardedDeployment(
+	ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer,
+) (*appsv1.Deployment, error) {
+	if err := r.reconcileNetworkPoliciesAt(ctx, mcpServer, true); err != nil {
+		return nil, fmt.Errorf("network policies: %w", err)
+	}
+	return r.reconcileDeployment(ctx, mcpServer)
 }
