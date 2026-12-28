@@ -269,12 +269,14 @@ func (r *MCPServerReconciler) reconcileDeployment(ctx context.Context, mcpServer
 		return nil, err
 	}
 
-	if err := r.ensureRunnerKey(ctx, mcpServer); err != nil {
-		return nil, err
+	keys, keyErr := r.ensureChannelKeys(ctx, mcpServer)
+	if keyErr != nil {
+		return nil, keyErr
 	}
 
 	// Build desired deployment
 	desiredDeployment := r.buildDeployment(mcpServer)
+	setChannelKeysHash(desiredDeployment, keys)
 
 	if errors.IsNotFound(err) {
 		return r.createDeployment(ctx, mcpServer, desiredDeployment)
@@ -1179,10 +1181,7 @@ func (r *MCPServerReconciler) ensureToolIndexed(ctx context.Context, mcpServer *
 // buildMCPServerToolIndexRAGSource is the RAGSource that indexes an MCPServer's tools, as the
 // operator wants it now: the one description both its creation and every later reconcile use.
 func buildMCPServerToolIndexRAGSource(mcpServer *kubemootv1alpha1.MCPServer, embeddingModel string) *kubemootv1alpha1.RAGSource {
-	var authSecret, authHeader string
-	if mcpServer.Spec.Registry != nil {
-		authSecret, authHeader = mcpServer.Spec.Registry.AuthSecretRef, mcpServer.Spec.Registry.AuthHeader
-	}
+	authSecret, authHeader := registryAuthSecretName(mcpServer), registryAuthHeader(mcpServer)
 	return &kubemootv1alpha1.RAGSource{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      mcpServerToolIndexName(mcpServer),
@@ -1389,6 +1388,8 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&kubemootv1alpha1.MCPServer{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
+		// A key Secret that is deleted is made again, and the pod rolls onto the new key.
+		Owns(&corev1.Secret{}).
 		Owns(&networkingv1.NetworkPolicy{}).
 		// Re-check the credential when the Secret that holds it appears or changes.
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.findMCPServersForSecret)).

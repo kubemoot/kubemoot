@@ -868,7 +868,7 @@ func (r *MCPGatewayReconciler) listCoreServers(ctx context.Context, gateway *kub
 	}
 	offered := make([]kubemootv1alpha1.MCPServer, 0, len(servers))
 	for _, mcp := range servers {
-		if mcp.Spec.Registry != nil && mcp.Spec.Registry.AuthSecretRef != "" {
+		if registryAuthSecretName(&mcp) != "" {
 			logf.FromContext(ctx).Info("not offering a core MCP server that carries registry credentials",
 				"mcpServer", mcp.Name, "gateway", gateway.Namespace+"/"+gateway.Name)
 			continue

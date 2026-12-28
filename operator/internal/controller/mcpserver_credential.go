@@ -77,12 +77,24 @@ func credentialReason(err error) string {
 	return reasonCredentialReadFailed
 }
 
-// registryAuthSecretName is the Secret the MCPServer keeps its credential in, or "".
+// registryAuthSecretName is the Secret that holds what a caller of the MCPServer presents, or "": the
+// caller key the operator makes for a server with isolatedExecution, else registry.authSecretRef.
 func registryAuthSecretName(mcp *kubemootv1alpha1.MCPServer) string {
+	if isolatesExecution(mcp) {
+		return callerKeyName(mcp)
+	}
 	if mcp.Spec.Registry == nil {
 		return ""
 	}
 	return mcp.Spec.Registry.AuthSecretRef
+}
+
+// registryAuthHeader is the header an api-key goes in, or "" for the default.
+func registryAuthHeader(mcp *kubemootv1alpha1.MCPServer) string {
+	if mcp.Spec.Registry == nil {
+		return ""
+	}
+	return mcp.Spec.Registry.AuthHeader
 }
 
 // resolveRegistryCredential reads the credential an MCPServer's registry.authSecretRef
@@ -104,7 +116,7 @@ func resolveRegistryCredential(ctx context.Context, c client.Reader, mcp *kubemo
 		return nil, &credentialError{Reason: reasonCredentialReadFailed,
 			Message: fmt.Sprintf("credential Secret %q could not be read", name)}
 	}
-	return credentialFromSecret(name, mcp.Spec.Registry.AuthHeader, secret.Data)
+	return credentialFromSecret(name, registryAuthHeader(mcp), secret.Data)
 }
 
 // credentialFromSecret picks the header and value out of the Secret data.

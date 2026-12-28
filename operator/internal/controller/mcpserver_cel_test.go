@@ -121,6 +121,20 @@ var _ = Describe("MCPServer isolatedExecution validation", func() {
 		}
 	}
 
+	It("refuses a caller credential beside the operator's caller key", func() {
+		registries := []*kubemootv1alpha1.RegistryConfig{
+			{AuthSecretRef: "mine"},
+			{ProjectedToken: &kubemootv1alpha1.ProjectedTokenSource{Audience: "a"}},
+			{CallerCredential: &kubemootv1alpha1.CallerCredential{Mode: kubemootv1alpha1.CallerCredentialRequired, Verifier: "v"}},
+		}
+		for i, registry := range registries {
+			spec := isolated(false, "", kubemootv1alpha1.TransportHTTP)
+			spec.Registry = registry
+			Expect(create(fmt.Sprintf("cel-isolated-credential-%d", i), spec)).
+				To(MatchError(ContainSubstring("caller key")))
+		}
+	})
+
 	It("accepts it over http, with or without the token", func() {
 		Expect(create("cel-isolated", isolated(false, "", kubemootv1alpha1.TransportHTTP))).To(Succeed())
 		Expect(create("cel-isolated-token", isolated(true, "reader", kubemootv1alpha1.TransportHTTP))).To(Succeed())
