@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"os"
+	"slices"
 	"time"
 
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
@@ -25,6 +27,24 @@ type Call struct {
 	MaxOutput int
 }
 
+// distinct drops a view of a directory an earlier view already shows: one volume mounted at two paths is
+// copied once, and the other container mounts its own volume at both paths too.
+func distinct(views []confine.Mount) []confine.Mount {
+	var out []confine.Mount
+	var seen []os.FileInfo
+	for _, v := range views {
+		info, err := os.Stat(v.Path)
+		if err == nil && slices.ContainsFunc(seen, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
+			continue
+		}
+		if err == nil {
+			seen = append(seen, info)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 // Remote runs programs in another container.
 type Remote interface {
 	Run(ctx context.Context, call Call) (Result, error)
@@ -39,7 +59,7 @@ func (r *Runner) runRemote(ctx context.Context, language, code string, j job) (R
 	if err != nil {
 		return Result{}, err
 	}
-	call := Call{Language: language, Code: code, Inputs: j.inputs, Views: views,
+	call := Call{Language: language, Code: code, Inputs: j.inputs, Views: distinct(views),
 		Timeout: r.Timeout, MaxOutput: r.MaxOutput}
 	if r.Reader != nil {
 		call.Reader, call.ToolsDir, call.Env = true, r.Reader.ToolsDir, r.Reader.inherited()
