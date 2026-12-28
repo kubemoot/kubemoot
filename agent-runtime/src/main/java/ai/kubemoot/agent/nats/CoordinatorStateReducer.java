@@ -160,6 +160,11 @@ final class CoordinatorStateReducer {
             tasks.add(new ReadingTask(text(t, READING), text(t, READER), keys, text(t, FIND)));
         });
         s.readings.decided(s.readings.question(), tasks);
+        JsonNode tokens = d.path("tokens");
+        if (tokens.isObject()) {
+            s.triageIn = tokens.path("triageIn").asLong();
+            s.triageOut = tokens.path("triageOut").asLong();
+        }
         // as the live coordinator: the settlement waits for no one it did not wait for
         s.pending.clear();
     }
@@ -173,10 +178,18 @@ final class CoordinatorStateReducer {
     private static void endReading(CoordinatorThreadState s, CoordinatorEvent e) {
         String task = text(e.data(), READING);
         if (task != null) {
-            var keys = new java.util.ArrayList<String>();
-            e.data().path(READ_KEYS).forEach(k -> keys.add(k.asText()));
-            s.readings.close(task, keys);
+            if (e.data().has(SILENT_KEYS)) {
+                s.readings.closeWithoutFinding(task, texts(e.data().path(SILENT_KEYS)));
+            } else {
+                s.readings.close(task, texts(e.data().path(READ_KEYS)));
+            }
         }
+    }
+
+    private static java.util.List<String> texts(JsonNode listed) {
+        var texts = new java.util.ArrayList<String>();
+        listed.forEach(k -> texts.add(k.asText()));
+        return texts;
     }
 
     private static void reviewStarted(CoordinatorThreadState s, CoordinatorEvent e) {

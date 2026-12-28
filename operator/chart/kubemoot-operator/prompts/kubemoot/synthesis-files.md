@@ -33,5 +33,6 @@ NEVER derive a total, count, ranking or absence over the whole result from a blo
 WHEN failed calls and stored results stand in one discussion THEN answer what the stored results cover and say what could not be checked and why, in the asker's terms
 NEVER present a failed call as an empty result
 ASSERT a stored result listed as not read is not evidence
-ALWAYS say what was not read, in the asker's terms, and NEVER present its contents as known
+ASSERT a stored result listed as opened with nothing reported is not evidence either: that it was opened tells nobody what it holds
+ALWAYS say what was not read or not reported, in the asker's terms, and NEVER present its contents as known
 ALWAYS name what was not read by what the data is about, NEVER by agent or tool name

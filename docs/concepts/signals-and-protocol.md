@@ -75,7 +75,7 @@ This path is kept so crews keep working while their prompts move to the tool; it
 | `CONCERN: <the claim, why it is wrong or unverified, and your source>` | `concern`, whose content is that text and the rest of the reply |
 | anything else | `agree` |
 
-An agent that reaches its tool-loop iteration limit publishes a `failure` with `failureType: iterations_exhausted`. Its content says it did not finish within its turn limit, then keeps what it did: any text from its last turn labelled unfinished, and its call lines, so reviewers can open its working.
+An agent that reaches its tool-loop iteration limit is asked once more, with no tool offered, to report what it found. It then publishes a `failure` with `failureType: iterations_exhausted`. Its content says it did not finish within its turn limit, then keeps what it did: that report, or any text from its last turn, labelled unfinished, and its call lines, so reviewers can open its working. `metadata.closingReport` is `true` when the content holds the report.
 
 A Tooler whose final answer is exactly `NO_DATA` (or `NO_DATA: reason`) publishes a `failure`
 with `failureType: gather_failed`.
@@ -205,7 +205,9 @@ content holds the question, the stored keys and what to find. It is exempt from 
 per-thread rate limit, and it is not part of any agent's picture of the thread. The signal that
 ends the reader's turn carries `metadata.reading` and `metadata.readKeys`, the keys the turn's
 successful workspace read calls named, taken from the calls themselves; only keys the task covers
-count, and at most 64. Only a signal that names the task ends it: a late signal of an earlier turn
+count, and at most 64. On a `stand_aside`, a `decline`, or a `failure` without `closingReport`, those
+keys were opened and nothing was reported from them: they are not unread, and the synthesis is told
+they are not evidence. Only a signal that names the task ends it: a late signal of an earlier turn
 does not. One decision gives a reader at most two tasks, taken one after the other. A reading turn
 offers the workspace tools and no other: a call of any other tool is answered as an unknown tool. An oversized result in a reading turn is answered with a
 request for a narrower call, never with a stand-in, and no signal tool is offered, so the turn
@@ -254,7 +256,8 @@ A `PAUSED` state can interrupt any phase except `SYNTHESIZING`, `RATIFY` and `CL
 machine resumes to the same phase when unpaused. A person's stop request abandons the turn
 from any phase but `CLOSED`: the thread closes at once with a text that says the person
 stopped it, and no synthesis or draft is written. A human reply on a
-closed thread reopens it to `EVALUATING`.
+closed thread reopens it to `EVALUATING`. An agent whose turn is running when its thread is stopped
+or closed makes no further model or tool call and publishes nothing for the turn.
 
 In plain terms, the flow is:
 
@@ -426,7 +429,7 @@ Every message is an event:
 | `question_asked` | an agent asks another to recheck | `questionId`, `asker`, `target`, `relayed`; when relayed `deadlineAt` (the target's), when not `refusal` (`round_off`, `round_limit`, `unknown_agent`, `self`, `busy` or `phase`) and `reason`, and the question is the asker's concern |
 | `question_asked` (re-engagement) | a concern or question named a domain whose owner had not weighed in | as above with `reengaged: true`; the `asker` is the agent whose concern it is and the `target` the owner. It uses no recheck round and has no `refusal` |
 | `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason`; `changed: true` when the extra round changed the finding or the answer (see [Extra rounds](../consensus-model/#extra-rounds-are-counted)) |
-| `reading_decided` | unread results are about to be read, or the decision asked for nothing | `tasks`, each with `reading`, `reader`, `keys` and `find` |
+| `reading_decided` | unread results are about to be read, or the decision asked for nothing | `tasks`, each with `reading`, `reader`, `keys` and `find`; `tokens` of the decision call |
 | `reading_sent` | a reading task goes to its reader | `reading`, `reader`, `deadlineAt` |
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
@@ -462,7 +465,9 @@ A few rules hold for every event:
   coordinator that starts with [resume](#resume) on rebuilds its threads this way.
 
 A `signal_applied` for a signal that answers a reading task also carries `reading` and
-`readKeys`, and a `failure_recorded` carries `reading` when the failed agent owed one. A
+`readKeys` (`silentKeys` when the reader gave no finding), and a `failure_recorded` carries `reading`
+when the failed agent owed one, with the same two fields. A `reading_decided` also carries the tokens
+of the decision call. A
 coordinator that resumes a thread publishes again the tasks that were sent and not answered,
 under the same message id, and sends the ones still waiting. A coordinator of an earlier release
 skips the two reading events.

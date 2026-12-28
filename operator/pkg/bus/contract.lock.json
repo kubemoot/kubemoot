@@ -739,6 +739,12 @@
         "waking"
       ]
     },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/silentKeys": {
+      "type": "array"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/silentKeys[]": {
+      "type": "string"
+    },
     "coordinator-event.json#/definitions/CoordinatorEventFields/skills": {
       "type": "array"
     },
@@ -1025,6 +1031,9 @@
     },
     "discussion-metadata.json#/askedBy": {
       "type": "string"
+    },
+    "discussion-metadata.json#/closingReport": {
+      "type": "boolean"
     },
     "discussion-metadata.json#/coldStart": {
       "type": "boolean"

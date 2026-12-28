@@ -483,6 +483,94 @@ class ChatServiceCallFilesTest {
         assertFalse(content.contains("Unfinished text"), "no text was written, none is invented: " + content);
     }
 
+    /** As modelNeverFinishes while it is offered tools; a call that offers none is answered with {@code report}. */
+    private List<ChatRequest> modelReportsWhenAskedToStop(String report) {
+        var seen = new ArrayList<ChatRequest>();
+        var turn = new java.util.concurrent.atomic.AtomicInteger();
+        when(chatModel.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            ChatRequest asked = inv.getArgument(0);
+            seen.add(asked);
+            var response = mock(ChatResponse.class);
+            boolean offered = asked.toolSpecifications() != null && !asked.toolSpecifications().isEmpty();
+            var request = call("c" + turn.incrementAndGet(), "pods_list", "{\"i\":" + turn.get() + "}");
+            when(response.aiMessage()).thenReturn(offered
+                    ? AiMessage.from(List.of(request)) : AiMessage.from(report));
+            when(response.tokenUsage()).thenReturn(new TokenUsage(100, 20));
+            return response;
+        });
+        return seen;
+    }
+
+    @Test
+    void anAgentAtItsTurnLimitIsAskedOnceForWhatItFoundAndOffersNoMoreTools() {
+        registerTools(r -> "{\"items\":[{\"a\":1}]}", "pods_list");
+        var seen = modelReportsWhenAskedToStop("eleven pods, the rest not established");
+
+        var failure = assertThrows(ToolCallFailure.class,
+                () -> service().callWithToolLoop(question(), chatModel, "s", "test", false, 0L, null));
+
+        assertTrue(failure.closingReport());
+        assertEquals(ToolCallFailure.FailureType.ITERATIONS_EXHAUSTED, failure.failureType());
+        assertTrue(failure.postedContent().contains("eleven pods, the rest not established"), failure.postedContent());
+        assertEquals(9, seen.size(), "eight iterations and one closing call");
+    }
+
+    @Test
+    void anAgentThatStillAsksForToolsAtTheClosingCallMadeNoReport() {
+        registerTools(r -> "{\"items\":[{\"a\":1}]}", "pods_list");
+        modelNeverFinishes("still looking");
+
+        var failure = assertThrows(ToolCallFailure.class,
+                () -> service().callWithToolLoop(question(), chatModel, "s", "test", false, 0L, null));
+
+        assertFalse(failure.closingReport());
+    }
+
+    @Test
+    void aTurnWhoseDiscussionEndedMakesNoFurtherModelOrToolCall() {
+        var ran = new java.util.concurrent.atomic.AtomicInteger();
+        registerTools(r -> {
+            ran.incrementAndGet();
+            return "{\"items\":[]}";
+        }, "pods_list");
+        var seen = modelReportsWhenAskedToStop("unused");
+
+        assertThrows(TurnStoppedException.class, () -> service().callWithToolLoop(question(), chatModel, "s", "test",
+                false, 0L, null, () -> ran.get() >= 2));
+
+        assertEquals(2, seen.size());
+        assertEquals(2, ran.get());
+    }
+
+    @Test
+    void aDiscussionThatEndsWhileTheModelAnswersRunsNoneOfItsToolCalls() {
+        var ran = new java.util.concurrent.atomic.AtomicInteger();
+        registerTools(r -> {
+            ran.incrementAndGet();
+            return "{}";
+        }, "pods_list");
+        var seen = modelReportsWhenAskedToStop("unused");
+
+        assertThrows(TurnStoppedException.class, () -> service().callWithToolLoop(question(), chatModel, "s", "test",
+                false, 0L, null, () -> !seen.isEmpty()));
+
+        assertEquals(0, ran.get());
+    }
+
+    @Test
+    void theThreadsEndReachesTheLoopThroughTheDiscussionCall() {
+        registerTools(r -> "{}", "pods_list");
+        var seen = modelReportsWhenAskedToStop("unused");
+        var wait = mock(ai.kubemoot.agent.modelserver.CapacityWait.class);
+        when(wait.threadEnded()).thenAnswer(inv -> !seen.isEmpty());
+        var service = service();
+        var request = new ChatService.ChatRequest("c1", "how many pods?", null, "t1");
+
+        assertThrows(TurnStoppedException.class, () -> service.directChat(request, true, wait));
+
+        assertEquals(1, seen.size());
+    }
+
     @Test
     void textWrittenBeforeTheLimitIsKeptLabelledUnfinished() {
         registerTools(r -> "{\"items\":[{\"a\":1}]}", "pods_list");

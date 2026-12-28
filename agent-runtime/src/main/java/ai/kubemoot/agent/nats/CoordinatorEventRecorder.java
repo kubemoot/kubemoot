@@ -341,6 +341,8 @@ final class CoordinatorEventRecorder {
             var listed = d.putArray(TASKS);
             tasks.forEach(task -> listed.addObject().put(READING, task.id()).put(READER, task.reader())
                     .put(FIND, task.find()).set(KEYS, strings(task.keys())));
+            // the decision call's tokens are in the selection totals by now
+            d.putObject("tokens").put("triageIn", s.triageInputTokens).put("triageOut", s.triageOutputTokens);
             return emit(s, READING_DECIDED, keyed(s, "reading-decided"), d);
         });
     }
@@ -538,7 +540,8 @@ final class CoordinatorEventRecorder {
         String reading = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
         if (s.readings.isOpenTo(reading, agent)) {
             d.put(READING, reading);
-            d.set(READ_KEYS, strings(s.readings.readBy(reading, ReadingRound.readKeys(msg))));
+            d.set(ReadingRound.reportsNothing(signal, msg) ? SILENT_KEYS : READ_KEYS,
+                    strings(s.readings.readBy(reading, ReadingRound.readKeys(msg))));
         }
         return emit(s, SIGNAL_APPLIED, keyed(s, "signal/" + agent + "/" + messageKey(s, agent, messageId, msg)), d);
     }
@@ -557,7 +560,12 @@ final class CoordinatorEventRecorder {
         String named = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
         s.readings.sentTo(agent)
                 .filter(task -> synthesized || task.equals(named))
-                .ifPresent(task -> d.put(READING, task));
+                .ifPresent(task -> {
+                    d.put(READING, task);
+                    boolean silent = synthesized || ReadingRound.reportsNothing(DiscussionOrchestrator.MSG_FAILURE, msg);
+                    d.set(silent ? SILENT_KEYS : READ_KEYS,
+                            strings(s.readings.readBy(task, ReadingRound.readKeys(msg))));
+                });
         d.set(FAILED_SOURCES, strings(synthesized ? List.of() : DiscussionOrchestrator.failedSourceNames(msg)));
         String messageId = synthesized ? "" : JsonFields.text(msg, MESSAGE_ID);
         d.put(MESSAGE_ID, messageId);

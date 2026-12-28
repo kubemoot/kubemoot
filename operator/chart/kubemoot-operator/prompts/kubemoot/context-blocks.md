@@ -60,8 +60,14 @@ the reply reached its limit of ${limit} tokens before it held an answer
 <!-- section: unfinished -->
 Unfinished text from its latest reply (not a final answer):
 
+<!-- section: turn-limit -->
+You have used every tool call this turn allows, and no further call will run. Reply now with what you found so far: what the results you read showed, which stored results that came from, and what you have not established.
+
 <!-- section: unread-group -->
 Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
+
+<!-- section: unreported-group -->
+Opened, nothing reported: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
 
 <!-- section: not-read-notice -->
 Not read: ${count} stored results, ${bytes} bytes in all, were gathered and not read, so this answer does not cover what they hold. A narrower question gathers less and can be read in full.

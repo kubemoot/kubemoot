@@ -32,10 +32,14 @@ final class ReadingDecision {
     static final int MAX_FIND_CHARS = 1000;
     /** The keys of a group listed by name; its pattern covers the rest. */
     static final int KEYS_SHOWN = 20;
+    /** The most of a call's arguments a task line shows. */
+    static final int MAX_ARGS_CHARS = 200;
 
     private static final Pattern SPACES = Pattern.compile("\\s++");
     private static final String KEY_QUERY = "query";
     private static final String KEY_KEYS = "keys";
+    private static final String KEY_KEY = "key";
+    private static final String KEY_TOOL = "tool";
 
     private ReadingDecision() {
     }
@@ -47,16 +51,28 @@ final class ReadingDecision {
     }
 
     private static String line(UnreadResults.Unread group) {
-        return PromptFiles.render(FILE, "group", Map.of("agent", group.agent(), "tool", group.tool(),
+        return PromptFiles.render(FILE, "group", Map.of("agent", group.agent(), KEY_TOOL, group.tool(),
                 "count", Integer.toString(group.count()), "bytes", Long.toString(group.bytes()),
                 "pattern", group.pattern(),
                 KEY_KEYS, group.keys().stream().limit(KEYS_SHOWN).collect(Collectors.joining(", "))));
     }
 
     /** The text {@code task}'s reader is given, each line opened by {@link #MARKER}. */
-    static String taskText(String query, ReadingTask task) {
+    static String taskText(String query, ReadingTask task, StoredResults.Source source) {
+        String stored = task.keys().stream().map(k -> storedLine(k, source)).collect(Collectors.joining("; "));
         return PromptFiles.render(FILE, "task", Map.of(KEY_QUERY, oneLine(query), "find", oneLine(task.find()),
-                KEY_KEYS, String.join(", ", task.keys())));
+                KEY_KEYS, String.join(", ", task.keys()), "stored", stored));
+    }
+
+    /** What the store holds under {@code key}, a key or a group's pattern, so the reader need not look. */
+    private static String storedLine(String key, StoredResults.Source source) {
+        return UnreadResults.held(key, source).map(held -> PromptFiles.render(FILE,
+                held.single() ? "stored-call" : "stored-group", Map.of(
+                        KEY_KEY, key, KEY_TOOL, oneLine(held.first().tool()),
+                        "args", TextCut.truncate(oneLine(held.first().args()), MAX_ARGS_CHARS),
+                        "count", Integer.toString(held.count()), "rows", held.rowsShown(),
+                        "bytes", Long.toString(held.bytes()))))
+                .orElseGet(() -> PromptFiles.render(FILE, "stored-unknown", Map.of(KEY_KEY, key)));
     }
 
     private static String oneLine(String text) {

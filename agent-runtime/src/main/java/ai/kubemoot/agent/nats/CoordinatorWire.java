@@ -62,6 +62,7 @@ final class CoordinatorWire {
     static final String READER = "reader";
     /** On a signal that ends a reading: the keys its reader read. */
     static final String READ_KEYS = "readKeys";
+    static final String SILENT_KEYS = "silentKeys";
     /** On reading_decided: the tasks the coordinator gave. */
     static final String TASKS = "tasks";
     /** In a task of reading_decided: the keys to read. */

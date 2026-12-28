@@ -381,7 +381,7 @@ and the agents that gathered the data qualify like any other. A reading is not a
 
 The settlement waits for every task to end: a reply, a failure signal, or the reader's missed turn
 deadline. Then the discussion advances as it would have, and what was not read is still said to be
-not read. The thread's hard ceiling, counted from the question being answered, allows a question with
+not read. What a reader opened without giving a finding is said to be opened with nothing reported. The thread's hard ceiling, counted from the question being answered, allows a question with
 a reading round one decision call and a reader's two turns, one after the other. When the ceiling fires,
 the thread is closed with what it has, the answer says how many stored results, and of what size, were
 not read, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).

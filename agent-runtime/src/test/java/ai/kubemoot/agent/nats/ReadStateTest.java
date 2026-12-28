@@ -62,6 +62,24 @@ class ReadStateTest {
     }
 
     @Test
+    void whatAReaderOpenedWithoutReportingIsNotReadUnlessAnotherReportsIt() {
+        var state = decided();
+        assertFalse(state.closeWithoutFinding(FIRST.id(), Set.of("a/1-t")), "not sent yet");
+        state.markSent(FIRST.id());
+        state.markSent(OTHER.id());
+
+        assertTrue(state.closeWithoutFinding(FIRST.id(), Set.of("a/1-t", "a/3-t")));
+
+        assertEquals(Set.of(), state.readKeys());
+        assertEquals(Set.of("a/1-t", "a/3-t"), state.silentKeys());
+        assertTrue(state.close(OTHER.id(), Set.of("a/3-t")));
+        assertEquals(Set.of("a/1-t"), state.silentKeys());
+        var copy = new ReadState();
+        copy.copyFrom(state);
+        assertEquals(Set.of("a/1-t"), copy.silentKeys());
+    }
+
+    @Test
     void theSettlementIsTakenOnceAfterTheLastReadingAndInItsOwnPhase() {
         var state = new ReadState();
         state.claim("EVALUATING", "quiet");

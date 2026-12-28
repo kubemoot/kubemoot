@@ -82,6 +82,7 @@ public class ToolCallFailure extends RuntimeException {
     private final String lastErrorContent;
     private final int failureCount;
     private final String unfinishedWork;
+    private final boolean closingReport;
 
     public ToolCallFailure(FailureType failureType, String toolName, String lastErrorContent,
                            int failureCount, String message) {
@@ -94,7 +95,18 @@ public class ToolCallFailure extends RuntimeException {
      */
     public ToolCallFailure(FailureType failureType, String toolName, String lastErrorContent,
                            int failureCount, String message, String unfinishedWork) {
+        this(failureType, toolName, lastErrorContent, failureCount, message, unfinishedWork, false);
+    }
+
+    /**
+     * As the constructor above; {@code closingReport} is true when the work ends with the report the
+     * agent was asked for at its turn limit.
+     */
+    @SuppressWarnings("java:S107") // the facts of one failure
+    public ToolCallFailure(FailureType failureType, String toolName, String lastErrorContent,
+                           int failureCount, String message, String unfinishedWork, boolean closingReport) {
         super(message);
+        this.closingReport = closingReport;
         this.unfinishedWork = unfinishedWork == null ? "" : unfinishedWork;
         this.failureType = failureType;
         this.toolName = toolName;
@@ -114,4 +126,7 @@ public class ToolCallFailure extends RuntimeException {
 
     /** The work done before the failure (call descriptions, unfinished text); empty when there is none. */
     public String unfinishedWork() { return unfinishedWork; }
+
+    /** True when the posted work holds the agent's report of what it found before its turn limit. */
+    public boolean closingReport() { return closingReport; }
 }

@@ -122,6 +122,31 @@ class UnreadResultsTest {
     }
 
     @Test
+    void aResultOpenedWithNothingReportedIsListedAsSuchAndNotAsNotRead() {
+        var messages = List.of(message("k8s", false, "k8s/001-pods_list", "k8s/002-pods_list"));
+        var held = source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100),
+                stored("k8s", "002-pods_list", "pods_list", 7));
+
+        String partly = UnreadResults.view(messages, held, Set.of(), Set.of(), Set.of("k8s/001-pods_list"));
+        assertTrue(partly.contains("Not read: from k8s, tool pods_list, stored results: 1, 7 bytes"), partly);
+        assertTrue(partly.contains("Opened, nothing reported: from k8s, tool pods_list, stored results: 1, 100 bytes"),
+                partly);
+        String all = UnreadResults.view(messages, held, Set.of(), Set.of(), Set.of("k8s/*-pods_list"));
+        assertFalse(all.contains("Not read:"), all);
+        assertTrue(all.contains("stored results: 2, 107 bytes"), all);
+        assertEquals("", UnreadResults.view(messages, held, Set.of(), Set.of("k8s/*-pods_list"),
+                Set.of("k8s/001-pods_list")), "a reported read wins");
+    }
+
+    @Test
+    void aCopiedLineOfEitherKindIsRecognised() {
+        String opened = "- Opened, nothing reported: from k8s, tool pods_list, stored results: 1, 9 bytes in all.";
+
+        assertTrue(UnreadResults.line().matcher(opened).find());
+        assertFalse(UnreadResults.line().matcher(opened + " and more").find());
+    }
+
+    @Test
     void aReadRemovesOnlyTheResultsItNamesFromTheirGroup() {
         var messages = List.of(message("k8s", false, "k8s/001-pods_list", "k8s/002-pods_list", "k8s/003-pods_list"));
         var held = source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100),
@@ -231,7 +256,8 @@ class UnreadResultsTest {
     void aSectionWithNoWordsOfItsOwnStripsNothing(@TempDir Path dir) throws IOException {
         try {
             for (String section : List.of("", "${agent} ${tool}: ${count}, ${bytes}.")) {
-                Files.writeString(dir.resolve("context-blocks.md"), "<!-- section: unread-group -->\n" + section);
+                Files.writeString(dir.resolve("context-blocks.md"), "<!-- section: unread-group -->\n" + section
+                        + "\n<!-- section: unreported-group -->\n" + section);
                 PromptFiles.useDirectory(dir);
 
                 assertFalse(UnreadResults.line().matcher("Two pods restart.\n\n- one: 1, 2.").find(), section);

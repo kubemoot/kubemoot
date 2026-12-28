@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -282,6 +283,53 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
+    void whatAFailedReaderReadIsNotCalledUnreadNorKnown() throws Exception {
+        settleWithUnread();
+
+        reply(tasks().get(0), "failure", PODS);
+        agreesNow(T, "the log holds what the failed reader opened");
+        assertEquals(Set.of(), state().readings.readKeys());
+        assertEquals(Set.of(PODS), CoordinatorStateReducer.reduce(forThread(T)).readings.silentKeys());
+        String prompt = synthesisPrompt();
+
+        assertTrue(prompt.contains("Opened, nothing reported: from " + METRICS + ", tool pods_list"), prompt);
+        assertFalse(prompt.contains("Not read: from " + METRICS), prompt);
+        for (var event : forThread(T)) {
+            BusContractTest.assertEventConforms(event);
+        }
+    }
+
+    @Test
+    void whatAReaderReportedAtItsTurnLimitCountsAsRead() throws Exception {
+        settleWithUnread();
+
+        send(T, readerOf(tasks().get(0)), "failure", "turn limit; found 11 pods", "{\"reading\":\""
+                + taskId(tasks().get(0)) + "\",\"closingReport\":true,\"readKeys\":[\"" + PODS + "\"]}");
+        quiesce();
+        agreesNow(T, "the reader said what it found");
+
+        var rebuilt = CoordinatorStateReducer.reduce(forThread(T));
+        assertEquals(Set.of(PODS), rebuilt.readings.readKeys());
+        assertEquals(Set.of(), rebuilt.readings.silentKeys());
+        assertEquals(state().readings.readKeys(), rebuilt.readings.readKeys());
+        assertFalse(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+        for (var event : forThread(T)) {
+            BusContractTest.assertEventConforms(event);
+        }
+    }
+
+    @Test
+    void aReaderThatStandsAsideReportedNothingFromWhatItRead() throws Exception {
+        settleWithUnread();
+
+        reply(tasks().get(0), "stand_aside", PODS);
+        agreesNow(T, "the log holds what the reader opened");
+        assertEquals(Set.of(PODS), CoordinatorStateReducer.reduce(forThread(T)).readings.silentKeys());
+
+        assertTrue(synthesisPrompt().contains("Opened, nothing reported: from " + METRICS));
+    }
+
+    @Test
     void aReaderThatMissesItsDeadlineEndsItsReadingAndTheNextOneIsSent() throws Exception {
         decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
         settleWithUnread();
@@ -514,6 +562,28 @@ class ReadingRoundTest extends ResumeRestartHarness {
         assertTrue(tasks().isEmpty());
         assertTrue(synthesisPrompt().contains("Not read:"));
         assertEquals(1, events("reading_decided").size());
+    }
+
+    @Test
+    void aDecisionThatOpensWithProseIsStillTaken() throws Exception {
+        decision = "The pods have to be read.\n" + readings(task(COMPUTE, PODS));
+
+        settleWithUnread();
+
+        assertEquals(1, tasks().size());
+    }
+
+    @Test
+    void theDecisionCallsTokensCountAmongTheSelectionTokens() throws Exception {
+        start();
+        long in = state().triageInputTokens;
+        long out = state().triageOutputTokens;
+        send(T, METRICS, "agree", "eleven pods, I think", unread(PODS, "pods_list"));
+        send(T, WORKLOADS, "agree", "three nodes", unread(NODES, "nodes_list"));
+        sweepNow();
+
+        assertEquals(in + 10, state().triageInputTokens);
+        assertEquals(out + 5, state().triageOutputTokens);
     }
 
     @Test

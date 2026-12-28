@@ -97,16 +97,38 @@ class ReadingDecisionTest {
     void aTaskKeepsEveryLineMarkedWhateverTheQuestionHolds() {
         var task = new ReadingTask("reading-1", "compute", List.of(KEY), "the\ncount");
 
-        String text = ReadingDecision.taskText("first line\n\nsecond line", task);
+        String text = ReadingDecision.taskText("first line\n\nsecond line", task, StoredResults.Source.empty());
 
         assertTrue(text.lines().allMatch(line -> line.startsWith(ReadingDecision.MARKER)), text);
         assertTrue(text.contains("first line second line"), text);
     }
 
     @Test
+    void theTaskSaysWhatIsStoredUnderEachKeySoNoCallIsNeededToFindOut() {
+        var source = new StoredResults.Source("t1/", List.of(
+                new ThreadCatalog.Entry("t1/k8s/001-pods_list", "k8s", "pods_list", "{\"ns\":\n\"a\"}", 4, 900,
+                        "table", false),
+                new ThreadCatalog.Entry("t1/k8s/002-pods_list", "k8s", "pods_list", "x".repeat(500), 6, 100,
+                        "table", false),
+                new ThreadCatalog.Entry("t1/k8s/003-nodes_list", "k8s", "nodes_list", "{}", -1, 70, "text", false)),
+                (call, maxBytes) -> null, 0, 0, 0, () -> false);
+        var task = new ReadingTask("reading-1", "compute",
+                List.of("k8s/*-pods_list", "k8s/003-nodes_list", "k8s/009-gone"), "count");
+
+        String text = ReadingDecision.taskText("q", task, source);
+
+        assertTrue(text.contains("k8s/*-pods_list is 2 results of tool pods_list")
+                && text.contains("rows 10, 1000 bytes in all"), text);
+        assertTrue(text.contains("k8s/003-nodes_list is from tool nodes_list") && text.contains("rows ?, 70 bytes"), text);
+        assertTrue(text.contains("nothing is recorded about k8s/009-gone"), text);
+        assertTrue(text.lines().allMatch(line -> line.startsWith(ReadingDecision.MARKER)), text);
+        assertFalse(text.contains("x".repeat(ReadingDecision.MAX_ARGS_CHARS + 1)), "arguments are cut");
+    }
+
+    @Test
     void aCopiedTaskLineIsRemovedFromAnAnswer() {
         var task = new ReadingTask("reading-1", "compute", List.of(KEY), "count");
-        String copied = "Eleven pods.\n> " + ReadingDecision.taskText("q", task).lines().findFirst().orElseThrow()
+        String copied = "Eleven pods.\n> " + ReadingDecision.taskText("q", task, StoredResults.Source.empty()).lines().findFirst().orElseThrow()
                 + "\nDone.";
 
         String answer = ManifestText.answer(copied, new ThreadLabels.Speakers(Set.of(), Set.of()));

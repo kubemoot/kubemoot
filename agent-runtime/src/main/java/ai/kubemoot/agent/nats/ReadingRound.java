@@ -124,7 +124,8 @@ final class ReadingRound {
                                   Map<String, String> readers) throws java.io.IOException {
         String prompt = ReadingDecision.prompt(state.userQuery, groups, String.join("", readers.values()));
         var reply = coordinator.decisionCall(state, prompt);
-        JsonNode answer = MAPPER.readTree(DiscussionOrchestrator.stripCodeFence(reply));
+        LogContent.debug(log, "Thread {} reading decision reply: {}", state.threadId, reply);
+        JsonNode answer = MAPPER.readTree(JsonReply.body(reply));
         var tasks = ReadingDecision.tasks(answer, readers.keySet(), groups, question);
         log.info("Thread {} - reading decision over {} unread groups: {} tasks for {}", state.threadId,
                 groups.size(), tasks.size(), tasks.stream().map(ReadingTask::reader).toList());
@@ -150,7 +151,7 @@ final class ReadingRound {
     private void publish(ThreadState state, ReadingTask task) {
         try {
             coordinator.publishDirected(state, task.reader(), MSG_READING_TASK,
-                    ReadingDecision.taskText(state.userQuery, task), Map.of(FIELD_READING, task.id()),
+                    ReadingDecision.taskText(state.userQuery, task, coordinator.storedSource(state)), Map.of(FIELD_READING, task.id()),
                     coordinator.recorder().taskMessageId(state, task.id(), MSG_READING_TASK));
         } catch (RuntimeException e) {
             log.warn("Thread {} - reading task for {} not sent: {}", state.threadId, task.reader(),
@@ -167,12 +168,27 @@ final class ReadingRound {
     void signalled(ThreadState state, String agent, String signal, JsonNode msg) {
         String task = msg.path("metadata").path(FIELD_READING).asText("");
         if (!isCoordinatorMade(msg) && state.readings.isOpenTo(task, agent)) {
-            boolean failed = DiscussionOrchestrator.MSG_FAILURE.equals(signal);
-            state.readings.close(task, failed ? List.of() : state.readings.readBy(task, readKeys(msg)));
+            if (reportsNothing(signal, msg)) {
+                state.readings.closeWithoutFinding(task, state.readings.readBy(task, readKeys(msg)));
+            } else {
+                state.readings.close(task, state.readings.readBy(task, readKeys(msg)));
+            }
             send(state);
         } else if (state.readings.sentTo(agent).isPresent() && !state.pendingEvaluations.containsKey(agent)) {
             coordinator.openTurnDeadline(state, agent);
         }
+    }
+
+    /**
+     * True when a reader's signal gives no finding: it stood aside, or it failed without the report a
+     * reader at its turn limit is asked for.
+     */
+    static boolean reportsNothing(String signal, JsonNode msg) {
+        if (DiscussionOrchestrator.MSG_FAILURE.equals(signal)) {
+            return !msg.path("metadata").path(MetaKeys.CLOSING_REPORT).asBoolean(false);
+        }
+        return DiscussionOrchestrator.MSG_STAND_ASIDE.equals(signal)
+                || DiscussionOrchestrator.MSG_DECLINE.equals(signal);
     }
 
     /** The reading {@code agent} was sent is over with nothing read: it failed or missed its deadline. */

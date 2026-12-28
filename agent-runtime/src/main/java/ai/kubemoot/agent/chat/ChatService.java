@@ -59,6 +59,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -467,6 +468,14 @@ public class ChatService {
         }
     }
 
+    /**
+     * Whether the discussion a call serves has ended, asked between the calls of its turn. A call that
+     * serves no discussion waits with {@code CapacityWait.NONE}, whose answer means only that it never waits.
+     */
+    private static BooleanSupplier threadEndOf(ai.kubemoot.agent.modelserver.CapacityWait wait) {
+        return () -> wait != ai.kubemoot.agent.modelserver.CapacityWait.NONE && wait.threadEnded();
+    }
+
     private ChatResult directLlmCallForCaller(ChatRequest request, boolean skipRag, boolean toolerRawOutput,
                                               ai.kubemoot.agent.modelserver.CapacityWait wait) {
         var conversation = conversations.computeIfAbsent(request.conversationId(), Conversation::new);
@@ -521,8 +530,12 @@ public class ChatService {
             ledger = loopLedger(request.discussionThreadId(), toolerRawOutput, readersWindow(pick));
             loopResult = callWithToolLoop(messages,
                     tally.counting(observed(pick, CallObservation.KIND_TOOL_TURN)),
-                    serverName, pick.pickReason(), toolerRawOutput, contextLengthOf(pick), ledger);
+                    serverName, pick.pickReason(), toolerRawOutput, contextLengthOf(pick), ledger,
+                    threadEndOf(wait));
             callFailed = false;
+        } catch (TurnStoppedException e) {
+            callFailed = false; // the discussion ended: nothing is wrong with the server
+            throw e;
         } finally {
             // ALWAYS record observed latency, even on ToolCallFailure -
             // the failed-call duration is exactly the signal we need to
@@ -770,9 +783,27 @@ public class ChatService {
                                      boolean toolerRawOutput,
                                      long contextLength,
                                      ToolCallLedger ledger) {
+        return callWithToolLoop(messages, modelForThisCall, serverName, pickReason, toolerRawOutput,
+                contextLength, ledger, () -> false);
+    }
+
+    /**
+     * The tool loop of a discussion turn: {@code turnEnded} is asked before each model call and each
+     * tool call, and a true answer ends the loop with {@link TurnStoppedException}.
+     */
+    @SuppressWarnings("java:S107") // the loop's inputs; the ledger and the stop check are the optional ones
+    ToolLoopResult callWithToolLoop(List<ChatMessage> messages,
+                                     ChatModel modelForThisCall,
+                                     String serverName,
+                                     String pickReason,
+                                     boolean toolerRawOutput,
+                                     long contextLength,
+                                     ToolCallLedger ledger,
+                                     BooleanSupplier turnEnded) {
         refreshTools();
         ToolLoopState state = new ToolLoopState(messages);
         state.ledger = ledger;
+        state.turnEnded = turnEnded;
         int maxIterations = properties.model().maxToolIterations();
 
         // Wall-clock deadline for the entire loop — bounds elapsed time
@@ -787,7 +818,9 @@ public class ChatService {
             }
         }
 
-        return withCutOffNote(exhaustedIterationsResult(state, maxIterations, toolerRawOutput,
+        boolean reported = !toolerHoldsOutput(state, toolerRawOutput)
+                && askForClosingReport(state, modelForThisCall, contextLength, loopStart, maxIterations);
+        return withCutOffNote(exhaustedIterationsResult(state, maxIterations, toolerRawOutput, reported,
                 serverName, pickReason), state).withTools(state.outcome());
     }
 
@@ -821,6 +854,7 @@ public class ChatService {
         // enforced even when LLM/tool calls are slow but non-erroring.
         // The check is BEFORE the LLM call so we never start a fresh
         // 120s-timeout call that would push past the deadline.
+        state.stopIfEnded();
         checkLoopDeadline(loopStart, i);
         var gathered = contributionWhenContextIsFull(state, contextLength, i, toolerRawOutput,
                 serverName, pickReason);
@@ -830,7 +864,7 @@ public class ChatService {
 
         AiMessage aiMessage;
         try {
-            aiMessage = invokeModelForLoop(modelForThisCall, state, contextLength);
+            aiMessage = invokeModelForLoop(modelForThisCall, state, contextLength, loopSpecs());
         } catch (RuntimeException e) {
             var posted = toolerPostsAfterRejection(e, state, contextLength, toolerRawOutput,
                     serverName, pickReason);
@@ -1047,9 +1081,9 @@ public class ChatService {
      * any exist), accumulate token usage, append the reply to the message list,
      * and return it.
      */
-    private AiMessage invokeModelForLoop(ChatModel modelForThisCall, ToolLoopState state, long contextLength) {
+    private AiMessage invokeModelForLoop(ChatModel modelForThisCall, ToolLoopState state, long contextLength,
+                                         List<ToolSpecification> toolSpecList) {
         ChatResponse response;
-        var toolSpecList = loopSpecs();
         contextMeter.toolsOffered(toolSpecList);
         long sentChars = PromptSize.estimateChars(state.allMessages, toolSpecList);
         if (toolSpecList.isEmpty()) {
@@ -1277,6 +1311,7 @@ public class ChatService {
         var budget = new ToolResultBudget(contextLength, promptTokens, charsPerToken);
         var signalScope = SignalScope.current();
         for (var toolRequest : aiMessage.toolExecutionRequests()) {
+            state.stopIfEnded();
             if (signalScope != null && signalScope.handles(toolRequest.name())) {
                 recordSignalCall(toolRequest, state, signalScope);
             } else if (state.cutOffTools.containsKey(toolRequest.name())) {
@@ -1528,7 +1563,7 @@ public class ChatService {
      * ITERATIONS_EXHAUSTED.
      */
     private ToolLoopResult exhaustedIterationsResult(ToolLoopState state, int maxIterations,
-            boolean toolerRawOutput, String serverName, String pickReason) {
+            boolean toolerRawOutput, boolean reported, String serverName, String pickReason) {
         if (toolerHoldsOutput(state, toolerRawOutput)) {
             log.info("iterations-exhausted for tooler {}: posting {} chars of raw tool output as the contribution",
                     properties.agentName(), state.outputChars());
@@ -1541,7 +1576,30 @@ public class ChatService {
                 null, null, maxIterations,
                 "Did not finish within its turn limit of " + maxIterations
                         + " tool-loop iterations; this is not a final answer.",
-                unfinishedWork(state));
+                unfinishedWork(state), reported);
+    }
+
+    /**
+     * Asks a turn that used its last tool iteration to report what it found: one more model call that
+     * offers no tool, so no more work is done. True when the reply holds text, which the failure then
+     * carries. A call that cannot be made or fails leaves the failure as it was.
+     */
+    private boolean askForClosingReport(ToolLoopState state, ChatModel modelForThisCall, long contextLength,
+                                        Stopwatch loopStart, int iterations) {
+        state.stopIfEnded();
+        try {
+            checkLoopDeadline(loopStart, iterations);
+            state.allMessages.add(new UserMessage(PromptFiles.section(BLOCKS_FILE, "turn-limit")));
+            if (contextLength > 0 && PromptSize.nextPromptTokens(state.allMessages, List.of(), state.lastPromptTokens,
+                    state.lastReplyTokens, state.messagesAtLastCall, charsPerToken) > contextLength) {
+                return false;
+            }
+            var reply = invokeModelForLoop(modelForThisCall, state, contextLength, List.of());
+            return !reply.hasToolExecutionRequests() && reply.text() != null && !reply.text().isBlank();
+        } catch (RuntimeException e) {
+            log.warn("agent {}: no report at the turn limit: {}", properties.agentName(), LogContent.reason(e));
+            return false;
+        }
     }
 
     /**
@@ -1580,6 +1638,7 @@ public class ChatService {
 
         final List<ChatMessage> allMessages;
         private final int inputMessages;
+        BooleanSupplier turnEnded = () -> false;
         long totalInput = 0;
         long totalOutput = 0;
         final Map<String, ToolFailureTracker> perToolFailures = new java.util.HashMap<>();
@@ -1632,6 +1691,13 @@ public class ChatService {
                 }
             }
             return sb.toString();
+        }
+
+        /** Ends the loop when the discussion it works for has ended. */
+        void stopIfEnded() {
+            if (turnEnded.getAsBoolean()) {
+                throw new TurnStoppedException();
+            }
         }
 
         /** The text of the last assistant turn that wrote any, stripped; empty when none did. */

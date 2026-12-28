@@ -18,6 +18,7 @@ import ai.kubemoot.agent.signal.SignalCall;
 import ai.kubemoot.agent.signal.SignalScope;
 import ai.kubemoot.agent.chat.ContextRejection;
 import ai.kubemoot.agent.chat.ReadingScope;
+import ai.kubemoot.agent.chat.TurnStoppedException;
 import ai.kubemoot.agent.chat.RecheckScope;
 import ai.kubemoot.agent.chat.ToolCallFailure;
 import ai.kubemoot.agent.config.AgentProperties;
@@ -908,6 +909,8 @@ public class DiscussionSubscriber {
         evaluations.put(threadId, false);
         try {
             body.run();
+        } catch (TurnStoppedException e) {
+            logStoppedTurn(threadId);
         } catch (Exception e) {
             log.warn("{} of thread {} by {} failed: {}", stage, threadId, properties.agentName(), LogContent.reason(e));
             if (!Boolean.TRUE.equals(evaluations.get(threadId))) {
@@ -1226,9 +1229,16 @@ public class DiscussionSubscriber {
                 : RecheckText.recheckInstruction(recheck.askedBy());
     }
 
+    private void logStoppedTurn(String threadId) {
+        log.info("Thread {} ended while {} was working; the turn stops and publishes nothing", threadId,
+                properties.agentName());
+    }
+
     private void handleMullingFailure(String subject, String threadId, Exception failure,
                                       long triageMs, Stopwatch triageStartMs, Stopwatch mullingStartMs, String mullingGpuLabel) {
-        if (failure instanceof ToolCallFailure tcf) {
+        if (failure instanceof TurnStoppedException) {
+            logStoppedTurn(threadId);
+        } else if (failure instanceof ToolCallFailure tcf) {
             handleToolCallFailure(subject, threadId, tcf, triageMs, triageStartMs, mullingStartMs, mullingGpuLabel);
         } else if (failure instanceof ai.kubemoot.agent.modelserver.NoFitException nfe) {
             handleNoFit(subject, threadId, nfe, triageMs, triageStartMs, mullingStartMs, mullingGpuLabel);
@@ -1472,6 +1482,9 @@ public class DiscussionSubscriber {
             failureMeta.put("failedTool", tcf.toolName());
         }
         failureMeta.put("failureCount", tcf.failureCount());
+        if (tcf.closingReport()) {
+            failureMeta.put(MetaKeys.CLOSING_REPORT, true);
+        }
         if (tcf.lastErrorContent() != null) {
             failureMeta.put(MetaKeys.LAST_ERROR, truncate(tcf.lastErrorContent(), ERROR_DETAIL_CHARS));
         }
