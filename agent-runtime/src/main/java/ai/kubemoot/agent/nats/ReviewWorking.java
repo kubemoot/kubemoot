@@ -241,12 +241,6 @@ final class ReviewWorking {
         for (String heading : HEADINGS) {
             out = out.replace(heading, "(" + heading.substring(1));
         }
-        for (String marker : CallManifest.RESULT_MARKERS) {
-            out = out.replace(marker, "(" + marker.substring(1));
-        }
-        for (String prefix : CallManifest.CALL_PREFIXES) {
-            out = out.replace(prefix, "(" + prefix.substring(1));
-        }
-        return out;
+        return CallManifest.defuseMarkers(out);
     }
 }

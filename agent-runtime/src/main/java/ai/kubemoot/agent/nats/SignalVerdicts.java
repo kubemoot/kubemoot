@@ -1,6 +1,7 @@
 package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.ToolOutcome;
+import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.signal.SignalCall;
 import ai.kubemoot.agent.signal.SignalEffect;
 
@@ -12,9 +13,9 @@ import java.util.function.BiFunction;
 /**
  * How an agent's signal-tool verdict goes on the bus: the message type its kind is published
  * as, the content, and the metadata that names the call. The kind's effect comes from the
- * runtime's table ({@link SignalEffect}); each effect has one entry here. The agent's reply text
- * is its finding and rides along as the content, after the verdict's own statement where the
- * statement is the point (a concern, a block, a question).
+ * runtime's table ({@link SignalEffect}); each effect has one entry here. The agent's finding (what it
+ * wrote beside its signal call, then its closing reply) rides along as the content, after the verdict's
+ * own statement where the statement is the point (a concern, a block, a question).
  */
 final class SignalVerdicts {
 
@@ -49,21 +50,26 @@ final class SignalVerdicts {
     record Verdict(String signal, String content, Map<String, Object> metadata) {}
 
     /**
-     * The finding the verdict goes with: the agent's reply, the descriptions of its files, and what its tool
-     * calls came to (null when unknown).
+     * The finding the verdict goes with: the agent's closing reply, the descriptions of its files, what its
+     * tool calls came to (null when unknown), and what it wrote beside its signal call.
      */
-    record Finding(String text, String files, ToolOutcome tools) {
+    record Finding(String text, String files, ToolOutcome tools, String beside) {
+        Finding(String text, String files, ToolOutcome tools) {
+            this(text, files, tools, "");
+        }
+
         Finding(String text, String files) {
             this(text, files, null);
         }
 
         String contribution() {
-            return DiscussionSubscriber.contribution(text, files);
+            return DiscussionSubscriber.contribution(TurnContribution.join(beside, text), files);
         }
 
         /** The verdict's statement, then the finding: what a concern, a block or a question posts. */
         String after(String stated) {
-            String body = text == null || text.isBlank() ? stated : stated + "\n\n" + text.strip();
+            String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
+            String body = said.isBlank() ? stated : stated + "\n\n" + said.strip();
             return DiscussionSubscriber.contribution(body, files);
         }
     }

@@ -15,6 +15,7 @@ import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.signal.DeclaredSignals;
 import ai.kubemoot.agent.signal.SignalCall;
+import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.signal.SignalScope;
 import ai.kubemoot.agent.chat.ContextRejection;
 import ai.kubemoot.agent.chat.ReadingScope;
@@ -1616,7 +1617,7 @@ public class DiscussionSubscriber {
                     threadId, properties.agentName());
             return true;
         }
-        if (result == null || result.response() == null || result.response().isEmpty()) {
+        if (result == null || TurnContribution.join(result.beside(), result.response()).isEmpty()) {
             log.warn("No response from mulling for thread {} - publishing stand_aside", threadId);
             return true;
         }
@@ -1632,7 +1633,7 @@ public class DiscussionSubscriber {
 
     /**
      * Publishes the turn's outcome. The verdict is the agent's signal-tool call when it made one;
-     * its reply stays its finding. Without a call the verdict is read from the reply's opening
+     * what it wrote beside the call and its closing reply are its finding. Without a call the verdict is read from the reply's opening
      * words, the way it was before the tool existed ({@link #publishFromReplyText}).
      */
     // Visible for testing
@@ -1654,8 +1655,8 @@ public class DiscussionSubscriber {
     /** Publishes a signal-tool verdict with the finding it goes with (see {@link SignalVerdicts}). */
     private void publishVerdict(String subject, String threadId, ChatService.ChatResult result, SignalCall verdict,
                                 SignalTiming timing, String gpuLabel, ai.kubemoot.agent.chat.ModelUse triageUse) {
-        var finding = new SignalVerdicts.Finding(result == null ? "" : result.response(),
-                result == null ? "" : result.files(), result == null ? null : result.tools());
+        var finding = result == null ? new SignalVerdicts.Finding("", "")
+                : new SignalVerdicts.Finding(result.response(), result.files(), result.tools(), result.beside());
         var published = SignalVerdicts.of(verdict, finding, declaredSignals.isTerminal(verdict.kind()),
                 declaredSignals.startsRecheck(verdict.kind()));
         var meta = new HashMap<String, Object>(ModelAttribution.withEarlierCall(findingMetadata(result), triageUse));
@@ -1702,12 +1703,14 @@ public class DiscussionSubscriber {
         var concern = statedConcern(content);
         if (concern != null) {
             log.info("Agent {} raised a concern for thread {}", properties.agentName(), threadId);
-            publishSignal(subject, threadId, SIGNAL_CONCERN, contribution(concern, result.files()), timing, gpuLabel,
+            publishSignal(subject, threadId, SIGNAL_CONCERN,
+                    contribution(TurnContribution.join(result.beside(), concern), result.files()), timing, gpuLabel,
                     ModelAttribution.withEarlierCall(findingMetadata(result), triageUse));
             return;
         }
 
-        publishSignal(subject, threadId, SIGNAL_AGREE, contribution(content, result.files()), timing, gpuLabel,
+        publishSignal(subject, threadId, SIGNAL_AGREE,
+                contribution(TurnContribution.join(result.beside(), content), result.files()), timing, gpuLabel,
                 ModelAttribution.withEarlierCall(findingMetadata(result), triageUse));
     }
 

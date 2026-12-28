@@ -511,7 +511,7 @@ Each agent declares its channels via `Agent.spec.discussChannels`. Coordinators 
 2. Coordinator queries the crew's **resume model** to select the subcommittee, then publishes `thread_start` (with that `innerCircle`) to `kubemoot.discuss.<namespace>.<crew>.<channel>.<threadId>`
 3. Only the selected Toolers are woken; the rest are silently excluded (no keyword self-selection)
 4. Each selected Tooler runs a per-agent LLM triage (CONTRIBUTE / NOTHING_TO_ADD) for this specific question
-5. Contributing Toolers call `directChat()` to generate a contribution (with tool calling); Analysts self-select in the REVIEW phase and reason over the gathered data
+5. Contributing Toolers call `directChat()` to generate a contribution (with tool calling); Analysts self-select in the REVIEW phase and reason over the gathered data. The contribution is what the agent wrote beside its `signal` call, followed by its closing reply (see [How an agent records its verdict](../../concepts/signals-and-protocol/#how-an-agent-records-its-verdict))
 6. Agents publish signals (`triaging`, `evaluating`, `waiting`, `agree`, `concern`, `stand_aside`, `failure`, `block`) back to the thread
 7. Coordinator settles the discussion based on signals (not a fixed timeout) and synthesizes a response
 

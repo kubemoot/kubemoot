@@ -16,8 +16,8 @@ import java.util.Map;
 /**
  * The built-in {@code signal} tool: how an agent records its verdict in a discussion. Its schema
  * is generated from the archetype's declared kinds, so the archetype, not a prompt and not the
- * runtime, defines what an agent can say. The agent's reply text stays its finding; the call is
- * its verdict.
+ * runtime, defines what an agent can say. The agent's text stays its finding, the text beside the
+ * call included; the call is its verdict.
  */
 public final class SignalTool {
 
