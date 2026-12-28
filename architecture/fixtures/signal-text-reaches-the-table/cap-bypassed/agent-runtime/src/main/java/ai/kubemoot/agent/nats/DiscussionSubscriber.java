@@ -62,7 +62,7 @@ public class DiscussionSubscriber {
         if (concern != null) {
             log.info("Agent {} raised a concern for thread {}", properties.agentName(), threadId);
             publishSignal(subject, threadId, SIGNAL_CONCERN,
-                    contribution(TurnContribution.join(result.beside(), concern), result.files()), timing, gpuLabel,
+                    contribution(TurnContribution.leading(concern, result.beside()), result.files()), timing, gpuLabel,
                     ModelAttribution.withEarlierCall(findingMetadata(result), triageUse));
             return;
         }
