@@ -49,8 +49,11 @@ final class ReadingRound {
     void signalled(ThreadState state, String agent, String signal, JsonNode msg) {
         String task = msg.path("metadata").path("reading").asText("");
         if (state.readings.isOpenTo(task, agent)) {
-            boolean failed = DiscussionOrchestrator.MSG_FAILURE.equals(signal);
-            state.readings.close(task, failed ? List.of() : state.readings.readBy(task, readKeys(msg)));
+            if (reportsNothing(signal, msg)) {
+                state.readings.closeWithoutFinding(task, state.readings.readBy(task, readKeys(msg)));
+            } else {
+                state.readings.close(task, state.readings.readBy(task, readKeys(msg)));
+            }
             send(state);
         }
     }

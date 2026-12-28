@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: stored-results-are-read
-# ADL: ASSERT [stored-results-are-read] a stored tool result that no model read is never taken as evidence without the table knowing: before a settled phase goes on to the answer the coordinator decides, once per question and by its own model call, which unread results get a reader and who reads each; a result counts as read only after a successful read call on it; and what stays unread is stated to the coordinator so the answer says what was not read
+# ADL: ASSERT [stored-results-are-read] a stored tool result that no model read is never taken as evidence without the table knowing: before a settled phase goes on to the answer the coordinator decides, once per question and by its own model call, which unread results get a reader and who reads each; a result counts as read only after a successful read call on it; and what stays unread, or was read in a reading that gave no finding, is stated to the coordinator so the answer says what it does not know
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: the production-code reader, with awk and grep over Java method bodies; reading.md and the test sources are read directly, having no reader.
 set -uo pipefail
@@ -190,14 +190,46 @@ check_named() {
 need reply-lists-other-keys "${sub}" nameReading && check_named
 
 # stored-results-are-read/reply-alone-marks-read
-closes="$(file_lines "${round}" | grep -E 'readings\.close\(' || true)"
+closes="$(file_lines "${round}" | grep -E 'readings\.close(WithoutFinding)?\(' || true)"
 [ -n "${closes}" ] || arch_fail reply-alone-marks-read "${round}: no task is closed, so nothing can be checked"
 value='((List|Set)\.of\(\)|(state\.)?readings\.readBy\([A-Za-z]+, *readKeys\([A-Za-z]+\)\))'
 while IFS= read -r line; do
   [ -n "${line}" ] || continue
-  has "readings\.close\([A-Za-z.()]+, *([^?,]+\? *)?${value}( *: *${value})?\);" "${line}" ||
+  has "readings\.close(WithoutFinding)?\([A-Za-z.()]+, *([^?,]+\? *)?${value}( *: *${value})?\);" "${line}" ||
     arch_fail reply-alone-marks-read "${round}: a task is closed with keys other than readBy of the reply's readKeys: ${line}"
 done <<<"${closes}"
+
+# stored-results-are-read/unreported-read-taken-as-known
+check_silent_close() {
+  local silent cond body='[^}]*closeWithoutFinding\('
+  silent="$(tainted "${BODY}" 'reportsNothing\(')"
+  cond="(([A-Za-z_]+\.)?reportsNothing\([^()]*\)|(${silent:-NONE}))"
+  has "if \(${cond}\) *\{?${body}|if \(!${cond}\) *\{[^}]*\} *else *\{?${body}|${cond} *\?[^:;]*closeWithoutFinding\(" "${BODY}" ||
+    arch_fail unreported-read-taken-as-known "${round}: signalled does not close a task with closeWithoutFinding when reportsNothing says the signal gives no finding"
+}
+# view_calls: each UnreadResults.view call on stdin, up to its closing parenthesis, one per line.
+view_calls() {
+  awk '{
+    s = $0
+    while ((at = index(s, "UnreadResults.view(")) > 0) {
+      s = substr(s, at); depth = 0
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "(") depth++
+        if (c == ")" && --depth == 0) break
+      }
+      print substr(s, 1, i); s = substr(s, i + 1)
+    }
+  }'
+}
+check_silent_view() {
+  local silent bare
+  silent="$(tainted "${BODY}" 'silentKeys\(\)')"
+  bare="$(view_calls <<<"${BODY}" | grep -vE "silentKeys\(\)|[^A-Za-z0-9_.](${silent:-NONE})[^A-Za-z0-9_]" || true)"
+  [ -z "${bare}" ] || arch_fail unreported-read-taken-as-known "${orch}: storedResultsForSynthesis gives UnreadResults.view without ReadState.silentKeys: ${bare}"
+}
+need unreported-read-taken-as-known "${round}" signalled && check_silent_close
+need unreported-read-taken-as-known "${orch}" storedResultsForSynthesis && check_silent_view
 
 # stored-results-are-read/synthesis-not-told
 check_returns() {
