@@ -2,8 +2,7 @@ package runner
 
 import (
 	"context"
-	"os"
-	"slices"
+	"syscall"
 	"time"
 
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
@@ -28,21 +27,30 @@ type Call struct {
 }
 
 // distinct drops a view of a directory an earlier view already shows: one volume mounted at two paths is
-// copied once, and the other container mounts its own volume at both paths too.
+// copied once, and the other container mounts its own volume at both paths too. A directory that cannot be
+// examined is kept.
 func distinct(views []confine.Mount) []confine.Mount {
 	var out []confine.Mount
-	var seen []os.FileInfo
+	seen := map[directory]bool{}
 	for _, v := range views {
-		info, err := os.Stat(v.Path)
-		if err == nil && slices.ContainsFunc(seen, func(other os.FileInfo) bool { return os.SameFile(info, other) }) {
-			continue
-		}
-		if err == nil {
-			seen = append(seen, info)
+		var st syscall.Stat_t
+		if err := syscall.Stat(v.Path, &st); err == nil {
+			d := directory{inode: st.Ino, modified: st.Mtim, changed: st.Ctim}
+			if seen[d] {
+				continue
+			}
+			seen[d] = true
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// directory tells one directory from another without its device number: gVisor gives two mounts of one
+// volume different device numbers, and the same inode and times.
+type directory struct {
+	inode             uint64
+	modified, changed syscall.Timespec
 }
 
 // Remote runs programs in another container.
