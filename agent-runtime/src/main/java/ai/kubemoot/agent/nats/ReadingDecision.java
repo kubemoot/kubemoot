@@ -43,10 +43,26 @@ final class ReadingDecision {
     private ReadingDecision() {
     }
 
-    static String prompt(String query, List<UnreadResults.Unread> groups, String readers) {
-        String lines = groups.stream().map(ReadingDecision::line).collect(Collectors.joining("\n"));
+    /**
+     * The decision's question: the unread groups with what is stored under each listed key, the agents
+     * that can read them, and {@code toolCalls}, the calls one reading turn has.
+     */
+    static String prompt(String query, List<UnreadResults.Unread> groups, String readers,
+                         StoredResults.Source source, int toolCalls) {
+        String lines = groups.stream().map(g -> line(g) + results(g, source)).collect(Collectors.joining("\n"));
         return PromptFiles.render(FILE, "decide", Map.of(KEY_QUERY, query == null ? "" : query, "groups", lines,
-                "readers", readers, "shape", PromptFiles.section(FILE, "shape")));
+                "readers", readers, "shape", PromptFiles.section(FILE, "shape"),
+                "calls", Integer.toString(toolCalls), "tasks", Integer.toString(MAX_TASKS),
+                "atOnce", Integer.toString(ReadingOrder.AT_ONCE)));
+    }
+
+    /** One line for each listed key of the group the store knows: its rows and bytes. */
+    private static String results(UnreadResults.Unread group, StoredResults.Source source) {
+        return group.keys().stream().limit(KEYS_SHOWN)
+                .flatMap(key -> UnreadResults.held(key, source).stream().map(held -> "\n" + PromptFiles.render(FILE,
+                        "group-result", Map.of(KEY_KEY, key, "rows", held.rowsShown(),
+                                "bytes", Long.toString(held.bytes())))))
+                .collect(Collectors.joining());
     }
 
     private static String line(UnreadResults.Unread group) {

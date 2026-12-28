@@ -204,6 +204,8 @@ public class DiscussionSubscriber {
     // Ensure the artifact Object Store bucket once per process (idempotent create).
 
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    /** Reading turns run here, several at once; every other turn runs on {@link #scheduler}. */
+    private final ReadingTurns readingTurns = new ReadingTurns();
     // Visible for testing
     volatile long heartbeatInitialDelaySeconds = HEARTBEAT_INITIAL_DELAY_SECONDS;
     /**
@@ -322,6 +324,7 @@ public class DiscussionSubscriber {
     @PreDestroy
     void stopRetrying() {
         subscribeRetry.stop();
+        readingTurns.shutdown();
     }
 
     boolean trySubscribe() {
@@ -455,13 +458,16 @@ public class DiscussionSubscriber {
                 return;
             }
             var parent = AgentTrace.extract(natsMsg.getHeaders());
-            scheduler.submit(() -> {
+            boolean started = start(subject, evaluation, () -> {
                 try {
                     tracedTurn(parent, subject, evaluation);
                 } finally {
                     natsMsg.ack();
                 }
             });
+            if (!started) {
+                natsMsg.ack();
+            }
 
         } catch (Exception e) {
             handleAdmissionError(subject, e, "JetStream discussion message");
@@ -478,11 +484,39 @@ public class DiscussionSubscriber {
             if (evaluation == null) {
                 return;
             }
-            scheduler.submit(() -> tracedTurn(parent, subject, evaluation));
+            start(subject, evaluation, () -> tracedTurn(parent, subject, evaluation));
 
         } catch (Exception e) {
             handleAdmissionError(subject, e, "discussion message");
         }
+    }
+
+    // Visible for testing: true when every reading turn ended, after stopRetrying
+    boolean awaitReadingTurns(long seconds) throws InterruptedException {
+        return readingTurns.awaitTermination(seconds);
+    }
+
+    /**
+     * Hands the turn to the pool it runs on. False when a reading turn finds no room, which is published
+     * as the task's failure so the coordinator does not wait for it.
+     */
+    private boolean start(String subject, PendingEvaluation evaluation, Runnable turn) {
+        if (!isReadingTask(evaluation.trigger())) {
+            scheduler.submit(turn);
+            return true;
+        }
+        if (readingTurns.offer(turn)) {
+            return true;
+        }
+        log.warn("Thread {} - no reading turn free for task {}", evaluation.threadId(), evaluation.readingTask());
+        readingTask.set(evaluation.readingTask()); // so the refusal ends no other turn of the thread
+        try {
+            publishSignal(subject, evaluation.threadId(), SIGNAL_FAILURE, "", SignalTiming.NONE, NOT_PLACED,
+                    Map.of(ReadingRound.FIELD_READING, evaluation.readingTask(), MetaKeys.FAILURE_TYPE, "no_turn_free"));
+        } finally {
+            readingTask.remove();
+        }
+        return false;
     }
 
     /**
@@ -907,18 +941,20 @@ public class DiscussionSubscriber {
      */
     private void runTurn(String threadId, String stage, TurnBody body,
                          java.util.function.Consumer<Exception> onFailure) {
-        evaluations.put(threadId, false);
+        // Several reading turns of one thread run at once: each has its own entry.
+        String turn = conversationFor(threadId);
+        evaluations.put(turn, false);
         try {
             body.run();
         } catch (TurnStoppedException e) {
             logStoppedTurn(threadId);
         } catch (Exception e) {
             log.warn("{} of thread {} by {} failed: {}", stage, threadId, properties.agentName(), LogContent.reason(e));
-            if (!Boolean.TRUE.equals(evaluations.get(threadId))) {
+            if (!Boolean.TRUE.equals(evaluations.get(turn))) {
                 onFailure.accept(e);
             }
         } finally {
-            evaluations.remove(threadId);
+            evaluations.remove(turn);
             chatService.releasePlan(threadId);
             triageUses.remove(threadId);
         }
@@ -1346,7 +1382,11 @@ public class DiscussionSubscriber {
 
         @Override
         public void wakeOnEnd(Runnable wake) {
-            threadEndWakers.computeIfAbsent(threadId, k -> new CopyOnWriteArrayList<>()).add(wake);
+            threadEndWakers.compute(threadId, (id, wakers) -> {
+                var all = wakers == null ? new CopyOnWriteArrayList<Runnable>() : wakers;
+                all.add(wake);
+                return all;
+            });
             if (closedThreads.contains(threadId)) {
                 wakeThreadEnd(threadId);
             }
@@ -1498,6 +1538,7 @@ public class DiscussionSubscriber {
 
     private java.util.concurrent.ScheduledFuture<?> startHeartbeat(String subject, String threadId) {
         var heartbeatRef = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>>();
+        var running = runningTask(); // the heartbeat runs on another thread, which has no reading task of its own
         heartbeatRef.set(scheduler.scheduleAtFixedRate(() -> {
             try {
                 if (closedThreads.contains(threadId)) {
@@ -1508,7 +1549,7 @@ public class DiscussionSubscriber {
                 }
                 log.info("Publishing discussion heartbeat for {} on thread {}", properties.agentName(), threadId);
                 publishSignal(subject, threadId, "heartbeat", "Queued or running inference",
-                        SignalTiming.NONE, NOT_PLACED);
+                        SignalTiming.NONE, NOT_PLACED, running);
             } catch (Exception e) {
                 log.warn("Heartbeat publish failed for {} on thread {}: {}", properties.agentName(), threadId, LogContent.reason(e));
             }
@@ -1898,13 +1939,27 @@ public class DiscussionSubscriber {
         return metadata;
     }
 
-    /** On the signal that ends a reading turn: the task it answers and the keys it read. */
+    /**
+     * On the signal that ends a reading turn: the task it answers and the keys it read. On every other
+     * signal of the turn: the task it works on, so that task's deadline moves and no other's.
+     */
     private void nameReading(String signal, Map<String, Object> metadata) {
         var scope = readingScope.get();
-        if (scope != null && TurnSignals.endsRun(signal)) {
+        if (scope == null) {
+            return;
+        }
+        if (TurnSignals.endsRun(signal)) {
             metadata.put(ReadingRound.FIELD_READING, readingTask.get());
             metadata.put(ReadingRound.FIELD_READ_KEYS, List.copyOf(scope.keys()));
+        } else {
+            metadata.put(ReadingRound.FIELD_RUNNING, readingTask.get());
         }
+    }
+
+    /** What names the reading task of the turn on this thread, for a signal sent from another thread. */
+    private Map<String, Object> runningTask() {
+        String task = readingTask.get();
+        return task == null ? null : Map.of(ReadingRound.FIELD_RUNNING, task);
     }
 
     private void publishSignal(String originalSubject, String threadId, String signal, String content,
@@ -1939,7 +1994,7 @@ public class DiscussionSubscriber {
             String publishSubject = scope.discussSubject(channel, threadId);
             publishTraced(conn, publishSubject, signal, message);
             if (TurnSignals.endsRun(signal)) {
-                evaluations.computeIfPresent(threadId, (id, answered) -> true);
+                evaluations.computeIfPresent(conversationFor(threadId), (id, answered) -> true);
             }
             log.info("Published {} signal to {} for thread {}", signal, publishSubject, threadId);
 

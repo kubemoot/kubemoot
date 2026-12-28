@@ -86,11 +86,39 @@ class ReadingDecisionTest {
 
     @Test
     void thePromptListsEachGroupWithItsKeysAndTheAnswerShape() {
-        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n");
+        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n",
+                StoredResults.Source.empty(), 10);
 
         assertTrue(prompt.contains("How many pods?") && prompt.contains(KEY) && prompt.contains(PATTERN), prompt);
         assertTrue(prompt.contains("- compute: reads") && prompt.contains("\"readings\""), prompt);
         assertFalse(prompt.contains("${"), prompt);
+    }
+
+    @Test
+    void thePromptSaysWhatOneTurnHasAndWhatEachListedResultHolds() {
+        var source = new StoredResults.Source("t1/", List.of(
+                new ThreadCatalog.Entry("t1/" + KEY, "k8s", "pods_list", "{}", 42, 5000, "table", false)),
+                (call, maxBytes) -> null, 0, 0, 0, () -> false);
+
+        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n", source, 17);
+
+        assertTrue(prompt.contains(KEY + ": rows 42, 5000 bytes"), prompt);
+        assertTrue(prompt.contains("17 tool calls"), "the turn's allowance is the runtime's setting: " + prompt);
+        assertTrue(prompt.contains("up to " + ReadingDecision.MAX_TASKS + " tasks")
+                && prompt.contains("at most " + ReadingOrder.AT_ONCE + " of them"), prompt);
+    }
+
+    @Test
+    void aDecisionOfSeveralSmallTasksKeepsEachTaskAndItsOwnResults() throws Exception {
+        var keys = List.of("k8s/001-pods_list", "k8s/002-pods_list", "k8s/003-pods_list");
+        var group = List.of(new UnreadResults.Unread("k8s", "pods_list", 3, 15000, keys, PATTERN));
+        var answer = MAPPER.readTree(readings(entry("compute", keys.get(0), "a"), entry("compute", keys.get(1), "b"),
+                entry("analyst", keys.get(2), "c")));
+
+        var tasks = ReadingDecision.tasks(answer, READERS, group, 0);
+
+        assertEquals(List.of(List.of(keys.get(0)), List.of(keys.get(1)), List.of(keys.get(2))),
+                tasks.stream().map(ReadingTask::keys).toList());
     }
 
     @Test
@@ -164,13 +192,16 @@ class ReadingDecisionTest {
     }
 
     @Test
-    void oneReaderIsGivenAtMostTwoTasksAndALaterQuestionNumbersItsOwn() throws Exception {
+    void oneReaderIsGivenNoMoreTasksThanItRunsAtOnceAndALaterQuestionNumbersItsOwn() throws Exception {
         var answer = MAPPER.readTree(readings(entry("compute", KEY, "one"), entry("compute", PATTERN, "two"),
-                entry("compute", KEY + "\",\"" + PATTERN, "three"), entry("analyst", KEY, "four")));
+                entry("compute", KEY + "\",\"" + PATTERN, "three"), entry("compute", PATTERN + "\",\"" + KEY, "more"),
+                entry("analyst", KEY, "four")));
 
         var tasks = ReadingDecision.tasks(answer, READERS, UNREAD, 2);
 
-        assertEquals(List.of("compute", "compute", "analyst"), tasks.stream().map(ReadingTask::reader).toList());
+        assertEquals(3, ReadingOrder.AT_ONCE);
+        assertEquals(List.of("compute", "compute", "compute", "analyst"),
+                tasks.stream().map(ReadingTask::reader).toList());
         assertEquals("reading-q2-1", tasks.get(0).id());
     }
 }

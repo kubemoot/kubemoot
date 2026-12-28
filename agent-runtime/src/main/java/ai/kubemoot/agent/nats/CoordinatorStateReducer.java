@@ -184,6 +184,7 @@ final class CoordinatorStateReducer {
                 s.readings.close(task, texts(e.data().path(READ_KEYS)));
             }
         }
+        texts(e.data().path(ALSO_ENDED)).forEach(other -> s.readings.close(other, java.util.List.of()));
     }
 
     private static java.util.List<String> texts(JsonNode listed) {

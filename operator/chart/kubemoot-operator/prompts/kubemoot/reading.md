@@ -2,7 +2,7 @@
 name: reading
 description: "What the coordinator asks to decide who reads the stored results nobody has read, and what each reader is asked; the methodology is in the coordinator's own prompt"
 use: turn
-placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "args", "rows"]
+placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "args", "rows", "calls", "tasks", "atOnce"]
 marker: ["[READING]"]
 schema: reading.schema.json
 ---
@@ -19,6 +19,8 @@ Agents that can read stored results (capability catalog):
 ${readers}
 
 Decide which of these results must be read to answer the question, which agent reads them, and what it has to find. Choose a reader by what its description says it does. Ask for no reading the answer does not need.
+
+Each reading you list is one task: one turn of its reader, with ${calls} tool calls in all, and some of them go to looking around and to calls that do not work. A reader that runs out of calls has not finished. Tasks run at the same time, also those of one reader. So make several small tasks rather than one large one: give each task one thing to find and only the results one turn can read, judging by their tools, rows and bytes. You may list up to ${tasks} tasks, at most ${atOnce} of them for one reader.
 Follow your instructions and respond with one JSON object, no markdown fences:
 ${shape}
 
@@ -28,6 +30,9 @@ An empty list means nothing more needs to be read.
 
 <!-- section: group -->
 - from ${agent}, tool ${tool}: ${count} stored results, ${bytes} bytes in all; pattern for all of them: ${pattern}; keys: ${keys}
+
+<!-- section: group-result -->
+  ${key}: rows ${rows}, ${bytes} bytes
 
 <!-- section: task -->
 [READING] A question is about to be answered, and stored results it may rest on have not been read.

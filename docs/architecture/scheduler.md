@@ -560,7 +560,7 @@ Every model call the scheduler places is explained without reading logs. The coo
 
 | Field | Meaning |
 |---|---|
-| `agent`, `phase` | Who made the call, and where in the thread: `advisory`, `selection` and `synthesis` are the coordinator's, `triage` is an agent deciding whether it has anything to add, `evaluation` is an agent's work on the question. |
+| `agent`, `phase` | Who made the call, and where in the thread: `advisory`, `selection`, `reading` (which agent reads which stored results) and `synthesis` are the coordinator's, `triage` is an agent deciding whether it has anything to add, `evaluation` is an agent's work on the question. |
 | `model`, `server`, `coldStart` | Where it ran, and whether the model had to be loaded there. |
 | `build` | Which weights the model was (`id`, and the repository, revision and quantization or the Ollama tag and digest), as the server's state published it when the call was placed; see [Model builds](../../reference/models/#model-builds). It names the weights, not the server, so the same build on another accelerator reads the same. Absent when the server published none. |
 | `policy` | Who placed it. `learned`: the learned policy chose the server. `algorithm`: the algorithm placed it, because it is the configured policy or because the learned policy had no opinion. `shadow`: the algorithm placed it while the learned policy only recorded its choice. |
