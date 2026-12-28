@@ -1,6 +1,7 @@
 package ai.kubemoot.agent.chat;
 
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
@@ -45,25 +46,58 @@ public final class TurnContribution {
         if (beside == null || beside.isEmpty()) {
             return last;
         }
-        String first = comparable(beside);
-        String second = comparable(last);
-        if (first.contains(second)) {
+        if (holds(beside, last)) {
             return beside;
         }
-        return second.contains(first) ? last : beside + "\n\n" + last.strip();
+        return holds(last, beside) ? last : beside + "\n\n" + last.strip();
+    }
+
+    /**
+     * {@code first}, then {@code then} unless {@code first} holds it. {@code first} always opens the result,
+     * so a length limit cuts what follows and never the opening.
+     */
+    public static String leading(String first, String then) {
+        String extra = unsaid(then, first);
+        if (first == null || first.isEmpty()) {
+            return extra;
+        }
+        return extra.isEmpty() ? first : first + "\n\n" + extra;
     }
 
     /** {@code beside}, or empty when {@code said}, already posted ahead of it, holds the whole of it. */
     public static String unsaid(String beside, String said) {
-        if (beside == null || beside.isEmpty() || comparable(said).contains(comparable(beside))) {
+        if (beside == null || beside.isEmpty() || holds(said, beside)) {
             return "";
         }
         return beside;
     }
 
-    private static String comparable(String text) {
+    /** True when the two texts are the same but for white space, reasoning and markers. */
+    static boolean sameText(String one, String other) {
+        return flat(lines(one)).equals(flat(lines(other)));
+    }
+
+    /**
+     * True when {@code inner} adds nothing to {@code outer}: the same text, or a whole run of its lines.
+     * A part of a line is not a repeat.
+     */
+    private static boolean holds(String outer, String inner) {
+        String all = lines(outer);
+        String part = lines(inner);
+        return part.isEmpty() || flat(all).equals(flat(part)) || ("\n" + all + "\n").contains("\n" + part + "\n");
+    }
+
+    /** The text's lines that hold anything, each with its runs of white space folded to one space. */
+    private static String lines(String text) {
         String said = text == null ? "" : THINK_BLOCK.matcher(text).replaceAll(" ");
-        return SPACE_RUNS.matcher(defused(said)).replaceAll(" ").strip();
+        return defused(said).lines()
+                .map(line -> SPACE_RUNS.matcher(line).replaceAll(" ").strip())
+                .filter(line -> !line.isEmpty())
+                .collect(Collectors.joining("\n"));
+    }
+
+    private static String flat(String lines) {
+        return lines.replace('\n', ' ');
     }
 
     private static String defused(String text) {

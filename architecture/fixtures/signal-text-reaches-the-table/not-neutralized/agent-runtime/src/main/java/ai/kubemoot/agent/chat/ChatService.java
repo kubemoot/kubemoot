@@ -86,7 +86,9 @@ public class ChatService {
             }
         }
 
-        conversation.addMessage(new AiMessage(TurnContribution.join(beside, text)));
+        text = posted(loopResult, request, text);
+
+        conversation.addMessage(new AiMessage(remembered(loopResult, ledger, toolerRawOutput, beside, text)));
         return new ChatResult(request.conversationId(), text, pick.modelName(), null,
                 loopResult.inputTokens(), loopResult.outputTokens(),
                 serverName, loopResult.pickReason(), pick.evicted(),
@@ -141,7 +143,8 @@ public class ChatService {
             return;
         }
         String said = reply.text();
-        if (said.isEmpty() || isInstructionEcho(said, loadSystemPrompt())) {
+        // Only the instructions repeated whole are dropped: a report that quotes them is still a report.
+        if (said.isEmpty() || TurnContribution.sameText(said, loadSystemPrompt())) {
             return;
         }
         state.signalTexts.add(state.replyCut ? said + "\n\n" + cutNote() : said);
