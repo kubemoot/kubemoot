@@ -134,6 +134,7 @@ public class DiscussionOrchestrator {
     private static final String PHASE_ADVISORY = MSG_ADVISORY;
     private static final String PHASE_SELECTION = "selection";
     private static final String PHASE_READING = "reading";
+    private static final int QUEUED_READING_TURNS = 2;
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
     static final String REVIEW_OFF = "review_off";
@@ -2076,11 +2077,6 @@ public class DiscussionOrchestrator {
         recordPlacedCall(state, PHASE_READING, result);
         state.addSelectionTokens(result.inputTokens(), result.outputTokens());
         return result.text();
-    }
-
-    /** The tool calls one turn has, as the runtime is set; what a reading task is sized to. */
-    int toolCallsPerTurn() {
-        return properties.model().maxToolIterations();
     }
 
     /** A restarted coordinator takes up the readings its log holds open. */
@@ -5995,13 +5991,13 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * What the hard ceiling allows a question that has a reading round: the decision call, then one turn's
-     * wait to start and to answer. A reader is given no more tasks than it runs at once
-     * ({@link ReadingOrder#AT_ONCE}) and readers work at once, so the tasks run beside each other.
+     * What the hard ceiling allows a question that has a reading round: the decision call, then
+     * {@value #QUEUED_READING_TURNS} turns' waits to start and to answer one after another. A safety net sized
+     * for the serial case: tasks sent together still queue for the model on a single accelerator.
      */
     long readingBudgetSeconds() {
-        return (long) synthesisTimeoutSeconds // NOSONAR S1905: the int sum below is computed in long arithmetic
-                + properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds;
+        return synthesisTimeoutSeconds + (long) QUEUED_READING_TURNS
+                * (properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds);
     }
 
     /** What the hard ceiling allows for ratification: every round's wait for the roster and, for a revision, the call. */

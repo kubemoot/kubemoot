@@ -239,7 +239,8 @@ turn that fails ends its own task only. Every signal of a reading turn that does
 `metadata.readingRunning`, the task it works on, so the coordinator moves that task's deadline and
 no other's; a signal of the agent that names no task moves them all. A task sent to an agent whose
 reading threads and their queue are full is answered with a `failure` whose `failureType` is
-`no_turn_free`.
+`no_turn_free`. A task that is accepted sends a `heartbeat` at once and again while it waits for a
+thread, and it does not start when its discussion has ended meanwhile.
 
 First passes, rechecks and reviews are not run this way. Those turns build on what the agent
 remembers of the thread, and two of them writing that memory at once would mix their

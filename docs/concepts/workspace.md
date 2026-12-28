@@ -243,8 +243,8 @@ A line of that view that the answer repeats is removed from it.
 **Unread results get a reader before the answer.** When a discussion would settle and results are
 unread, the coordinator decides once for the question which of them must be read to answer the
 question, which agent reads them and what it has to find. It chooses by the agents' descriptions,
-and it may ask for nothing. It splits the work into tasks that one turn can read: it is shown the
-tool calls a turn has, and the rows and bytes of each stored result. One agent can be given several
+and it may ask for nothing. It splits the work into tasks that one turn can read: it is told that a
+turn has a limited number of tool calls, and shown the rows and bytes of each stored result. One agent can be given several
 tasks and runs up to three of them at once. Each task takes a fresh conversation, reads with the
 workspace tools, and posts an ordinary contribution. The task says what is stored under each of its
 keys (the tool, its arguments, the rows and the bytes), so the reader spends no tool call finding

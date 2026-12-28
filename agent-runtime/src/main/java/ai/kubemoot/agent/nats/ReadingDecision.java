@@ -44,15 +44,15 @@ final class ReadingDecision {
     }
 
     /**
-     * The decision's question: the unread groups with what is stored under each listed key, the agents
-     * that can read them, and {@code toolCalls}, the calls one reading turn has.
+     * The decision's question: the unread groups with what is stored under each listed key, and the agents
+     * that can read them.
      */
     static String prompt(String query, List<UnreadResults.Unread> groups, String readers,
-                         StoredResults.Source source, int toolCalls) {
+                         StoredResults.Source source) {
         String lines = groups.stream().map(g -> line(g) + results(g, source)).collect(Collectors.joining("\n"));
         return PromptFiles.render(FILE, "decide", Map.of(KEY_QUERY, query == null ? "" : query, "groups", lines,
                 "readers", readers, "shape", PromptFiles.section(FILE, "shape"),
-                "calls", Integer.toString(toolCalls), "tasks", Integer.toString(MAX_TASKS),
+                "tasks", Integer.toString(MAX_TASKS),
                 "atOnce", Integer.toString(ReadingOrder.AT_ONCE)));
     }
 

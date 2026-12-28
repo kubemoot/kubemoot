@@ -87,7 +87,7 @@ class ReadingDecisionTest {
     @Test
     void thePromptListsEachGroupWithItsKeysAndTheAnswerShape() {
         String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n",
-                StoredResults.Source.empty(), 10);
+                StoredResults.Source.empty());
 
         assertTrue(prompt.contains("How many pods?") && prompt.contains(KEY) && prompt.contains(PATTERN), prompt);
         assertTrue(prompt.contains("- compute: reads") && prompt.contains("\"readings\""), prompt);
@@ -95,15 +95,16 @@ class ReadingDecisionTest {
     }
 
     @Test
-    void thePromptSaysWhatOneTurnHasAndWhatEachListedResultHolds() {
+    void thePromptSaysATurnIsLimitedAndWhatEachListedResultHolds() {
         var source = new StoredResults.Source("t1/", List.of(
                 new ThreadCatalog.Entry("t1/" + KEY, "k8s", "pods_list", "{}", 42, 5000, "table", false)),
                 (call, maxBytes) -> null, 0, 0, 0, () -> false);
 
-        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n", source, 17);
+        String prompt = ReadingDecision.prompt("How many pods?", UNREAD, "- compute: reads\n", source);
 
         assertTrue(prompt.contains(KEY + ": rows 42, 5000 bytes"), prompt);
-        assertTrue(prompt.contains("17 tool calls"), "the turn's allowance is the runtime's setting: " + prompt);
+        assertTrue(prompt.contains("a limited number of tool calls in all"),
+                "no number: a reader's allowance can differ from the coordinator's: " + prompt);
         assertTrue(prompt.contains("up to " + ReadingDecision.MAX_TASKS + " tasks")
                 && prompt.contains("at most " + ReadingOrder.AT_ONCE + " of them"), prompt);
     }

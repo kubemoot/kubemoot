@@ -549,12 +549,12 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
-    void severalTasksOfOneReaderAddOneWaveOfTimeNotOneEach() throws Exception {
+    void theCeilingAllowsForTasksThatQueueForTheModel() throws Exception {
         decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
         settleWithUnread();
         long allowed = orchestrator.hardCeilingSeconds() + orchestrator.readingBudgetSeconds();
 
-        assertFalse(ceilingFiresAt(allowed), "the tasks run beside each other");
+        assertFalse(ceilingFiresAt(allowed), "within the allowance");
         assertTrue(ceilingFiresAt(allowed + 1));
     }
 

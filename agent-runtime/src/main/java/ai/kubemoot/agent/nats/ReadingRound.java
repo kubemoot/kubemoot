@@ -128,7 +128,7 @@ final class ReadingRound {
     private List<ReadingTask> ask(ThreadState state, int question, List<UnreadResults.Unread> groups,
                                   Map<String, String> readers) throws java.io.IOException {
         String prompt = ReadingDecision.prompt(state.userQuery, groups, String.join("", readers.values()),
-                coordinator.storedSource(state), coordinator.toolCallsPerTurn());
+                coordinator.storedSource(state));
         var reply = coordinator.decisionCall(state, prompt);
         LogContent.debug(log, "Thread {} reading decision reply: {}", state.threadId, reply);
         JsonNode answer = MAPPER.readTree(JsonReply.body(reply));
