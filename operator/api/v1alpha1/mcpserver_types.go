@@ -379,7 +379,24 @@ const (
 	KubemootImageArtifactAccess KubemootImage = "artifactAccess"
 )
 
+// IsolatedExecution runs the code a server executes apart from the server itself: in a second container of
+// its pod that mounts none of the server's volumes and holds none of its Secrets. The server hands that
+// container, over the pod's loopback, what each run may see. The image must provide the "runner" process,
+// as the code-sandbox image does.
+type IsolatedExecution struct {
+	// ClusterAccess lets the executed code reach the Kubernetes API as serviceAccountName: that account's
+	// token is mounted in the executing container only. False, no container of the pod has a token.
+	// +optional
+	ClusterAccess bool `json:"clusterAccess,omitempty"`
+
+	// Resources of the executing container. Unset, it gets the same as the server's container.
+	// +optional
+	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
+}
+
 // MCPServerSpec defines the desired state of MCPServer
+// +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || self.transport == 'http'",message="isolatedExecution needs transport http"
+// +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.isolatedExecution.clusterAccess) || !self.isolatedExecution.clusterAccess || has(self.serviceAccountName)",message="isolatedExecution.clusterAccess needs serviceAccountName"
 // +kubebuilder:validation:XValidation:rule="(has(self.image) ? 1 : 0) + (has(self.externalEndpoint) ? 1 : 0) + (has(self.kubemootImage) ? 1 : 0) <= 1",message="image, externalEndpoint, and kubemootImage are mutually exclusive, set only one"
 // +kubebuilder:validation:XValidation:rule="!has(self.registry) || !has(self.registry.callerCredential) || self.registry.callerCredential.mode != 'Required' || self.transport == 'http'",message="registry.callerCredential mode Required needs transport http"
 type MCPServerSpec struct {
@@ -493,6 +510,13 @@ type MCPServerSpec struct {
 	// workspace-access materializer beside the no-network code sandbox.
 	// +optional
 	Sidecars []corev1.Container `json:"sidecars,omitempty"`
+
+	// IsolatedExecution runs the code this server executes in a second container that never mounts the
+	// server's volumes. Each emptyDirVolumes path exists there too, as that container's own empty volume.
+	// Secret volumes, secretRef and sidecars stay with the server; imageVolumes are mounted in both. The
+	// server's env value SANDBOX_CONFINEMENT=off turns it off.
+	// +optional
+	IsolatedExecution *IsolatedExecution `json:"isolatedExecution,omitempty"`
 
 	// Resources defines the resource requirements for the MCP server
 	// +optional

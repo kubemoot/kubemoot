@@ -80,7 +80,7 @@ type MCPServerReconciler struct {
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mcpserverreports/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=core,resources=services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=core,resources=secrets,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups=node.k8s.io,resources=runtimeclasses,verbs=get;list;watch
 
 // Reconcile handles MCPServer reconciliation
@@ -269,6 +269,10 @@ func (r *MCPServerReconciler) reconcileDeployment(ctx context.Context, mcpServer
 		return nil, err
 	}
 
+	if err := r.ensureRunnerKey(ctx, mcpServer); err != nil {
+		return nil, err
+	}
+
 	// Build desired deployment
 	desiredDeployment := r.buildDeployment(mcpServer)
 
@@ -393,6 +397,8 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 			},
 		},
 	}
+
+	applyIsolatedExecution(mcpServer, &deployment.Spec.Template.Spec)
 
 	if mcpServer.Annotations[AnnotationNATSConnection] == natsClusterProfile &&
 		mcpServer.Namespace == OperatorNamespace() {
