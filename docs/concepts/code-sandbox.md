@@ -89,9 +89,17 @@ run the runner ends every process the program started and empties every director
 before it takes the next call. A program cannot read the server's files or environment, because the two
 containers have separate mounts and process lists.
 
-Only the server can call the runner. The runner listens on the pod's loopback address and takes a call only
-with a key that the operator creates for the server; the program does not have it. The server refuses MCP
-calls that come from the pod's own addresses, so a program cannot call the server either.
+The runner listens on the pod's loopback address and takes a call only with the runner key, which the
+server holds and the program does not. The server takes an MCP call only with the caller key, whatever
+address it comes from, so a program cannot use this server, another replica of it or another isolated
+sandbox to reach another discussion's folder. The health paths take no key and expose nothing.
+
+The operator makes both keys, one Secret each (`<name>-runner-key`, `<name>-caller-key`), owned by the
+MCPServer. The crew's tool gateway and the server's tool indexer present the caller key, the same way they
+present a `registry.authSecretRef` credential, so `registry.authSecretRef`, `registry.projectedToken` and
+`callerCredential` mode `Required` cannot be set beside `isolatedExecution`. A key Secret that is deleted is
+made again and the pod rolls onto it. A shared server in the operator namespace with `isolatedExecution` is
+not offered to other namespaces' gateways, as a server with a credential is not.
 
 - **One program at a time.** A pod runs one program at a time. A call that arrives while one runs waits for
   its turn; up to 8 wait, for up to 30 seconds, and then the call fails with an error that says the sandbox
@@ -105,8 +113,52 @@ calls that come from the pod's own addresses, so a program cannot call the serve
 - **Requirements.** No user namespaces, no added capability, no privileged setting: it runs under gVisor and
   under a plain runtime, at the restricted pod security level. `transport` must be `http`.
 
-The network is limited by the pod's NetworkPolicy and by nothing else: both containers share the pod's
-network.
+#### What the second container does not limit
+
+- **The network.** Both containers share the pod's network, so a program reaches whatever the pod reaches.
+  Only a NetworkPolicy limits that. A program that can reach the crew's tool gateway can call any tool the
+  gateway offers that pod, this sandbox included, and name any discussion: give the pod outbound rules that
+  leave the gateway out. A program that can reach a tool server with no credential of its own can call it.
+- **The copy's modes.** The files of the copy are read-only by mode. The program owns them and can change the
+  mode and then its copy. Nothing it does there reaches the stored results, and the copy is removed after the
+  run.
+- **The runner itself.** A program runs as the runner's user. It cannot stop the runner with a signal sent
+  while it runs, but it can exhaust the container's memory or processes, or lower the runner's resource
+  limits or priority, and so make the runner fail or restart. A restart affects every discussion until the
+  container is back. A signal from the kubelet that arrives while a program runs is dropped too, and the pod
+  then takes its whole termination grace period to stop.
+- **What is cleared between programs.** Every process, the writable directories, the termination log, and
+  the user's System V shared memory, semaphores and message queues and mounted POSIX message queues that the
+  kernel lists. A kind of object that the kernel does not list is not removed.
+
+### Network rules
+
+With `security.networkPolicies` on (the chart's default), the operator creates `km-mcp-<name>-ingress`, which
+admits only the crew's gateway, the operator and the server's tool indexer to the server's port; see
+[Network policies](../network-policies/). It needs a CNI that enforces NetworkPolicy. Outbound rules come
+from the MCPServer's `spec.egress`: declare them for a sandbox, naming only what its programs read. With the
+operator's policies off, apply your own:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: code-sandbox-isolation
+  namespace: my-crew
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: code-sandbox    # the MCPServer's name
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp-gateway
+      ports:
+        - port: 3000
+  egress: []    # a compute sandbox reaches nothing; add DNS and each service its programs or sidecars read
+```
 
 ### Without a second container
 
@@ -116,6 +168,11 @@ directory is private, the program holds no capabilities, and it has its own proc
 refuses the `/proc` mount keeps the old one, where the kernel's ptrace rules still deny other processes;
 the server logs that once, and `SANDBOX_REQUIRE_PROC=1` refuses to run instead. This needs user namespaces
 and mounts, which the `RuntimeDefault` seccomp profile blocks on many runtimes.
+
+A server without a second container asks its callers for no key. In a pod it refuses calls from the pod's
+own addresses, but an address does not tell a program from a caller: a program that can reach another
+replica, or the pod's own Service where the reply address is the node's, can call it and name another
+discussion. Use `isolatedExecution`, or outbound rules that leave the sandbox's Service out.
 
 Whichever way is configured, there is no fallback to a weaker one: if it cannot start, every `execute_code`
 call fails with an error that names the cause.
