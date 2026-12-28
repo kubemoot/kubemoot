@@ -2,7 +2,7 @@
 # Rule: program-container
 # ADL: NEVER [program-container] the container that runs agent-written programs reaches what the server holds, or a container of its pod asks for more privilege
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: the production-code reader, judged by awk and grep over the two builders
+# Engine: the production-code reader, judged by awk and grep over the four builders
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
@@ -10,6 +10,8 @@ arch_init program-container "${1:-}"
 
 program_builder=operator/internal/controller/mcpserver_isolated_execution.go
 pod_builder=operator/internal/controller/mcpserver_controller.go
+egress_builder=operator/internal/controller/mcpserver_isolated_egress.go
+policy_builder=operator/internal/controller/netpol_workloads.go
 
 # code_of <path>: of the reader lines on stdin, those of one file, without the comment at the end of a line
 # (allowance program-container/comment; the reader already dropped the comment lines).
@@ -75,9 +77,70 @@ check_privilege() {
     "$(set_to_true 'ShareProcessNamespace|HostPID|HostIPC|HostNetwork' <<<"$2")"
 }
 
+# function_of <name>: of the Go code on stdin, the plain function of that name.
+function_of() {
+  awk -v head="^func $1[(]" '$0 ~ head { on = 1 } on { print } on && /^}/ { exit }'
+}
+
+# early_returns: of the egress function on stdin, the returns outside the one block that may return early,
+# the one taken when spec.isolatedExecution is nil. A return that ends the function is not early.
+early_returns() {
+  awk '
+    /^\tif [A-Za-z_][A-Za-z0-9_]*\.Spec\.IsolatedExecution == nil \{[ \t]*$/ { unset_block = 1; next }
+    /^\t}/ { unset_block = 0 }
+    /^}/ { pending = ""; next }
+    pending != "" { print pending; pending = "" }
+    !unset_block && /(^|[^A-Za-z0-9_."])return([^A-Za-z0-9_"]|$)/ { pending = $0 }'
+}
+
+# gives_rules: succeeds when the egress function on stdin assigns the workload's rules on every path that
+# reaches its end: at its top level, or where it has none.
+gives_rules() {
+  awk '
+    /^\tif [A-Za-z_][A-Za-z0-9_]*\.Rules == nil \{[ \t]*$/ { none_block = 1; next }
+    /^\t}/ { none_block = 0 }
+    (/^\t[A-Za-z_][A-Za-z0-9_]*\.Rules = / || (none_block && /^\t\t[A-Za-z_][A-Za-z0-9_]*\.Rules = /)) && !/= nil[ \t]*$/ { found = 1 }
+    END { exit !found }'
+}
+
+# uncalled: of the policy builder's code on stdin, the calls of netpol.Egress that no call of isolatedEgress
+# at the top level of the same function comes before. A file with no call of netpol.Egress is reported too.
+uncalled() {
+  awk '
+    /^func / { called = 0 }
+    /^\t(defer )?isolatedEgress\(/ { called = 1 }
+    /netpol\.Egress\(/ { calls++; if (!called) print }
+    END { if (!calls) print "there is no call of netpol.Egress" }'
+}
+
+# check_egress_function <code of the egress builder>: program-container/open-egress, what its function must do.
+check_egress_function() {
+  local body
+  body="$(function_of isolatedEgress <<<"$1")"
+  if [ -z "${body}" ]; then
+    arch_fail open-egress "${egress_builder} has no function isolatedEgress, so the server gets no egress policy of its own"
+    return
+  fi
+  grep -qE $'^\t[A-Za-z_][A-Za-z0-9_]*\\.Egress = netpol\\.EgressDeclared[[:space:]]*$' <<<"${body}" ||
+    arch_fail open-egress "${egress_builder} does not always set the egress mode to netpol.EgressDeclared"
+  gives_rules <<<"${body}" || arch_fail open-egress "${egress_builder} does not always give the workload rules"
+  report open-egress "${egress_builder}" "returns early on something other than spec.isolatedExecution being nil" \
+    "$(early_returns <<<"${body}")"
+}
+
+# check_destinations <code of the egress builder>: program-container/open-egress, what it must not set.
+check_destinations() {
+  local field='(Defaults|Services|Bus|AllowedServices|AllowedHosts|AllowedCIDRs)'
+  local set="\\.${field}(\\[[^]]*\\]|\\.[A-Za-z0-9_]+)*[[:space:]]*([+]?=([^=]|\$))"
+  set+="|(^|[{,])[[:space:]]*${field}[[:space:]]*:([^=]|\$)"
+  report open-egress "${egress_builder}" "adds a destination of its own" "$(grep -E "${set}" <<<"$1")"
+  report open-egress "${egress_builder}" "sets another egress mode" \
+    "$(grep -E '\.Egress[[:space:]]*=([^=]|$)' <<<"$1" | grep -vE '=[[:space:]]*netpol\.EgressDeclared[[:space:]]*$')"
+}
+
 # program-container/nothing-read: a builder is missing, and then no other case is judged.
 missing=0
-for file in "${program_builder}" "${pod_builder}"; do
+for file in "${program_builder}" "${pod_builder}" "${egress_builder}" "${policy_builder}"; do
   [ -f "${file}" ] || { arch_fail nothing-read "${file} is not in the tree"; missing=1; }
 done
 [ "${missing}" -eq 0 ] || arch_done
@@ -102,5 +165,12 @@ report server-volume "${program_builder}" "gives the program container what the 
 
 check_privilege "${program_builder}" "${program_code}"
 check_privilege "${pod_builder}" "${pod_code}"
+
+# program-container/open-egress
+egress_code="$(code_of "${egress_builder}" <<<"${code}")"
+check_egress_function "${egress_code}"
+check_destinations "${egress_code}"
+report open-egress "${policy_builder}" "does not call isolatedEgress before netpol.Egress" \
+  "$(code_of "${policy_builder}" <<<"${code}" | uncalled)"
 
 arch_done
