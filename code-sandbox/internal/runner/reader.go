@@ -18,6 +18,8 @@ type Reader struct {
 	// Env names the environment variables of the server that a program inherits, beside the
 	// in-cluster ones in ReaderEnv.
 	Env []string
+	// Values are variables a program gets as given, "NAME=value": the ones another container resolved.
+	Values []string
 }
 
 // ReaderEnv are the variables a reader-mode program inherits: the in-cluster configuration of
@@ -73,7 +75,13 @@ func (r *Runner) environment(home string) []string {
 	if r.Reader.ToolsDir != "" {
 		env[0] = "PATH=" + r.Reader.ToolsDir + string(os.PathListSeparator) + strings.TrimPrefix(env[0], "PATH=")
 	}
-	for _, name := range append(append([]string{}, ReaderEnv...), r.Reader.Env...) {
+	return append(append(env, r.Reader.inherited()...), r.Reader.Values...)
+}
+
+// inherited are the variables of this process a program inherits, those that are set.
+func (rd *Reader) inherited() []string {
+	var env []string
+	for _, name := range append(append([]string{}, ReaderEnv...), rd.Env...) {
 		if v, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+v)
 		}

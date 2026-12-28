@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/server"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/split"
+)
+
+// runnerArg starts the binary as the runner container's process.
+const runnerArg = "runner"
+
+// The settings of the channel between the server and the runner. The operator sets them.
+const (
+	envRunnerAddr  = "SANDBOX_RUNNER_ADDR"
+	envRunnerKey   = "SANDBOX_RUNNER_KEY"
+	envScratchDirs = "SANDBOX_SCRATCH_DIRS"
+	sharedMemory   = "/dev/shm"
+)
+
+// channel is the runner's address and the channel key. The key leaves the environment, so nothing this
+// process starts inherits it.
+func channel() (addr, key string, err error) {
+	addr, key = os.Getenv(envRunnerAddr), os.Getenv(envRunnerKey)
+	_ = os.Unsetenv(envRunnerKey)
+	host, _, err := net.SplitHostPort(addr)
+	switch {
+	case err != nil:
+		return "", "", fmt.Errorf("%s=%q is not host:port", envRunnerAddr, addr)
+	case !net.ParseIP(host).IsLoopback():
+		return "", "", fmt.Errorf("%s=%q is not a loopback address: the channel never leaves the pod", envRunnerAddr, addr)
+	case key == "":
+		return "", "", fmt.Errorf("%s is set without %s", envRunnerAddr, envRunnerKey)
+	}
+	return addr, key, nil
+}
+
+// remoteRunner is the client of the runner container, or nil where programs run in this one: none is
+// configured, or SANDBOX_CONFINEMENT=off asks for no isolation.
+func remoteRunner(unconfined bool, transport string) (*split.Client, error) {
+	if os.Getenv(envRunnerAddr) == "" || unconfined {
+		return nil, nil
+	}
+	if transport != transportHTTP {
+		return nil, errors.New("a runner container needs MCP_TRANSPORT=http: the stdio bridge listens on the " +
+			"pod's loopback, where a program could call it")
+	}
+	addr, key, err := channel()
+	if err != nil {
+		return nil, err
+	}
+	if err := split.Harden(); err != nil {
+		return nil, fmt.Errorf("keep the server's memory from programs: %w", err)
+	}
+	return split.NewClient(addr, key), nil
+}
+
+// useRunner sends r's programs to the runner container when one is configured. A channel that cannot be
+// used stops the server.
+func useRunner(r *runner.Runner, transport string) *split.Client {
+	remote, err := remoteRunner(r.Unconfined, transport)
+	if err != nil {
+		fatal(err)
+	}
+	if remote != nil {
+		r.Remote = remote
+	}
+	return remote
+}
+
+func runnerMain() {
+	if err := runRunner(); err != nil {
+		fatal(err)
+	}
+}
+
+// guard sets what the HTTP server asks of a caller and of the runner. Inside a pod a program shares the
+// server's network, so a confined server refuses the pod's own addresses: a program cannot call it with
+// another discussion's prefix.
+func guard(srv *server.Server, r *runner.Runner, remote *split.Client) {
+	if remote != nil {
+		srv.Ready = remote.Ready
+	}
+	inPod := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
+	if remote != nil || (inPod && !r.Unconfined) {
+		srv.Refuse = server.FromOwnAddress
+	}
+}
+
+// confinementName is how the log names the way programs are kept from the workspace.
+func confinementName(r *runner.Runner) string {
+	switch {
+	case r.Unconfined:
+		return confinementOff
+	case r.Remote != nil:
+		return "container"
+	}
+	return "namespaces"
+}
+
+// runRunner serves the calls of the server container until a signal ends it.
+func runRunner() error {
+	addr, key, err := channel()
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(split.Harden(), split.AdoptOrphans()); err != nil {
+		return err
+	}
+	agent, err := split.NewAgent(key, os.Getenv("SANDBOX_TMPDIR"), scratchDirs(os.Getpid()))
+	if err != nil {
+		return err
+	}
+	if err := agent.Clear(); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	log.Printf("code-sandbox runner up: %s", addr)
+	hs := &http.Server{Handler: agent.Handler(), ReadHeaderTimeout: headerTimeout}
+	context.AfterFunc(ctx, func() { _ = hs.Close() })
+	if err := hs.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// scratchDirs are the writable directories wiped around every program: the ones SANDBOX_SCRATCH_DIRS
+// names (comma separated), and the shared memory directory where this is the container's first process.
+func scratchDirs(pid int) []string {
+	var dirs []string
+	for _, d := range strings.Split(os.Getenv(envScratchDirs), ",") {
+		if d = strings.TrimSpace(d); d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	if len(dirs) > 0 && pid == 1 {
+		dirs = append(dirs, sharedMemory)
+	}
+	return dirs
+}
