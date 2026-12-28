@@ -23,6 +23,10 @@ type Agent struct {
 	scratch []string
 	tempDir string
 	turn    *gate
+	// Residue is what outlives a program's processes and files. The zero value names nothing.
+	Residue Residue
+	// Shield, when set, keeps a program's signals from ending this process.
+	Shield *Shield
 }
 
 // NewAgent runs the calls that carry key. Programs get their directories under tempDir, and a view must
@@ -43,7 +47,7 @@ func NewAgent(key, tempDir string, scratch []string) (*Agent, error) {
 }
 
 // Clear wipes what a program left behind, also one of an earlier life of this container.
-func (a *Agent) Clear() error { return wipe(a.scratch) }
+func (a *Agent) Clear() error { return errors.Join(wipe(a.scratch), a.Residue.clear()) }
 
 // Handler serves the calls, and a health answer that needs no key.
 func (a *Agent) Handler() http.Handler {
@@ -68,7 +72,8 @@ func (a *Agent) serveRun(w http.ResponseWriter, req *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 
-// maxWait is how long a call waits for the program before it: one whose caller left is being cleared up.
+// maxWait is how long a call waits for the program before it, in the server and in the runner. It is the
+// tool gateway's timeout of a tool call: after it the caller has given up.
 const maxWait = 30 * time.Second
 
 func (a *Agent) run(ctx context.Context, body io.Reader) (res runner.Result, err error) {
@@ -80,8 +85,13 @@ func (a *Agent) run(ctx context.Context, body io.Reader) (res runner.Result, err
 	if err := a.Clear(); err != nil {
 		return res, fmt.Errorf("the program was not run: what an earlier program left could not be cleared: %w", err)
 	}
-	// Every process is gone before the files are, so none can write after the wipe.
-	defer func() { err = errors.Join(err, sweep(), a.Clear()) }()
+	lower := a.Shield.raise()
+	// Every process is gone before the files are, so none can write after the wipe, and before the shield
+	// is lowered, so no signal of a program is taken for the kubelet's.
+	defer func() {
+		err = errors.Join(err, sweep(), a.Clear())
+		lower()
+	}()
 	return a.execute(ctx, body)
 }
 

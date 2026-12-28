@@ -7,10 +7,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 )
 
 const (
@@ -26,11 +29,13 @@ type receiver struct {
 	views  []string
 	// folders are the folders of the views, made read-only once everything is written.
 	folders []string
+	// left is what each view, and the inputs together, may still hold. The sender bounds them too.
+	left map[string]*budget
 }
 
 // receive creates every view, writes the files of the tar and then makes the views read-only.
 func receive(tr *tar.Reader, runDir string, views []string) error {
-	rc := &receiver{runDir: runDir, views: views}
+	rc := &receiver{runDir: runDir, views: views, left: map[string]*budget{}}
 	for _, v := range views {
 		if err := os.MkdirAll(v, 0o755); err != nil {
 			return err
@@ -56,6 +61,9 @@ func (rc *receiver) entry(h *tar.Header, body io.Reader) error {
 	if err != nil {
 		return err
 	}
+	if err := rc.take(root, h.Size); err != nil {
+		return err
+	}
 	if h.Typeflag == tar.TypeDir {
 		rc.folders = append(rc.folders, filepath.Join(root, rel))
 		return os.MkdirAll(filepath.Join(root, rel), 0o755)
@@ -63,12 +71,32 @@ func (rc *receiver) entry(h *tar.Header, body io.Reader) error {
 	return create(filepath.Join(root, rel), body, mode)
 }
 
+// take counts an entry against the bound of the root it lands in.
+func (rc *receiver) take(root string, size int64) error {
+	left, ok := rc.left[root]
+	if !ok {
+		left = &budget{bytes: maxViewBytes, entries: maxViewEntries}
+		if root == rc.runDir {
+			left.bytes = int64(runner.MaxTotalBytes)
+		}
+		rc.left[root] = left
+	}
+	return left.take(size)
+}
+
+// inCanonicalForm reports whether name is a relative path written the one way it can be, with no ".."
+// element: "view/0/../../x" would otherwise pass for a local path once cleaned and leave its root.
+func inCanonicalForm(name string) bool {
+	return filepath.IsLocal(name) && path.Clean(name) == name &&
+		!slices.Contains(strings.Split(name, "/"), "..")
+}
+
 // place is where an entry goes: its root, its path below it and its mode. A name that would leave its
 // root is refused.
 func (rc *receiver) place(h *tar.Header) (string, string, fs.FileMode, error) {
 	bad := fmt.Errorf("the call holds %q, which is not a file of the call", h.Name)
 	name := strings.TrimSuffix(h.Name, "/")
-	if !filepath.IsLocal(name) {
+	if !inCanonicalForm(name) {
 		return "", "", 0, bad
 	}
 	if strings.HasPrefix(name, inputsDir) && rc.runDir != "" {

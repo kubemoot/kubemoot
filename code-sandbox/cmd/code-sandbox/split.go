@@ -8,9 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/server"
@@ -25,6 +23,7 @@ const (
 	envRunnerAddr  = "SANDBOX_RUNNER_ADDR"
 	envRunnerKey   = "SANDBOX_RUNNER_KEY"
 	envScratchDirs = "SANDBOX_SCRATCH_DIRS"
+	envCallerKey   = "SANDBOX_CALLER_KEY"
 	sharedMemory   = "/dev/shm"
 )
 
@@ -59,6 +58,9 @@ func remoteRunner(unconfined bool, transport string) (*split.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if os.Getenv(envCallerKey) == "" {
+		return nil, fmt.Errorf("%s is set without %s: a program could call this server", envRunnerAddr, envCallerKey)
+	}
 	if err := split.Harden(); err != nil {
 		return nil, fmt.Errorf("keep the server's memory from programs: %w", err)
 	}
@@ -90,7 +92,9 @@ func runnerMain() {
 func guard(srv *server.Server, r *runner.Runner, remote *split.Client) {
 	if remote != nil {
 		srv.Ready = remote.Ready
+		srv.CallerKey = os.Getenv(envCallerKey)
 	}
+	_ = os.Unsetenv(envCallerKey)
 	inPod := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
 	if remote != nil || (inPod && !r.Unconfined) {
 		srv.Refuse = server.FromOwnAddress
@@ -124,8 +128,15 @@ func runRunner() error {
 	if err := agent.Clear(); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
+	agent.Shield = split.NewShield(stop)
+	if os.Getpid() == 1 { // only the first process of a container owns what these name
+		agent.Residue = split.ContainerResidue
+		if err := agent.Clear(); err != nil {
+			return err
+		}
+	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
