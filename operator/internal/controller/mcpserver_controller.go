@@ -159,6 +159,12 @@ func (r *MCPServerReconciler) reconcileManagedMCPServer(ctx context.Context, mcp
 			withCapabilities(mcpServer.Spec.Capabilities))
 	}
 
+	// The egress rule of a pod that runs agent-written programs is in place before the pod is: without
+	// it no pod is made.
+	if err := r.reconcileNetworkPoliciesAt(ctx, mcpServer, true); err != nil {
+		return r.updateStatus(ctx, mcpServer, "Error", false, fmt.Sprintf("Failed to reconcile network policies: %v", err))
+	}
+
 	// Reconcile Deployment
 	deployment, err := r.reconcileDeployment(ctx, mcpServer)
 	if err != nil {
@@ -174,7 +180,7 @@ func (r *MCPServerReconciler) reconcileManagedMCPServer(ctx context.Context, mcp
 		}
 	}
 
-	if err := r.reconcileNetworkPolicies(ctx, mcpServer); err != nil {
+	if err := r.reconcileNetworkPoliciesAt(ctx, mcpServer, false); err != nil {
 		return r.updateStatus(ctx, mcpServer, "Error", false, fmt.Sprintf("Failed to reconcile network policies: %v", err))
 	}
 
@@ -400,8 +406,6 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 		},
 	}
 
-	applyIsolatedExecution(mcpServer, &deployment.Spec.Template.Spec)
-
 	if mcpServer.Annotations[AnnotationNATSConnection] == natsClusterProfile &&
 		mcpServer.Namespace == OperatorNamespace() {
 		spec := &deployment.Spec.Template.Spec
@@ -412,6 +416,8 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 		applyBusCreds(spec, busacct.SecretName(busacct.ClassMCP, mcpServer.Name),
 			crewIdentity(mcpServer.Namespace, crew).InboxPrefix(profile), natsContainersOf(mcpServer, spec)...)
 	}
+	// Last, so that nothing given to the server's containers, a bus credential included, reaches the runner.
+	applyIsolatedExecution(mcpServer, &deployment.Spec.Template.Spec)
 	return deployment
 }
 

@@ -91,7 +91,8 @@ spec:
                 description: |-
                   Egress declares where this server may connect (hosts, address ranges, the API
                   server). When the operator generates network policies, a server that sets it is
-                  restricted to the defaults plus this list; a server without it is not restricted.
+                  restricted to the defaults plus this list; a server without it is not restricted. A server with
+                  isolatedExecution is restricted in every egress mode, with or without this list.
                 properties:
                   allowedCIDRs:
                     description: |-
