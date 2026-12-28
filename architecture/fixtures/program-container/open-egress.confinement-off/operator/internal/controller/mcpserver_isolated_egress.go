@@ -1,0 +1,40 @@
+package controller
+
+import (
+	"context"
+
+	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
+	"github.com/kubemoot/kubemoot/operator/internal/netpol"
+)
+
+// isolatedEgress gives a pod that runs agent-written programs an egress policy whatever the chart's
+// egress mode: a program shares the pod's network, and the tool gateway would take its call and add the
+// server's caller key. The workload is restricted as in Declared mode, so it may reach DNS and what
+// spec.egress declares, and the Kubernetes API server with clusterAccess. Nothing else is added: the
+// server itself connects only to the runner, over loopback. It holds with SANDBOX_CONFINEMENT=off too,
+// where the programs run in the server's own container.
+func isolatedEgress(mcpServer *kubemootv1alpha1.MCPServer, cfg *netpol.Config, workload *netpol.Workload) {
+	if !isolatesExecution(mcpServer) {
+		return
+	}
+	rules := &kubemootv1alpha1.EgressRules{}
+	if workload.Rules != nil {
+		rules = workload.Rules.DeepCopy()
+	}
+	rules.APIServer = rules.APIServer || mcpServer.Spec.IsolatedExecution.ClusterAccess
+	workload.Rules = rules
+	cfg.Egress = netpol.EgressDeclared
+}
+
+// reconcileNetworkPoliciesAt applies the server's policies at one of the two places a reconcile offers:
+// before the Deployment for a server with isolatedExecution, after it for any other.
+func (r *MCPServerReconciler) reconcileNetworkPoliciesAt(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer, beforePod bool) error {
+	if !appliesPoliciesAt(mcpServer, beforePod) {
+		return nil
+	}
+	return r.reconcileNetworkPolicies(ctx, mcpServer)
+}
+
+func appliesPoliciesAt(mcpServer *kubemootv1alpha1.MCPServer, beforePod bool) bool {
+	return (mcpServer.Spec.IsolatedExecution != nil) == beforePod
+}
