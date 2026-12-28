@@ -55,8 +55,6 @@ const (
 	runnerKeyBytes     = 32
 	defaultRunnerTmp   = "/tmp"
 	defaultRunnerTmpSz = "256Mi"
-	// kubemootMountRoot holds the paths Kubemoot itself mounts at; nothing of an image lives there.
-	kubemootMountRoot = "/kubemoot"
 
 	tokenVolumeName   = "program-token"
 	tokenMountPath    = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -167,39 +165,31 @@ func runnerPort(mcpServer *kubemootv1alpha1.MCPServer) int32 {
 	return runnerChannelPort
 }
 
-// scratchPath is where the runner's own volume for the server's emptyDir path is mounted. Below
-// Kubemoot's mount root it is the root, so the runner makes the directory itself and can make it
-// read-only for a program; elsewhere it is the path.
-func scratchPath(mountPath string) string {
-	if path.Dir(path.Clean(mountPath)) == kubemootMountRoot {
-		return kubemootMountRoot
-	}
-	return path.Clean(mountPath)
-}
-
-// runnerScratch are the runner's own volumes: one for each path the server has an emptyDir at, and the
-// temporary directories. None is a volume of the server's.
+// runnerScratch are the runner's own volumes: one for each emptyDir of the server, at every path the
+// server has it at, and the temporary directories. None is a volume of the server's.
 func runnerScratch(mcpServer *kubemootv1alpha1.MCPServer) ([]corev1.Volume, []corev1.VolumeMount, []string) {
 	var volumes []corev1.Volume
 	var mounts []corev1.VolumeMount
 	var paths []string
-	add := func(dir string, source corev1.EmptyDirVolumeSource) {
-		if slices.Contains(paths, dir) {
-			return
-		}
-		name := fmt.Sprintf("program-scratch-%d", len(paths))
-		paths = append(paths, dir)
+	add := func(source corev1.EmptyDirVolumeSource, dirs ...string) {
+		name := fmt.Sprintf("program-scratch-%d", len(volumes))
 		volumes = append(volumes, corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{EmptyDir: &source}})
-		mounts = append(mounts, corev1.VolumeMount{Name: name, MountPath: dir})
+		for _, dir := range dirs {
+			if dir = path.Clean(dir); slices.Contains(paths, dir) {
+				continue
+			}
+			paths = append(paths, dir)
+			mounts = append(mounts, corev1.VolumeMount{Name: name, MountPath: dir})
+		}
 	}
 	for _, ev := range mcpServer.Spec.EmptyDirVolumes {
-		add(scratchPath(ev.MountPath), corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(ev.SizeLimit)})
+		add(corev1.EmptyDirVolumeSource{SizeLimit: quantityPtr(ev.SizeLimit)}, emptyDirMountPaths(mcpServer, ev)...)
 	}
 	temp := corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory,
 		SizeLimit: tmpSize(literalEnv(mcpServer.Spec.Env, envSandboxTmpSize))}
-	add(defaultRunnerTmp, temp)
-	if dir := literalEnv(mcpServer.Spec.Env, envSandboxTmpDir); dir != "" {
-		add(path.Clean(dir), temp)
+	add(temp, defaultRunnerTmp)
+	if dir := literalEnv(mcpServer.Spec.Env, envSandboxTmpDir); dir != "" && path.Clean(dir) != defaultRunnerTmp {
+		add(temp, dir)
 	}
 	return volumes, mounts, paths
 }

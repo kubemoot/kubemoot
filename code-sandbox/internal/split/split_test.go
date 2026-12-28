@@ -361,3 +361,33 @@ func TestCopyingALargeDiscussionFolder(t *testing.T) {
 }
 
 func tarHeader(name string) *tar.Header { return &tar.Header{Name: name} }
+
+// One workspace volume at two paths, as the operator mounts it at its old and new name: the program sees
+// the folder at both, and a second path that shows the same volume does not fail the copy.
+func TestAWorkspaceAtTwoPathsIsSeenAtBoth(t *testing.T) {
+	p := newPod(t)
+	src := p.workspace(t)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(src, alias); err != nil {
+		t.Fatal(err)
+	}
+	p.server.WorkspaceDirs = []string{src, alias}
+	res := p.run(t, langSh, "cat "+p.ws+"/"+mine, runner.WithThread(threadA))
+	if res.Stdout != "mine\n" {
+		t.Fatalf("got %+v", res)
+	}
+	// Two views that land in one directory, as two mounts of one volume in the runner do.
+	p.server.WorkspaceDirs = []string{src, copyOf(t)}
+	res = p.run(t, langSh, "cat "+p.ws+"/"+mine, runner.WithThread(threadA))
+	if res.Stdout != "mine\n" {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// copyOf is another directory with the same discussion folder.
+func copyOf(t *testing.T) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), "copy")
+	put(t, filepath.Join(dst, threadA, mine), "mine\n")
+	return dst
+}

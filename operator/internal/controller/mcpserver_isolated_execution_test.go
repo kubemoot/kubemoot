@@ -53,14 +53,14 @@ func TestIsolatedExecutionAddsARunnerThatSharesNoVolumeOfTheServers(t *testing.T
 		t.Fatalf("want the server and the runner, got %+v", spec.Containers)
 	}
 	server, run := spec.Containers[0], spec.Containers[1]
-	if got := mountPaths(run); !slices.Equal(got, []string{"/kubemoot", "/tmp", toolboxPath}) {
+	if got := mountPaths(run); !slices.Equal(got, []string{"/artifacts", workspacePath, "/tmp", toolboxPath}) {
 		t.Errorf("runner mounts %v", got)
 	}
 	assertNothingShared(t, run, append([]corev1.Container{server}, spec.InitContainers...))
 	if run.Image != server.Image || !slices.Equal(run.Command, []string{runnerProcess}) || len(run.EnvFrom) != 0 {
 		t.Errorf("runner: %+v", run)
 	}
-	if got := literalEnv(run.Env, envScratchDirs); got != "/kubemoot,/tmp" {
+	if got := literalEnv(run.Env, envScratchDirs); got != "/kubemoot/workspace,/artifacts,/tmp" {
 		t.Errorf("scratch dirs %q", got)
 	}
 	if spec.ShareProcessNamespace != nil {
@@ -141,24 +141,36 @@ func TestTheTokenIsMountedInTheRunnerAloneAndOnlyWhenAsked(t *testing.T) {
 func TestScratchFollowsTheSandboxSettings(t *testing.T) {
 	mcp := isolatedSandbox()
 	mcp.Spec.EmptyDirVolumes = append(mcp.Spec.EmptyDirVolumes,
-		kubemootv1alpha1.EmptyDirVolume{MountPath: "/kubemoot/more"},
-		kubemootv1alpha1.EmptyDirVolume{MountPath: "/artifacts"})
+		kubemootv1alpha1.EmptyDirVolume{MountPath: "/kubemoot/more"})
 	mcp.Spec.Env = []corev1.EnvVar{{Name: envSandboxTmpDir, Value: "/scratch"}, {Name: envSandboxTmpSize, Value: "1g"}}
 	mcp.Spec.Port = runnerChannelPort
 	spec := sandboxPod(mcp)
 	run := spec.Containers[1]
-	if got := literalEnv(run.Env, envScratchDirs); got != "/kubemoot,/artifacts,/tmp,/scratch" {
+	if got := literalEnv(run.Env, envScratchDirs); got != "/kubemoot/workspace,/artifacts,/kubemoot/more,/tmp,/scratch" {
 		t.Errorf("scratch dirs %q", got)
 	}
 	if literalEnv(run.Env, envSandboxTmpDir) != "/scratch" || literalEnv(run.Env, envRunnerAddr) != "127.0.0.1:4000" {
 		t.Errorf("runner env %+v", run.Env)
 	}
 	tmp := spec.Volumes[slices.IndexFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == "program-scratch-2" })]
+	assertOneWorkspaceVolume(t, run)
 	if tmp.EmptyDir.Medium != corev1.StorageMediumMemory || tmp.EmptyDir.SizeLimit.String() != "1Gi" {
 		t.Errorf("temporary volume %+v", tmp.EmptyDir)
 	}
 	if tmpSize("lots").String() != defaultRunnerTmpSz {
 		t.Error("a size that is not one gets the default")
+	}
+}
+
+// assertOneWorkspaceVolume holds the two workspace names to one volume, as the server has them.
+func assertOneWorkspaceVolume(t *testing.T, run corev1.Container) {
+	t.Helper()
+	names := map[string]string{}
+	for _, m := range run.VolumeMounts {
+		names[m.MountPath] = m.Name
+	}
+	if names[workspacePath] == "" || names[workspacePath] != names["/artifacts"] {
+		t.Errorf("want one volume at both workspace paths: %v", names)
 	}
 }
 

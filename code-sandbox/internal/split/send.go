@@ -56,8 +56,8 @@ func writeCall(w io.Writer, call runner.Call, seenAt func(string) string) error 
 	if err := writeInputs(tw, call.Inputs); err != nil {
 		return err
 	}
-	left := &budget{bytes: maxViewBytes, entries: maxViewEntries}
 	for i, v := range call.Views {
+		left := &budget{bytes: maxViewBytes, entries: maxViewEntries}
 		if err := writeView(tw, viewDir+strconv.Itoa(i)+"/", v, left); err != nil {
 			return fmt.Errorf("copy this discussion's folder of %s: %w", v.Path, err)
 		}

@@ -83,12 +83,16 @@ func (rc *receiver) place(h *tar.Header) (string, string, fs.FileMode, error) {
 	return rc.views[i], rel, fs.FileMode(h.Mode)&0o111 | readOnlyFile, nil
 }
 
-// create writes a new file; it never replaces one.
+// create writes a new file; it never replaces one. A file that is there already was written for an
+// earlier view of this call, by way of a second path of the same volume: everything was wiped before.
 func create(dest string, body io.Reader, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
