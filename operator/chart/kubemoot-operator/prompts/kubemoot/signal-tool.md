@@ -7,7 +7,7 @@ marker: []
 ---
 
 <!-- section: description -->
-Record your verdict on the discussion. Call it when your work is done, with the kind that fits; your reply text stays your finding, and what you write beside this call is posted with it. Kinds:
+Record your verdict on the discussion. Call it when your work is done, with the kind that fits; your reply text stays your finding, and what you write beside this call is posted with it, except where your tools' output is posted raw, without stored files: then only that output is posted. Kinds:
 
 <!-- section: kind -->
 The kind of verdict, one of the kinds above.
@@ -52,4 +52,4 @@ a ${kind} is said to one agent: name it in ${to}
 the agent rechecks and answers; you are then asked to signal again
 
 <!-- section: next-recorded -->
-your verdict is recorded; do not signal again. What you wrote beside the call is posted: write your answer now, only what is new, and do not repeat what you already wrote
+your verdict is recorded; do not signal again, write your answer now: only what is new, and do not repeat what you already wrote

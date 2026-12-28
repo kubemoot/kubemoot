@@ -41,6 +41,12 @@ modules() { yq -N -o=json -I=0 "select(.kind == \"PromptModule\" and .metadata.l
 [ "$(spec CrewArchetype panel '[.roles[].name]')" = '["coordinator","tooler","analyst","researcher"]' ] || fail "panel must declare its four roles"
 [ "$(modules crew-archetype)" = "crew-archetype-panel.md:,decision.md:coordinator,opening.md:coordinator,participation.md:,synthesis.md:coordinator" ] \
   || fail "panel files wrong: $(modules crew-archetype)"
+# what reaches the table: only findings and shown results support a claim, and the signal texts say what is posted
+synthesis="$(yq -N 'select(.kind == "PromptModule" and .spec.file == "synthesis.md" and .metadata.labels["kubemoot.ai/role"] == "coordinator") | .spec.content' <<<"$out")"
+said() { case "$1" in *"$2"*) ;; *) fail "$3 must say: $2";; esac; }
+said "$synthesis" "ASSERT only what a finding or a shown result holds supports a claim, and an agreement adds none" synthesis.md
+said "$out" "what you write beside this call is posted with it, except where your tools' output is posted raw, without stored files: then only that output is posted." signal-tool.md
+said "$out" "your verdict is recorded; do not signal again, write your answer now: only what is new, and do not repeat what you already wrote" signal-tool.md
 signals="$(spec CrewArchetype panel '.signals')"
 of_signals() { yq -p=json -o=json -I=0 "$1" <<<"$signals"; }
 want_kinds='["agree","concern","question","stand_aside","tool_gap","no_data","block"]'
