@@ -195,6 +195,7 @@ spec:
 | `readinessPath` | string | | HTTP readiness path (falls back to healthPath) |
 | `serviceAccountName` | string | | K8s service account (needed for cluster access); see [Secrets and tools](../../concepts/secrets-and-tools/) |
 | `runtimeClassName` | string | | Kubernetes RuntimeClass for the pod, for example `gvisor`. Empty or unset, the pod sets no `runtimeClassName` and uses the node's default runtime. MCP servers have no realm default. While the class does not exist the operator holds the Deployment and reports `RuntimeClassAvailable=False`. See [Isolation](../../concepts/isolation/) and the [code sandbox](../../concepts/code-sandbox/) |
+| `isolatedExecution` | IsolatedExecution | | Runs the code the server is asked to execute in a second container that mounts none of the server's volumes; for the [code sandbox](../../concepts/code-sandbox/#run-programs-in-their-own-container). Needs `transport: http`; see [IsolatedExecution](#isolatedexecution) |
 | `registry` | RegistryConfig | | Gateway registration settings |
 | `toolOverrides` | []ToolOverride | | Corrected tool and parameter descriptions served to agents, and rules that reject arguments the server would refuse |
 | `smokeInputs` | []ToolSmokeInput | | Safe test calls (`name`, optional `arguments`, optional `timeout`) the fitness tool smoke makes through the gateway before any model runs. Read-only tools only. See [Tool smoke](crewfitnesssuite.md#tool-smoke) |
@@ -291,6 +292,24 @@ spec:
 
 With the flag on, the operator also generates `km-mcp-<name>-ingress`, which admits only the
 crew's gateway and the operator to the server's port.
+
+### IsolatedExecution
+
+The pod gets a container named `program-runner` from the server's image, with the server's user, the
+restricted security context and a read-only root file system. It mounts its own empty directories at the
+paths of the server's `emptyDirVolumes` and at the temporary directory, and the `imageVolumes` read-only. It
+does not mount the server's volumes, `secretVolumes` or `secretRef`, and has no sidecars. The operator
+creates the Secret `<name>-runner-key` for the channel between the two containers.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `clusterAccess` | bool | false | Mount the token of `serviceAccountName` in the runner, and in no other container. False, no container of the pod has a token |
+| `resources` | ResourceRequirements | the server's | CPU and memory of the runner |
+
+The server runs one program at a time; raise `replicas` to run more. The pod's NetworkPolicy limits the
+network of both containers. An image whose MCPServer sets this field must start a runner with
+`/cnb/process/runner`, which the `code-sandbox` image does. With `SANDBOX_CONFINEMENT=off` in `env` there is
+one container.
 
 ### ImageVolume
 

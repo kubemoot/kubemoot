@@ -62,38 +62,76 @@ part of a discussion are refused before the program runs, with an error that say
 
 ### What a program can see of the workspace
 
-The workspace volume holds every discussion's results, and a program runs as the same user as the server
-that reads them, so file permissions cannot separate them. Each program is instead started in its own user and
-mount namespace:
+The workspace volume holds every discussion's results, and a program is written by a model. It can see the
+calling discussion's folder and nothing else of the volume: `/kubemoot/workspace` (and the old `/artifacts`
+mount) shows that folder, read-only, or an empty directory for a call outside any discussion. The stored
+results themselves cannot be changed by a program.
 
-- `/kubemoot/workspace` (and the old `/artifacts` mount) is replaced by the calling discussion's own folder,
-  mounted read-only, so a program cannot plant a link or change a stored result. A call outside any discussion
-  sees an empty directory.
-- The temporary directory that holds the run is replaced by a private one that holds only this run's directory,
-  so programs of concurrent calls cannot read each other's inputs or code.
-- The program holds no capabilities, so it cannot undo any mount, and the server's own processes (their
-  environment, file descriptors and working directory) are out of its reach.
-- The program runs in its own pid namespace with a fresh `/proc`, so the server and other runs are not listed.
-  A host that refuses the `/proc` mount keeps the old one, where the kernel's ptrace rules still deny other
-  processes; the server logs that once, and `SANDBOX_REQUIRE_PROC=1` refuses to run instead.
-- The discussion's folder is opened and mounted from inside the program's own namespace without following a link,
-  so a folder swapped for a link at any moment shows the program the real folder or an empty one.
-- The server opens an input once, each path component relative to the one before it and never through a
-  link, so the file it checked is the file it copies; it takes regular files only and caps one input at 64 MiB
-  and all inputs of a call at 256 MiB. A discussion folder that is a link shows the program an empty workspace.
-- The private temporary directory is memory (`SANDBOX_TMP_SIZE`, default `256m`) and counts against the pod's
-  memory limit while a run holds it, so size the pod for the concurrent runs. The run's own directory is on the
-  pod's disk and is not size-capped; the pod's ephemeral-storage limit bounds it.
+### Run programs in their own container
 
-**This needs user namespaces and mounts.** A sandboxed runtime such as gVisor allows both (the combination
-of a user namespace, a bind mount, a read-only remount and a private temporary directory is exercised on the
-homelab's gVisor). A plain runtime with the default `RuntimeDefault` seccomp profile blocks user namespaces: there
-every `execute_code` call fails, with an error that names the cause, until you set `SANDBOX_CONFINEMENT=off`.
-With confinement off a program can read every discussion's files in the volume and every other run's files, so
-there is no isolation between discussions: use it only for a pod whose workspace holds one discussion's data.
+Set `spec.isolatedExecution` on the MCPServer. The pod then has two containers from the same image and
+user:
+
+| Container | What it mounts | What it does |
+|-----------|----------------|--------------|
+| the server | the MCPServer's volumes, the workspace among them | answers MCP calls and stores nothing a program wrote |
+| `program-runner` | none of the server's volumes: its own empty directories at the same paths, a temporary directory, and the image volumes read-only | runs the program |
+
+```yaml
+spec:
+  transport: http
+  isolatedExecution: {}
+```
+
+For each `execute_code` call the server sends the runner the program, its inputs, and a copy of what the
+program may see: the calling discussion's folder, at the same paths, with read-only file modes. After the
+run the runner ends every process the program started and empties every directory a program can write,
+before it takes the next call. A program cannot read the server's files or environment, because the two
+containers have separate mounts and process lists.
+
+Only the server can call the runner. The runner listens on the pod's loopback address and takes a call only
+with a key that the operator creates for the server; the program does not have it. The server refuses MCP
+calls that come from the pod's own addresses, so a program cannot call the server either.
+
+- **One program at a time.** A pod runs one program at a time. A call that arrives while one runs waits for
+  its turn; up to 8 wait, for up to 30 seconds, and then the call fails with an error that says the sandbox
+  is busy. Set `replicas` higher to run more at once.
+- **Size.** The folder is copied for each call. More than 256 MiB or 20000 entries in one view fails the
+  call with an error that says so. Symbolic links and special files in the folder are not copied.
+- **Resources.** The runner gets the server's `resources`, or those of `isolatedExecution.resources`.
+- **Credentials.** No container of the pod has a ServiceAccount token unless
+  `isolatedExecution.clusterAccess` is true. Then the runner alone has the token of
+  `serviceAccountName`. Secret volumes and `secretRef` stay with the server.
+- **Requirements.** No user namespaces, no added capability, no privileged setting: it runs under gVisor and
+  under a plain runtime, at the restricted pod security level. `transport` must be `http`.
+
+The network is limited by the pod's NetworkPolicy and by nothing else: both containers share the pod's
+network.
+
+### Without a second container
+
+Without `isolatedExecution`, the server runs the program in its own container and starts it in a new user
+and mount namespace: the discussion's folder is mounted read-only over the workspace paths, the temporary
+directory is private, the program holds no capabilities, and it has its own process list. A host that
+refuses the `/proc` mount keeps the old one, where the kernel's ptrace rules still deny other processes;
+the server logs that once, and `SANDBOX_REQUIRE_PROC=1` refuses to run instead. This needs user namespaces
+and mounts, which the `RuntimeDefault` seccomp profile blocks on many runtimes.
+
+Whichever way is configured, there is no fallback to a weaker one: if it cannot start, every `execute_code`
+call fails with an error that names the cause.
+
+`SANDBOX_CONFINEMENT=off` removes both: there is one container, and a program can read every discussion's
+files in the volume, every other run's files and the server's environment. There is no isolation between
+discussions: use it only for a pod whose workspace holds one discussion's data.
+
+The server opens an input once, each path component relative to the one before it and never through a
+link, so the file it checked is the file it copies; it takes regular files only and caps one input at 64 MiB
+and all inputs of a call at 256 MiB. The temporary directory is memory (`SANDBOX_TMP_SIZE`, default `256m`)
+and counts against the pod's memory limit while a run holds it.
 
 At startup only, the server refuses to start when a volume whose mount path is named `workspace` or
-`artifacts` is mounted at a path it does not hide (volumes are found by that name, not by content). Name that path in `SANDBOX_WORKSPACE_DIRS` (comma separated) or set `WORKSPACE_DIR`.
+`artifacts` is mounted at a path it does not hide (volumes are found by that name, not by content). Name that
+path in `SANDBOX_WORKSPACE_DIRS` (comma separated) or set `WORKSPACE_DIR`.
 
 ## How a run is contained
 
@@ -144,14 +182,14 @@ the environment of a program are as before.
 **The access model.**
 
 - The program's only credential is the pod's ServiceAccount token, found through the in-cluster
-  environment. The ServiceAccount is the crew's choice: set `spec.serviceAccountName` on the MCPServer to
+  environment. With `isolatedExecution.clusterAccess` only the container that runs programs holds it. The ServiceAccount is the crew's choice: set `spec.serviceAccountName` on the MCPServer to
   an account whose RBAC is read-only (`get`, `list`, `watch`) and has **no access to Secrets**. The
   sandbox reads whatever the account may read and nothing more, and a write is refused by the API server.
   Kubemoot creates no account for it.
 - A Python program in reader mode has the same access as bash: it can run `kubectl` and read the same
   token, so the account's RBAC is the only limit for both languages.
 - The pod still runs under `runtimeClassName: gvisor`, as a non-root user, with resource limits and the
-  execution timeout, and each program is still confined to the calling discussion's workspace.
+  execution timeout, and each program still sees only the calling discussion's workspace.
 - A program inherits only these variables: `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
   `PROMETHEUS_URL`, and any named in `SANDBOX_READER_ENV` (comma separated, for example `LOKI_URL`).
   The server's other environment stays out of reach. `SANDBOX_READER_ENV` is operator-trusted: it must
@@ -167,6 +205,8 @@ spec:
   port: 3000
   runtimeClassName: gvisor
   serviceAccountName: crew-reader       # read-only RBAC, no Secrets
+  isolatedExecution:
+    clusterAccess: true                 # the token is mounted where programs run
   env:
     - name: MCP_TRANSPORT
       value: http
@@ -263,6 +303,7 @@ spec:
   env:
     - name: MCP_TRANSPORT
       value: http
+  isolatedExecution: {}
   runtimeClassName: gvisor
 ```
 

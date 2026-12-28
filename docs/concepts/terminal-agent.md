@@ -31,9 +31,13 @@ These are the parts beside the crew's own [Crew and coordinator](../../user-guid
 The example uses a crew named `my-crew` in the namespace `apps`, with Prometheus in
 `monitoring`. Replace `<version>` with a released version of the `code-sandbox` image.
 
-It assumes a `RuntimeClass` named `gvisor`. Another sandboxed runtime works if it allows a
-program to create user namespaces and mounts. Kubemoot installs neither; see
-[Isolation](../isolation/).
+It assumes a `RuntimeClass` named `gvisor`. Another sandboxed runtime works too, and so does the node's
+default runtime: with `isolatedExecution` the sandbox needs no user namespaces. Kubemoot installs no
+runtime; see [Isolation](../isolation/).
+
+The shell runs programs in a second container of the pod, which alone holds the account's token
+(`isolatedExecution.clusterAccess`). A pod runs one program at a time; set `replicas` higher when several
+discussions read at once. See [the code sandbox](../code-sandbox/#run-programs-in-their-own-container).
 
 ### The agent and its instructions
 
@@ -96,6 +100,8 @@ spec:
   readinessPath: /readyz
   replicas: 1
   serviceAccountName: shell-reader
+  isolatedExecution:
+    clusterAccess: true
   runtimeClassName: gvisor
   securityContext:
     runAsNonRoot: true
@@ -374,7 +380,8 @@ or later. Without a toolbox, the terminal agent needs no image volume support.
 | `Output was cut short; print less.` | Stdout or stderr passed `MAX_OUTPUT_BYTES` (default 65536 each). | Filter in the program. |
 | Exit code 127, `command not found` | The command is in no tools directory. | Add it to the toolbox, or use what the tool description lists. |
 | `Error from server (Forbidden)` | The account's RBAC does not allow the read. | Grant it, if the crew should read it. A refusal is a finding the agent reports. |
-| Every `execute_code` call fails with an error about namespaces or mounts | The pod's runtime blocks user namespaces, as the node's default runtime often does. | Run under a sandboxed runtime. See [the code sandbox](../code-sandbox/#what-a-program-can-see-of-the-workspace) before you turn confinement off. |
+| Every `execute_code` call fails with an error about namespaces or mounts | The MCPServer has no `isolatedExecution`, and the pod's runtime blocks user namespaces. | Set `isolatedExecution`. See [the code sandbox](../code-sandbox/#run-programs-in-their-own-container). |
+| `The sandbox runs one program at a time` | More calls arrived than one pod takes. | Raise `replicas`. |
 | `RuntimeClassAvailable=False`, reason `RuntimeClassMissing` | The named class does not exist. | Install the runtime and its `RuntimeClass`. |
 | The server's pod does not start, and its events name the image volume | The node or cluster does not support image volumes, or cannot pull the image. | Check the versions above, the digest, and the pull secrets. |
 | The server stops at start and names a tools directory | The directory is missing, is a relative path, holds no program, or is hidden from programs (under the temporary root or a workspace). | Check `mountPath`, `SANDBOX_TOOLS_DIR`, and that the layer holds `bin/`. |
