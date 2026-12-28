@@ -1,0 +1,18 @@
+class SignalTextTest {
+    @Test
+    void theTextBesideTheSignalIsKeptApartFromTheClosingReply() {}
+    @Test
+    void anAgreePostsTheCarriedTextThenTheClosingReplyThenTheFiles() {}
+    @Test
+    void nothingBesideTheCallPostsWhatItPostedBefore() {}
+    @Test
+    void theCarriedTextIsCutByTheStatementsOneLimit() {}
+    @Test
+    void carriedTextCannotPoseAsALineTheRuntimeWrites() {}
+    @Test
+    void carriedTextCannotForgeTheOpeningWords() {}
+    @Test
+    void anEmptyClosingReplyIsNotRetriedWhenTheFindingWasWritten() {}
+    @Test
+    void aClosingReplyThatHoldsTheWholeCarriedTextIsPostedAlone() {}
+}

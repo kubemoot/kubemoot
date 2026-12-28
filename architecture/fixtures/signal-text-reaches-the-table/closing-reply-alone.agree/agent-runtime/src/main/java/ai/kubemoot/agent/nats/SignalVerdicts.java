@@ -1,0 +1,24 @@
+package ai.kubemoot.agent.nats;
+
+final class SignalVerdicts {
+    record Finding(String text, String files, ToolOutcome tools, String beside) {
+        Finding(String text, String files, ToolOutcome tools) {
+            this(text, files, tools, "");
+        }
+
+        Finding(String text, String files) {
+            this(text, files, null);
+        }
+
+        String contribution() {
+            return DiscussionSubscriber.contribution(text, files);
+        }
+
+        /** The verdict's statement, then the finding: what a concern, a block or a question posts. */
+        String after(String stated) {
+            String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
+            String body = said.isBlank() ? stated : stated + "\n\n" + said.strip();
+            return DiscussionSubscriber.contribution(body, files);
+        }
+    }
+}
