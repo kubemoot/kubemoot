@@ -144,12 +144,7 @@ func TestAttachAPIServer(t *testing.T) {
 	if err := s.attachAPIServer(context.Background(), cfg, &asks); err != nil || len(asks.APIServer) != 1 {
 		t.Errorf("a workload that asks gets the endpoints: %v %+v", err, asks.APIServer)
 	}
-	// The Cilium entity names no port, so its rule takes the port from the endpoints too.
-	onCilium := netpol.Workload{Rules: &aiv1alpha1.EgressRules{APIServer: true}}
-	if err := s.attachAPIServer(context.Background(), cfg.WithCilium(true), &onCilium); err != nil ||
-		len(onCilium.APIServer) != 1 || onCilium.APIServer[0].Port != port {
-		t.Errorf("with Cilium: the port is read: %v %+v", err, onCilium.APIServer)
-	}
+	expectPortReadOnCilium(t, s, cfg, port)
 	for name, w := range map[string]netpol.Workload{
 		"does not ask":  {Rules: &aiv1alpha1.EgressRules{}},
 		"no rules":      {},
@@ -242,3 +237,13 @@ var _ = Describe("Egress validation on the CRDs", func() {
 		})).To(Succeed())
 	})
 })
+
+// expectPortReadOnCilium: the Cilium entity names no port, so its rule takes it from the endpoints too.
+func expectPortReadOnCilium(t *testing.T, s *NetPolicySync, cfg netpol.Config, port int32) {
+	t.Helper()
+	w := netpol.Workload{Rules: &aiv1alpha1.EgressRules{APIServer: true}}
+	if err := s.attachAPIServer(context.Background(), cfg.WithCilium(true), &w); err != nil ||
+		len(w.APIServer) != 1 || w.APIServer[0].Port != port {
+		t.Errorf("with Cilium: the port is read: %v %+v", err, w.APIServer)
+	}
+}

@@ -108,11 +108,7 @@ func Egress(c Config, w Workload) EgressResult {
 	plan := newEgressPlan(w)
 	policy := newPolicy(NamePrefix+w.Name+"-egress", w.Namespace,
 		metav1.LabelSelector{MatchLabels: w.Selector}, networkingv1.PolicyTypeEgress)
-	if !w.DenyWhenUndeclared || !declaresNothing(w.Rules) {
-		policy.Spec.Egress = []networkingv1.NetworkPolicyEgressRule{c.dnsRule()}
-	}
-	policy.Spec.Egress = append(policy.Spec.Egress, plan.clusterRules()...)
-	policy.Spec.Egress = append(policy.Spec.Egress, plan.cidrRules(w.Rules)...)
+	policy.Spec.Egress = c.peerRules(w, plan)
 
 	out := []client.Object{policy}
 	if w.Rules.APIServer && !c.UseCilium {
@@ -133,6 +129,16 @@ func Egress(c Config, w Workload) EgressResult {
 		out = append(out, ciliumEgress(c, w, nil))
 	}
 	return EgressResult{Objects: out, Status: withInvalid(withUnresolved(status, w.Unresolved), w.Invalid)}
+}
+
+// peerRules are the rules that name a peer inside the cluster or an address range, DNS first.
+func (c Config) peerRules(w Workload, plan *egressPlan) []networkingv1.NetworkPolicyEgressRule {
+	var out []networkingv1.NetworkPolicyEgressRule
+	if !w.DenyWhenUndeclared || !declaresNothing(w.Rules) {
+		out = append(out, c.dnsRule())
+	}
+	out = append(out, plan.clusterRules()...)
+	return append(out, plan.cidrRules(w.Rules)...)
 }
 
 // withUnresolved folds the Services that could not be resolved into the status.
@@ -310,7 +316,7 @@ const apiServerServicePort int32 = 443
 // endpoints listen on (6443 on many clusters), which policy sees once the Service address is
 // translated. Without them the entity would admit every port of a control plane node.
 func apiServerPorts(eps []APIServerEndpoint) []int32 {
-	ports := []int32{apiServerServicePort}
+	ports := append(make([]int32, 0, len(eps)+1), apiServerServicePort)
 	for _, ep := range eps {
 		ports = append(ports, ep.Port)
 	}
