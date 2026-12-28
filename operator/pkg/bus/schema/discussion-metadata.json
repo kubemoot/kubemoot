@@ -126,7 +126,7 @@
     },
     "failureType": {
       "type": "string",
-      "description": "The kind of failure on a failure signal, such as gather_failed, no_usable_data (a no_data signal from an agent whose sources provably answered), same_tool_repeated, too_many_tool_failures, iterations_exhausted, loop_time_exceeded, reply_cut (the reply reached its token limit before it held an answer), model_timeout, model_oom, server_unreachable, operator_unreachable, model_not_ready, internal_exception or evaluation_timeout."
+      "description": "The kind of failure on a failure signal, such as gather_failed, no_usable_data (a no_data signal from an agent whose sources provably answered), same_tool_repeated, too_many_tool_failures, iterations_exhausted, loop_time_exceeded, reply_cut (the reply reached its token limit before it held an answer), model_timeout, model_oom, server_unreachable, operator_unreachable, model_not_ready, internal_exception, evaluation_timeout or no_turn_free (a reading task reached an agent whose reading turns and their queue were full)."
     },
     "failureCause": {
       "type": "string",
@@ -286,6 +286,24 @@
     "reading": {
       "type": "string",
       "description": "On reading_task, and on a signal sent in answer to it: the reading task."
+    },
+    "readingRunning": {
+      "type": "string",
+      "description": "On a signal sent while a reading turn runs that does not end it (heartbeat, evaluating, waiting): the reading task the turn works on. An agent runs several reading tasks of a thread at once, and each has its own deadline."
+    },
+    "readingRound": {
+      "type": "object",
+      "description": "On thread_close, when the question had a reading round: what it came to.",
+      "required": ["tasks", "readers", "read", "openedNothing", "unread"],
+      "properties": {
+        "tasks": { "type": "integer", "description": "Reading tasks the decision asked for." },
+        "readers": { "type": "integer", "description": "Agents given a task." },
+        "read": { "type": "integer", "description": "Stored results read and reported on." },
+        "openedNothing": { "type": "integer", "description": "Stored results opened by a reader that reported nothing from them." },
+        "unread": { "type": "integer", "description": "Stored results nobody read." },
+        "seconds": { "type": "integer", "description": "From the decision's start to the last reading's end. Absent when the coordinator restarted during the round." }
+      },
+      "additionalProperties": false
     },
     "readKeys": {
       "type": "array",
