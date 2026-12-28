@@ -236,6 +236,57 @@ class ReadingTurnsAtOnceTest {
                 || "agree".equals(s.path("messageType").asText())), published.toString());
     }
 
+    private static String running(JsonNode signal) {
+        return signal.path("metadata").path("readingRunning").asText();
+    }
+
+    @Test
+    void anAcceptedTaskSaysSoAtOnceEvenWhileItWaitsForAThread() throws IOException, InterruptedException {
+        IntStream.rangeClosed(1, 4).forEach(this::deliver);
+        startedTurns(3);
+
+        var beats = new java.util.HashSet<String>();
+        JsonNode last = null;
+        while (beats.size() < 4) {
+            last = next("heartbeat");
+            beats.add(running(last));
+        }
+
+        assertEquals(Set.of("reading-1", "reading-2", "reading-3", "reading-4"), beats);
+        assertNull(started.peek(), "the fourth has not started");
+        BusContractTest.assertMessageConforms(last);
+    }
+
+    @Test
+    void aWaitingTaskOfAThreadThatEndedIsSkippedAndAcknowledged() throws IOException, InterruptedException {
+        IntStream.rangeClosed(1, 3).forEach(this::deliver);
+        var waiting = deliver(4);
+        startedTurns(3);
+        subscriber.admitForEvaluation("{\"messageType\":\"stop_requested\",\"threadId\":\"t1\","
+                + "\"agentName\":\"human\",\"messageId\":\"st\",\"content\":\"\"}");
+
+        IntStream.rangeClosed(1, 3).forEach(n -> gate(conversation(n)).countDown());
+
+        org.mockito.Mockito.verify(waiting, org.mockito.Mockito.timeout(LIMIT_SECONDS * 1000)).ack();
+        assertNull(started.peek(), "it never started");
+    }
+
+    @Test
+    void aStoppingPodStartsNoWaitingTaskAndLeavesItToBeDeliveredAgain() throws InterruptedException {
+        IntStream.rangeClosed(1, 3).forEach(this::deliver);
+        var waiting = deliver(4);
+        startedTurns(3);
+
+        subscriber.stopRetrying();
+        var late = deliver(5);
+        IntStream.rangeClosed(1, 3).forEach(n -> gate(conversation(n)).countDown());
+
+        assertTrue(subscriber.awaitReadingTurns(LIMIT_SECONDS), "the running turns ended");
+        assertNull(started.peek(), "neither the waiting nor the late task started");
+        org.mockito.Mockito.verify(waiting, org.mockito.Mockito.never()).ack();
+        org.mockito.Mockito.verify(late).ack();
+    }
+
     @Test
     void eachTurnsHeartbeatNamesItsOwnTask() throws InterruptedException {
         subscriber.heartbeatInitialDelaySeconds = 0;
@@ -243,8 +294,11 @@ class ReadingTurnsAtOnceTest {
         deliver(2);
         startedTurns(2);
 
-        var named = Set.of(next("heartbeat").path("metadata").path("readingRunning").asText(),
-                next("heartbeat").path("metadata").path("readingRunning").asText());
+        // Each was already heard once on admission; with no initial delay the turn's own heartbeat follows.
+        var named = new java.util.HashSet<String>();
+        while (named.size() < 2) {
+            named.add(running(next("heartbeat")));
+        }
 
         assertEquals(Set.of("reading-1", "reading-2"), named);
     }

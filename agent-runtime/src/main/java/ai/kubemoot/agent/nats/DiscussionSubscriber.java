@@ -197,7 +197,7 @@ public class DiscussionSubscriber {
      */
     private final Map<String, Boolean> evaluations = new ConcurrentHashMap<>();
 
-    /** The triage call of each thread this agent went on to evaluate, so its placement rides on the evaluation's signal. */
+    /** The triage call of each conversation this agent went on to evaluate, so its placement rides on the evaluation's signal. */
     private final Map<String, ai.kubemoot.agent.chat.ModelUse> triageUses = new ConcurrentHashMap<>();
     /** Wake-ups for agents waiting for GPU capacity, run when their thread ends. */
     private final ConcurrentHashMap<String, List<Runnable>> threadEndWakers = new ConcurrentHashMap<>();
@@ -206,6 +206,13 @@ public class DiscussionSubscriber {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
     /** Reading turns run here, several at once; every other turn runs on {@link #scheduler}. */
     private final ReadingTurns readingTurns = new ReadingTurns();
+    /** Stands between the thread and the reading task in the name of that task's conversation. */
+    private static final String TASK_MARK = "#";
+    /**
+     * The reading tasks accepted and not yet started, by their conversation, each with the heartbeat
+     * that keeps the coordinator waiting for it. A task whose thread ends is taken out and never starts.
+     */
+    private final Map<String, java.util.concurrent.ScheduledFuture<?>> waitingReadings = new ConcurrentHashMap<>();
     // Visible for testing
     volatile long heartbeatInitialDelaySeconds = HEARTBEAT_INITIAL_DELAY_SECONDS;
     /**
@@ -325,6 +332,8 @@ public class DiscussionSubscriber {
     void stopRetrying() {
         subscribeRetry.stop();
         readingTurns.shutdown();
+        waitingReadings.values().forEach(heartbeat -> heartbeat.cancel(false));
+        waitingReadings.clear();
     }
 
     boolean trySubscribe() {
@@ -458,16 +467,7 @@ public class DiscussionSubscriber {
                 return;
             }
             var parent = AgentTrace.extract(natsMsg.getHeaders());
-            boolean started = start(subject, evaluation, () -> {
-                try {
-                    tracedTurn(parent, subject, evaluation);
-                } finally {
-                    natsMsg.ack();
-                }
-            });
-            if (!started) {
-                natsMsg.ack();
-            }
+            start(parent, subject, evaluation, natsMsg::ack);
 
         } catch (Exception e) {
             handleAdmissionError(subject, e, "JetStream discussion message");
@@ -484,7 +484,7 @@ public class DiscussionSubscriber {
             if (evaluation == null) {
                 return;
             }
-            start(subject, evaluation, () -> tracedTurn(parent, subject, evaluation));
+            start(parent, subject, evaluation, () -> { });
 
         } catch (Exception e) {
             handleAdmissionError(subject, e, "discussion message");
@@ -497,16 +497,55 @@ public class DiscussionSubscriber {
     }
 
     /**
-     * Hands the turn to the pool it runs on. False when a reading turn finds no room, which is published
-     * as the task's failure so the coordinator does not wait for it.
+     * Hands the turn to the pool it runs on; {@code done} runs when the turn is over, or at once when it
+     * will never run.
      */
-    private boolean start(String subject, PendingEvaluation evaluation, Runnable turn) {
+    private void start(Context parent, String subject, PendingEvaluation evaluation, Runnable done) {
+        Runnable turn = () -> {
+            try {
+                tracedTurn(parent, subject, evaluation);
+            } finally {
+                done.run();
+            }
+        };
         if (!isReadingTask(evaluation.trigger())) {
             scheduler.submit(turn);
-            return true;
+        } else if (!startReading(subject, evaluation, turn, done)) {
+            done.run();
         }
-        if (readingTurns.offer(turn)) {
-            return true;
+    }
+
+    /**
+     * Accepts a reading turn: says at once, and again while it waits for a thread, that the task is in
+     * hand. False when there is no room, which is published as the task's failure so the coordinator
+     * does not wait for it.
+     */
+    private boolean startReading(String subject, PendingEvaluation evaluation, Runnable turn, Runnable done) {
+        String threadId = evaluation.threadId();
+        String key = readingConversation(threadId, evaluation.readingTask());
+        var running = Map.<String, Object>of(ReadingRound.FIELD_RUNNING, evaluation.readingTask());
+        waitingReadings.put(key, startHeartbeat(subject, threadId, running));
+        boolean accepted = readingTurns.offer(() -> {
+            var waiting = waitingReadings.remove(key);
+            if (waiting == null) {
+                done.run(); // its thread ended while it waited
+                return;
+            }
+            waiting.cancel(false);
+            turn.run();
+        });
+        if (accepted) {
+            publishHeartbeat(subject, threadId, running);
+        } else {
+            refuseReading(subject, evaluation, key);
+        }
+        return accepted;
+    }
+
+    private void refuseReading(String subject, PendingEvaluation evaluation, String key) {
+        var heartbeat = waitingReadings.remove(key);
+        if (heartbeat != null) {
+            heartbeat.cancel(false);
         }
         log.warn("Thread {} - no reading turn free for task {}", evaluation.threadId(), evaluation.readingTask());
         readingTask.set(evaluation.readingTask()); // so the refusal ends no other turn of the thread
@@ -516,7 +555,23 @@ public class DiscussionSubscriber {
         } finally {
             readingTask.remove();
         }
-        return false;
+    }
+
+    /** The thread ended: none of its waiting reading tasks starts. */
+    private void dropWaitingReadings(String threadId) {
+        String prefix = readingConversation(threadId, "");
+        waitingReadings.entrySet().removeIf(waiting -> {
+            boolean ofThread = waiting.getKey().startsWith(prefix);
+            if (ofThread) {
+                waiting.getValue().cancel(false);
+            }
+            return ofThread;
+        });
+    }
+
+    /** The conversation a reading task of the thread runs in, as {@link #conversationFor} names it. */
+    private static String readingConversation(String threadId, String task) {
+        return threadId + TASK_MARK + task;
     }
 
     /**
@@ -751,6 +806,7 @@ public class DiscussionSubscriber {
         if ("synthesis".equals(messageType) || "thread_close".equals(messageType)
                 || "stop_requested".equals(messageType)) {
             closedThreads.add(threadId);
+            dropWaitingReadings(threadId);
             degradedNotices.forget(threadId);
             wakeThreadEnd(threadId);
         }
@@ -956,7 +1012,7 @@ public class DiscussionSubscriber {
         } finally {
             evaluations.remove(turn);
             chatService.releasePlan(threadId);
-            triageUses.remove(threadId);
+            triageUses.remove(turn);
         }
     }
 
@@ -1078,7 +1134,7 @@ public class DiscussionSubscriber {
         if (standsAsideAfterTriage(subject, threadId, outcome)) return;
 
         if (triage.modelUse() != null) {
-            triageUses.put(threadId, triage.modelUse());
+            triageUses.put(conversationFor(threadId), triage.modelUse());
         }
         runMullingPhase(subject, threadId, conversation, outcome.timing().inferenceMs(), triageStartMs);
     }
@@ -1255,7 +1311,7 @@ public class DiscussionSubscriber {
     /** The model conversation of the turn: the thread's, or one of its own for a reading task. */
     private String conversationFor(String threadId) {
         String task = readingTask.get();
-        return task == null ? threadId : threadId + "#" + task;
+        return task == null ? threadId : threadId + TASK_MARK + task;
     }
 
     private static String recheckInstruction(Recheck recheck, boolean asked) {
@@ -1537,8 +1593,19 @@ public class DiscussionSubscriber {
     }
 
     private java.util.concurrent.ScheduledFuture<?> startHeartbeat(String subject, String threadId) {
+        // The heartbeat runs on another thread, which has no reading task of its own.
+        return startHeartbeat(subject, threadId, runningTask());
+    }
+
+    private void publishHeartbeat(String subject, String threadId, Map<String, Object> running) {
+        log.info("Publishing discussion heartbeat for {} on thread {}", properties.agentName(), threadId);
+        publishSignal(subject, threadId, "heartbeat", "Queued or running inference",
+                SignalTiming.NONE, NOT_PLACED, running);
+    }
+
+    private java.util.concurrent.ScheduledFuture<?> startHeartbeat(String subject, String threadId,
+                                                                   Map<String, Object> running) {
         var heartbeatRef = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<?>>();
-        var running = runningTask(); // the heartbeat runs on another thread, which has no reading task of its own
         heartbeatRef.set(scheduler.scheduleAtFixedRate(() -> {
             try {
                 if (closedThreads.contains(threadId)) {
@@ -1547,9 +1614,7 @@ public class DiscussionSubscriber {
                     if (self != null) self.cancel(false);
                     return;
                 }
-                log.info("Publishing discussion heartbeat for {} on thread {}", properties.agentName(), threadId);
-                publishSignal(subject, threadId, "heartbeat", "Queued or running inference",
-                        SignalTiming.NONE, NOT_PLACED, running);
+                publishHeartbeat(subject, threadId, running);
             } catch (Exception e) {
                 log.warn("Heartbeat publish failed for {} on thread {}: {}", properties.agentName(), threadId, LogContent.reason(e));
             }
@@ -1681,7 +1746,7 @@ public class DiscussionSubscriber {
     void classifyAndPublishResult(String subject, String threadId, ChatService.ChatResult result,
                                   SignalTiming timing, String gpuLabel, SignalCall verdict) {
         gpuLabel = jitGpuLabelOr(result, gpuLabel);
-        var triageUse = triageUses.remove(threadId);
+        var triageUse = triageUses.remove(conversationFor(threadId));
         if (verdict != null && !closedThreads.contains(threadId)) {
             publishVerdict(subject, threadId, result, verdict, timing, gpuLabel, triageUse);
             return;
