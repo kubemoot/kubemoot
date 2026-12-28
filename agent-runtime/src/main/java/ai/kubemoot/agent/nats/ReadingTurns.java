@@ -36,7 +36,12 @@ final class ReadingTurns {
         }
     }
 
+    /**
+     * Takes no more turns and starts none that waits: their messages stay unacknowledged and are
+     * delivered again. The turns under way are left to end.
+     */
     void shutdown() {
+        pool.getQueue().clear();
         pool.shutdown();
     }
 

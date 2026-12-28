@@ -142,6 +142,36 @@ class ReadingTurnTest {
     }
 
     @Test
+    void aReadingTurnLeavesTheTriageOfAFirstPassStillRunningOnItsThread() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        var sub = subscriber(conn, chat);
+        var triageCall = new ai.kubemoot.agent.modelserver.PlacedCall("server-c", "triage-model:4b",
+                new ai.kubemoot.agent.modelserver.PlacementDecision("learned", "because", null, null));
+        when(chat.getToolNames()).thenReturn(List.of());
+        when(chat.getTriageModelId()).thenReturn("");
+        when(chat.triageChatWithTokens(anyString(), anyString())).thenReturn(new ChatService.SimpleLlmResult(
+                "CONTRIBUTE", 5, 1, new ai.kubemoot.agent.chat.ModelUse("triage-model:4b", "server-c", triageCall)));
+        var reading = sub.admitForEvaluation(task("reading-1", "m1", AGENT));
+        var finding = new ChatService.ChatResult("c", "3 pods.", "m", "t1", 1, 1, "s", "");
+        when(chat.directChat(any(), anyBoolean(), any())).thenAnswer(inv -> {
+            ChatService.ChatRequest request = inv.getArgument(0);
+            if ("t1".equals(request.conversationId())) { // the first pass: a reading runs while it does
+                var other = new Thread(() -> sub.readAndRespond(SUBJECT, reading));
+                other.start();
+                other.join();
+            }
+            return finding;
+        });
+
+        sub.evaluateSelected(SUBJECT, "t1", "How many pods?", false);
+
+        JsonNode firstPass = lastPublished(conn);
+        assertTrue(firstPass.path("metadata").path("placementCalls").toString().contains("triage-model:4b"),
+                firstPass.toString());
+    }
+
+    @Test
     void aReadingTaskForAClosedThreadDoesNothing() throws Exception {
         var chat = mock(ChatService.class);
         var sub = subscriber(mock(Connection.class), chat);
