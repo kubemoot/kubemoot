@@ -80,3 +80,20 @@ WHEN one of the tool server definitions or the tool server pod builder is not in
 ASSERT [tool-images/own-program] a container that Kubemoot adds to a tool server pod and that runs a program its own image already holds, such as the stdio bridge, is allowed
 ASSERT [tool-images/local-probe] a curl or wget that only asks the pod itself, at localhost or 127.0.0.1, as a health check does, installs nothing, so it is allowed
 ASSERT [tool-images/comment] a comment line that names an install or download command is not a step, so it is allowed: what counts as a comment line is what the sources of adl/sources.adl drop, and a Helm comment in a chart template is written with its opening and closing marks on the same line
+
+# A crew's workspace holds every discussion's results, and a program is written by a model. A container has its own mounts and
+# process list, so a program that runs in a container without the workspace has no path to it, under any runtime and with no
+# user namespace. A volume shared with that container, a shared process list or an added privilege would give the path back.
+# Evidence is read from the source production-code of adl/sources.adl.
+DEFINE COMPONENT program-container
+DESCRIPTION The container that runs agent-written programs never mounts the workspace or artifacts volumes, and the containers of its pod ask for no added capability and no Unconfined profile
+DEFINE BUILDER program container builder AS operator/internal/controller/mcpserver_isolated_execution.go
+DEFINE BUILDER tool server pod builder AS operator/internal/controller/mcpserver_controller.go
+NEVER [program-container] the container that runs agent-written programs reaches what the server holds, or a container of its pod asks for more privilege
+NEVER [program-container/server-volume] the program container builder gives the program container what the server holds: the mounts of the server container, the volumes or mounts that the operator makes for the server from emptyDirVolumes or secretVolumes or adds to sidecars, a persistent volume claim or a host path, or the environment sources (EnvFrom) of the server
+NEVER [program-container/added-capability] one of the two builders adds a capability, or sets privileged or allowPrivilegeEscalation to true
+NEVER [program-container/unconfined] one of the two builders gives a container or a pod the Unconfined seccomp or AppArmor profile
+NEVER [program-container/shared-namespace] one of the two builders makes containers share a process list or a namespace of the node: shareProcessNamespace, hostPID, hostIPC or hostNetwork set to true
+WHEN one of the two builders is not in the tree THEN [program-container/nothing-read] the rule fails with this case alone, because what is missing cannot be checked
+ASSERT [program-container/image-volumes] the image volumes of an MCPServer, which are mounted read-only, are allowed in the program container
+ASSERT [program-container/comment] a comment line that names any of these is not code, so it is allowed
