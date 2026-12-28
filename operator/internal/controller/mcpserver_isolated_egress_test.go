@@ -125,7 +125,9 @@ func TestAServerThatRunsProgramsAlwaysHasItsOwnEgressRule(t *testing.T) {
 		egress   *kubemootv1alpha1.EgressRules
 		want     []string
 	}{
-		"plain":          {isolated: &kubemootv1alpha1.IsolatedExecution{}, want: []string{dns}},
+		"nothing declared": {isolated: &kubemootv1alpha1.IsolatedExecution{}},
+		"ports only": {isolated: &kubemootv1alpha1.IsolatedExecution{},
+			egress: &kubemootv1alpha1.EgressRules{Ports: []int32{80}}},
 		"cluster access": {isolated: &kubemootv1alpha1.IsolatedExecution{ClusterAccess: true}, want: []string{dns, api}},
 		"declared":       {isolated: &kubemootv1alpha1.IsolatedExecution{}, egress: declared, want: []string{dns, target}},
 	}

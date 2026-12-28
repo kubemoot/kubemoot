@@ -77,9 +77,9 @@ func (r *MCPServerReconciler) reconcileNetworkPolicies(ctx context.Context, mcpS
 }
 
 // attachAPIServer reads the API server's addresses into the workload when it asks for the
-// API server and the cluster has no Cilium entity for it.
+// API server: the addresses and ports, of which a Cilium cluster needs only the ports.
 func (s *NetPolicySync) attachAPIServer(ctx context.Context, cfg netpol.Config, w *netpol.Workload) error {
-	if w.Rules == nil || !w.Rules.APIServer || cfg.UseCilium || !cfg.EgressOn() {
+	if w.Rules == nil || !w.Rules.APIServer || !cfg.EgressOn() {
 		return nil
 	}
 	slices := &discoveryv1.EndpointSliceList{}

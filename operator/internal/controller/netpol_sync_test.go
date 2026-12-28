@@ -144,17 +144,19 @@ func TestAttachAPIServer(t *testing.T) {
 	if err := s.attachAPIServer(context.Background(), cfg, &asks); err != nil || len(asks.APIServer) != 1 {
 		t.Errorf("a workload that asks gets the endpoints: %v %+v", err, asks.APIServer)
 	}
+	// The Cilium entity names no port, so its rule takes the port from the endpoints too.
+	onCilium := netpol.Workload{Rules: &aiv1alpha1.EgressRules{APIServer: true}}
+	if err := s.attachAPIServer(context.Background(), cfg.WithCilium(true), &onCilium); err != nil ||
+		len(onCilium.APIServer) != 1 || onCilium.APIServer[0].Port != port {
+		t.Errorf("with Cilium: the port is read: %v %+v", err, onCilium.APIServer)
+	}
 	for name, w := range map[string]netpol.Workload{
 		"does not ask":  {Rules: &aiv1alpha1.EgressRules{}},
 		"no rules":      {},
-		"with Cilium":   {Rules: &aiv1alpha1.EgressRules{APIServer: true}},
 		"egress is off": {Rules: &aiv1alpha1.EgressRules{APIServer: true}},
 	} {
 		c := cfg
-		switch name {
-		case "with Cilium":
-			c = c.WithCilium(true)
-		case "egress is off":
+		if name == "egress is off" {
 			c.Egress = netpol.EgressOff
 		}
 		if err := s.attachAPIServer(context.Background(), c, &w); err != nil || len(w.APIServer) != 0 {
