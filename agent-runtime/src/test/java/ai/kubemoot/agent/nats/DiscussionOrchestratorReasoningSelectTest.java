@@ -82,6 +82,16 @@ class DiscussionOrchestratorReasoningSelectTest {
                 natsProvider, properties, chatService, metrics, latencyTracker, resumeSearchClient);
     }
 
+    @Test
+    void runReasoningSelectBrief_cutOffObjectHoldingAnInnerOne_returnsNull() {
+        when(chatService.simpleLlmCallWithTokens(any(), anyString())).thenReturn(new ChatService.SimpleLlmResult(
+                "Here: {\"selected\":[\"k8s-metrics\"],\"tasks\":{\"a\":\"x\"}", 1, 1));
+        var state = new DiscussionOrchestrator.ThreadState("thread-1");
+        state.userQuery = "q";
+
+        assertNull(orchestrator.runReasoningSelectBrief(state, SAMPLE_RESUMES));
+    }
+
     // --- Well-formed response: primary path succeeds ---
 
     @Test

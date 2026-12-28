@@ -864,7 +864,9 @@ public class ChatService {
 
         AiMessage aiMessage;
         try {
-            aiMessage = invokeModelForLoop(modelForThisCall, state, contextLength, loopSpecs());
+            var offered = loopSpecs();
+            contextMeter.toolsOffered(offered); // the agent's tools; the closing call's none is not recorded
+            aiMessage = invokeModelForLoop(modelForThisCall, state, contextLength, offered);
         } catch (RuntimeException e) {
             var posted = toolerPostsAfterRejection(e, state, contextLength, toolerRawOutput,
                     serverName, pickReason);
@@ -1084,7 +1086,6 @@ public class ChatService {
     private AiMessage invokeModelForLoop(ChatModel modelForThisCall, ToolLoopState state, long contextLength,
                                          List<ToolSpecification> toolSpecList) {
         ChatResponse response;
-        contextMeter.toolsOffered(toolSpecList);
         long sentChars = PromptSize.estimateChars(state.allMessages, toolSpecList);
         if (toolSpecList.isEmpty()) {
             response = modelForThisCall.chat(dev.langchain4j.model.chat.request.ChatRequest.builder()

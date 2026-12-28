@@ -15,6 +15,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class DiscussionOrchestratorAdvisoryParseTest {
 
     @Test
+    void aCutOffObjectHoldingAnInnerOneIsKeptAsRawText() {
+        String reply = "Here: {\"wisdom\":\"x\",\"more\":{\"technologies\":[\"k8s\"]}";
+
+        LegacyAdvisory a = DiscussionOrchestrator.parseLegacyAdvisory(reply);
+
+        assertEquals(java.util.List.of(), a.technologies());
+        assertEquals(reply, a.wisdom());
+    }
+
+    @Test
     void parsesCleanJson() {
         LegacyAdvisory a = DiscussionOrchestrator.parseLegacyAdvisory(
                 "{\"technologies\":[\"k8s\",\"gpu\"],\"layers\":[\"compute\"],\"wisdom\":\"check the nodes\"}");

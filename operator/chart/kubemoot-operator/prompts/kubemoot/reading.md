@@ -2,7 +2,7 @@
 name: reading
 description: "What the coordinator asks to decide who reads the stored results nobody has read, and what each reader is asked; the methodology is in the coordinator's own prompt"
 use: turn
-placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "tool", "args", "rows"]
+placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "args", "rows"]
 marker: ["[READING]"]
 schema: reading.schema.json
 ---
