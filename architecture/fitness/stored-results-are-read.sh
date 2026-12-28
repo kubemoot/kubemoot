@@ -308,6 +308,51 @@ if need reading-turn-gets-a-stand-in "${chat}" directChat; then
   [ -z "${other}" ] || arch_fail reading-turn-gets-a-stand-in "${chat}: directChat sets raw output another way: ${other}"
 fi
 
+# stored-results-are-read/readings-share-a-conversation
+check_conversation_name() {
+  local task
+  task="$(tainted "${BODY}" 'readingTask\.get\(\)')"
+  task="(readingTask\.get\(\)|${task:-NONE})"
+  has "(^|[^A-Za-z0-9_.])threadId *(\+|\.concat\()[^;]*[^A-Za-z0-9_.]${task}([^A-Za-z0-9_]|$)" "${BODY}" ||
+    arch_fail readings-share-a-conversation "${sub}: conversationFor does not add the turn's reading task to the thread id"
+}
+check_request_name() {
+  local named requests other
+  named="$(tainted "${BODY}" 'conversationFor\(')"
+  requests="$(grep -oE 'new (ChatService\.)?ChatRequest\( ?[^,;]*' <<<"${BODY}" || true)"
+  other="$(grep -vE "ChatRequest\( ?(conversationFor\(|(${named:-NONE})$)" <<<"${requests}" || true)"
+  if ! { [ -n "${requests}" ] && [ -z "${other}" ]; }; then
+    arch_fail readings-share-a-conversation "${sub}: runMullingInference does not name the conversation of its request with conversationFor: ${other}"
+  fi
+}
+# The call counts only while the reading task is set: after readingTask.set and before readingTask.remove.
+check_conversation_cleared() {
+  local named window
+  window="${BODY%%readingTask.remove(*}"
+  window="${window#*readingTask.set(}"
+  named="$(tainted "${window}" 'conversationFor\(')"
+  has "clearConversation\( ?(conversationFor\(|(${named:-NONE})\))" "${window}" ||
+    arch_fail readings-share-a-conversation "${sub}: readAndRespond does not call clearConversation on what conversationFor gives while the reading task is still set"
+}
+need readings-share-a-conversation "${sub}" conversationFor && check_conversation_name
+need readings-share-a-conversation "${sub}" runMullingInference && check_request_name
+need readings-share-a-conversation "${sub}" readAndRespond && check_conversation_cleared
+
+# stored-results-are-read/allowance-shared
+check_own_allowance() {
+  local declared other
+  declared="$(statements "${BODY}" | grep -E '(^|[^A-Za-z0-9_.])(ToolLoopState|var) [a-z][A-Za-z0-9_]* = ' || true)"
+  other="$(grep -E 'ToolLoopState ' <<<"${declared}" | grep -vE '= new ToolLoopState\(' || true)"
+  if ! { has '= new ToolLoopState\(' "${declared}" && [ -z "${other}" ]; }; then
+    arch_fail allowance-shared "${chat}: callWithToolLoop does not build a new ToolLoopState for its own call: ${other}"
+  fi
+}
+need allowance-shared "${chat}" callWithToolLoop && check_own_allowance
+# A field is a declaration at the class's member indent; a method has a parenthesis before any = or ;.
+fields="$(file_lines "${chat}" | sed -E 's/@[A-Za-z0-9_.]+(\([^()]*\))?[[:space:]]?//g' |
+  grep -E '^    [^ (=;][^(=;]*[^A-Za-z0-9_]ToolLoopState[^A-Za-z0-9_(=;][^(=;]*[=;]' | grep -vE '^ +(return|import) ' || true)"
+[ -z "${fields}" ] || arch_fail allowance-shared "${chat}: ChatService keeps a ToolLoopState in a field: ${fields}"
+
 # stored-results-are-read/waits-by-the-clock
 # stored-results-are-read/deadline-is-a-safety-net: allowed, coordinator.openTurnDeadline gives the reader's deadline; none of the patterns names it.
 clock='sleep\(|\.wait\(|await[A-Za-z]*\(|\.poll\(|orTimeout|completeOnTimeout|[Ss]chedule[A-Za-z]*\(|@Scheduled|TimeUnit|Duration|Instant\.|currentTimeMillis|nanoTime|LocalDateTime|Clock|TIMEOUT|Timeout|_(SECONDS|MILLIS|MS|MINUTES)([^A-Za-z]|$)|\.get\([^()]*,[^()]*SECONDS'
@@ -369,7 +414,9 @@ for t in aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead \
   anAgentThatStillAsksForToolsAtTheClosingCallMadeNoReport theClosingCallLeavesTheAgentsToolFiguresAsTheyWere \
   aTurnWhoseDiscussionEndedMakesNoFurtherModelOrToolCall \
   aDiscussionThatEndsWhileTheModelAnswersRunsNoneOfItsToolCalls \
-  theThreadsEndReachesTheLoopThroughTheDiscussionCall aTurnWhoseThreadWasStoppedPublishesNoSignal; do
+  theThreadsEndReachesTheLoopThroughTheDiscussionCall aTurnWhoseThreadWasStoppedPublishesNoSignal \
+  threeTasksRunAtOnceAndTheFourthStartsWhenOneEnds \
+  eachTurnHasItsOwnConversationItsOwnReadsAndItsOwnAllowance; do
   decls="$(grep -rhE "^[[:space:]]*(@[A-Za-z0-9_.]+(\([^()]*\))?[[:space:]]*)*([][A-Za-z0-9_<>.]+[[:space:]]+)+${t}\(" agent-runtime/src/test --include='*.java' 2>/dev/null |
     grep -cvE '^[[:space:]]*(return|new|else|throw) ' || true)"
   [ "${decls}" -gt 0 ] || arch_fail proving-tests-kept "the test ${t} is gone"
