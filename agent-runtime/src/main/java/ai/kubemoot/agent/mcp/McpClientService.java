@@ -634,7 +634,8 @@ public class McpClientService {
         /** The token for calls between crews, or null when the agent has none. */
         private final ToolProxy.TokenSource crewToken;
         private final ObjectMapper mapper;
-        private volatile McpSyncClient client;
+        /** Shared by the calls in flight; a failed call retires it without cutting off the others. */
+        private final SharedSession<McpSyncClient> sessions = new SharedSession<>(this::connect, ProxyTools::closeQuietly);
         /** The name the gateway lists each tool by, from the last list: a call is made under that name. */
         private final Map<String, String> listedNames = new ConcurrentHashMap<>();
 
@@ -655,18 +656,20 @@ public class McpClientService {
         @Override
         public List<GatewayClient.ToolInfo> list() {
             var out = new ArrayList<GatewayClient.ToolInfo>();
-            try {
-                String cursor = null;
-                do {
-                    var page = cursor == null ? connected().listTools() : connected().listTools(cursor);
-                    for (var tool : page.tools()) {
-                        out.add(toolInfo(tool));
-                    }
-                    cursor = page.nextCursor();
-                } while (cursor != null);
-            } catch (RuntimeException e) {
-                drop();
-                throw e;
+            try (var lease = sessions.acquire()) {
+                try {
+                    String cursor = null;
+                    do {
+                        var page = cursor == null ? lease.session().listTools() : lease.session().listTools(cursor);
+                        for (var tool : page.tools()) {
+                            out.add(toolInfo(tool));
+                        }
+                        cursor = page.nextCursor();
+                    } while (cursor != null);
+                } catch (RuntimeException e) {
+                    lease.failed();
+                    throw e;
+                }
             }
             return out;
         }
@@ -698,20 +701,32 @@ public class McpClientService {
             if (meta != null && !meta.isEmpty()) {
                 request.meta(meta);
             }
+            try (var lease = sessions.acquire()) {
+                return callOn(lease, toolName, request.build());
+            } catch (RuntimeException e) {
+                return unreachable(toolName, e);
+            }
+        }
+
+        private GatewayClient.ToolCallResult callOn(SharedSession<McpSyncClient>.Lease lease, String toolName,
+                                                    McpSchema.CallToolRequest request) {
             try {
-                var result = connected().callTool(request.build());
-                return toResult(toolName, result);
+                return toResult(toolName, lease.session().callTool(request));
             } catch (McpError refused) {
                 // The proxy answers a tool the account may not use like a tool that does not exist.
                 plog.warn("The tool gateway refused tool {}: {}", toolName, LogContent.reason(refused));
                 return new GatewayClient.ToolCallResult(toolName, false, null,
                         "The tool gateway refused " + toolName + " for this agent: " + refused.getMessage());
             } catch (RuntimeException e) {
-                drop();
-                plog.warn("The tool gateway could not be reached for tool {}: {}", toolName, LogContent.reason(e));
-                return new GatewayClient.ToolCallResult(toolName, false, null,
-                        "The tool gateway did not accept the call to " + toolName + ": " + describe(e));
+                lease.failed();
+                return unreachable(toolName, e);
             }
+        }
+
+        private static GatewayClient.ToolCallResult unreachable(String toolName, RuntimeException e) {
+            plog.warn("The tool gateway could not be reached for tool {}: {}", toolName, LogContent.reason(e));
+            return new GatewayClient.ToolCallResult(toolName, false, null,
+                    "The tool gateway did not accept the call to " + toolName + ": " + describe(e));
         }
 
         private static String describe(RuntimeException e) {
@@ -727,19 +742,6 @@ public class McpClientService {
             }
             boolean failed = Boolean.TRUE.equals(result.isError());
             return new GatewayClient.ToolCallResult(toolName, !failed, content, failed ? content : null);
-        }
-
-        private McpSyncClient connected() {
-            var current = client;
-            if (current != null) {
-                return current;
-            }
-            synchronized (this) {
-                if (client == null) {
-                    client = connect();
-                }
-                return client;
-            }
         }
 
         private McpSyncClient connect() {
@@ -790,14 +792,6 @@ public class McpClientService {
                 return "Bearer " + value;
             } catch (IOException e) {
                 throw new IllegalStateException("the tool gateway token cannot be read: " + e.getClass().getSimpleName(), e);
-            }
-        }
-
-        private synchronized void drop() {
-            var stale = client;
-            client = null;
-            if (stale != null) {
-                closeQuietly(stale);
             }
         }
 
