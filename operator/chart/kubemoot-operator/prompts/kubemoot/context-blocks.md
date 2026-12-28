@@ -70,4 +70,4 @@ Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes 
 Opened, nothing reported: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
 
 <!-- section: not-read-notice -->
-Not read: ${count} stored results, ${bytes} bytes in all, were gathered and not read, so this answer does not cover what they hold. A narrower question gathers less and can be read in full.
+Not read: ${count} stored results, ${bytes} bytes in all, were gathered and were either not read or read without a finding, so this answer does not cover what they hold. A narrower question gathers less and can be read in full.

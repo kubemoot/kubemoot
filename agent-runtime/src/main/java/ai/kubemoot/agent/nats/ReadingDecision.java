@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.TextCut;
 import ai.kubemoot.agent.chat.UnreadResult;
 import ai.kubemoot.agent.prompt.PromptFiles;
@@ -32,8 +33,6 @@ final class ReadingDecision {
     static final int MAX_FIND_CHARS = 1000;
     /** The keys of a group listed by name; its pattern covers the rest. */
     static final int KEYS_SHOWN = 20;
-    /** The most of a call's arguments a task line shows. */
-    static final int MAX_ARGS_CHARS = 200;
 
     private static final Pattern SPACES = Pattern.compile("\\s++");
     private static final String KEY_QUERY = "query";
@@ -68,8 +67,8 @@ final class ReadingDecision {
     private static String storedLine(String key, StoredResults.Source source) {
         return UnreadResults.held(key, source).map(held -> PromptFiles.render(FILE,
                 held.single() ? "stored-call" : "stored-group", Map.of(
-                        KEY_KEY, key, KEY_TOOL, oneLine(held.first().tool()),
-                        "args", TextCut.truncate(oneLine(held.first().args()), MAX_ARGS_CHARS),
+                        KEY_KEY, key, KEY_TOOL, CallManifest.neutralize(held.first().tool()),
+                        "args", CallManifest.argsSummary(held.first().args()),
                         "count", Integer.toString(held.count()), "rows", held.rowsShown(),
                         "bytes", Long.toString(held.bytes()))))
                 .orElseGet(() -> PromptFiles.render(FILE, "stored-unknown", Map.of(KEY_KEY, key)));

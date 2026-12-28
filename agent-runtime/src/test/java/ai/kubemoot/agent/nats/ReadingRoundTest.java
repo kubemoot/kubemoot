@@ -565,6 +565,16 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
+    void aCutOffDecisionIsNeverReadAsNoTasks() throws Exception {
+        decision = "Here: {\"readings\": [], \"note\": {\"a\": \"x\"}";
+
+        settleWithUnread();
+
+        assertEquals(0, tasks().size());
+        assertTrue(synthesisPrompt().contains("Not read: from " + METRICS));
+    }
+
+    @Test
     void aDecisionThatOpensWithProseIsStillTaken() throws Exception {
         decision = "The pods have to be read.\n" + readings(task(COMPUTE, PODS));
 

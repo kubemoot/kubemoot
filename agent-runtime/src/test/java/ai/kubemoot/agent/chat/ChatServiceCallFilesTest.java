@@ -516,6 +516,22 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
+    void theClosingCallLeavesTheAgentsToolFiguresAsTheyWere() throws Exception {
+        registerTools(r -> "{}", "pods_list");
+        modelReportsWhenAskedToStop("nothing found");
+        var service = service();
+        var field = ChatService.class.getDeclaredField("contextMeter");
+        field.setAccessible(true);
+        var meter = (ai.kubemoot.agent.context.ContextMeter) field.get(service);
+        meter.promptRendered("p");
+
+        assertThrows(ToolCallFailure.class,
+                () -> service.callWithToolLoop(question(), chatModel, "s", "test", false, 0L, null));
+
+        assertEquals(1, meter.snapshot().orElseThrow().tools());
+    }
+
+    @Test
     void anAgentThatStillAsksForToolsAtTheClosingCallMadeNoReport() {
         registerTools(r -> "{\"items\":[{\"a\":1}]}", "pods_list");
         modelNeverFinishes("still looking");

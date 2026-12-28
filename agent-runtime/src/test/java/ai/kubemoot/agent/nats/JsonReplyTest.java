@@ -23,6 +23,26 @@ class JsonReplyTest {
         assertEquals(OBJECT + " as asked", JsonReply.body("The {reader} is compute: " + OBJECT + " as asked"));
     }
 
+    @Test
+    void theLastObjectIsTheAnswerWhateverExampleTheProseHolds() {
+        assertEquals(OBJECT, JsonReply.body("Not {} and not {\"readings\": [1]}. Mine:\n" + OBJECT));
+        assertEquals("{\"a\": {\"b\": 1}}", JsonReply.body("Mine: {\"a\": {\"b\": 1}}"));
+    }
+
+    @Test
+    void aReplyThatOpensWithABraceIsTakenAsItIs() {
+        String two = OBJECT + " then {\"a\": 1}";
+        assertEquals(two, JsonReply.body(two));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Here: {\"selected\":[\"a\"],\"tasks\":{\"a\":\"x\"}",
+            "Here: {selected: [\"a\"], \"tasks\": {\"a\":\"x\"}}",
+            "Here: {} and {\"selected\":[\"a\"],\"tasks\":{\"a\":\"x\"}"})
+    void aBrokenObjectNeverGivesUpAnObjectInsideIt(String reply) {
+        assertEquals(reply, JsonReply.body(reply));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "The pods must be read.", "The set {a, b} holds {", "I would read it { \"readings\": ["})
     void aReplyWithNoWholeObjectIsReturnedAsItIs(String reply) {

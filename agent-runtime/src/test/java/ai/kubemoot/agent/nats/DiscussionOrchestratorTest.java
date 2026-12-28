@@ -26,6 +26,12 @@ class DiscussionOrchestratorTest {
     // --- parseTriageResult tests ---
 
     @Test
+    void parseTriageResult_cutOffObjectHoldingAnInnerOne_returnsNull() {
+        assertNull(createOrchestrator("kubernetes").parseTriageResult(
+                "Here: {\"agents\": [{\"name\": \"k8s-agent\"}], \"overallConfidence\": 0.9"));
+    }
+
+    @Test
     void parseTriageResult_validJson_parsesAgents() {
         var orchestrator = createOrchestrator("kubernetes,helm");
         var result = orchestrator.parseTriageResult("""

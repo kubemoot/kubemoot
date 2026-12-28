@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 final class ReadingRound {
 
     /** The coordinator's message that gives one agent stored results to read. */
+    private static final String FIELD_METADATA = "metadata";
     static final String MSG_READING_TASK = "reading_task";
     /** On a task and on the signal that answers it: the task. */
     static final String FIELD_READING = "reading";
@@ -166,7 +167,7 @@ final class ReadingRound {
      * published itself, leaves the reading open, and its reader still has a deadline.
      */
     void signalled(ThreadState state, String agent, String signal, JsonNode msg) {
-        String task = msg.path("metadata").path(FIELD_READING).asText("");
+        String task = msg.path(FIELD_METADATA).path(FIELD_READING).asText("");
         if (!isCoordinatorMade(msg) && state.readings.isOpenTo(task, agent)) {
             if (reportsNothing(signal, msg)) {
                 state.readings.closeWithoutFinding(task, state.readings.readBy(task, readKeys(msg)));
@@ -185,7 +186,7 @@ final class ReadingRound {
      */
     static boolean reportsNothing(String signal, JsonNode msg) {
         if (DiscussionOrchestrator.MSG_FAILURE.equals(signal)) {
-            return !msg.path("metadata").path(MetaKeys.CLOSING_REPORT).asBoolean(false);
+            return !msg.path(FIELD_METADATA).path(MetaKeys.CLOSING_REPORT).asBoolean(false);
         }
         return DiscussionOrchestrator.MSG_STAND_ASIDE.equals(signal)
                 || DiscussionOrchestrator.MSG_DECLINE.equals(signal);
@@ -212,12 +213,12 @@ final class ReadingRound {
 
     /** True for the failure the coordinator itself published for an agent that missed its deadline. */
     static boolean isCoordinatorMade(JsonNode msg) {
-        return MetaKeys.BY_COORDINATOR.equals(msg.path("metadata").path(MetaKeys.SYNTHESIZED_BY).asText(""));
+        return MetaKeys.BY_COORDINATOR.equals(msg.path(FIELD_METADATA).path(MetaKeys.SYNTHESIZED_BY).asText(""));
     }
 
     /** The keys a reply lists, bounded: at most {@value #MAX_READ_KEYS} of at most a key's length. */
     static Set<String> readKeys(JsonNode msg) {
-        var listed = msg.path("metadata").path(FIELD_READ_KEYS);
+        var listed = msg.path(FIELD_METADATA).path(FIELD_READ_KEYS);
         return StreamSupport.stream(listed.spliterator(), false)
                 .filter(JsonNode::isTextual)
                 .map(JsonNode::asText)
