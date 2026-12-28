@@ -52,6 +52,12 @@ func TestStopEndsTheRunningProgramAndStartsNoOther(t *testing.T) {
 	if err := p.client.Stop(context.Background()); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
+	expectEndedByStop(t, began, running, queued)
+	expectStopped(t, p, second)
+}
+
+func expectEndedByStop(t *testing.T, began time.Time, running, queued <-chan outcome) {
+	t.Helper()
 	if got := <-queued; got.err == nil || !strings.Contains(got.err.Error(), "stopping") {
 		t.Errorf("the queued call: %+v", got)
 	}
@@ -61,6 +67,11 @@ func TestStopEndsTheRunningProgramAndStartsNoOther(t *testing.T) {
 	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("stopping took %s", took)
 	}
+}
+
+// expectStopped fails if the runner or the server still takes a call, or the program marking mark ran.
+func expectStopped(t *testing.T, p *pod, mark string) {
+	t.Helper()
 	select {
 	case <-p.agent.Stopped():
 	default:
@@ -68,14 +79,14 @@ func TestStopEndsTheRunningProgramAndStartsNoOther(t *testing.T) {
 	}
 	// A call that reaches the runner after the stop, from whoever holds the key, starts nothing.
 	other := &runner.Runner{Timeout: time.Second, MaxOutput: 10, Remote: NewClient(p.client.addr, testKey)}
-	if _, err := other.Execute(context.Background(), langSh, "touch "+second); err == nil ||
+	if _, err := other.Execute(context.Background(), langSh, "touch "+mark); err == nil ||
 		!strings.Contains(err.Error(), "stopping") {
 		t.Errorf("a late call: %v", err)
 	}
-	if _, err := p.server.Execute(context.Background(), langSh, "touch "+second); err == nil {
+	if _, err := p.server.Execute(context.Background(), langSh, "touch "+mark); err == nil {
 		t.Error("the server took a call after the stop")
 	}
-	if exists(second) {
+	if exists(mark) {
 		t.Error("a program started after the stop")
 	}
 }
