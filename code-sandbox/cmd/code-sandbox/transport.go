@@ -88,6 +88,9 @@ func serveListener(ctx context.Context, s *server.Server, ln net.Listener) error
 		return err
 	case <-ctx.Done():
 	}
+	if s.Stopping != nil {
+		s.Stopping(context.WithoutCancel(ctx))
+	}
 	sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	// Runs still going when the drain time ends are cut: the pod is stopping.

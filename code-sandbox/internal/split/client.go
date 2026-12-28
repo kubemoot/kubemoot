@@ -35,6 +35,31 @@ func NewClient(addr, key string) *Client {
 		seenAt: func(path string) string { return path }}
 }
 
+// stopWait bounds the call that stops the runner: a safety net, the runner answers at once.
+const stopWait = 5 * time.Second
+
+// Stop refuses the calls that wait and every later one, and tells the runner to end the program that
+// runs, clear up and exit. It does not wait for the running call, which gets the runner's answer.
+func (c *Client) Stop(ctx context.Context) error {
+	c.turn.close()
+	ctx, cancel := context.WithTimeout(ctx, stopWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.addr+stopPath, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set(authHeader, authScheme+c.key)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("stop the program runner: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("stop the program runner: %s", resp.Status)
+	}
+	return nil
+}
+
 // Run sends one program to the runner and returns what it printed.
 func (c *Client) Run(ctx context.Context, call runner.Call) (runner.Result, error) {
 	leave, err := c.turn.enter(ctx, maxWait)

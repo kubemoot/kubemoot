@@ -20,6 +20,7 @@ import (
 
 const (
 	runPath    = "/run"
+	stopPath   = "/stop"
 	healthPath = "/healthz"
 	headerName = "call.json"
 	inputsDir  = "inputs/"

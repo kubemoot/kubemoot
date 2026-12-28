@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
@@ -23,6 +24,9 @@ type Agent struct {
 	scratch []string
 	tempDir string
 	turn    *gate
+	// mu guards cancel, which ends the call that has the turn.
+	mu     sync.Mutex
+	cancel context.CancelFunc
 	// Residue is what outlives a program's processes and files. The zero value names nothing.
 	Residue Residue
 	// Shield, when set, keeps a program's signals from ending this process.
@@ -49,20 +53,53 @@ func NewAgent(key, tempDir string, scratch []string) (*Agent, error) {
 // Clear wipes what a program left behind, also one of an earlier life of this container.
 func (a *Agent) Clear() error { return errors.Join(wipe(a.scratch), a.Residue.clear()) }
 
+// Stop ends the program that runs, and lets no other start. The runner is to exit once that call is
+// answered (Stopped).
+func (a *Agent) Stop() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.turn.close()
+	if a.cancel != nil {
+		a.cancel()
+	}
+}
+
+// Stopped is closed once Stop was called.
+func (a *Agent) Stopped() <-chan struct{} { return a.turn.closed }
+
+// stoppable is ctx as Stop can end it. It fails when Stop was already called.
+func (a *Agent) stoppable(ctx context.Context) (context.Context, context.CancelFunc, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.turn.isClosed() {
+		return nil, nil, errStopping
+	}
+	ctx, a.cancel = context.WithCancel(ctx)
+	return ctx, a.cancel, nil
+}
+
 // Handler serves the calls, and a health answer that needs no key.
 func (a *Agent) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+healthPath, func(http.ResponseWriter, *http.Request) {})
-	mux.HandleFunc("POST "+runPath, a.serveRun)
+	mux.HandleFunc("POST "+runPath, a.keyed(a.serveRun))
+	mux.HandleFunc("POST "+stopPath, a.keyed(func(http.ResponseWriter, *http.Request) { a.Stop() }))
 	return mux
 }
 
-func (a *Agent) serveRun(w http.ResponseWriter, req *http.Request) {
-	given, _ := strings.CutPrefix(req.Header.Get(authHeader), authScheme)
-	if subtle.ConstantTimeCompare([]byte(given), []byte(a.key)) != 1 {
-		http.Error(w, "the call carries no valid channel key", http.StatusUnauthorized)
-		return
+// keyed serves only the calls that carry the channel key, which no program holds.
+func (a *Agent) keyed(serve http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		given, _ := strings.CutPrefix(req.Header.Get(authHeader), authScheme)
+		if subtle.ConstantTimeCompare([]byte(given), []byte(a.key)) != 1 {
+			http.Error(w, "the call carries no valid channel key", http.StatusUnauthorized)
+			return
+		}
+		serve(w, req)
 	}
+}
+
+func (a *Agent) serveRun(w http.ResponseWriter, req *http.Request) {
 	res, err := a.run(req.Context(), req.Body)
 	out := reply{Result: res}
 	if err != nil {
@@ -82,6 +119,11 @@ func (a *Agent) run(ctx context.Context, body io.Reader) (res runner.Result, err
 		return res, err
 	}
 	defer leave()
+	ctx, done, err := a.stoppable(ctx)
+	if err != nil {
+		return res, err
+	}
+	defer done()
 	if err := a.Clear(); err != nil {
 		return res, fmt.Errorf("the program was not run: what an earlier program left could not be cleared: %w", err)
 	}
@@ -116,8 +158,13 @@ func (a *Agent) execute(ctx context.Context, body io.Reader) (runner.Result, err
 			return fmt.Errorf("the program was not run: its files could not be written: %w", err)
 		}
 		// The rest of the body is read so that a caller that leaves now ends the program.
-		_, err := io.Copy(io.Discard, body)
-		return err
+		if _, err := io.Copy(io.Discard, body); err != nil {
+			return err
+		}
+		if ctx.Err() != nil { // the call was ended while its files were written
+			return fmt.Errorf("the program was not run: %w", ctx.Err())
+		}
+		return nil
 	}))
 }
 

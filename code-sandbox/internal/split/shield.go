@@ -14,8 +14,8 @@ var ending = []os.Signal{
 
 // Shield tells the kubelet's signal from a program's by when it arrives. Between programs no process of
 // a program is left, so a signal then stops the runner. While one runs, every ending signal is dropped:
-// its sender cannot be told. A kubelet signal that arrives then is lost, and the container is killed at
-// the end of the pod's grace period.
+// its sender cannot be told. The kubelet's signal that arrives then is not lost to the pod: the server
+// container, which no program can signal, gets one too and stops the runner over the channel.
 type Shield struct {
 	idle, busy chan os.Signal
 }

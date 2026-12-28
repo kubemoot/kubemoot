@@ -271,3 +271,69 @@ func TestARunnerWithoutACallerKeyStopsTheServer(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestOnlyAContainersFirstProcessTakesItsResidue(t *testing.T) {
+	t.Setenv(envScratchDirs, t.TempDir())
+	for pid, want := range map[int]split.Residue{1: split.ContainerResidue, 2: {}} {
+		agent, err := newAgent("key", pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agent.Residue != want {
+			t.Errorf("pid %d: residue %+v, want %+v", pid, agent.Residue, want)
+		}
+	}
+}
+
+func TestTheServersStopEndsTheRunner(t *testing.T) {
+	t.Setenv(envScratchDirs, t.TempDir())
+	agent, err := newAgent("key", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- serveAgent(context.Background(), agent, ln) }()
+
+	srv := &server.Server{Runner: &runner.Runner{}}
+	guard(srv, &runner.Runner{}, split.NewClient(ln.Addr().String(), "key"))
+	front, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, terminate := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+	go func() { stopped <- serveListener(ctx, srv, front) }()
+	terminate()
+
+	for name, done := range map[string]chan error{"server": stopped, "runner": served} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("the %s did not end", name)
+		}
+	}
+}
+
+func TestASignalBetweenProgramsEndsTheRunnerAtOnce(t *testing.T) {
+	t.Setenv(envScratchDirs, t.TempDir())
+	agent, err := newAgent("key", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, signalled := context.WithCancel(context.Background())
+	signalled()
+	if err := serveAgent(ctx, agent, ln); err != nil {
+		t.Fatal(err)
+	}
+}

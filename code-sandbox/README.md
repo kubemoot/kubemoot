@@ -5,8 +5,8 @@ writes Python or bash, the sandbox runs it, and the agent gets stdout, stderr,
 and the exit code back. Counting, sorting, and arithmetic come from running
 code, not from the model reading a list.
 
-The pod is the sandbox. It holds no credentials, the crew's network policy
-limits its egress, and the workspace-access materializer sidecar stages the data
+The pod is the sandbox. It holds no credentials, its egress NetworkPolicy
+limits what it reaches, and the workspace-access materializer sidecar stages the data
 a program reads under `/kubemoot/workspace`.
 
 ## Why a sandbox
