@@ -104,3 +104,37 @@ var _ = Describe("MCPServer admission validation", func() {
 		Expect(create("cel-rules-many", argumentRules(many...))).NotTo(Succeed())
 	})
 })
+
+var _ = Describe("MCPServer isolatedExecution validation", func() {
+	create := func(name string, spec kubemootv1alpha1.MCPServerSpec) error {
+		ms := &kubemootv1alpha1.MCPServer{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}, Spec: spec}
+		err := k8sClient.Create(ctx, ms)
+		if err == nil {
+			DeferCleanup(func() { _ = k8sClient.Delete(ctx, ms) })
+		}
+		return err
+	}
+	isolated := func(token bool, account string, transport kubemootv1alpha1.MCPTransport) kubemootv1alpha1.MCPServerSpec {
+		return kubemootv1alpha1.MCPServerSpec{
+			Image: "registry/sandbox:1", Transport: transport, ServiceAccountName: account,
+			IsolatedExecution: &kubemootv1alpha1.IsolatedExecution{ClusterAccess: token},
+		}
+	}
+
+	It("accepts it over http, with or without the token", func() {
+		Expect(create("cel-isolated", isolated(false, "", kubemootv1alpha1.TransportHTTP))).To(Succeed())
+		Expect(create("cel-isolated-token", isolated(true, "reader", kubemootv1alpha1.TransportHTTP))).To(Succeed())
+	})
+
+	It("rejects it over stdio", func() {
+		err := create("cel-isolated-stdio", isolated(false, "", kubemootv1alpha1.TransportStdio))
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("needs transport http"))
+	})
+
+	It("rejects the token without a ServiceAccount", func() {
+		err := create("cel-isolated-no-account", isolated(true, "", kubemootv1alpha1.TransportHTTP))
+		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
+		Expect(err.Error()).To(ContainSubstring("needs serviceAccountName"))
+	})
+})

@@ -432,6 +432,79 @@ spec:
                 x-kubernetes-list-map-keys:
                 - mountPath
                 x-kubernetes-list-type: map
+              isolatedExecution:
+                description: |-
+                  IsolatedExecution runs the code this server executes in a second container that never mounts the
+                  server's volumes. Each emptyDirVolumes path exists there too, as that container's own empty volume.
+                  Secret volumes, secretRef and sidecars stay with the server; imageVolumes are mounted in both. The
+                  server's env value SANDBOX_CONFINEMENT=off turns it off.
+                properties:
+                  clusterAccess:
+                    description: |-
+                      ClusterAccess lets the executed code reach the Kubernetes API as serviceAccountName: that account's
+                      token is mounted in the executing container only. False, no container of the pod has a token.
+                    type: boolean
+                  resources:
+                    description: Resources of the executing container. Unset, it gets
+                      the same as the server's container.
+                    properties:
+                      claims:
+                        description: |-
+                          Claims lists the names of resources, defined in spec.resourceClaims,
+                          that are used by this container.
+
+                          This field depends on the
+                          DynamicResourceAllocation feature gate.
+
+                          This field is immutable. It can only be set for containers.
+                        items:
+                          description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                          properties:
+                            name:
+                              description: |-
+                                Name must match the name of one entry in pod.spec.resourceClaims of
+                                the Pod where this field is used. It makes that resource available
+                                inside a container.
+                              type: string
+                            request:
+                              description: |-
+                                Request is the name chosen for a request in the referenced claim.
+                                If empty, everything from the claim is made available, otherwise
+                                only the result of this request.
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      limits:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Limits describes the maximum amount of compute resources allowed.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                      requests:
+                        additionalProperties:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                          x-kubernetes-int-or-string: true
+                        description: |-
+                          Requests describes the minimum amount of compute resources required.
+                          If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                          otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                          More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                        type: object
+                    type: object
+                type: object
               kubemootImage:
                 description: |-
                   KubemootImage runs a Kubemoot-built image without naming a version: the
@@ -2699,6 +2772,11 @@ spec:
                 type: string
             type: object
             x-kubernetes-validations:
+            - message: isolatedExecution needs transport http
+              rule: '!has(self.isolatedExecution) || self.transport == ''http'''
+            - message: isolatedExecution.clusterAccess needs serviceAccountName
+              rule: '!has(self.isolatedExecution) || !has(self.isolatedExecution.clusterAccess)
+                || !self.isolatedExecution.clusterAccess || has(self.serviceAccountName)'
             - message: image, externalEndpoint, and kubemootImage are mutually exclusive,
                 set only one
               rule: '(has(self.image) ? 1 : 0) + (has(self.externalEndpoint) ? 1 :
