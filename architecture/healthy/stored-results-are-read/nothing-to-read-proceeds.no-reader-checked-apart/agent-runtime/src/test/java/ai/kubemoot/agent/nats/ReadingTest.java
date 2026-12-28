@@ -37,4 +37,52 @@ class ReadingTest {
 
     void aCopiedTaskLineIsRemovedFromAnAnswer() {
     }
+
+    void whatAFailedReaderReadIsNotCalledUnreadNorKnown() {
+    }
+
+    void aReaderThatStandsAsideReportedNothingFromWhatItRead() {
+    }
+
+    void whatAReaderReportedAtItsTurnLimitCountsAsRead() {
+    }
+
+    void whatAReaderOpenedWithoutReportingIsNotReadUnlessAnotherReportsIt() {
+    }
+
+    void aCutOffDecisionIsNeverReadAsNoTasks() {
+    }
+
+    void aDecisionThatOpensWithProseIsStillTaken() {
+    }
+
+    void theDecisionCallsTokensCountAmongTheSelectionTokens() {
+    }
+
+    void theTaskSaysWhatIsStoredUnderEachKeySoNoCallIsNeededToFindOut() {
+    }
+
+    void storedArgumentsAndToolNamesCannotForgeAMarkerOrEndALine() {
+    }
+
+    void anAgentAtItsTurnLimitIsAskedOnceForWhatItFoundAndOffersNoMoreTools() {
+    }
+
+    void anAgentThatStillAsksForToolsAtTheClosingCallMadeNoReport() {
+    }
+
+    void theClosingCallLeavesTheAgentsToolFiguresAsTheyWere() {
+    }
+
+    void aTurnWhoseDiscussionEndedMakesNoFurtherModelOrToolCall() {
+    }
+
+    void aDiscussionThatEndsWhileTheModelAnswersRunsNoneOfItsToolCalls() {
+    }
+
+    void theThreadsEndReachesTheLoopThroughTheDiscussionCall() {
+    }
+
+    void aTurnWhoseThreadWasStoppedPublishesNoSignal() {
+    }
 }
