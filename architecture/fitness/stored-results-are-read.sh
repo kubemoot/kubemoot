@@ -192,10 +192,11 @@ need reply-lists-other-keys "${sub}" nameReading && check_named
 # stored-results-are-read/reply-alone-marks-read
 closes="$(file_lines "${round}" | grep -E 'readings\.close(WithoutFinding)?\(' || true)"
 [ -n "${closes}" ] || arch_fail reply-alone-marks-read "${round}: no task is closed, so nothing can be checked"
-value='((List|Set)\.of\(\)|(state\.)?readings\.readBy\([A-Za-z]+, *readKeys\([A-Za-z]+\)\))'
+empty='((List|Set)\.of\(\)|Collections\.empty(List|Set)\(\)|new (ArrayList|HashSet)<>\(\))'
+value="(${empty}|(state\.)?readings\.readBy\([A-Za-z]+, *readKeys\([A-Za-z]+\)\))"
 while IFS= read -r line; do
   [ -n "${line}" ] || continue
-  has "readings\.close(WithoutFinding)?\([A-Za-z.()]+, *([^?,]+\? *)?${value}( *: *${value})?\);" "${line}" ||
+  has "readings\.close(WithoutFinding)?\([A-Za-z.()]+, *([^?]+\? *)?${value}( *: *${value})?\);" "${line}" ||
     arch_fail reply-alone-marks-read "${round}: a task is closed with keys other than readBy of the reply's readKeys: ${line}"
 done <<<"${closes}"
 
@@ -350,13 +351,27 @@ consts="$(file_lines "${decision}")"
 has 'FILE = "reading\.md"' "${consts}" || arch_fail reading-words-in-code "${decision}: FILE is not reading.md"
 
 # stored-results-are-read/proving-tests-kept
-for t in aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead aReplyWithoutASuccessfulReadLeavesTheGroupNotRead \
-  aThreadGetsOneReadingDecision aCrewWithNoReaderHasNoReadingRound withNothingUnreadThereIsNoDecision \
-  theHardCeilingAnswersAndSaysWhatWasNotRead aReadingTurnOffersTheWorkspaceToolsAloneAndRefusesAnyOtherAsUnknown \
+# A method of that name in a test source; its annotations are not judged.
+for t in aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead \
+  aReplyWithoutASuccessfulReadLeavesTheGroupNotRead aThreadGetsOneReadingDecision \
+  aCrewWithNoReaderHasNoReadingRound withNothingUnreadThereIsNoDecision \
+  theHardCeilingAnswersAndSaysWhatWasNotRead \
+  aReadingTurnOffersTheWorkspaceToolsAloneAndRefusesAnyOtherAsUnknown \
   aReadingTurnIsAskedForLessAndLeavesNothingUnread theKeysOfSuccessfulWorkspaceReadsAreNoted \
   malformedOverlongAndForgedEntriesAreDropped aKeyTheStoreDoesNotHoldAndAResultShownWholeAreLeftOut \
-  aCopiedTaskLineIsRemovedFromAnAnswer; do
-  grep -rqE "^[[:space:]]*([a-z]+[[:space:]]+)*void[[:space:]]+${t}\(" agent-runtime/src/test --include='*.java' 2>/dev/null ||
-    arch_fail proving-tests-kept "the test ${t} is gone"
+  aCopiedTaskLineIsRemovedFromAnAnswer whatAFailedReaderReadIsNotCalledUnreadNorKnown \
+  aReaderThatStandsAsideReportedNothingFromWhatItRead whatAReaderReportedAtItsTurnLimitCountsAsRead \
+  whatAReaderOpenedWithoutReportingIsNotReadUnlessAnotherReportsIt aCutOffDecisionIsNeverReadAsNoTasks \
+  aDecisionThatOpensWithProseIsStillTaken theDecisionCallsTokensCountAmongTheSelectionTokens \
+  theTaskSaysWhatIsStoredUnderEachKeySoNoCallIsNeededToFindOut \
+  storedArgumentsAndToolNamesCannotForgeAMarkerOrEndALine \
+  anAgentAtItsTurnLimitIsAskedOnceForWhatItFoundAndOffersNoMoreTools \
+  anAgentThatStillAsksForToolsAtTheClosingCallMadeNoReport theClosingCallLeavesTheAgentsToolFiguresAsTheyWere \
+  aTurnWhoseDiscussionEndedMakesNoFurtherModelOrToolCall \
+  aDiscussionThatEndsWhileTheModelAnswersRunsNoneOfItsToolCalls \
+  theThreadsEndReachesTheLoopThroughTheDiscussionCall aTurnWhoseThreadWasStoppedPublishesNoSignal; do
+  decls="$(grep -rhE "^[[:space:]]*(@[A-Za-z0-9_.]+(\([^()]*\))?[[:space:]]*)*([][A-Za-z0-9_<>.]+[[:space:]]+)+${t}\(" agent-runtime/src/test --include='*.java' 2>/dev/null |
+    grep -cvE '^[[:space:]]*(return|new|else|throw) ' || true)"
+  [ "${decls}" -gt 0 ] || arch_fail proving-tests-kept "the test ${t} is gone"
 done
 arch_done
