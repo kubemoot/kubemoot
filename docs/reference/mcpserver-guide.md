@@ -299,7 +299,10 @@ The pod gets a container named `program-runner` from the server's image, with th
 restricted security context and a read-only root file system. It mounts its own empty directories at the
 paths of the server's `emptyDirVolumes` and at the temporary directory, and the `imageVolumes` read-only. It
 does not mount the server's volumes, `secretVolumes` or `secretRef`, and has no sidecars. The operator
-creates the Secret `<name>-runner-key` for the channel between the two containers.
+creates two Secrets owned by the MCPServer: `<name>-runner-key` for the channel between the two containers,
+and `<name>-caller-key`, without which the server takes no MCP call. The tool gateway and the tool indexer
+present the caller key, so `registry.authSecretRef`, `registry.projectedToken` and `callerCredential` mode
+`Required` are refused beside this field.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

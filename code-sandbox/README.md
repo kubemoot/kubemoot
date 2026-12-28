@@ -64,7 +64,8 @@ discussion. Three settings decide how:
 - **A second container** (`spec.isolatedExecution` on the MCPServer). The same binary runs as
   `code-sandbox runner` in a container that mounts none of the server's volumes. For each call the server
   sends it the program, the inputs and a copy of the view over loopback (`internal/split`), with a key only
-  the two containers have. The runner runs one program at a time (up to 8 calls wait, 30 seconds), ends
+  the two containers have. The server takes an MCP call only with a bearer the runner never has
+  (`SANDBOX_CALLER_KEY`). The runner runs one program at a time (up to 8 calls wait, 30 seconds), ends
   every process the program started and wipes the writable directories before the next one. A view is at most
   256 MiB and 20000 entries; links and special files are not copied. It needs no user namespaces.
 - **User and mount namespaces** (the server alone, `internal/confine`, through a re-executed copy of this
@@ -136,6 +137,7 @@ once.
 | `SANDBOX_TMPDIR` | OS default | where run directories are created |
 | `SANDBOX_CONFINEMENT` | on | `off` removes all isolation between discussions and runs, also on an MCPServer with `isolatedExecution` (one container then); use it only where the pod's workspace holds one discussion's data |
 | `SANDBOX_RUNNER_ADDR`, `SANDBOX_RUNNER_KEY`, `SANDBOX_SCRATCH_DIRS` | set by the operator | the loopback address of the runner, the key of the channel, and the directories the runner empties between runs |
+| `SANDBOX_CALLER_KEY` | set by the operator | the bearer a caller of `/mcp` presents, on a server with a runner; the server does not start with a runner and no key |
 | `SANDBOX_REQUIRE_PROC` | unset | any value: refuse to run a program whose `/proc` cannot be replaced, instead of logging it once |
 | `SANDBOX_TMP_SIZE` | `256m` | size of each run's private temporary directory (tmpfs, in memory) |
 | `SANDBOX_WORKSPACE_DIRS` | empty | more workspace mount paths to hide, comma separated |
