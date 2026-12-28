@@ -825,7 +825,7 @@ type PathCoverage struct {
 	Kinds []PathCount `json:"kinds,omitempty"`
 
 	// Phases counts calls by where in the thread they happened: advisory,
-	// selection, triage, evaluation, synthesis.
+	// selection, reading, triage, evaluation, synthesis.
 	// +optional
 	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=30

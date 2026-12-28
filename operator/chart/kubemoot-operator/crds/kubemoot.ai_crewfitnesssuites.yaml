@@ -684,7 +684,7 @@ spec:
                   phases:
                     description: |-
                       Phases counts calls by where in the thread they happened: advisory,
-                      selection, triage, evaluation, synthesis.
+                      selection, reading, triage, evaluation, synthesis.
                     items:
                       description: PathCount is one row of a path-coverage table.
                       properties:
