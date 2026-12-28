@@ -32,13 +32,18 @@ agent records its verdict by calling it. Its text stays its finding: the call sa
 the agent concludes, the text says what it found.
 
 The finding of a turn is what the agent wrote in the reply that called `signal`, followed by its
-closing reply. Text beside calls to other tools is not part of it. When one of the two holds the
-whole of the other (compared with white space, reasoning blocks and the runtime's line markers set
-aside), it is posted once. With several signal calls the texts follow in order, and the last valid
+closing reply. Text beside calls to other tools is not part of it. When the two are the same text,
+or one holds the other as a run of whole lines (compared with white space, reasoning blocks and the
+runtime's line markers set aside), it is posted once. A `stand_aside`, `tool_gap` or `no_data`
+signal posts its statement and then the text written beside the call; its closing reply is not
+posted. Text written beside the call is dropped only when it is the agent's instructions repeated
+whole. With several signal calls the texts follow in order, and the last valid
 call is the verdict. The joined text is cut at the same limit as any statement. Lines the runtime
 itself writes (`[CALL key=...]`, `[RESULT]` and the like) are opened with a parenthesis in the
 carried text, and words the runtime acts on (`NO_DATA`, `TOOL_GAP:`, `CONCERN:`,
-`NOTHING_TO_ADD`) are read from the closing reply alone. A turn with no text beside its signal
+`NOTHING_TO_ADD`) are read from the closing reply alone. The lines that open a reading task
+(`[READING]`) or name unread results (`Not read: from ...`) are opened with a parenthesis in the
+carried text and in a discussion reply. A turn with no text beside its signal
 posts its closing reply as it is. A tooler's output gathered without a workspace is posted byte for
 byte, with nothing before it.
 

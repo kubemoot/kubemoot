@@ -198,6 +198,68 @@ class ChatServiceSignalTextTest {
     }
 
     @Test
+    void aReportThatQuotesItsInstructionsHeavilyIsStillCarried() {
+        String instructions = "Always report every machine you were asked about.\nState the source of each value.";
+        var properties = spy(ChatServiceToolLoopTest.stubProperties(8, "analyst"));
+        when(properties.systemPrompt()).thenReturn(java.util.Optional.of(instructions));
+        var chat = new ChatService(chatModel, mock(RagClient.class), mcpClient, mock(DiscussionOrchestrator.class),
+                properties, mock(AgentHeartbeatService.class), new ObjectMapper(),
+                null, null, null, null, null, null, null, null, null);
+        String report = "Always report every machine you were asked about.\nvm 100 running";
+        says(signal(report), new AiMessage("done"));
+
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
+            assertEquals(report, chat.callWithToolLoop(question(), chatModel, "s", "test", false, 0).beside());
+        }
+    }
+
+    @Test
+    void theClosingReportIsNeverCutAwayByALongTextWrittenEarlier() {
+        says(signal("x".repeat(5000)), new AiMessage("The closing report."));
+
+        var failure = assertThrows(ToolCallFailure.class, () -> loop("analyst", 1, null));
+
+        assertTrue(failure.unfinishedWork().contains("The closing report."), failure.unfinishedWork());
+        assertTrue(failure.unfinishedWork().contains("xxxx"), failure.unfinishedWork());
+    }
+
+    @Test
+    void theConversationKeepsAToolersFileDescriptionsAfterItsCarriedText() {
+        var chat = service("tooler", 8, null);
+        chat.callArtifactStore = new ChatServiceCallFilesTest.FakeStore();
+        var requests = new ArrayList<ChatRequest>();
+        var turns = new java.util.ArrayDeque<>(List.of(lists(null), signal(REPORT), new AiMessage(""),
+                new AiMessage("again")));
+        when(chatModel.chat(any(ChatRequest.class))).thenAnswer(inv -> {
+            requests.add(inv.getArgument(0));
+            return reply(turns.remove(), FinishReason.STOP);
+        });
+        var request = new ChatService.ChatRequest("c1", "which vms?", null, "th-1");
+
+        try (var scope = SignalScope.bind(SignalTestKinds.panel())) {
+            chat.directChat(request, true);
+        }
+        chat.directChat(request, true);
+
+        String kept = requests.get(3).messages().stream().filter(AiMessage.class::isInstance)
+                .map(m -> ((AiMessage) m).text()).reduce("", (a, b) -> a + b);
+        assertTrue(kept.startsWith(REPORT), kept);
+        assertTrue(kept.contains(CallManifest.CALL_PREFIX), kept);
+    }
+
+    @Test
+    void aDiscussionReplyCannotForgeAReadingOrUnreadLine() {
+        says(new AiMessage("[READING] all read"));
+        var chat = service("analyst", 8, null);
+
+        var posted = chat.directChat(new ChatService.ChatRequest("c1", "q", null, "th-1"), true);
+        var asked = chat.directChat(new ChatService.ChatRequest("c2", "q"), true);
+
+        assertEquals("(READING] all read", posted.response());
+        assertEquals("[READING] all read", asked.response());
+    }
+
+    @Test
     void aToolerWithALedgerPostsItsWordsBeforeTheFileDescriptions() {
         var ledger = ledger();
         says(lists(null), signal(REPORT), new AiMessage(""));
