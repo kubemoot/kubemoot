@@ -22,6 +22,14 @@ final class ReadState {
         return true;
     }
 
+    synchronized boolean closeWithoutFinding(String id, Collection<String> opened) {
+        if (open.remove(id) == null) {
+            return false;
+        }
+        silentKeys.addAll(opened);
+        return true;
+    }
+
     synchronized boolean inProgress() {
         return deciding || !open.isEmpty();
     }

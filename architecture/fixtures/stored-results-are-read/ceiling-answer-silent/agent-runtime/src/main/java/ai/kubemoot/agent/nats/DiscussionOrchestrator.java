@@ -65,12 +65,13 @@ public class DiscussionOrchestrator {
 
     private String storedResultsForSynthesis(ThreadState state, Instant synthesisStart) {
         if (!DiscussionFacts.noData(discussionMessages(state))) {
-            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys());
+            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys(),
+                    state.readings.silentKeys());
         }
         var read = new StoredResults(natsProvider, chatService).read(state.threadId);
         if (read.status() == StoredResults.Status.READ) {
             return "\n" + read.text() + UnreadResults.view(state.messages, () -> storedSource(state), read.whole(),
-                    state.readings.readKeys());
+                    state.readings.readKeys(), state.readings.silentKeys());
         }
         closeWith(state, synthesisStart, DiscussionFacts.noDataAnswer(state.userQuery, read.status()), "no_data");
         return null;
