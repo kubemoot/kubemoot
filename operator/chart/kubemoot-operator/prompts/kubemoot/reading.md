@@ -2,7 +2,7 @@
 name: reading
 description: "What the coordinator asks to decide who reads the stored results nobody has read, and what each reader is asked; the methodology is in the coordinator's own prompt"
 use: turn
-placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "args", "rows", "calls", "tasks", "atOnce"]
+placeholders: ["query", "groups", "readers", "shape", "agent", "tool", "count", "bytes", "pattern", "keys", "find", "stored", "key", "args", "rows", "tasks", "atOnce"]
 marker: ["[READING]"]
 schema: reading.schema.json
 ---
@@ -20,7 +20,7 @@ ${readers}
 
 Decide which of these results must be read to answer the question, which agent reads them, and what it has to find. Choose a reader by what its description says it does. Ask for no reading the answer does not need.
 
-Each reading you list is one task: one turn of its reader, with ${calls} tool calls in all, and some of them go to looking around and to calls that do not work. A reader that runs out of calls has not finished. Tasks run at the same time, also those of one reader. So make several small tasks rather than one large one: give each task one thing to find and only the results one turn can read, judging by their tools, rows and bytes. You may list up to ${tasks} tasks, at most ${atOnce} of them for one reader.
+Each reading you list is one task: one turn of its reader, with a limited number of tool calls in all, and some of them go to looking around and to calls that do not work. A reader that runs out of calls has not finished. Tasks run at the same time, also those of one reader. So make several small tasks rather than one large one: give each task one thing to find and only the results one turn can read, judging by their tools, rows and bytes. You may list up to ${tasks} tasks, at most ${atOnce} of them for one reader.
 Follow your instructions and respond with one JSON object, no markdown fences:
 ${shape}
 

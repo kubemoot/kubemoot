@@ -380,8 +380,8 @@ harness is left out. The coordinator sees this as `readsWorkspace` in the crew's
 and the agents that gathered the data qualify like any other. A reading is not a review.
 
 **Small tasks, run at once.** A turn has a fixed number of tool calls, so a task is sized to one
-turn: the decision is shown that number and each result's rows and bytes, and it splits the work by
-its own judgment. An agent runs up to three reading turns at once, and the decision gives one reader
+turn: the decision is told that the number is limited and shown each result's rows and bytes, and it
+splits the work by its own judgment. An agent runs up to three reading turns at once, and the decision gives one reader
 no more than that. The number comes from measurement: one turn reads one or two groups of results,
 and six groups were the most one task held. Only readings run at once within an agent. A reading
 turn starts from an empty conversation and shares no memory, while first passes, rechecks and
@@ -391,8 +391,9 @@ each turn is placed by the [scheduler](../scheduler/) like any other.
 The settlement waits for every task to end: a reply, a failure signal, or the task's missed turn
 deadline. Then the discussion advances as it would have, and what was not read is still said to be
 not read. What a reader opened without giving a finding is said to be opened with nothing reported. The thread's hard ceiling, counted from the question being answered, allows a question with
-a reading round one decision call and one turn's time to start and to answer, since the tasks run
-beside each other. When the ceiling fires,
+a reading round one decision call and two turns' time to start and to answer, one after the other: a
+safety net sized for the serial case, because tasks sent together still queue for the model on a single
+accelerator. When the ceiling fires,
 the thread is closed with what it has, the answer says how many stored results, and of what size, were
 not read, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
 
