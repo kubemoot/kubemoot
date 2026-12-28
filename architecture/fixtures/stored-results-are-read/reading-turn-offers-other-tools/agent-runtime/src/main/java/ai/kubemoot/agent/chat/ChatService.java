@@ -44,4 +44,9 @@ public class ChatService {
         }
         return null;
     }
+
+    ToolLoopResult callWithToolLoop(List<ChatMessage> messages) {
+        ToolLoopState state = new ToolLoopState(messages);
+        return toolLoop(state);
+    }
 }

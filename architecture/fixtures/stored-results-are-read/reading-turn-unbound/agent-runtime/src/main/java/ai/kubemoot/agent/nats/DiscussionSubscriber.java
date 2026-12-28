@@ -7,6 +7,7 @@ public class DiscussionSubscriber {
         try {
             runTurn(subject, evaluation);
         } finally {
+            chatService.clearConversation(conversationFor(evaluation.threadId()));
             readingScope.remove();
         }
     }
@@ -17,5 +18,15 @@ public class DiscussionSubscriber {
             metadata.put(ReadingRound.FIELD_READING, readingTask.get());
             metadata.put(ReadingRound.FIELD_READ_KEYS, List.copyOf(scope.keys()));
         }
+    }
+
+    private String conversationFor(String threadId) {
+        String task = readingTask.get();
+        return task == null ? threadId : threadId + "#" + task;
+    }
+
+    private ChatService.ChatResult runMullingInference(String message, String threadId) {
+        var request = new ChatService.ChatRequest(conversationFor(threadId), message, null, threadId);
+        return chatService.directChat(request, false);
     }
 }

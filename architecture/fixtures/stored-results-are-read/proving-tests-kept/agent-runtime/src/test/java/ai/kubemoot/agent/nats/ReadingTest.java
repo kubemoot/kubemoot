@@ -83,4 +83,10 @@ class ReadingTest {
 
     void aTurnWhoseThreadWasStoppedPublishesNoSignal() {
     }
+
+    void threeTasksRunAtOnceAndTheFourthStartsWhenOneEnds() {
+    }
+
+    void eachTurnHasItsOwnConversationItsOwnReadsAndItsOwnAllowance() {
+    }
 }
