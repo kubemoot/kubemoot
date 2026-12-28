@@ -254,6 +254,15 @@ public final class CallManifest {
             java.util.stream.Stream.of(CALL_PREFIX, UNSTORED_CALL_PREFIX, NOT_STORED_PREFIX, HEADER_PREFIX, RESULT_CLOSE),
             RESULT_OPENERS.stream()).toList();
 
+    /** The text with each of {@link #RESULT_MARKERS} opened by a parenthesis, so it cannot pose as the runtime's own line. */
+    public static String defuseMarkers(String text) {
+        String out = text;
+        for (String marker : RESULT_MARKERS) {
+            out = out.replace(marker, "(" + marker.substring(1));
+        }
+        return out;
+    }
+
     /** True when {@code text} holds a marker of the discussion's own format. */
     public static boolean holdsMarker(String text) {
         return RESULT_MARKERS.stream().anyMatch(text::contains);

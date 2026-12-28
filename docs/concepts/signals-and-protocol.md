@@ -28,8 +28,19 @@ prompt. The `panel` archetype declares `agree`, `concern`, `question`, `stand_as
 ## How an agent records its verdict
 
 Every agent in a discussion is offered one built-in tool, `signal`, next to its MCP tools. The
-agent records its verdict by calling it. Its reply text stays its finding: the call says what
-the agent concludes, the reply says what it found.
+agent records its verdict by calling it. Its text stays its finding: the call says what
+the agent concludes, the text says what it found.
+
+The finding of a turn is what the agent wrote in the reply that called `signal`, followed by its
+closing reply. Text beside calls to other tools is not part of it. When one of the two holds the
+whole of the other (compared with white space, reasoning blocks and the runtime's line markers set
+aside), it is posted once. With several signal calls the texts follow in order, and the last valid
+call is the verdict. The joined text is cut at the same limit as any statement. Lines the runtime
+itself writes (`[CALL key=...]`, `[RESULT]` and the like) are opened with a parenthesis in the
+carried text, and words the runtime acts on (`NO_DATA`, `TOOL_GAP:`, `CONCERN:`,
+`NOTHING_TO_ADD`) are read from the closing reply alone. A turn with no text beside its signal
+posts its closing reply as it is. A tooler's output gathered without a workspace is posted byte for
+byte, with nothing before it.
 
 The tool's parameters are generated from the archetype's declared kinds:
 
@@ -57,7 +68,8 @@ whose content is the missing tool, and `no_data` as a `failure`. Its `failureTyp
 `gather_failed`, the same as a failed gather, unless the runtime's record of the agent's tool calls proves
 that its sources answered: then it is `no_usable_data`. An agent that found part of the answer signals `agree` and says
 what is missing. A `concern`, `block` or `question` posts the
-statement, reason and evidence first and the finding after them. A kind outside the table is
+statement, reason and evidence first and the finding after them; text written beside the signal
+call that the statement already holds is not repeated. A kind outside the table is
 published as a `signal` message. Every verdict carries `metadata.signalKind` (the declared name),
 and when given `signalTo`, `signalStatement`, `signalReason` and `signalEvidence`.
 

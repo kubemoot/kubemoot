@@ -549,6 +549,7 @@ public class ChatService {
         // learned this turn) to crew working memory, and strip them from the
         // user-facing text — they are control directives, not content.
         String text = loopResult.text();
+        String beside = loopResult.beside();
         if (crewMemory != null) {
             // Facts come only from what the model itself wrote, never from tool output.
             // The person a fact is about is the turn's verified principal, set from the thread, never by the model.
@@ -556,15 +557,16 @@ public class ChatService {
                     request.caller() == null ? null : request.caller().principal());
             if (!loopResult.contributionIsToolOutput()) {
                 text = crewMemory.stripDirectives(text);
+                beside = crewMemory.stripDirectives(beside);
             }
         }
 
-        conversation.addMessage(new AiMessage(text));
+        conversation.addMessage(new AiMessage(TurnContribution.join(beside, text)));
         return new ChatResult(request.conversationId(), text, pick.modelName(), null,
                 loopResult.inputTokens(), loopResult.outputTokens(),
                 serverName, loopResult.pickReason(), pick.evicted(),
                 List.of(new ModelUse(pick.modelName(), serverName, pick.call())),
-                filesAndGrounding(loopResult, ledger), loopResult.tools());
+                filesAndGrounding(loopResult, ledger), loopResult.tools(), beside);
     }
 
     /** The files of the agent's calls; for an agent with tools that called none, the line that says so. */
@@ -585,7 +587,7 @@ public class ChatService {
     static String noCallOf(ToolLoopResult loopResult, ToolCallLedger ledger, String agent, int toolCount, String work) {
         boolean called = ledger == null || ledger.holdsOutput() || loopResult.contributionIsToolOutput();
         boolean heldToACall = ai.kubemoot.agent.modelserver.AgentWork.restsOnCalls(work) && toolCount > 0;
-        boolean wrote = loopResult.text() != null && !loopResult.text().isBlank();
+        boolean wrote = !TurnContribution.join(loopResult.beside(), loopResult.text()).isBlank();
         if (called || !heldToACall || !wrote) {
             return "";
         }
@@ -653,16 +655,27 @@ public class ChatService {
      */
     record ToolLoopResult(String text, String modelText, boolean contributionIsToolOutput,
                           long inputTokens, long outputTokens, String serverName, String pickReason,
-                          ToolOutcome tools) {
+                          ToolOutcome tools, String beside) {
+        ToolLoopResult {
+            beside = beside == null ? "" : beside;
+        }
+
         /** A result before the loop adds what its tool calls came to. */
         ToolLoopResult(String text, String modelText, boolean contributionIsToolOutput,
                        long inputTokens, long outputTokens, String serverName, String pickReason) {
-            this(text, modelText, contributionIsToolOutput, inputTokens, outputTokens, serverName, pickReason, null);
+            this(text, modelText, contributionIsToolOutput, inputTokens, outputTokens, serverName, pickReason,
+                    null, "");
         }
 
         ToolLoopResult withTools(ToolOutcome outcome) {
             return new ToolLoopResult(text, modelText, contributionIsToolOutput, inputTokens, outputTokens,
-                    serverName, pickReason, outcome);
+                    serverName, pickReason, outcome, beside);
+        }
+
+        /** The same result with {@code newText}, the agent's own words, after what it wrote beside its signal. */
+        ToolLoopResult carrying(String newText, String signalText) {
+            return new ToolLoopResult(newText, modelText, false, inputTokens, outputTokens,
+                    serverName, pickReason, tools, signalText);
         }
     }
 
@@ -701,11 +714,6 @@ public class ChatService {
     // enough; more attempts give the model more chances to call its tools.
     // See [[Tooler Empty-Mulling and Single-Agent Selection Cause Non-Answers]].
     static final int EMPTY_NO_TOOLS_MAX_RETRIES = 3;
-
-    // Strips a reasoning model's <think>...</think> block so the no-data sentinel
-    // check sees only the actual answer. See declaresGatherFailed.
-    private static final java.util.regex.Pattern THINK_BLOCK =
-            java.util.regex.Pattern.compile("(?is)<think>.*?</think>");
 
     /**
      * Backwards-compat overload — pickMullingChatModel call is hoisted to
@@ -814,14 +822,47 @@ public class ChatService {
             var result = toolLoopIteration(state, modelForThisCall, serverName, pickReason,
                     toolerRawOutput, contextLength, loopStart, i);
             if (result.isPresent()) {
-                return withCutOffNote(result.get(), state).withTools(state.outcome());
+                return withCutOffNote(withSignalText(result.get(), state), state).withTools(state.outcome());
             }
         }
 
         boolean reported = !toolerHoldsOutput(state, toolerRawOutput)
                 && askForClosingReport(state, modelForThisCall, contextLength, loopStart, maxIterations);
-        return withCutOffNote(exhaustedIterationsResult(state, maxIterations, toolerRawOutput, reported,
-                serverName, pickReason), state).withTools(state.outcome());
+        var exhausted = exhaustedIterationsResult(state, maxIterations, toolerRawOutput, reported,
+                serverName, pickReason);
+        return withCutOffNote(withSignalText(exhausted, state), state).withTools(state.outcome());
+    }
+
+    /**
+     * The result with what the agent wrote beside its signal calls. Output gathered without a ledger
+     * reaches the crew byte for byte, so nothing is put before it; a ledger's description of the files
+     * is added after the agent's own words, as after any statement.
+     */
+    private static ToolLoopResult withSignalText(ToolLoopResult result, ToolLoopState state) {
+        String beside = TurnContribution.beside(state.signalTexts);
+        boolean rawOutput = result.contributionIsToolOutput();
+        if (beside.isEmpty() || (rawOutput && state.ledger == null)) {
+            return result;
+        }
+        return result.carrying(rawOutput ? "" : result.text(), beside);
+    }
+
+    /** Keeps the text a reply wrote beside its call of the signal tool: it is part of the contribution. */
+    private void keepSignalText(AiMessage reply, ToolLoopState state, SignalScope scope) {
+        if (scope == null || reply.toolExecutionRequests().stream().noneMatch(r -> scope.handles(r.name()))) {
+            return;
+        }
+        String said = TurnContribution.carried(reply.text());
+        if (said.isEmpty() || isInstructionEcho(said, loadSystemPrompt())) {
+            return;
+        }
+        state.signalTexts.add(state.replyCut ? said + "\n\n" + cutNote() : said);
+    }
+
+    /** The line that says a reply ended at the token limit. */
+    private String cutNote() {
+        return PromptFiles.render(BLOCKS_FILE, "reply-cut",
+                Map.of(LIMIT_KEY, String.valueOf(properties.model().maxTokens())));
     }
 
     /**
@@ -830,15 +871,16 @@ public class ChatService {
      * failed call's error, so it gets no note.
      */
     private static ToolLoopResult withCutOffNote(ToolLoopResult result, ToolLoopState state) {
-        if (state.cutOffTools.isEmpty() || result.contributionIsToolOutput() || result.text().isBlank()) {
+        if (state.cutOffTools.isEmpty() || result.contributionIsToolOutput()
+                || TurnContribution.join(result.beside(), result.text()).isBlank()) {
             return result;
         }
         var note = new StringBuilder("\n\nNote: ");
         state.cutOffTools.forEach((tool, error) -> note.append(PromptFiles.render(BLOCKS_FILE, "cut-off-tool",
                 Map.of("tool", tool, "error", truncate(error, MAX_GATHER_ERROR_CHARS)))).append("; "));
         note.append(PromptFiles.section(BLOCKS_FILE, "cut-off-rest"));
-        return new ToolLoopResult(result.text() + note, result.modelText(), false, result.inputTokens(),
-                result.outputTokens(), result.serverName(), result.pickReason());
+        String noted = result.text().isBlank() ? note.toString().strip() : result.text() + note;
+        return result.carrying(noted, result.beside());
     }
 
     /**
@@ -1218,7 +1260,8 @@ public class ChatService {
     private java.util.Optional<ToolLoopResult> resolveReasonedText(AiMessage aiMessage, ToolLoopState state,
                                                                    String serverName, String pickReason) {
         String text = aiMessage.text() != null ? aiMessage.text() : "";
-        if (text.isEmpty() && state.emptyNoToolsRetries < EMPTY_NO_TOOLS_MAX_RETRIES) {
+        if (text.isEmpty() && state.signalTexts.isEmpty()
+                && state.emptyNoToolsRetries < EMPTY_NO_TOOLS_MAX_RETRIES) {
             state.emptyNoToolsRetries++;
             state.allMessages.remove(state.allMessages.size() - 1); // discard the empty aiMessage
             log.info("retry-on-empty (no tools) for agent {}: empty turn, retry {}/{}",
@@ -1246,18 +1289,18 @@ public class ChatService {
         String limit = String.valueOf(properties.model().maxTokens());
         if (holdsNoAnswer(text)) {
             var scope = SignalScope.current();
-            if (scope != null && scope.call().isPresent()) {
+            if (!state.signalTexts.isEmpty() || (scope != null && scope.call().isPresent())) {
                 return "";
             }
             throw new ToolCallFailure(ToolCallFailure.FailureType.REPLY_CUT, null, null, state.modelCalls,
                     PromptFiles.render(BLOCKS_FILE, "reply-cut-empty", Map.of(LIMIT_KEY, limit)));
         }
-        return text + "\n\n" + PromptFiles.render(BLOCKS_FILE, "reply-cut", Map.of(LIMIT_KEY, limit));
+        return text + "\n\n" + cutNote();
     }
 
     /** True when a cut reply is blank, or is reasoning the limit ended before the answer began. */
     private static boolean holdsNoAnswer(String text) {
-        String answer = THINK_BLOCK.matcher(text).replaceAll("").strip();
+        String answer = TurnContribution.THINK_BLOCK.matcher(text).replaceAll("").strip();
         return answer.isEmpty() || answer.toLowerCase(java.util.Locale.ROOT).startsWith("<think>");
     }
 
@@ -1283,14 +1326,14 @@ public class ChatService {
     /** Strip a reasoning model's &lt;think&gt; block and normalize, so a sentinel check
      *  sees only the agent's actual answer (shared by the NO_DATA / gap checks). */
     private static String normalizeAnswer(String text) {
-        return THINK_BLOCK.matcher(text == null ? "" : text).replaceAll(" ").strip()
+        return TurnContribution.THINK_BLOCK.matcher(text == null ? "" : text).replaceAll(" ").strip()
                 .toUpperCase(java.util.Locale.ROOT);
     }
 
     /** The one-line reason a tooler gave after the NO_DATA sentinel, for the failure
      *  signal's message; a generic note when it gave none. */
     private static String gatherFailedReason(String text) {
-        String t = THINK_BLOCK.matcher(text == null ? "" : text).replaceAll(" ").strip();
+        String t = TurnContribution.THINK_BLOCK.matcher(text == null ? "" : text).replaceAll(" ").strip();
         int colon = t.indexOf(':');
         String reason = colon >= 0 ? t.substring(colon + 1).strip() : "";
         return reason.isEmpty()
@@ -1311,6 +1354,7 @@ public class ChatService {
                 charsPerToken);
         var budget = new ToolResultBudget(contextLength, promptTokens, charsPerToken);
         var signalScope = SignalScope.current();
+        keepSignalText(aiMessage, state, signalScope);
         for (var toolRequest : aiMessage.toolExecutionRequests()) {
             state.stopIfEnded();
             if (signalScope != null && signalScope.handles(toolRequest.name())) {
@@ -1610,7 +1654,7 @@ public class ChatService {
      */
     private static String unfinishedWork(ToolLoopState state) {
         var work = new StringBuilder();
-        String text = state.lastModelText();
+        String text = TurnContribution.join(TurnContribution.beside(state.signalTexts), state.lastModelText());
         if (!text.isEmpty()) {
             work.append(PromptFiles.section(BLOCKS_FILE, "unfinished")).append('\n')
                     .append(truncate(text, MAX_UNFINISHED_TEXT_CHARS));
@@ -1662,6 +1706,8 @@ public class ChatService {
         ToolCallLedger ledger;
         // The stored results the model saw only a view of.
         final List<UnreadResult> unread = new ArrayList<>();
+        // What the replies that called the signal tool wrote beside the call, in order.
+        final List<String> signalTexts = new ArrayList<>();
         int emptyNoToolsRetries = 0;
         // Whether the latest reply ended at the token limit instead of where the model meant to end.
         boolean replyCut = false;
@@ -3223,11 +3269,21 @@ public class ChatService {
     public record ChatResult(String conversationId, String response, String model, String threadId,
                               long inputTokens, long outputTokens,
                               String serverName, String pickReason, List<String> evicted,
-                              List<ModelUse> modelsUsed, String files, ToolOutcome tools) {
+                              List<ModelUse> modelsUsed, String files, ToolOutcome tools, String beside) {
         public ChatResult {
+            beside = beside == null ? "" : beside;
             evicted = evicted == null ? List.of() : evicted;
             modelsUsed = modelsUsed == null ? List.of() : List.copyOf(modelsUsed);
             files = files == null ? "" : files;
+        }
+        /** A result of a turn that wrote nothing beside a signal call. */
+        @SuppressWarnings("java:S107") // the record's own fields
+        public ChatResult(String conversationId, String response, String model, String threadId,
+                          long inputTokens, long outputTokens,
+                          String serverName, String pickReason, List<String> evicted,
+                          List<ModelUse> modelsUsed, String files, ToolOutcome tools) {
+            this(conversationId, response, model, threadId, inputTokens, outputTokens, serverName, pickReason,
+                    evicted, modelsUsed, files, tools, "");
         }
         /** A result that says nothing about the turn's tool calls. */
         @SuppressWarnings("java:S107") // the record's own fields
