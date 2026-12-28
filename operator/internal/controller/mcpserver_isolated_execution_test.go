@@ -9,6 +9,7 @@ import (
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -203,35 +204,120 @@ func keyReconciler(t *testing.T) *MCPServerReconciler {
 	return &MCPServerReconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build(), Scheme: scheme}
 }
 
-func TestTheRunnerKeyIsMadeOnceAndOwned(t *testing.T) {
-	r := keyReconciler(t)
-	mcp := isolatedSandbox()
-	mcp.UID = "uid"
-	key := func() *corev1.Secret {
-		if err := r.ensureRunnerKey(context.Background(), mcp); err != nil {
-			t.Fatal(err)
-		}
+// keysOf makes the keys of mcp and returns their hash and the two Secrets.
+func keysOf(t *testing.T, r *MCPServerReconciler, mcp *kubemootv1alpha1.MCPServer) (string, *corev1.Secret, *corev1.Secret) {
+	t.Helper()
+	hash, err := r.ensureChannelKeys(context.Background(), mcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(name string) *corev1.Secret {
 		s := &corev1.Secret{}
-		name := types.NamespacedName{Namespace: mcp.Namespace, Name: runnerKeyName(mcp)}
-		if err := r.Get(context.Background(), name, s); err != nil {
+		if err := r.Get(context.Background(), types.NamespacedName{Namespace: mcp.Namespace, Name: name}, s); err != nil {
 			t.Fatal(err)
 		}
 		return s
 	}
-	first, second := key(), key()
-	if len(first.Data[runnerKeyField]) != 2*runnerKeyBytes ||
-		string(first.Data[runnerKeyField]) != string(second.Data[runnerKeyField]) {
-		t.Fatalf("the key must be made once: %d bytes", len(first.Data[runnerKeyField]))
+	return hash, get(runnerKeyName(mcp)), get(callerKeyName(mcp))
+}
+
+func TestTheKeysAreMadeOnceOwnedAndDifferent(t *testing.T) {
+	r := keyReconciler(t)
+	mcp := isolatedSandbox()
+	mcp.UID = "uid"
+	hash, runner, caller := keysOf(t, r, mcp)
+	again, runnerAgain, _ := keysOf(t, r, mcp)
+	if hash == "" || hash != again || string(runner.Data[runnerKeyField]) != string(runnerAgain.Data[runnerKeyField]) {
+		t.Fatalf("the keys must be made once: %q %q", hash, again)
 	}
-	if len(first.OwnerReferences) != 1 || !boolIs(first.Immutable, true) {
-		t.Errorf("the Secret must be owned and immutable: %+v", first.ObjectMeta)
+	if string(runner.Data[runnerKeyField]) == string(caller.Data[secretKeyBearerToken]) {
+		t.Error("the two keys must differ")
 	}
-	mcp.Name, mcp.Spec.IsolatedExecution = "other", nil
-	if err := r.ensureRunnerKey(context.Background(), mcp); err != nil {
+	for _, s := range []*corev1.Secret{runner, caller} {
+		if len(s.OwnerReferences) != 1 || !boolIs(s.Immutable, true) {
+			t.Errorf("%s must be owned and immutable: %+v", s.Name, s.ObjectMeta)
+		}
+	}
+	if len(caller.Data[secretKeyBearerToken]) != 2*channelKeyBytes {
+		t.Errorf("caller key: %d characters", len(caller.Data[secretKeyBearerToken]))
+	}
+}
+
+// A key that is deleted is made again, and the hash on the pod template follows, which rolls the pod.
+func TestANewKeyRollsThePod(t *testing.T) {
+	r := keyReconciler(t)
+	mcp := isolatedSandbox()
+	mcp.UID = "uid"
+	hash, _, caller := keysOf(t, r, mcp)
+	if err := r.Delete(context.Background(), caller); err != nil {
 		t.Fatal(err)
 	}
-	name := types.NamespacedName{Namespace: mcp.Namespace, Name: runnerKeyName(mcp)}
-	if err := r.Get(context.Background(), name, &corev1.Secret{}); err == nil {
-		t.Error("a server without isolated execution gets no key")
+	changed, _, _ := keysOf(t, r, mcp)
+	if changed == hash {
+		t.Error("a new key must change the hash")
+	}
+	r.ConfigCache = NewConfigCache()
+	before := r.buildDeployment(mcp)
+	after := before.DeepCopy()
+	setChannelKeysHash(before, hash)
+	setChannelKeysHash(after, changed)
+	if computeDeploymentHash(before) == computeDeploymentHash(after) {
+		t.Error("a new key must roll the pod")
+	}
+}
+
+func TestAKeySecretOfSomeoneElseIsRefused(t *testing.T) {
+	r := keyReconciler(t)
+	mcp := isolatedSandbox()
+	mcp.UID = "uid"
+	foreign := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: callerKeyName(mcp), Namespace: mcp.Namespace},
+		Data: map[string][]byte{secretKeyBearerToken: []byte("not-ours")}}
+	if err := r.Create(context.Background(), foreign); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ensureChannelKeys(context.Background(), mcp); err == nil {
+		t.Fatal("want the foreign Secret refused")
+	}
+}
+
+func TestAServerWithOneContainerGetsNoKeys(t *testing.T) {
+	r := keyReconciler(t)
+	mcp := isolatedSandbox()
+	mcp.Spec.IsolatedExecution = nil
+	if hash, err := r.ensureChannelKeys(context.Background(), mcp); hash != "" || err != nil {
+		t.Fatalf("got %q %v", hash, err)
+	}
+	secrets := &corev1.SecretList{}
+	if err := r.List(context.Background(), secrets); err != nil || len(secrets.Items) != 0 {
+		t.Fatalf("no Secret is made: %v %v", secrets.Items, err)
+	}
+}
+
+// What the gateway and the tool indexer present to the server is its caller key, and only the server
+// holds it in the pod.
+func TestCallersPresentTheCallerKey(t *testing.T) {
+	r := keyReconciler(t)
+	mcp := isolatedSandbox()
+	mcp.UID = "uid"
+	_, _, caller := keysOf(t, r, mcp)
+	cred, err := resolveRegistryCredential(context.Background(), r.Client, mcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cred.Header != headerAuthorization || cred.Value != bearerPrefix+string(caller.Data[secretKeyBearerToken]) {
+		t.Errorf("the gateway's header: %s", cred.Header)
+	}
+	index := buildMCPServerToolIndexRAGSource(mcp, "embedder")
+	if got := index.Spec.Source.MCPServer.AuthSecretRef; got != caller.Name {
+		t.Errorf("the indexer reads %q, want %q", got, caller.Name)
+	}
+	spec := sandboxPod(mcp)
+	holds := func(c corev1.Container) bool {
+		return slices.ContainsFunc(c.Env, func(e corev1.EnvVar) bool {
+			return e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name == caller.Name
+		})
+	}
+	if !holds(spec.Containers[0]) || holds(spec.Containers[1]) {
+		t.Error("the caller key is the server container's alone")
 	}
 }

@@ -1,0 +1,150 @@
+{
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/component": "mcp-server",
+      "app.kubernetes.io/instance": "code-sandbox",
+      "app.kubernetes.io/managed-by": "kubemoot-operator",
+      "app.kubernetes.io/name": "code-sandbox"
+    }
+  },
+  "spec": {
+    "volumes": [
+      {
+        "name": "secret-vol-0",
+        "secret": {
+          "secretName": "server-only"
+        }
+      },
+      {
+        "name": "empty-vol-0",
+        "emptyDir": {
+          "sizeLimit": "64Mi"
+        }
+      }
+    ],
+    "initContainers": [
+      {
+        "name": "workspace-access",
+        "image": "wa:1",
+        "env": [
+          {
+            "name": "KUBEMOOT_NAMESPACE",
+            "valueFrom": {
+              "fieldRef": {
+                "fieldPath": "metadata.namespace"
+              }
+            }
+          }
+        ],
+        "resources": {},
+        "restartPolicy": "Always",
+        "volumeMounts": [
+          {
+            "name": "empty-vol-0",
+            "mountPath": "/kubemoot/workspace"
+          },
+          {
+            "name": "empty-vol-0",
+            "mountPath": "/artifacts"
+          }
+        ]
+      }
+    ],
+    "containers": [
+      {
+        "name": "mcp-server",
+        "image": "ghcr.io/kubemoot/code-sandbox:1.0.0",
+        "ports": [
+          {
+            "name": "mcp",
+            "containerPort": 3000,
+            "protocol": "TCP"
+          }
+        ],
+        "envFrom": [
+          {
+            "secretRef": {
+              "name": "server-env"
+            }
+          }
+        ],
+        "env": [
+          {
+            "name": "KUBEMOOT_NAMESPACE",
+            "valueFrom": {
+              "fieldRef": {
+                "fieldPath": "metadata.namespace"
+              }
+            }
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "memory": "512Mi"
+          },
+          "requests": {
+            "cpu": "100m",
+            "memory": "128Mi"
+          }
+        },
+        "volumeMounts": [
+          {
+            "name": "secret-vol-0",
+            "readOnly": true,
+            "mountPath": "/etc/server"
+          },
+          {
+            "name": "empty-vol-0",
+            "mountPath": "/kubemoot/workspace"
+          },
+          {
+            "name": "empty-vol-0",
+            "mountPath": "/artifacts"
+          }
+        ],
+        "livenessProbe": {
+          "tcpSocket": {
+            "port": 3000
+          },
+          "initialDelaySeconds": 10,
+          "timeoutSeconds": 5,
+          "periodSeconds": 30,
+          "failureThreshold": 3
+        },
+        "readinessProbe": {
+          "tcpSocket": {
+            "port": 3000
+          },
+          "initialDelaySeconds": 5,
+          "timeoutSeconds": 3,
+          "periodSeconds": 10,
+          "failureThreshold": 3
+        },
+        "imagePullPolicy": "IfNotPresent",
+        "securityContext": {
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "runAsUser": 1000,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "allowPrivilegeEscalation": false,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        }
+      }
+    ],
+    "terminationGracePeriodSeconds": 30,
+    "serviceAccountName": "reader",
+    "securityContext": {
+      "runAsNonRoot": true,
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    }
+  }
+}

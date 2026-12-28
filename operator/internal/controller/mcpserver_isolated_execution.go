@@ -17,9 +17,6 @@ limitations under the License.
 package controller
 
 import (
-	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"path"
 	"slices"
@@ -27,11 +24,7 @@ import (
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 // An MCPServer with spec.isolatedExecution gets a second container that runs the code the server
@@ -44,6 +37,7 @@ const (
 
 	envRunnerAddr     = "SANDBOX_RUNNER_ADDR"
 	envRunnerKey      = "SANDBOX_RUNNER_KEY"
+	envCallerKey      = "SANDBOX_CALLER_KEY"
 	envScratchDirs    = "SANDBOX_SCRATCH_DIRS"
 	envSandboxTmpDir  = "SANDBOX_TMPDIR"
 	envSandboxTmpSize = "SANDBOX_TMP_SIZE"
@@ -52,7 +46,8 @@ const (
 
 	runnerKeySuffix    = "-runner-key"
 	runnerKeyField     = "key"
-	runnerKeyBytes     = 32
+	callerKeySuffix    = "-caller-key"
+	channelKeyBytes    = 32
 	defaultRunnerTmp   = "/tmp"
 	defaultRunnerTmpSz = "256Mi"
 
@@ -82,41 +77,6 @@ func literalEnv(env []corev1.EnvVar, name string) string {
 	return ""
 }
 
-func runnerKeyName(mcpServer *kubemootv1alpha1.MCPServer) string {
-	return boundedName(mcpServer.Name + runnerKeySuffix)
-}
-
-// ensureRunnerKey makes the Secret holding the key the server proves itself to the runner with. A Secret
-// and not a literal value: code that may read pods must not learn it from the pod's spec.
-func (r *MCPServerReconciler) ensureRunnerKey(ctx context.Context, mcpServer *kubemootv1alpha1.MCPServer) error {
-	if !isolatesExecution(mcpServer) {
-		return nil
-	}
-	name := types.NamespacedName{Namespace: mcpServer.Namespace, Name: runnerKeyName(mcpServer)}
-	err := r.Get(ctx, name, &corev1.Secret{})
-	if !apierrors.IsNotFound(err) {
-		return err
-	}
-	random := make([]byte, runnerKeyBytes)
-	if _, err := rand.Read(random); err != nil {
-		return fmt.Errorf("make the runner key: %w", err)
-	}
-	immutable := true
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name.Name, Namespace: name.Namespace,
-			Labels: mcpServerPodLabels(mcpServer)},
-		Immutable: &immutable,
-		Data:      map[string][]byte{runnerKeyField: []byte(hex.EncodeToString(random))},
-	}
-	if err := controllerutil.SetControllerReference(mcpServer, secret, r.Scheme); err != nil {
-		return err
-	}
-	if err := r.Create(ctx, secret); err != nil && !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("create the runner key Secret %s: %w", name.Name, err)
-	}
-	return nil
-}
-
 // applyIsolatedExecution adds the runner container to the pod. The server's container is the first and
 // stays as it is but for the channel's settings.
 func applyIsolatedExecution(mcpServer *kubemootv1alpha1.MCPServer, spec *corev1.PodSpec) {
@@ -125,10 +85,10 @@ func applyIsolatedExecution(mcpServer *kubemootv1alpha1.MCPServer, spec *corev1.
 	}
 	server := &spec.Containers[0]
 	addr := corev1.EnvVar{Name: envRunnerAddr, Value: fmt.Sprintf("127.0.0.1:%d", runnerPort(mcpServer))}
-	key := corev1.EnvVar{Name: envRunnerKey, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
-		LocalObjectReference: corev1.LocalObjectReference{Name: runnerKeyName(mcpServer)}, Key: runnerKeyField,
-	}}}
-	server.Env = append(slices.Clone(server.Env), addr, key)
+	key := secretEnv(envRunnerKey, runnerKeyName(mcpServer), runnerKeyField)
+	// The caller key is the server's alone: the runner, where the program is, never has it.
+	server.Env = append(slices.Clone(server.Env), addr, key,
+		secretEnv(envCallerKey, callerKeyName(mcpServer), secretKeyBearerToken))
 
 	volumes, mounts, scratch := runnerScratch(mcpServer)
 	runner := corev1.Container{

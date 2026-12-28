@@ -397,6 +397,7 @@ type IsolatedExecution struct {
 // MCPServerSpec defines the desired state of MCPServer
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || self.transport == 'http'",message="isolatedExecution needs transport http"
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.isolatedExecution.clusterAccess) || !self.isolatedExecution.clusterAccess || has(self.serviceAccountName)",message="isolatedExecution.clusterAccess needs serviceAccountName"
+// +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.registry) || ((!has(self.registry.authSecretRef) || size(self.registry.authSecretRef) == 0) && !has(self.registry.projectedToken) && (!has(self.registry.callerCredential) || self.registry.callerCredential.mode != 'Required'))",message="isolatedExecution takes no registry.authSecretRef, projectedToken or callerCredential mode Required: the operator makes the server's caller key"
 // +kubebuilder:validation:XValidation:rule="(has(self.image) ? 1 : 0) + (has(self.externalEndpoint) ? 1 : 0) + (has(self.kubemootImage) ? 1 : 0) <= 1",message="image, externalEndpoint, and kubemootImage are mutually exclusive, set only one"
 // +kubebuilder:validation:XValidation:rule="!has(self.registry) || !has(self.registry.callerCredential) || self.registry.callerCredential.mode != 'Required' || self.transport == 'http'",message="registry.callerCredential mode Required needs transport http"
 type MCPServerSpec struct {
