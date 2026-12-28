@@ -38,6 +38,9 @@ type Server struct {
 	Refuse    func(remoteAddr string) bool
 	// Ready, when set, is what the readiness path asks before it answers 200.
 	Ready func(context.Context) error
+	// Stopping, when set, is called as the HTTP server begins to stop, before the calls still open are
+	// waited for.
+	Stopping func(context.Context)
 }
 
 // CodeIn is the input of both tools.

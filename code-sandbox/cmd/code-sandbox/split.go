@@ -93,6 +93,11 @@ func guard(srv *server.Server, r *runner.Runner, remote *split.Client) {
 	if remote != nil {
 		srv.Ready = remote.Ready
 		srv.CallerKey = os.Getenv(envCallerKey)
+		srv.Stopping = func(ctx context.Context) {
+			if err := remote.Stop(ctx); err != nil {
+				log.Printf("code-sandbox: %v", err)
+			}
+		}
 	}
 	_ = os.Unsetenv(envCallerKey)
 	inPod := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
@@ -112,7 +117,7 @@ func confinementName(r *runner.Runner) string {
 	return "namespaces"
 }
 
-// runRunner serves the calls of the server container until a signal ends it.
+// runRunner serves the calls of the server container until a signal or the server ends it.
 func runRunner() error {
 	addr, key, err := channel()
 	if err != nil {
@@ -121,7 +126,7 @@ func runRunner() error {
 	if err := errors.Join(split.Harden(), split.AdoptOrphans()); err != nil {
 		return err
 	}
-	agent, err := split.NewAgent(key, os.Getenv("SANDBOX_TMPDIR"), scratchDirs(os.Getpid()))
+	agent, err := newAgent(key, os.Getpid())
 	if err != nil {
 		return err
 	}
@@ -131,20 +136,46 @@ func runRunner() error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	agent.Shield = split.NewShield(stop)
-	if os.Getpid() == 1 { // only the first process of a container owns what these name
-		agent.Residue = split.ContainerResidue
-		if err := agent.Clear(); err != nil {
-			return err
-		}
-	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
 	log.Printf("code-sandbox runner up: %s", addr)
+	return serveAgent(ctx, agent, ln)
+}
+
+// newAgent is the runner of a container whose process id is pid. Only the first process of a container
+// owns what split.ContainerResidue and the shared memory directory name.
+func newAgent(key string, pid int) (*split.Agent, error) {
+	agent, err := split.NewAgent(key, os.Getenv("SANDBOX_TMPDIR"), scratchDirs(pid))
+	if err != nil {
+		return nil, err
+	}
+	if pid == 1 {
+		agent.Residue = split.ContainerResidue
+	}
+	return agent, nil
+}
+
+// serveAgent serves the server's calls until ctx ends (a signal between programs) or the server says
+// stop, when the call that runs is answered first.
+func serveAgent(ctx context.Context, agent *split.Agent, ln net.Listener) error {
 	hs := &http.Server{Handler: agent.Handler(), ReadHeaderTimeout: headerTimeout}
-	context.AfterFunc(ctx, func() { _ = hs.Close() })
-	if err := hs.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+	done := make(chan error, 1)
+	go func() { done <- hs.Serve(ln) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		_ = hs.Close()
+	case <-agent.Stopped():
+		sctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := hs.Shutdown(sctx); err != nil {
+			_ = hs.Close()
+		}
+	}
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
