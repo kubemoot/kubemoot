@@ -62,6 +62,7 @@ func (r *MCPServerReconciler) reconcileNetworkPolicies(ctx context.Context, mcpS
 		Name: "mcp-" + boundedName(mcpServer.Name), Namespace: mcpServer.Namespace,
 		Selector: mcpServerPodLabels(mcpServer), Rules: mcpServer.Spec.Egress,
 	}
+	isolatedEgress(mcpServer, &cfg, &workload)
 	if err := r.NetPol.attachAPIServer(ctx, cfg, &workload); err != nil {
 		return err
 	}

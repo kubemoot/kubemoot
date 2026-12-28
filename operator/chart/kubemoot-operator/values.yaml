@@ -201,6 +201,7 @@ security:
       allowFrom: []
     egress:
       # Off: no egress policy. Declared: restrict only the workloads that set spec.egress.
+      # Either way, an MCPServer with spec.isolatedExecution (agent-written programs) is restricted.
       mode: "Off"
     # auto emits CiliumNetworkPolicy objects when that kind is installed (host name rules and
     # the entities a NetworkPolicy cannot name); on always emits them; off never does.

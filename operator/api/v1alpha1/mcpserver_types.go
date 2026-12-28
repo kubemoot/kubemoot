@@ -383,6 +383,11 @@ const (
 // its pod that mounts none of the server's volumes and holds none of its Secrets. The server hands that
 // container, over the pod's loopback, what each run may see. The image must provide the "runner" process,
 // as the code-sandbox image does.
+//
+// The pod comes with its own egress NetworkPolicy, whatever the operator's egress mode: DNS, what
+// spec.egress declares, and the Kubernetes API server with clusterAccess; not the tool gateway, the bus or
+// any other server unless spec.egress declares it. It needs a CNI that enforces NetworkPolicy, and is not
+// made when the operator's network policies are turned off altogether.
 type IsolatedExecution struct {
 	// ClusterAccess lets the executed code reach the Kubernetes API as serviceAccountName: that account's
 	// token is mounted in the executing container only. False, no container of the pod has a token.
@@ -578,7 +583,8 @@ type MCPServerSpec struct {
 
 	// Egress declares where this server may connect (hosts, address ranges, the API
 	// server). When the operator generates network policies, a server that sets it is
-	// restricted to the defaults plus this list; a server without it is not restricted.
+	// restricted to the defaults plus this list; a server without it is not restricted. A server with
+	// isolatedExecution is restricted in every egress mode, with or without this list.
 	// +optional
 	Egress *EgressRules `json:"egress,omitempty"`
 }
