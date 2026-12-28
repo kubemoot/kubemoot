@@ -2065,6 +2065,7 @@ public class DiscussionOrchestrator {
     String decisionCall(ThreadState state, String prompt) {
         var result = chatService.simpleLlmCallWithTokens(systemPromptFor(state), prompt);
         recordPlacedCall(state, PHASE_SELECTION, result);
+        state.addSelectionTokens(result.inputTokens(), result.outputTokens());
         return result.text();
     }
 
@@ -2831,7 +2832,7 @@ public class DiscussionOrchestrator {
             return new LegacyAdvisory(technologies, layers, wisdom);
         }
         try {
-            var jsonNode = mapper.readTree(stripCodeFence(advisoryResponse));
+            var jsonNode = mapper.readTree(JsonReply.body(advisoryResponse));
             if (jsonNode.has(FIELD_TECHNOLOGIES)) {
                 jsonNode.get(FIELD_TECHNOLOGIES).forEach(n -> technologies.add(n.asText()));
             }
@@ -2924,7 +2925,7 @@ public class DiscussionOrchestrator {
             }
 
             // Parse with readTree() - never readValue/records (GraalVM native rule)
-            var jsonNode = mapper.readTree(stripCodeFence(response));
+            var jsonNode = mapper.readTree(JsonReply.body(response));
 
             // Parse "selected" - list of agent names
             var selected = nonBlankTexts(jsonNode, FIELD_SELECTED);
@@ -4173,7 +4174,7 @@ public class DiscussionOrchestrator {
     }
 
     /** The stored results of the thread to show beside the findings; none when they cannot be read. */
-    private StoredResults.Source storedSource(ThreadState state) {
+    StoredResults.Source storedSource(ThreadState state) {
         try {
             return new StoredResults(natsProvider, chatService).source(state.threadId);
         } catch (RuntimeException e) {
@@ -4317,12 +4318,13 @@ public class DiscussionOrchestrator {
      */
     private String storedResultsForSynthesis(ThreadState state, Instant synthesisStart) {
         if (!DiscussionFacts.noData(discussionMessages(state))) {
-            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys());
+            return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys(),
+                    state.readings.silentKeys());
         }
         var read = new StoredResults(natsProvider, chatService).read(state.threadId);
         if (read.status() == StoredResults.Status.READ) {
             return "\n" + read.text() + UnreadResults.view(state.messages, () -> storedSource(state), read.whole(),
-                    state.readings.readKeys());
+                    state.readings.readKeys(), state.readings.silentKeys());
         }
         log.info("Thread {} - tools ran and no fact could be read ({}); answering that no data was obtained, "
                 + "without the synthesis call", state.threadId, read.status());
@@ -5184,7 +5186,7 @@ public class DiscussionOrchestrator {
     TriageResult parseTriageResult(String response) {
         if (response == null || response.isEmpty()) return null;
         try {
-            var node = mapper.readTree(stripCodeFence(response));
+            var node = mapper.readTree(JsonReply.body(response));
             double overallConfidence = node.has(FIELD_OVERALL_CONFIDENCE)
                     ? node.get(FIELD_OVERALL_CONFIDENCE).asDouble(0.5) : 0.5;
 
@@ -6228,10 +6230,20 @@ public class DiscussionOrchestrator {
                 AtomicLongFieldUpdater.newUpdater(ThreadState.class, "synthesisInputTokens");
         private static final AtomicLongFieldUpdater<ThreadState> SYNTHESIS_OUT =
                 AtomicLongFieldUpdater.newUpdater(ThreadState.class, "synthesisOutputTokens");
+        private static final AtomicLongFieldUpdater<ThreadState> SELECTION_IN =
+                AtomicLongFieldUpdater.newUpdater(ThreadState.class, "triageInputTokens");
+        private static final AtomicLongFieldUpdater<ThreadState> SELECTION_OUT =
+                AtomicLongFieldUpdater.newUpdater(ThreadState.class, "triageOutputTokens");
 
         /** Raises the highest applied stream sequence; a lower one changes nothing. Safe across threads. */
         void raiseDiscussSeq(long streamSequence) {
             DISCUSS_SEQ.accumulateAndGet(this, streamSequence, Math::max);
+        }
+
+        /** Adds a later selection decision's tokens to the thread's selection totals. Safe across threads. */
+        void addSelectionTokens(long input, long output) {
+            SELECTION_IN.addAndGet(this, input);
+            SELECTION_OUT.addAndGet(this, output);
         }
 
         /** Adds a synthesis call's tokens to the thread's totals. Safe across threads. */

@@ -16,4 +16,6 @@ final class MetaKeys {
 
     private MetaKeys() {
     }
+    /** On a turn-limit failure: its content holds the agent's report of what it found. */
+    static final String CLOSING_REPORT = "closingReport";
 }

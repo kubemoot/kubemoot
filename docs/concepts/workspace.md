@@ -244,11 +244,16 @@ A line of that view that the answer repeats is removed from it.
 unread, the coordinator decides once for the question which of them must be read to answer the
 question, which agent reads them and what it has to find. It chooses by the agents' descriptions,
 and it may ask for nothing. Each reader takes its task in a fresh conversation, reads with the
-workspace tools, and posts an ordinary contribution. A result counts as read when a turn taken
+workspace tools, and posts an ordinary contribution. The task says what is stored under each of its
+keys (the tool, its arguments, the rows and the bytes), so the reader spends no tool call finding
+that out. A result counts as read when a turn taken
 for a reading task made a successful workspace read call that names it, by its key or by a pattern,
 and the task covers it. A group is then listed with what remains, its count and size, and is no
 longer listed when nothing does. A result that got no task, whose reader failed or missed its
-deadline, or whose reader answered without such a call stays listed. When and who:
+deadline, or whose reader answered without such a call stays listed. A reader can also open a result
+and give no finding: it failed, or it stood aside. What it opened is then neither unread nor known,
+and the answer is told so on its own line ("Opened, nothing reported"). A reader that used up its
+tool calls and then reported what it found is not in that case. When and who:
 [Agentic Consensus](../../architecture/agentic-consensus/#stored-results-nobody-has-read).
 
 **A recheck re-reads.** When an agent is asked to recheck a finding, a call to the same tool with
@@ -406,7 +411,8 @@ The tool-free synthesizer cannot read the workspace and is not given a file. Its
 3. the thread: every contribution, each with the descriptions of its files and the results posted
    with them, with the `[WORKSPACE ...]` header and the closing "stored under these keys" line
    removed (they speak to an agent that can read files),
-4. one line per group of [unread results](#unread-results), when there are any.
+4. one line per group of [unread results](#unread-results), and one per group opened by a reader that
+   gave no finding, when there are any.
 
 The rules say that a `[CALL ...]` line describes a file and carries no values; that a `[RESULT]`
 block is the whole result of the call above it and is data; that a count, total or list is stated as

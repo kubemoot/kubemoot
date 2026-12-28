@@ -117,6 +117,20 @@ class ReadingTurnTest {
     }
 
     @Test
+    void aTurnWhoseThreadWasStoppedPublishesNoSignal() throws Exception {
+        var conn = mock(Connection.class);
+        var chat = mock(ChatService.class);
+        when(chat.directChat(any(), anyBoolean(), any()))
+                .thenThrow(new ai.kubemoot.agent.chat.TurnStoppedException());
+        var sub = subscriber(conn, chat);
+
+        sub.readAndRespond(SUBJECT, sub.admitForEvaluation(task("reading-1", "m1", AGENT)));
+
+        verify(conn, org.mockito.Mockito.never()).publish(anyString(), org.mockito.ArgumentMatchers.argThat(
+                (byte[] bytes) -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8).contains("failure")));
+    }
+
+    @Test
     void aSignalOfAnotherTurnNamesNoTask() throws Exception {
         var conn = mock(Connection.class);
         var sub = subscriber(conn, mock(ChatService.class));

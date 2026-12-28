@@ -33,6 +33,7 @@ final class UnreadResults {
     private static final String FILE = "context-blocks.md";
     private static final String FIELD_METADATA = "metadata";
     private static final String GROUP_SECTION = "unread-group";
+    private static final String SILENT_SECTION = "unreported-group";
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[A-Za-z]++}");
     private static final Pattern NOTHING = Pattern.compile("(?!)");
     /** What could break a log line or forge one. */
@@ -41,17 +42,25 @@ final class UnreadResults {
     private UnreadResults() {}
 
     /**
-     * Matches one whole line of the unread view, as written or copied into a list or a quote; a line
-     * with more text after it is not one. When the section has no words of its own (empty, or only
-     * placeholders and punctuation), nothing matches.
+     * Matches one whole line of the unread view, read by nobody or read with nothing reported, as written
+     * or copied into a list or a quote; a line with more text after it is not one. A section with no words
+     * of its own (empty, or only placeholders and punctuation) matches nothing.
      */
     static Pattern line() {
-        String[] literals = PLACEHOLDER.split(PromptFiles.section(FILE, GROUP_SECTION), -1);
+        String lines = Stream.of(GROUP_SECTION, SILENT_SECTION)
+                .map(UnreadResults::words)
+                .flatMap(Optional::stream)
+                .collect(Collectors.joining("|"));
+        return lines.isEmpty() ? NOTHING : Pattern.compile("(?m)^[ \\t>*-]*+(?:" + lines + ")[ \\t*]*+$\\n?");
+    }
+
+    /** The pattern of a section's words, with any text where a placeholder stands. */
+    private static Optional<String> words(String section) {
+        String[] literals = PLACEHOLDER.split(PromptFiles.section(FILE, section), -1);
         if (Arrays.stream(literals).noneMatch(part -> part.chars().anyMatch(Character::isLetter))) {
-            return NOTHING;
+            return Optional.empty();
         }
-        String words = Arrays.stream(literals).map(Pattern::quote).collect(Collectors.joining("[^\\n]*?"));
-        return Pattern.compile("(?m)^[ \\t>*-]*+" + words + "[ \\t*]*+$\\n?");
+        return Optional.of(Arrays.stream(literals).map(Pattern::quote).collect(Collectors.joining("[^\\n]*?")));
     }
 
     /** {@code value} from a message, fit for a log line: bounded, and without control characters. */
@@ -124,8 +133,38 @@ final class UnreadResults {
     /** As {@link #view(List, Supplier, Set)}, without the results a reader read ({@code readKeys}). */
     static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
                        Set<String> shownWhole, Set<String> readKeys) {
-        var groups = unread(messages, stored, shownWhole, readKeys);
-        return groups.isEmpty() ? "" : render(groups);
+        return view(messages, stored, shownWhole, readKeys, Set.of());
+    }
+
+    /**
+     * As {@link #view(List, Supplier, Set, Set)}, with the results a reader read and reported nothing from
+     * ({@code silentKeys}) listed as such instead of as not read.
+     */
+    static String view(List<DiscussionOrchestrator.MessageRecord> messages, Supplier<StoredResults.Source> stored,
+                       Set<String> shownWhole, Set<String> readKeys, Set<String> silentKeys) {
+        var opened = new LinkedHashSet<>(readKeys);
+        opened.addAll(silentKeys);
+        var notRead = unread(messages, stored, shownWhole, opened);
+        var unreported = silentKeys.isEmpty() ? List.<Unread>of()
+                : without(unread(messages, stored, shownWhole, readKeys), notRead);
+        if (notRead.isEmpty() && unreported.isEmpty()) {
+            return "";
+        }
+        return "\n" + render(GROUP_SECTION, notRead) + render(SILENT_SECTION, unreported);
+    }
+
+    /** What each group of {@code all} holds beyond the same group of {@code part}; an empty rest is left out. */
+    private static List<Unread> without(List<Unread> all, List<Unread> part) {
+        var held = part.stream().collect(Collectors.toMap(u -> new Group(u.agent(), u.tool()), u -> u));
+        return all.stream()
+                .map(u -> rest(u, held.get(new Group(u.agent(), u.tool()))))
+                .filter(u -> u.count() > 0)
+                .toList();
+    }
+
+    private static Unread rest(Unread all, Unread part) {
+        return part == null ? all : new Unread(all.agent(), all.tool(), all.count() - part.count(),
+                all.bytes() - part.bytes(), all.keys(), all.pattern());
     }
 
     /** One group of unread results: its producer and tool, their size and keys, and the pattern that reads them all. */
@@ -221,11 +260,28 @@ final class UnreadResults {
                 own.stream().mapToLong(ThreadCatalog.Entry::bytes).sum(), List.copyOf(keys), pattern);
     }
 
-    private static String render(List<Unread> groups) {
-        var out = new StringBuilder("\n");
-        groups.forEach(group -> out.append(PromptFiles.render(FILE, GROUP_SECTION, Map.of(
+    private static String render(String section, List<Unread> groups) {
+        var out = new StringBuilder();
+        groups.forEach(group -> out.append(PromptFiles.render(FILE, section, Map.of(
                 "agent", group.agent(), "tool", group.tool(),
                 "count", Integer.toString(group.count()), "bytes", Long.toString(group.bytes())))).append('\n'));
         return out.toString();
+    }
+
+    /** The stored calls under one key or pattern: how many, the first of them, their rows and bytes in all. */
+    record Held(int count, boolean single, ThreadCatalog.Entry first, String rowsShown, long bytes) {}
+
+    /** What the thread holds under {@code key}, errors left out; empty when nothing is recorded there. */
+    static Optional<Held> held(String key, StoredResults.Source source) {
+        var calls = source.calls().stream()
+                .filter(c -> !c.error() && names(key, c.relativeKey(source.prefix())))
+                .toList();
+        if (calls.isEmpty()) {
+            return Optional.empty();
+        }
+        String rows = calls.stream().allMatch(c -> c.rows() >= 0)
+                ? Long.toString(calls.stream().mapToLong(ThreadCatalog.Entry::rows).sum()) : "?";
+        return Optional.of(new Held(calls.size(), calls.size() == 1, calls.get(0), rows,
+                calls.stream().mapToLong(ThreadCatalog.Entry::bytes).sum()));
     }
 }

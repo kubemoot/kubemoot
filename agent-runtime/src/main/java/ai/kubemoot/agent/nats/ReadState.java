@@ -27,6 +27,7 @@ final class ReadState {
     private final Map<String, ReadingTask> open = new LinkedHashMap<>();
     private final Set<String> sent = new HashSet<>();
     private final Set<String> readKeys = new TreeSet<>();
+    private final Set<String> silentKeys = new TreeSet<>();
 
     /** Which question of the thread this is: 0 for the first, one more for each reply that reopened it. */
     synchronized int question() {
@@ -155,13 +156,25 @@ final class ReadState {
         return sentTo(agent).filter(id::equals).isPresent();
     }
 
-    /** Ends the sent task {@code id}; {@code read} are the keys its reader read. False when it is not open. */
+    /** Ends the sent task {@code id}; {@code read} are the keys its reader read and reported on. False when it is not open. */
     synchronized boolean close(String id, Collection<String> read) {
+        return end(id, read, readKeys);
+    }
+
+    /**
+     * Ends the sent task {@code id} of a reader that failed or stood aside: {@code opened} are the keys it
+     * read and reported nothing from, so their contents are still not known. False when it is not open.
+     */
+    synchronized boolean closeWithoutFinding(String id, Collection<String> opened) {
+        return end(id, opened, silentKeys);
+    }
+
+    private boolean end(String id, Collection<String> keys, Set<String> into) {
         if (!sent.contains(id) || open.remove(id) == null) {
             return false;
         }
         sent.remove(id);
-        readKeys.addAll(read);
+        into.addAll(keys);
         return true;
     }
 
@@ -199,6 +212,13 @@ final class ReadState {
         return Set.copyOf(readKeys);
     }
 
+    /** The keys read by a reader that reported nothing, and by none that did. */
+    synchronized Set<String> silentKeys() {
+        var keys = new TreeSet<>(silentKeys);
+        keys.removeAll(readKeys);
+        return Set.copyOf(keys);
+    }
+
     synchronized void copyFrom(ReadState other) {
         synchronized (other) {
             question = other.question;
@@ -213,6 +233,8 @@ final class ReadState {
             sent.addAll(other.sent);
             readKeys.clear();
             readKeys.addAll(other.readKeys);
+            silentKeys.clear();
+            silentKeys.addAll(other.silentKeys);
         }
     }
 }
