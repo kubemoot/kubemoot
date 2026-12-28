@@ -258,8 +258,8 @@ spec:
 
 ### EgressRules
 
-Optional. It has an effect only when the chart value `security.networkPolicies.egress.mode`
-is `Declared`; a server without `egress` is never restricted. The same type is used by
+Optional. It has an effect when the chart value `security.networkPolicies.egress.mode` is `Declared`, or
+when the server sets `isolatedExecution`; otherwise a server without `egress` is never restricted. The same type is used by
 [Agent](../agent/#specegress). What each CNI enforces is in [Network policies](../../concepts/network-policies/).
 
 | Field | Type | Default | Description |
@@ -309,8 +309,10 @@ present the caller key, so `registry.authSecretRef`, `registry.projectedToken` a
 | `clusterAccess` | bool | false | Mount the token of `serviceAccountName` in the runner, and in no other container. False, no container of the pod has a token |
 | `resources` | ResourceRequirements | the server's | CPU and memory of the runner |
 
-The server runs one program at a time; raise `replicas` to run more. The pod's NetworkPolicy limits the
-network of both containers. An image whose MCPServer sets this field must start a runner with
+The server runs one program at a time; raise `replicas` to run more. The field brings its own egress rule,
+whatever the chart's egress mode: name resolution, what `spec.egress` declares, and the API server with
+`clusterAccess`, for both containers of the pod. It needs a CNI that enforces NetworkPolicy; see
+[Network rules](../../concepts/code-sandbox/#network-rules). An image whose MCPServer sets this field must start a runner with
 `/cnb/process/runner`, which the `code-sandbox` image does. With `SANDBOX_CONFINEMENT=off` in `env` there is
 one container.
 

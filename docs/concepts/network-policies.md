@@ -47,7 +47,8 @@ operator wants, the operator reports an error and leaves it alone.
 | Each MCPGateway | the `<gateway>-admin` policy (created for every gateway, with the flag on or off) | The tool port admits the crew's namespace, the operator, and the metrics scraper when the chart names one, instead of every pod. The admin port stays operator only. |
 | Each MCPGateway that fronts an external MCPServer (`spec.externalEndpoint`) | `km-gateway-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules derived from the external servers, described in [A gateway's outbound traffic](#a-gateways-outbound-traffic). |
 | Each Moot (its door) | `km-moot-door-gateway-ingress`, and on Cilium `km-moot-door-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.door.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmoot reaches the gateway by a port-forward through the kubelet and needs no entry here. |
-| Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below. |
+| Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below, with egress mode `Declared`. |
+| Each MCPServer with `spec.isolatedExecution` | `km-mcp-<name>-egress` | In every egress mode: name resolution, what `spec.egress` declares, and the API server with `clusterAccess`. Its programs share the pod's network; see [Code sandbox](../code-sandbox/#network-rules). |
 
 An MCPServer with `externalEndpoint` has no pod and gets no policy.
 
@@ -145,7 +146,9 @@ generate.
 
 Outbound rules apply only to a workload that sets `spec.egress`, and only when the chart sets
 `security.networkPolicies.egress.mode: Declared`. A workload without `spec.egress` is not
-restricted, so turning the mode on cannot break a working crew.
+restricted, so turning the mode on cannot break a working crew. One workload is restricted in either
+mode: an MCPServer with `spec.isolatedExecution`, whose pod runs programs an agent writes
+([Code sandbox](../code-sandbox/#network-rules)).
 
 A workload with `spec.egress` may reach:
 

@@ -92,7 +92,9 @@ containers have separate mounts and process lists.
 The runner listens on the pod's loopback address and takes a call only with the runner key, which the
 server holds and the program does not. The server takes an MCP call only with the caller key, whatever
 address it comes from, so a program cannot use this server, another replica of it or another isolated
-sandbox to reach another discussion's folder. The health paths take no key and expose nothing.
+sandbox directly. The crew's tool gateway adds the caller key to the calls it forwards, so what keeps a
+program from reaching another discussion's folder through the gateway is the pod's
+[egress rule](#network-rules), not the key. The health paths take no key and expose nothing.
 
 The operator makes both keys, one Secret each (`<name>-runner-key`, `<name>-caller-key`), owned by the
 MCPServer. The crew's tool gateway and the server's tool indexer present the caller key, the same way they
@@ -116,17 +118,21 @@ not offered to other namespaces' gateways, as a server with a credential is not.
 #### What the second container does not limit
 
 - **The network.** Both containers share the pod's network, so a program reaches whatever the pod reaches.
-  Only a NetworkPolicy limits that. A program that can reach the crew's tool gateway can call any tool the
-  gateway offers that pod, this sandbox included, and name any discussion: give the pod outbound rules that
-  leave the gateway out. A program that can reach a tool server with no credential of its own can call it.
+  The [egress rule](#network-rules) limits that. A program that can reach the crew's tool gateway can call
+  any tool the gateway offers, this sandbox included, and name any discussion, so do not declare the
+  gateway in `spec.egress`. A program that can reach a tool server with no credential of its own can call it,
+  and name resolution stays open, which can carry data out. With `clusterAccess`, an account that may
+  create `services/proxy` or `pods/proxy` reaches Services through the API server, around the rule.
 - **The copy's modes.** The files of the copy are read-only by mode. The program owns them and can change the
   mode and then its copy. Nothing it does there reaches the stored results, and the copy is removed after the
   run.
 - **The runner itself.** A program runs as the runner's user. It cannot stop the runner with a signal sent
   while it runs, but it can exhaust the container's memory or processes, or lower the runner's resource
   limits or priority, and so make the runner fail or restart. A restart affects every discussion until the
-  container is back. A signal from the kubelet that arrives while a program runs is dropped too, and the pod
-  then takes its whole termination grace period to stop.
+  container is back.
+- **Stopping.** A signal that arrives while a program runs is dropped, because its sender cannot be told.
+  When the pod stops, the server container, which no program can signal, refuses the calls that wait and
+  tells the runner over the channel to end the running program, clear up and exit.
 - **What is cleared between programs.** Every process, the writable directories, the termination log, and
   the user's System V shared memory, semaphores and message queues and mounted POSIX message queues that the
   kernel lists. A kind of object that the kernel does not list is not removed.
@@ -135,9 +141,25 @@ not offered to other namespaces' gateways, as a server with a credential is not.
 
 With `security.networkPolicies` on (the chart's default), the operator creates `km-mcp-<name>-ingress`, which
 admits only the crew's gateway, the operator and the server's tool indexer to the server's port; see
-[Network policies](../network-policies/). It needs a CNI that enforces NetworkPolicy. Outbound rules come
-from the MCPServer's `spec.egress`: declare them for a sandbox, naming only what its programs read. With the
-operator's policies off, apply your own:
+[Network policies](../network-policies/).
+
+A server with `isolatedExecution` also gets `km-mcp-<name>-egress`, whatever the chart's
+`networkPolicies.egress.mode`, and before its pod is made. The pod may connect to:
+
+- the cluster's name server;
+- what its `spec.egress` declares, such as the message bus (`bus: true`) for the materializer sidecar, or a
+  Service its programs read (`allowedServices`);
+- the Kubernetes API server, with `isolatedExecution.clusterAccess`.
+
+The tool gateway, other tool servers, model servers and the bus are not admitted unless `spec.egress`
+declares them. NetworkPolicies add up: another policy that selects the pod can only admit more, never less.
+On a cluster whose CNI does not enforce NetworkPolicy this rule does nothing: a program can then call the
+tool gateway, and what keeps it out of another discussion's files is only that it would have to learn that
+discussion's thread id, a random UUID that another of the crew's tools may be able to list. With
+`security.networkPolicies.enabled: false` the operator creates no policy, so apply your own.
+
+A server without `isolatedExecution` gets an egress rule only with egress mode `Declared` and `spec.egress`
+set. With the operator's policies off, a policy such as this one limits a sandbox:
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -203,9 +225,9 @@ The sandbox runs code a model wrote, so every run is locked down.
   The sandbox only computes over data already handed to it. The `execute_code`
   description tells the model so: no cluster API and no kubectl, so a crew that needs live
   data selects the agents that fetch it.
-- **Limited egress.** With [network policies](../network-policies/) on, the crew's policy
-  limits the pod's outbound traffic to the message bus, which the materializer sidecar uses
-  to stage artifacts. The pod has no route to external services.
+- **Limited egress.** A pod with `isolatedExecution` has the [egress rule](#network-rules):
+  name resolution, what `spec.egress` declares, and the API server with `clusterAccess`.
+  It needs a CNI that enforces NetworkPolicy.
 - **A fresh temporary directory.** Each run starts in a new directory, which is also its
   `HOME`, and the directory is removed afterwards.
 - **No stdin.** A read returns end of input at once, so a program that expects piped data
