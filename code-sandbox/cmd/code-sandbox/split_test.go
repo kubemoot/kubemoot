@@ -74,14 +74,14 @@ func TestAProgramCannotReadTheServersOrTheRunnersEnvironment(t *testing.T) {
 		t.Skip("root reads every process")
 	}
 	runnerAddr, serverAddr := freeAddr(t), freeAddr(t)
-	key := "the-channel-key"
+	key, callerKey := "the-channel-key", "the-caller-key"
 	env := []string{envRunnerAddr + "=" + runnerAddr, envRunnerKey + "=" + key}
 	scratch := t.TempDir()
 	r := container(t, "http://"+runnerAddr+"/healthz",
 		append(env, envScratchDirs+"="+scratch, "SANDBOX_TMPDIR="+scratch), runnerArg)
 	_, port, _ := net.SplitHostPort(serverAddr)
 	s := container(t, "http://"+serverAddr+"/readyz",
-		append(env, "MCP_TRANSPORT=http", "PORT="+port, "SANDBOX_WORKSPACE_DIRS=", "WORKSPACE_DIR="+t.TempDir()+"/none"))
+		append(env, envCallerKey+"="+callerKey, "MCP_TRANSPORT=http", "PORT="+port, "SANDBOX_WORKSPACE_DIRS=", "WORKSPACE_DIR="+t.TempDir()+"/none"))
 	code := "env; "
 	for _, pid := range []int{r.Process.Pid, s.Process.Pid} {
 		p := "/proc/" + strconv.Itoa(pid)
@@ -93,7 +93,8 @@ func TestAProgramCannotReadTheServersOrTheRunnersEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(res.Stdout, key) || strings.Contains(res.Stdout, envRunnerAddr) {
+	if strings.Contains(res.Stdout, key) || strings.Contains(res.Stdout, callerKey) ||
+		strings.Contains(res.Stdout, envRunnerAddr) {
 		t.Fatalf("a program read the channel's settings:\n%s", res.Stdout)
 	}
 	if n := strings.Count(res.Stdout, "Permission denied"); n < 8 {
@@ -224,5 +225,49 @@ func TestScratchDirs(t *testing.T) {
 	}
 	if got := strings.Join(scratchDirs(7), ","); got != "/a,/b" {
 		t.Fatalf("not the first process: %s", got)
+	}
+}
+
+// Where programs run in their own container the MCP endpoint takes the caller key and nothing else, from
+// any address; the health paths take none.
+func TestTheMCPEndpointTakesOnlyTheCallerKey(t *testing.T) {
+	t.Setenv(envCallerKey, "the-caller-key")
+	remote := split.NewClient("127.0.0.1:1", "k")
+	srv := &server.Server{Runner: &runner.Runner{}}
+	guard(srv, &runner.Runner{Remote: remote}, remote)
+	if os.Getenv(envCallerKey) != "" {
+		t.Error("the caller key stayed in the environment")
+	}
+	handler, err := srv.HTTPHandler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := func(path, authorization string) int {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+		req.RemoteAddr = "192.0.2.7:1234" // another pod: a second replica, or a Service's way back
+		req.Header.Set("Authorization", authorization)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, authorization := range []string{"", "Bearer ", "Bearer wrong", "the-caller-key", "Bearer the-caller-key-and-more"} {
+		if got := status(server.MCPPath, authorization); got != http.StatusUnauthorized {
+			t.Errorf("%q: status %d, want 401", authorization, got)
+		}
+	}
+	if got := status(server.MCPPath, "Bearer the-caller-key"); got == http.StatusUnauthorized || got == http.StatusForbidden {
+		t.Errorf("the right key: status %d", got)
+	}
+	if got := status(server.HealthPath, ""); got != http.StatusOK {
+		t.Errorf("health: status %d", got)
+	}
+}
+
+func TestARunnerWithoutACallerKeyStopsTheServer(t *testing.T) {
+	t.Setenv(envRunnerAddr, "127.0.0.1:3999")
+	t.Setenv(envRunnerKey, "k")
+	t.Setenv(envCallerKey, "")
+	if _, err := remoteRunner(false, transportHTTP); err == nil || !strings.Contains(err.Error(), envCallerKey) {
+		t.Fatalf("got %v", err)
 	}
 }

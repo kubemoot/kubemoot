@@ -32,7 +32,10 @@ type Server struct {
 	// execute_code's description in reader mode.
 	Commands []string
 	// Refuse, when set, refuses an MCP request by the address it comes from.
-	Refuse func(remoteAddr string) bool
+	// CallerKey, when set, is the bearer a caller of the MCP endpoint must present. The health paths
+	// need none.
+	CallerKey string
+	Refuse    func(remoteAddr string) bool
 	// Ready, when set, is what the readiness path asks before it answers 200.
 	Ready func(context.Context) error
 }

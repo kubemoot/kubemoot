@@ -37,7 +37,7 @@ func NewClient(addr, key string) *Client {
 
 // Run sends one program to the runner and returns what it printed.
 func (c *Client) Run(ctx context.Context, call runner.Call) (runner.Result, error) {
-	leave, err := c.turn.enter(ctx, call.Timeout)
+	leave, err := c.turn.enter(ctx, maxWait)
 	if err != nil {
 		return runner.Result{}, err
 	}

@@ -1,9 +1,11 @@
 package server
 
 import (
+	"crypto/subtle"
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -43,11 +45,27 @@ func (s *Server) HTTPHandler() (http.Handler, error) {
 	return mux, nil
 }
 
-// guarded refuses the requests Refuse names.
+// bearer is the scheme of the Authorization header a caller presents CallerKey with.
+const bearer = "Bearer "
+
+// authorized reports whether req carries the caller key, or none is asked for.
+func (s *Server) authorized(req *http.Request) bool {
+	if s.CallerKey == "" {
+		return true
+	}
+	given, ok := strings.CutPrefix(req.Header.Get("Authorization"), bearer)
+	return ok && subtle.ConstantTimeCompare([]byte(given), []byte(s.CallerKey)) == 1
+}
+
+// guarded refuses the requests Refuse names, and those without the caller key.
 func (s *Server) guarded(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if s.Refuse != nil && s.Refuse(req.RemoteAddr) {
 			http.Error(w, "calls from inside this pod are refused", http.StatusForbidden)
+			return
+		}
+		if !s.authorized(req) {
+			http.Error(w, "the call carries no valid caller key", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, req)
