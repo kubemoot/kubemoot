@@ -330,6 +330,33 @@ final class CoordinatorEventRecorder {
     }
 
     /**
+     * One reading task missed its deadline while its reader is still heard from for another: the failure
+     * ends that task alone.
+     */
+    boolean readingMissed(ThreadState s, String agent, String task) {
+        return write(s, () -> missedReading(s, agent, task));
+    }
+
+    private boolean missedReading(ThreadState s, String agent, String task) {
+        ObjectNode d = mapper.createObjectNode();
+        d.put(AGENT, agent);
+        d.put(CAUSE, CAUSE_TIMEOUT);
+        d.put(SYNTHESIZED, true);
+        d.put(READING, task);
+        d.set(SILENT_KEYS, strings(List.of()));
+        d.set(FAILED_SOURCES, strings(List.of()));
+        d.put(MESSAGE_ID, "");
+        putTime(d, LAST_SIGNAL_AT, s.lastSignalReceived);
+        return emit(s, FAILURE_RECORDED, keyed(s, "failure/" + agent + "/timeout/" + task), d);
+    }
+
+    private void putEndedReading(ObjectNode d, ThreadState s, String task, JsonNode msg, boolean synthesized) {
+        d.put(READING, task);
+        boolean silent = synthesized || ReadingRound.reportsNothing(DiscussionOrchestrator.MSG_FAILURE, msg);
+        d.set(silent ? SILENT_KEYS : READ_KEYS, strings(s.readings.readBy(task, ReadingRound.readKeys(msg))));
+    }
+
+    /**
      * The thread's reading decision: the settled phase that now waits for it, and the tasks, none when
      * there is nothing to ask for.
      */
@@ -555,22 +582,21 @@ final class CoordinatorEventRecorder {
         d.put(AGENT, agent);
         d.put(CAUSE, synthesized ? CAUSE_TIMEOUT : CAUSE_REPORTED);
         d.put(SYNTHESIZED, synthesized);
-        // A missed deadline ends the reading sent; a reported failure only the one it names, so neither a
+        // A silent agent ends every reading it was sent; a reported failure only the one it names, so neither a
         // late failure of an earlier turn nor the echo of the coordinator's own one ends it.
         String named = msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText("");
-        s.readings.sentTo(agent)
-                .filter(task -> synthesized || task.equals(named))
-                .ifPresent(task -> {
-                    d.put(READING, task);
-                    boolean silent = synthesized || ReadingRound.reportsNothing(DiscussionOrchestrator.MSG_FAILURE, msg);
-                    d.set(silent ? SILENT_KEYS : READ_KEYS,
-                            strings(s.readings.readBy(task, ReadingRound.readKeys(msg))));
-                });
+        var ended = s.readings.sentTasks(agent).stream().filter(task -> synthesized || task.equals(named)).toList();
+        ended.stream().findFirst().ifPresent(task -> putEndedReading(d, s, task, msg, synthesized));
+        if (ended.size() > 1) {
+            d.set(ALSO_ENDED, strings(ended.subList(1, ended.size())));
+        }
         d.set(FAILED_SOURCES, strings(synthesized ? List.of() : DiscussionOrchestrator.failedSourceNames(msg)));
         String messageId = synthesized ? "" : JsonFields.text(msg, MESSAGE_ID);
         d.put(MESSAGE_ID, messageId);
         putTime(d, LAST_SIGNAL_AT, s.lastSignalReceived);
-        String key = synthesized ? "timeout" : messageKey(s, agent, messageId, msg);
+        // A later missed deadline of the same agent ends another reading, so it is its own event.
+        String timeout = ended.isEmpty() ? "timeout" : "timeout/" + ended.get(0);
+        String key = synthesized ? timeout : messageKey(s, agent, messageId, msg);
         return emit(s, FAILURE_RECORDED, keyed(s, "failure/" + agent + "/" + key), d);
     }
 

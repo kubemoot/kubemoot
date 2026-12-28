@@ -225,10 +225,30 @@ successful workspace read calls named, taken from the calls themselves; only key
 count, and at most 64. On a `stand_aside`, a `decline`, or a `failure` without `closingReport`, those
 keys were opened and nothing was reported from them: they are not unread, and the synthesis is told
 they are not evidence. Only a signal that names the task ends it: a late signal of an earlier turn
-does not. One decision gives a reader at most two tasks, taken one after the other. A reading turn
+does not. One decision gives a reader at most three tasks, and the reader runs them at once: see
+[Tasks that run at once](#tasks-that-run-at-once). A reading turn
 offers the workspace tools and no other: a call of any other tool is answered as an unknown tool. An oversized result in a reading turn is answered with a
 request for a narrower call, never with a stand-in, and no signal tool is offered, so the turn
 cannot leave the task waiting on a question.
+
+#### Tasks that run at once
+
+An agent runs at most three reading turns at once. The number is fixed in the runtime. Each turn has
+its own conversation, its own tool-call allowance, its own heartbeat and its own deadline, and a
+turn that fails ends its own task only. Every signal of a reading turn that does not end it carries
+`metadata.readingRunning`, the task it works on, so the coordinator moves that task's deadline and
+no other's; a signal of the agent that names no task moves them all. A task sent to an agent whose
+reading threads and their queue are full is answered with a `failure` whose `failureType` is
+`no_turn_free`.
+
+First passes, rechecks and reviews are not run this way. Those turns build on what the agent
+remembers of the thread, and two of them writing that memory at once would mix their
+conversations. A reading turn starts with an empty conversation and leaves none behind, so it has
+nothing to share.
+
+The `thread_close` of a question that had a reading round carries `metadata.readingRound`: `tasks`,
+`readers`, `read`, `openedNothing`, `unread` and `seconds`. `read`, `openedNothing` and `unread`
+count stored results, and `seconds` is absent when the coordinator restarted during the round.
 
 ## Stand-asides for accelerator capacity
 
@@ -483,7 +503,8 @@ A few rules hold for every event:
 
 A `signal_applied` for a signal that answers a reading task also carries `reading` and
 `readKeys` (`silentKeys` when the reader gave no finding), and a `failure_recorded` carries `reading`
-when the failed agent owed one, with the same two fields. A `reading_decided` also carries the tokens
+when the failed agent owed one, with the same two fields. When one missed deadline ends several tasks
+of a silent reader, `alsoEnded` names the others. A `reading_decided` also carries the tokens
 of the decision call. A
 coordinator that resumes a thread publishes again the tasks that were sent and not answered,
 under the same message id, and sends the ones still waiting. A coordinator of an earlier release

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,16 +37,71 @@ class ReadStateTest {
     }
 
     @Test
-    void oneTaskPerReaderGoesOutAtATime() {
+    void aReaderTakesSeveralTasksAtOnceAndOneMoreWaitsForARoom() {
+        var four = List.of(task(1), task(2), task(3), task(4));
+        var state = new ReadState();
+        assertTrue(state.claim("EVALUATING", "quiet"));
+        state.decided(0, four);
+
+        assertEquals(four.subList(0, ReadingOrder.AT_ONCE), state.startable());
+        four.subList(0, ReadingOrder.AT_ONCE).forEach(t -> state.markSent(t.id()));
+        assertEquals(List.of(), state.startable(), "the fourth waits");
+        assertEquals(List.of("r-1", "r-2", "r-3"), state.sentTasks("compute"));
+
+        assertTrue(state.close("r-2", Set.of()));
+
+        assertEquals(List.of(four.get(3)), state.startable(), "and starts when one ends");
+    }
+
+    @Test
+    void eachSentTaskHasItsOwnDeadline() {
         var state = decided();
-        assertEquals(List.of(FIRST, OTHER), state.startable());
+        state.markSent(FIRST.id());
+        state.markSent(SECOND.id());
+        state.dueBy(FIRST.id(), 100);
+        state.dueBy(SECOND.id(), 200);
+        state.dueBy(OTHER.id(), 5);
+        assertEquals(OptionalLong.of(200), state.latestDeadline("compute"));
+        assertEquals(OptionalLong.empty(), state.latestDeadline("analyst"), "an unsent task has none");
+
+        state.stillWorking("compute", FIRST.id(), 300);
+        assertEquals(List.of(SECOND), state.overdue(250), "only the task that was not heard from");
+        state.stillWorking("analyst", SECOND.id(), 900);
+        assertEquals(List.of(SECOND), state.overdue(250), "another agent's signal moves nothing");
+        state.stillWorking("compute", "", 400);
+        assertEquals(List.of(), state.overdue(350), "a signal that names no task counts for all");
+
+        var copy = new ReadState();
+        copy.copyFrom(state);
+        assertEquals(List.of(FIRST, SECOND), copy.overdue(500));
+        state.close(FIRST.id(), Set.of());
+        state.close(SECOND.id(), Set.of());
+        assertEquals(OptionalLong.empty(), state.latestDeadline("compute"));
+    }
+
+    @Test
+    void theRoundIsOverOnceWhenItsDecisionIsMadeAndNothingIsOpen() {
+        var state = new ReadState();
+        assertFalse(state.takeRoundOver(), "no decision yet");
+        assertTrue(state.claim("EVALUATING", "quiet"));
+        assertFalse(state.takeRoundOver(), "deciding");
+        state.decided(0, List.of(FIRST, OTHER));
+        assertFalse(state.takeRoundOver(), "tasks are open");
+        assertEquals(2, state.askedTasks());
+        assertEquals(2, state.askedReaders());
         state.markSent(FIRST.id());
         state.markSent(OTHER.id());
-        assertEquals(List.of(), state.startable());
+        state.close(FIRST.id(), Set.of());
+        state.close(OTHER.id(), Set.of());
 
-        assertTrue(state.close(FIRST.id(), Set.of("a/1-t")));
+        assertTrue(state.takeRoundOver());
+        assertFalse(state.takeRoundOver(), "once");
+        state.newQuestion();
+        assertEquals(0, state.askedTasks());
+    }
 
-        assertEquals(List.of(SECOND), state.startable());
+    private static ReadingTask task(int n) {
+        return new ReadingTask("r-" + n, "compute", List.of("a/" + n + "-t"), "x");
     }
 
     @Test

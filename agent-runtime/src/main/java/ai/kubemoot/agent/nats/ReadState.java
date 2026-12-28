@@ -1,11 +1,13 @@
 package ai.kubemoot.agent.nats;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -26,6 +28,11 @@ final class ReadState {
     private String settledBasis = "";
     private final Map<String, ReadingTask> open = new LinkedHashMap<>();
     private final Set<String> sent = new HashSet<>();
+    /** The turn deadline of each sent task, as the coordinator gave it. */
+    private final Map<String, Long> deadlines = new HashMap<>();
+    private final Set<String> askedReaders = new TreeSet<>();
+    private int askedTasks;
+    private boolean roundOver;
     private final Set<String> readKeys = new TreeSet<>();
     private final Set<String> silentKeys = new TreeSet<>();
 
@@ -46,6 +53,9 @@ final class ReadState {
                 dropOpen();
                 question++;
                 decided = false;
+                askedTasks = 0;
+                askedReaders.clear();
+                roundOver = false;
             }
         }
     }
@@ -127,6 +137,8 @@ final class ReadState {
         }
         deciding = false;
         tasks.forEach(t -> open.put(t.id(), t));
+        askedTasks = tasks.size();
+        tasks.forEach(t -> askedReaders.add(t.reader()));
         return true;
     }
 
@@ -146,14 +158,48 @@ final class ReadState {
         }
     }
 
-    /** The task sent to {@code agent} and still open. */
+    /** The tasks sent to {@code agent} and still open. */
+    synchronized List<String> sentTasks(String agent) {
+        return unanswered().stream().filter(t -> t.reader().equals(agent)).map(ReadingTask::id).toList();
+    }
+
+    /** The first task sent to {@code agent} and still open. */
     synchronized Optional<String> sentTo(String agent) {
-        return unanswered().stream().filter(t -> t.reader().equals(agent)).map(ReadingTask::id).findFirst();
+        return sentTasks(agent).stream().findFirst();
     }
 
     /** True when {@code id} was sent to {@code agent} and is still open. */
     synchronized boolean isOpenTo(String id, String agent) {
-        return sentTo(agent).filter(id::equals).isPresent();
+        return sentTasks(agent).contains(id);
+    }
+
+    /** Gives the sent task {@code id} until {@code deadline}. */
+    synchronized void dueBy(String id, long deadline) {
+        if (sent.contains(id)) {
+            deadlines.put(id, deadline);
+        }
+    }
+
+    /**
+     * {@code agent} said it is working on task {@code id}, which now has until {@code deadline}. A signal
+     * that names no task counts for every task the agent was sent.
+     */
+    synchronized void stillWorking(String agent, String id, long deadline) {
+        sentTasks(agent).stream()
+                .filter(task -> id.isEmpty() || task.equals(id))
+                .forEach(task -> deadlines.put(task, deadline));
+    }
+
+    /** The latest deadline among the tasks sent to {@code agent}, empty when none has one. */
+    synchronized OptionalLong latestDeadline(String agent) {
+        return sentTasks(agent).stream().filter(deadlines::containsKey).mapToLong(deadlines::get).max();
+    }
+
+    /** The sent tasks whose deadline is before {@code now}. */
+    synchronized List<ReadingTask> overdue(long now) {
+        return unanswered().stream()
+                .filter(t -> deadlines.containsKey(t.id()) && deadlines.get(t.id()) < now)
+                .toList();
     }
 
     /** Ends the sent task {@code id}; {@code read} are the keys its reader read and reported on. False when it is not open. */
@@ -174,6 +220,7 @@ final class ReadState {
             return false;
         }
         sent.remove(id);
+        deadlines.remove(id);
         into.addAll(keys);
         return true;
     }
@@ -205,7 +252,27 @@ final class ReadState {
         deciding = false;
         open.clear();
         sent.clear();
+        deadlines.clear();
         settledPhase = "";
+    }
+
+    /** The tasks the question's decision asked for. */
+    synchronized int askedTasks() {
+        return askedTasks;
+    }
+
+    /** The agents the question's decision gave a task. */
+    synchronized int askedReaders() {
+        return askedReaders.size();
+    }
+
+    /** True once for each decision, when it is made and none of its tasks is open. */
+    synchronized boolean takeRoundOver() {
+        if (!decided || inProgress() || roundOver) {
+            return false;
+        }
+        roundOver = true;
+        return true;
     }
 
     synchronized Set<String> readKeys() {
@@ -231,6 +298,12 @@ final class ReadState {
             open.putAll(other.open);
             sent.clear();
             sent.addAll(other.sent);
+            deadlines.clear();
+            deadlines.putAll(other.deadlines);
+            askedTasks = other.askedTasks;
+            askedReaders.clear();
+            askedReaders.addAll(other.askedReaders);
+            roundOver = other.roundOver;
             readKeys.clear();
             readKeys.addAll(other.readKeys);
             silentKeys.clear();

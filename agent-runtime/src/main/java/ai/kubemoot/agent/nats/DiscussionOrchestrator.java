@@ -133,6 +133,7 @@ public class DiscussionOrchestrator {
     /** The phases of a thread that the receipt names the coordinator's placed calls by. */
     private static final String PHASE_ADVISORY = MSG_ADVISORY;
     private static final String PHASE_SELECTION = "selection";
+    private static final String PHASE_READING = "reading";
     private static final String PHASE_SYNTHESIS = MSG_SYNTHESIS;
     static final String MSG_THREAD_CLOSE = "thread_close";
     static final String REVIEW_OFF = "review_off";
@@ -1342,6 +1343,7 @@ public class DiscussionOrchestrator {
         boolean endsTurn = TurnSignals.endsPhaseTurn(applied, msg);
         String earlier = answering ? replaceEarlierVerdict(state, agentName, endsTurn, applied) : "";
         String now = verdictKind(applied, msg);
+        Long awaitedUntil = state.pendingEvaluations.get(agentName);
         dispatchSignal(state, agentName, applied, content, msg);
         reengageOwners(state, agentName, namedDomains(applied, msg, answering), content, msg);
         if (endsTurn) {
@@ -1350,7 +1352,9 @@ public class DiscussionOrchestrator {
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
             followRecheck(state, agentName, applied, content, answering ? answers : "", new VerdictMove(earlier, now));
-            reading.signalled(state, agentName, applied, msg);
+            reading.signalled(state, agentName, applied, msg, awaitedUntil);
+        } else {
+            reading.working(state, agentName, msg);
         }
     }
 
@@ -1928,10 +1932,15 @@ public class DiscussionOrchestrator {
      * and heartbeats while it works, as in any phase. Returns the deadline.
      */
     long openTurnDeadline(ThreadState state, String agent) {
-        long deadline = System.currentTimeMillis() + properties.triageModel().timeoutSeconds() * 1000L;
+        long deadline = turnDeadline();
         state.pendingEvaluations.put(agent, deadline);
         metrics.setPendingEvaluations(state.pendingEvaluations.size());
         return deadline;
+    }
+
+    /** Until when a turn that starts now is awaited before its first sign of life. */
+    long turnDeadline() {
+        return System.currentTimeMillis() + properties.triageModel().timeoutSeconds() * 1000L;
     }
 
     /**
@@ -2064,9 +2073,14 @@ public class DiscussionOrchestrator {
     /** The coordinator's model call for a decision of the thread; recorded on its receipt. */
     String decisionCall(ThreadState state, String prompt) {
         var result = chatService.simpleLlmCallWithTokens(systemPromptFor(state), prompt);
-        recordPlacedCall(state, PHASE_SELECTION, result);
+        recordPlacedCall(state, PHASE_READING, result);
         state.addSelectionTokens(result.inputTokens(), result.outputTokens());
         return result.text();
+    }
+
+    /** The tool calls one turn has, as the runtime is set; what a reading task is sized to. */
+    int toolCallsPerTurn() {
+        return properties.model().maxToolIterations();
     }
 
     /** A restarted coordinator takes up the readings its log holds open. */
@@ -4456,6 +4470,25 @@ public class DiscussionOrchestrator {
                 && Duration.between(state.lastSignalReceived, now).getSeconds() >= settleSeconds;
     }
 
+    /** The failure the coordinator records for an agent, or one of its tasks, that missed its deadline. */
+    private void recordMissedDeadline(ThreadState state, String agent, Runnable logged) {
+        state.failureSignals.put(agent, "Evaluation did not complete within estimated window");
+        state.phaseRoster.get().recordTerminalSignal(agent);
+        state.lastSignalReceived = Instant.now();
+        metrics.evaluationTimedOut();
+        logged.run();
+        publishSyntheticFailure(agent, state.threadId,
+                state.primaryChannel != null ? state.primaryChannel : CHANNEL_GENERAL);
+    }
+
+    /** One reading task missed its deadline while its reader is heard from for another. */
+    void readingMissed(ThreadState state, ReadingTask task) {
+        log.warn("Thread {} - reading task {} of {} timed out, synthesizing failure", state.threadId, task.id(),
+                task.reader());
+        recordMissedDeadline(state, task.reader(),
+                () -> events.get().readingMissed(state, task.reader(), task.id()));
+    }
+
     /**
      * Scan for evaluating agents whose deadline has passed without a terminal signal.
      *
@@ -4474,26 +4507,20 @@ public class DiscussionOrchestrator {
         long now = System.currentTimeMillis();
         var missed = new ArrayList<String>();
         state.pendingEvaluations.entrySet().removeIf(entry -> {
-            if (entry.getValue() < now) {
+            if (entry.getValue() < now && !reading.heardFrom(state, entry.getKey(), now)) {
                 String timedOutAgent = entry.getKey();
                 log.warn("Thread {} — agent {} evaluation timed out, synthesizing failure",
                         state.threadId, timedOutAgent);
-                state.failureSignals.put(timedOutAgent,
-                        "Evaluation did not complete within estimated window");
-                state.phaseRoster.get().recordTerminalSignal(timedOutAgent);
-                state.lastSignalReceived = Instant.now();
-                metrics.evaluationTimedOut();
-                events.get().timedOut(state, timedOutAgent);
-                publishSyntheticFailure(timedOutAgent, state.threadId,
-                        state.primaryChannel != null ? state.primaryChannel : CHANNEL_GENERAL);
+                recordMissedDeadline(state, timedOutAgent, () -> events.get().timedOut(state, timedOutAgent));
                 abandonQuestions(state, timedOutAgent, "it missed its deadline");
                 missed.add(timedOutAgent);
                 return true;
             }
             return false;
         });
-        // after the removals: ending a reading sends the reader's next one, which makes it pending again
+        // after the removals: ending a reading sends what waits, which makes its reader pending again
         missed.forEach(agent -> reading.ended(state, agent));
+        reading.expire(state, now);
         // Update gauge after all removals are complete
         metrics.setPendingEvaluations(state.pendingEvaluations.size());
     }
@@ -4966,6 +4993,7 @@ public class DiscussionOrchestrator {
                 if (state.reviewSkipped != null) {
                     tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped);
                 }
+                ReadingReport.close(this, state, tokenMetadata);
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
@@ -5967,12 +5995,13 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * What the hard ceiling allows a question that has a reading round: the decision call, then a reader's
-     * tasks one after another, each with a turn's wait to start and to answer. Readers work at once.
+     * What the hard ceiling allows a question that has a reading round: the decision call, then one turn's
+     * wait to start and to answer. A reader is given no more tasks than it runs at once
+     * ({@link ReadingOrder#AT_ONCE}) and readers work at once, so the tasks run beside each other.
      */
-    private long readingBudgetSeconds() {
-        return synthesisTimeoutSeconds + (long) ReadingOrder.MAX_PER_READER
-                * (properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds);
+    long readingBudgetSeconds() {
+        return (long) synthesisTimeoutSeconds // NOSONAR S1905: the int sum below is computed in long arithmetic
+                + properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds;
     }
 
     /** What the hard ceiling allows for ratification: every round's wait for the roster and, for a revision, the call. */
@@ -6333,6 +6362,10 @@ public class DiscussionOrchestrator {
         final RatifyState ratify = new RatifyState();
         /** The turn's clarifying questions (see RecheckState). */
         final RecheckState recheck = new RecheckState();
+        /** When the current reading round began; null when this process did not begin it. */
+        volatile Stopwatch readingClock;
+        /** What the reading round of one question came to, published on the thread's close. */
+        volatile ReadingReport.Counts readingCounts;
         /** The thread's reading round; it outlives a reopen, since a thread has one reading decision. */
         final ReadState readings = new ReadState();
 

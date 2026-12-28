@@ -26,6 +26,8 @@ final class ReadingRound {
     static final String MSG_READING_TASK = "reading_task";
     /** On a task and on the signal that answers it: the task. */
     static final String FIELD_READING = "reading";
+    /** On a signal sent while a reading turn runs: the task it works on. */
+    static final String FIELD_RUNNING = "readingRunning";
     /** On the signal that answers a task: the keys the agent read. */
     static final String FIELD_READ_KEYS = "readKeys";
     /** The resume field that says an agent holds a tool that reads stored results. */
@@ -60,6 +62,7 @@ final class ReadingRound {
         state.pendingEvaluations.clear();
         state.readings.keyPrefix(coordinator.keyPrefix(state));
         int question = state.readings.question();
+        ReadingReport.started(state);
         coordinator.submitLlm(() -> decide(state, question, basis, readers));
         return true;
     }
@@ -106,6 +109,7 @@ final class ReadingRound {
         boolean unread = !nothingUnread;
         if (state.readings.whileAsking(question, () -> conclude(state, question, basis, unread, asked))) {
             send(state);
+            ReadingReport.roundOver(coordinator, state);
         }
     }
 
@@ -123,7 +127,8 @@ final class ReadingRound {
 
     private List<ReadingTask> ask(ThreadState state, int question, List<UnreadResults.Unread> groups,
                                   Map<String, String> readers) throws java.io.IOException {
-        String prompt = ReadingDecision.prompt(state.userQuery, groups, String.join("", readers.values()));
+        String prompt = ReadingDecision.prompt(state.userQuery, groups, String.join("", readers.values()),
+                coordinator.storedSource(state), coordinator.toolCallsPerTurn());
         var reply = coordinator.decisionCall(state, prompt);
         LogContent.debug(log, "Thread {} reading decision reply: {}", state.threadId, reply);
         JsonNode answer = MAPPER.readTree(JsonReply.body(reply));
@@ -143,10 +148,27 @@ final class ReadingRound {
         for (var task : state.readings.startable()) {
             long deadline = coordinator.openTurnDeadline(state, task.reader());
             state.readings.markSent(task.id());
+            state.readings.dueBy(task.id(), deadline);
             if (coordinator.recorder().readingSent(state, task, deadline)) {
                 publish(state, task);
             }
         }
+    }
+
+    /**
+     * A reader with another task open stays awaited: {@code held} is what it was awaited until before the
+     * signal that ended a task, the same the log keeps for it.
+     */
+    private void keepAwaited(ThreadState state, String agent, Long held) {
+        if (state.readings.sentTo(agent).isPresent()) {
+            long until = held != null ? held : state.readings.latestDeadline(agent).orElseGet(coordinator::turnDeadline);
+            state.pendingEvaluations.putIfAbsent(agent, until);
+        }
+    }
+
+    /** True while some task sent to {@code agent} has time left: it is not silent. */
+    boolean heardFrom(ThreadState state, String agent, long now) {
+        return state.readings.latestDeadline(agent).orElse(Long.MIN_VALUE) >= now;
     }
 
     private void publish(ThreadState state, ReadingTask task) {
@@ -157,8 +179,20 @@ final class ReadingRound {
         } catch (RuntimeException e) {
             log.warn("Thread {} - reading task for {} not sent: {}", state.threadId, task.reader(),
                     LogContent.reason(e));
-            ended(state, task.reader());
+            over(state, task);
         }
+    }
+
+    /** The task is over with nothing read; the reader's other tasks go on. */
+    private void over(ThreadState state, ReadingTask task) {
+        state.readings.close(task.id(), List.of());
+        proceed(state);
+    }
+
+    /** Sends what can go out now and reports the round when it is over. */
+    private void proceed(ThreadState state) {
+        send(state);
+        ReadingReport.roundOver(coordinator, state);
     }
 
     /**
@@ -166,7 +200,7 @@ final class ReadingRound {
      * reply. Any other one, a late signal of an earlier turn or the echo of a failure the coordinator
      * published itself, leaves the reading open, and its reader still has a deadline.
      */
-    void signalled(ThreadState state, String agent, String signal, JsonNode msg) {
+    void signalled(ThreadState state, String agent, String signal, JsonNode msg, Long held) {
         String task = msg.path(FIELD_METADATA).path(FIELD_READING).asText("");
         if (!isCoordinatorMade(msg) && state.readings.isOpenTo(task, agent)) {
             if (reportsNothing(signal, msg)) {
@@ -174,9 +208,32 @@ final class ReadingRound {
             } else {
                 state.readings.close(task, state.readings.readBy(task, readKeys(msg)));
             }
-            send(state);
-        } else if (state.readings.sentTo(agent).isPresent() && !state.pendingEvaluations.containsKey(agent)) {
-            coordinator.openTurnDeadline(state, agent);
+            keepAwaited(state, agent, held);
+            proceed(state);
+        } else {
+            keepAwaited(state, agent, held);
+        }
+    }
+
+    /**
+     * A signal that does not end a turn: the task it names, or each of the agent's tasks when it names none,
+     * has until the deadline the signal gave the agent.
+     */
+    void working(ThreadState state, String agent, JsonNode msg) {
+        Long deadline = state.pendingEvaluations.get(agent);
+        if (deadline != null) {
+            state.readings.stillWorking(agent, msg.path(FIELD_METADATA).path(FIELD_RUNNING).asText(""), deadline);
+        }
+    }
+
+    /**
+     * The tasks whose own deadline passed while their reader is still heard from for another one. Each
+     * ends alone, with a failure recorded for it.
+     */
+    void expire(ThreadState state, long now) {
+        for (var task : state.readings.overdue(now)) {
+            coordinator.readingMissed(state, task);
+            over(state, task);
         }
     }
 
@@ -192,12 +249,15 @@ final class ReadingRound {
                 || DiscussionOrchestrator.MSG_DECLINE.equals(signal);
     }
 
-    /** The reading {@code agent} was sent is over with nothing read: it failed or missed its deadline. */
+    /** The agent went silent: every reading it was sent is over with nothing read. */
     void ended(ThreadState state, String agent) {
-        state.readings.sentTo(agent).ifPresent(task -> {
+        var silent = state.readings.sentTasks(agent);
+        for (var task : silent) {
             state.readings.close(task, List.of());
-            send(state);
-        });
+        }
+        if (!silent.isEmpty()) {
+            proceed(state);
+        }
     }
 
     /** A restarted coordinator sends again what it had sent (same message ids) and what still waits. */
@@ -207,8 +267,15 @@ final class ReadingRound {
             return;
         }
         state.readings.keyPrefix(coordinator.keyPrefix(state));
-        state.readings.unanswered().forEach(task -> publish(state, task));
+        state.readings.unanswered().forEach(task -> takeUp(state, task));
         send(state);
+    }
+
+    /** A task sent before a restart: it has its own deadline again and goes out under the same message id. */
+    private void takeUp(ThreadState state, ReadingTask task) {
+        long held = state.pendingEvaluations.getOrDefault(task.reader(), 0L);
+        state.readings.dueBy(task.id(), Math.max(held, coordinator.turnDeadline()));
+        publish(state, task);
     }
 
     /** True for the failure the coordinator itself published for an agent that missed its deadline. */

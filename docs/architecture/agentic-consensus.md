@@ -379,10 +379,20 @@ tools through a tool gateway. An agent that runs in a separate
 harness is left out. The coordinator sees this as `readsWorkspace` in the crew's resumes. Analysts
 and the agents that gathered the data qualify like any other. A reading is not a review.
 
-The settlement waits for every task to end: a reply, a failure signal, or the reader's missed turn
+**Small tasks, run at once.** A turn has a fixed number of tool calls, so a task is sized to one
+turn: the decision is shown that number and each result's rows and bytes, and it splits the work by
+its own judgment. An agent runs up to three reading turns at once, and the decision gives one reader
+no more than that. The number comes from measurement: one turn reads one or two groups of results,
+and six groups were the most one task held. Only readings run at once within an agent. A reading
+turn starts from an empty conversation and shares no memory, while first passes, rechecks and
+reviews build on what the agent remembers of the thread and stay as they were. Each model call of
+each turn is placed by the [scheduler](../scheduler/) like any other.
+
+The settlement waits for every task to end: a reply, a failure signal, or the task's missed turn
 deadline. Then the discussion advances as it would have, and what was not read is still said to be
 not read. What a reader opened without giving a finding is said to be opened with nothing reported. The thread's hard ceiling, counted from the question being answered, allows a question with
-a reading round one decision call and a reader's two turns, one after the other. When the ceiling fires,
+a reading round one decision call and one turn's time to start and to answer, since the tasks run
+beside each other. When the ceiling fires,
 the thread is closed with what it has, the answer says how many stored results, and of what size, were
 not read, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
 

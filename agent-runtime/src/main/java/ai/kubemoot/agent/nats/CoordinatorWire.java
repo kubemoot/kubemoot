@@ -63,6 +63,8 @@ final class CoordinatorWire {
     /** On a signal that ends a reading: the keys its reader read. */
     static final String READ_KEYS = "readKeys";
     static final String SILENT_KEYS = "silentKeys";
+    /** On a failure for a silent agent: its other reading tasks the same missed deadline ended. */
+    static final String ALSO_ENDED = "alsoEnded";
     /** On reading_decided: the tasks the coordinator gave. */
     static final String TASKS = "tasks";
     /** In a task of reading_decided: the keys to read. */

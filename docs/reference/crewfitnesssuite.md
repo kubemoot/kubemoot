@@ -161,7 +161,7 @@ status:
 |-------|---------|
 | `calls`, `transcripts` | The placed calls counted, and the iterations whose transcript held at least one. `calls: 0` means the transcripts held none (a run from before the receipt was kept in the transcript) and the other fields are empty. |
 | `kinds` | The path that sent the call: `triage`, `tool-turn` (a turn of the tool loop) or `simple` (a call with no tools). |
-| `phases` | Where in the thread the call happened: `advisory`, `selection`, `triage`, `evaluation` or `synthesis`. |
+| `phases` | Where in the thread the call happened: `advisory`, `selection`, `reading`, `triage`, `evaluation` or `synthesis`. |
 | `models`, `providers` | The model the call ran on, and the engine type of the model server it ran on (the `engine` of the realm's model servers). A name the operator cannot resolve counts as `unknown`. |
 | `thinking` | The thinking setting of the agent that made the call: `on` or `off` when the Agent sets `spec.think`, `default` when it leaves the model's own default, `unknown` when no agent of the crew has that name. The setting is the agent's configuration, not a flag on the call. |
 | `gaps` | What the crew has that the run never took: a call kind or phase with no call, an engine type among the crew's model servers with no call, a thinking setting some agent declares with no call. Empty means every declared path was exercised. |

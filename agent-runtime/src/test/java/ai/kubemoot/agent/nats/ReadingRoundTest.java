@@ -258,18 +258,132 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
-    void twoTasksForOneReaderRunOneAfterTheOther() throws Exception {
+    void twoTasksForOneReaderGoOutTogetherAndSettlementWaitsForBoth() throws Exception {
         decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
         settleWithUnread();
-        assertEquals(1, tasks().size(), "the second waits for the first");
+
+        assertEquals(2, tasks().size(), "one reader runs both at once");
+        assertTrue(tasks().get(1).body().path("content").asText().contains(NODES));
+        agreesNow(T, "the log holds both");
+        assertEquals(2, CoordinatorStateReducer.reduce(forThread(T)).readings.sentTasks(COMPUTE).size());
+
+        // the second answers first: each reply ends the task it names
+        reply(tasks().get(1), "agree", NODES);
+        agreesNow(T, "one is still open");
+        assertEquals(List.of(taskId(tasks().get(0))), state().readings.sentTasks(COMPUTE));
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE), "the reader is still awaited");
+        sweepNow();
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase, "one reading is still open");
+        reply(tasks().get(1), "agree", PODS);
+        assertEquals(Set.of(NODES), state().readings.readKeys(), "a second reply to an ended task adds nothing");
 
         reply(tasks().get(0), "agree", PODS);
-
-        assertEquals(2, tasks().size());
-        assertTrue(tasks().get(1).body().path("content").asText().contains(NODES));
-        agreesNow(T, "the log holds the second task too");
-        reply(tasks().get(1), "agree", NODES);
         assertFalse(synthesisPrompt().contains("Not read:"));
+    }
+
+    @Test
+    void aSignalOfARunningTaskMovesThatTasksDeadlineAlone() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        String first = taskId(tasks().get(0));
+        String second = taskId(tasks().get(1));
+        state().readings.dueBy(first, 1);
+        state().readings.dueBy(second, 1);
+
+        send(T, COMPUTE, "heartbeat", "working", "{\"readingRunning\":\"" + second + "\"}");
+
+        assertEquals(List.of(first), state().readings.overdue(System.currentTimeMillis()).stream()
+                .map(ReadingTask::id).toList());
+        sweepNow();
+        assertEquals(List.of(second), state().readings.sentTasks(COMPUTE), "the silent task alone is over");
+        assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
+        assertTrue(state().failureSignals.containsKey(COMPUTE));
+        // the log holds no heartbeats, so only the open tasks are compared
+        assertEquals(List.of(second), CoordinatorStateReducer.reduce(forThread(T)).readings.sentTasks(COMPUTE));
+        for (var event : forThread(T)) {
+            BusContractTest.assertEventConforms(event);
+        }
+    }
+
+    @Test
+    void aSilentReaderEndsEveryTaskItWasSentAndTheRoundProceeds() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        state().pendingEvaluations.put(COMPUTE, 0L);
+        tasks().forEach(t -> state().readings.dueBy(taskId(t), 0L));
+
+        sweepNow();
+
+        assertFalse(state().readings.inProgress());
+        assertFalse(CoordinatorStateReducer.reduce(forThread(T)).readings.inProgress(), "replayed, both are over");
+        assertTrue(synthesisPrompt().contains("from " + METRICS + ", tool pods_list"));
+        for (var event : forThread(T)) {
+            BusContractTest.assertEventConforms(event);
+        }
+    }
+
+    @Test
+    void aStopEndsEveryOpenTaskOfOneReader() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+
+        send(T, "human", "stop_requested", "", null);
+        reply(tasks().get(0), "agree", PODS);
+
+        assertFalse(state().readings.inProgress());
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
+        assertEquals(2, tasks().size());
+        assertEquals(Set.of(), state().readings.readKeys());
+    }
+
+    @Test
+    void theCloseSaysWhatTheReadingRoundCameTo() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(ANALYST, NODES));
+        settleWithUnread();
+        reply(tasks().get(0), "agree", PODS);
+        reply(tasks().get(1), "stand_aside", NODES);
+        synthesisPrompt();
+        await(() -> !publishedOfType("thread_close").isEmpty(), "not closed: " + timeline);
+
+        var close = publishedOfType("thread_close").get(0).body();
+        var round = close.path("metadata").path("readingRound");
+        assertEquals(2, round.path("tasks").asInt(), round.toString());
+        assertEquals(2, round.path("readers").asInt());
+        assertEquals(1, round.path("read").asInt());
+        assertEquals(1, round.path("openedNothing").asInt());
+        assertEquals(0, round.path("unread").asInt());
+        assertTrue(round.path("seconds").asLong(-1) >= 0);
+        BusContractTest.assertMessageConforms(close);
+    }
+
+    @Test
+    void aRoundCutShortIsStillCountedOnTheClose() throws Exception {
+        settleWithUnread();
+
+        send(T, "human", "stop_requested", "", null);
+
+        var round = publishedOfType("thread_close").get(0).body().path("metadata").path("readingRound");
+        assertEquals(1, round.path("tasks").asInt(), round.toString());
+        assertEquals(2, round.path("unread").asInt());
+    }
+
+    @Test
+    void theReceiptHoldsTheDecisionCallUnderItsOwnPhase() throws Exception {
+        var use = new ai.kubemoot.agent.chat.ModelUse("qwen", "vllm",
+                new ai.kubemoot.agent.modelserver.PlacedCall("vllm", "qwen",
+                        new ai.kubemoot.agent.modelserver.PlacementDecision("learned", "because", null, null)));
+        when(chatService.simpleLlmCallWithTokens(any(), anyString())).thenAnswer(call -> {
+            String prompt = call.getArgument(1);
+            var reply = new ChatService.SimpleLlmResult(prompt.contains(DECIDE) ? decision : selection, 10, 5);
+            return prompt.contains(DECIDE) ? reply.ranOn(use) : reply;
+        });
+
+        settleWithUnread();
+
+        var calls = orchestrator.receiptFor(state()).path("calls");
+        assertEquals(1, calls.size(), calls.toString());
+        assertEquals("reading", calls.get(0).path("phase").asText());
+        assertEquals("coordinator", calls.get(0).path("agent").asText());
     }
 
     @Test
@@ -330,14 +444,14 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
-    void aReaderThatMissesItsDeadlineEndsItsReadingAndTheNextOneIsSent() throws Exception {
+    void aTaskThatMissesItsDeadlineEndsAloneAndTheOtherGoesOn() throws Exception {
         decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
         settleWithUnread();
-        state().pendingEvaluations.put(COMPUTE, 0L);
+        state().readings.dueBy(taskId(tasks().get(0)), 0L);
 
         sweepNow();
 
-        assertEquals(2, tasks().size(), "the first is over, the second goes out");
+        assertEquals(2, tasks().size(), "nothing is sent again");
         assertTrue(state().failureSignals.containsKey(COMPUTE));
         // the coordinator's own failure message for the missed deadline comes back to it
         send(T, COMPUTE, "failure", "Evaluation timed out", "{\"synthesizedBy\":\"coordinator\"}");
@@ -413,7 +527,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         assertFalse(notice.contains("k8s") || notice.contains("pods_list"), "no agent or tool named: " + notice);
         assertFalse(state().readings.inProgress());
         reply(tasks().get(0), "agree", PODS);
-        assertEquals(1, tasks().size(), "a late reply sends nothing");
+        assertEquals(2, tasks().size(), "a late reply sends nothing");
     }
 
     private boolean ceilingFiresAt(long secondsFromCreation) {
@@ -432,6 +546,16 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         assertFalse(ceilingFiresAt(base + 2), "the readers have their time");
         assertTrue(ceilingFiresAt(base * 10));
+    }
+
+    @Test
+    void severalTasksOfOneReaderAddOneWaveOfTimeNotOneEach() throws Exception {
+        decision = readings(task(COMPUTE, PODS), task(COMPUTE, NODES));
+        settleWithUnread();
+        long allowed = orchestrator.hardCeilingSeconds() + orchestrator.readingBudgetSeconds();
+
+        assertFalse(ceilingFiresAt(allowed), "the tasks run beside each other");
+        assertTrue(ceilingFiresAt(allowed + 1));
     }
 
     @Test
@@ -668,8 +792,9 @@ class ReadingRoundTest extends ResumeRestartHarness {
         eventLog.preload(subject, events);
         startResume(said.stream().map(i -> new TimedMessage(i.position(), 0, i.subject(), i.json())).toList());
 
-        assertEquals(1, tasks().size(), "only what was sent is sent again");
+        assertEquals(2, tasks().size(), "what was sent is sent again");
         assertEquals(sentBefore.messageId(), tasks().get(0).messageId(), "with the same id, so it is dropped as a repeat");
+        assertNotEquals(tasks().get(0).messageId(), tasks().get(1).messageId());
         assertTrue(state().readings.inProgress());
         assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
         reply(tasks().get(0), "agree", PODS);
