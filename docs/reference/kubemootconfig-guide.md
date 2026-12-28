@@ -241,7 +241,7 @@ enforces are in [Network policies](../../concepts/network-policies/).
 |-------|---------|---------|
 | `security.networkPolicies.enabled` | `true` | Global switch. Off creates nothing and deletes only the objects the operator generated (label `kubemoot.ai/generated-by=network-policy`). Needs a CNI that enforces NetworkPolicy. |
 | `security.networkPolicies.ingress` | `true` | The ingress set, with `enabled`. |
-| `security.networkPolicies.egress.mode` | `Off` | `Off`, or `Declared` to restrict only the MCPServers and Agents that set `spec.egress`. |
+| `security.networkPolicies.egress.mode` | `Off` | `Off`, or `Declared` to restrict only the MCPServers and Agents that set `spec.egress`. An MCPServer with `isolatedExecution` is restricted in either mode. |
 | `security.networkPolicies.cilium` | `auto` | `auto` emits CiliumNetworkPolicy objects when that kind is installed (read when the operator starts); `on` always; `off` never. |
 | `security.networkPolicies.dns` | `kube-system`, `k8s-app=kube-dns` | Namespace and pod labels of cluster DNS. |
 | `security.networkPolicies.metricsScraper` | none | Namespace and pod labels of the metrics scraper, admitted to the pods it scrapes. |

@@ -247,11 +247,11 @@ spec:
 On another CNI, leave out the second object and add a rule to the first with an `ipBlock`
 for each API server address range, on TCP 443 and 6443.
 
-The operator can write this policy instead: set `spec.egress` on the `MCPServer` with
-`apiServer: true` and the Prometheus Service under `allowedServices`. It takes effect only
-with the chart's egress mode `Declared`; see
-[Network policies](../network-policies/#outbound-rules). Policies add up, so any other policy
-that selects this pod widens what it may reach.
+A server with `isolatedExecution` and `clusterAccess` needs no hand-written policy: in every egress
+mode the operator allows its pod name resolution, the API server and what `spec.egress` declares, so
+put the Prometheus Service under `spec.egress.allowedServices`; see
+[Network rules](../code-sandbox/#network-rules). Policies add up, so any other policy that selects
+this pod widens what it may reach.
 
 ## What keeps it safe
 
