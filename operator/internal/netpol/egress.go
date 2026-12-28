@@ -58,7 +58,8 @@ type Workload struct {
 	Rules *kubemootv1alpha1.EgressRules
 	// Defaults are the destinations always allowed, beyond DNS.
 	Defaults []Dest
-	// APIServer is where the API server listens, for a cluster without Cilium.
+	// APIServer is where the API server listens: its addresses for a cluster without Cilium, and its
+	// ports for both.
 	APIServer []APIServerEndpoint
 	// Services are the resolved destinations of spec.egress.allowedServices.
 	Services []Dest
@@ -68,6 +69,15 @@ type Workload struct {
 	// Invalid describes each endpoint the workload fronts that is not a usable http or
 	// https URL; the status reports it and the workload gets no rule for it.
 	Invalid []string
+	// DenyWhenUndeclared leaves even DNS out while Rules declares nothing, so the workload reaches
+	// nothing at all. Set it for a pod that runs agent-written programs, where a name lookup carries
+	// data out.
+	DenyWhenUndeclared bool
+}
+
+// declaresNothing reports whether no destination is declared; the ports alone name none.
+func declaresNothing(r *kubemootv1alpha1.EgressRules) bool {
+	return !r.Bus && !r.APIServer && len(r.AllowedHosts) == 0 && len(r.AllowedServices) == 0 && len(r.AllowedCIDRs) == 0
 }
 
 // EgressStatus is what the egress policy enforces, for the EgressEnforced condition.
@@ -89,7 +99,8 @@ type EgressResult struct {
 // when egress policies are off or the workload declares none. The workload may reach DNS,
 // its defaults, and what it declares. Declared hosts are enforced through a
 // CiliumNetworkPolicy when the cluster runs Cilium; otherwise the policy lets the workload
-// reach the internet outside the private and cluster ranges, and the status says so.
+// reach the internet outside the private and cluster ranges, and the status says so. With
+// DenyWhenUndeclared and nothing declared the policy admits nothing.
 func Egress(c Config, w Workload) EgressResult {
 	if !c.EgressOn() || w.Rules == nil {
 		return EgressResult{}
@@ -97,7 +108,10 @@ func Egress(c Config, w Workload) EgressResult {
 	plan := newEgressPlan(w)
 	policy := newPolicy(NamePrefix+w.Name+"-egress", w.Namespace,
 		metav1.LabelSelector{MatchLabels: w.Selector}, networkingv1.PolicyTypeEgress)
-	policy.Spec.Egress = append([]networkingv1.NetworkPolicyEgressRule{c.dnsRule()}, plan.clusterRules()...)
+	if !w.DenyWhenUndeclared || !declaresNothing(w.Rules) {
+		policy.Spec.Egress = []networkingv1.NetworkPolicyEgressRule{c.dnsRule()}
+	}
+	policy.Spec.Egress = append(policy.Spec.Egress, plan.clusterRules()...)
 	policy.Spec.Egress = append(policy.Spec.Egress, plan.cidrRules(w.Rules)...)
 
 	out := []client.Object{policy}
@@ -289,6 +303,20 @@ func (c Config) dnsRule() networkingv1.NetworkPolicyEgressRule {
 	return networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{peer}, Ports: ports}
 }
 
+// apiServerServicePort is the port of the kubernetes Service, which a client dials.
+const apiServerServicePort int32 = 443
+
+// apiServerPorts are the ports the API server is reached on: the Service's, and the ones its
+// endpoints listen on (6443 on many clusters), which policy sees once the Service address is
+// translated. Without them the entity would admit every port of a control plane node.
+func apiServerPorts(eps []APIServerEndpoint) []int32 {
+	ports := []int32{apiServerServicePort}
+	for _, ep := range eps {
+		ports = append(ports, ep.Port)
+	}
+	return sortedUnique(ports)
+}
+
 func apiServerRules(eps []APIServerEndpoint) []networkingv1.NetworkPolicyEgressRule {
 	out := make([]networkingv1.NetworkPolicyEgressRule, 0, len(eps))
 	for _, ep := range eps {
@@ -341,7 +369,10 @@ func ciliumEgress(c Config, w Workload, hosts map[string][]int32) *unstructured.
 	egress := []any{dns}
 	egress = append(egress, ciliumFQDNRules(hosts)...)
 	if w.Rules.APIServer {
-		egress = append(egress, map[string]any{"toEntities": []any{"kube-apiserver"}})
+		egress = append(egress, map[string]any{
+			"toEntities": []any{"kube-apiserver"},
+			keyToPorts:   toPorts("TCP", apiServerPorts(w.APIServer), nil),
+		})
 	}
 	selector := map[string]any{}
 	for k, v := range w.Selector {

@@ -384,9 +384,10 @@ const (
 // container, over the pod's loopback, what each run may see. The image must provide the "runner" process,
 // as the code-sandbox image does.
 //
-// The pod comes with its own egress NetworkPolicy, whatever the operator's egress mode: DNS, what
-// spec.egress declares, and the Kubernetes API server with clusterAccess; not the tool gateway, the bus or
-// any other server unless spec.egress declares it. It needs a CNI that enforces NetworkPolicy, and is not
+// The pod comes with its own egress NetworkPolicy, whatever the operator's egress mode: what
+// spec.egress declares and the Kubernetes API server with clusterAccess, plus DNS when anything is
+// declared, and nothing at all otherwise; not the tool gateway, the bus or any other server unless
+// spec.egress declares it. It needs a CNI that enforces NetworkPolicy, and is not
 // made when the operator's network policies are turned off altogether.
 type IsolatedExecution struct {
 	// ClusterAccess lets the executed code reach the Kubernetes API as serviceAccountName: that account's

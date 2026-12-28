@@ -310,8 +310,8 @@ present the caller key, so `registry.authSecretRef`, `registry.projectedToken` a
 | `resources` | ResourceRequirements | the server's | CPU and memory of the runner |
 
 The server runs one program at a time; raise `replicas` to run more. The field brings its own egress rule,
-whatever the chart's egress mode: name resolution, what `spec.egress` declares, and the API server with
-`clusterAccess`, for both containers of the pod. It needs a CNI that enforces NetworkPolicy; see
+whatever the chart's egress mode: what `spec.egress` declares and the API server with `clusterAccess`,
+plus name resolution when either is there, for both containers of the pod. It needs a CNI that enforces NetworkPolicy; see
 [Network rules](../../concepts/code-sandbox/#network-rules). An image whose MCPServer sets this field must start a runner with
 `/cnb/process/runner`, which the `code-sandbox` image does. With `SANDBOX_CONFINEMENT=off` in `env` there is
 one container.

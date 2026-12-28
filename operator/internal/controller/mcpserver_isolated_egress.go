@@ -12,8 +12,9 @@ import (
 
 // isolatedEgress gives a pod that runs agent-written programs an egress policy whatever the chart's
 // egress mode: a program shares the pod's network, and the tool gateway would take its call and add the
-// server's caller key. The workload is restricted as in Declared mode, so it may reach DNS and what
-// spec.egress declares, and the Kubernetes API server with clusterAccess. Nothing else is added: the
+// server's caller key. The workload is restricted as in Declared mode: what spec.egress declares and,
+// with clusterAccess, the Kubernetes API server, plus DNS when anything is declared. A server that
+// declares nothing reaches nothing. Nothing else is added: the
 // server itself connects only to the runner, over loopback. It holds with SANDBOX_CONFINEMENT=off too,
 // where the programs run in the server's own container.
 func isolatedEgress(mcpServer *kubemootv1alpha1.MCPServer, cfg *netpol.Config, workload *netpol.Workload) {
@@ -26,6 +27,7 @@ func isolatedEgress(mcpServer *kubemootv1alpha1.MCPServer, cfg *netpol.Config, w
 	}
 	rules.APIServer = rules.APIServer || mcpServer.Spec.IsolatedExecution.ClusterAccess
 	workload.Rules = rules
+	workload.DenyWhenUndeclared = true
 	cfg.Egress = netpol.EgressDeclared
 }
 

@@ -504,7 +504,8 @@ func TestEgressHostsWithCiliumUseFQDNRules(t *testing.T) {
 	eq(t, "hosts", egress[1].(map[string]any)["toFQDNs"], []any{
 		map[string]any{"matchPattern": testWildcard}, map[string]any{"matchName": testSMTPHost},
 	})
-	eq(t, "API server entity", egress[2], map[string]any{"toEntities": []any{"kube-apiserver"}})
+	eq(t, "API server entity", egress[2],
+		map[string]any{"toEntities": []any{"kube-apiserver"}, "toPorts": toPorts("TCP", []int32{443}, nil)})
 	eq(t, "deep copy works on the document", u.DeepCopy().Object, u.Object)
 }
 
@@ -550,4 +551,30 @@ func TestEgressIsDeterministic(t *testing.T) {
 		again := Egress(testConfig().WithCilium(true), egressWorkload(rules))
 		eq(t, "build", again.Objects[1].(*unstructured.Unstructured).Object, first.Objects[1].(*unstructured.Unstructured).Object)
 	}
+}
+
+func TestEgressDeniesEverythingWhenNothingIsDeclaredAndAsked(t *testing.T) {
+	for _, cilium := range []bool{false, true} {
+		w := egressWorkload(&kubemootv1alpha1.EgressRules{})
+		w.DenyWhenUndeclared = true
+		r := Egress(testConfig().WithCilium(cilium), w)
+		eq(t, "object count", len(r.Objects), 1)
+		eq(t, "rules", len(asPolicy(t, r.Objects[0]).Spec.Egress), 0)
+		eq(t, "enforced", r.Status.Enforced, true)
+
+		w.Rules = &kubemootv1alpha1.EgressRules{AllowedCIDRs: []kubemootv1alpha1.EgressCIDR{{CIDR: "192.0.2.0/24"}}}
+		eq(t, "DNS and the range", len(asPolicy(t, Egress(testConfig().WithCilium(cilium), w).Objects[0]).Spec.Egress), 2)
+	}
+	eq(t, "without the flag DNS stays",
+		len(asPolicy(t, Egress(testConfig(), egressWorkload(&kubemootv1alpha1.EgressRules{})).Objects[0]).Spec.Egress), 1)
+}
+
+func TestTheCiliumAPIServerRuleAdmitsOnlyTheAPIServersPorts(t *testing.T) {
+	w := egressWorkload(&kubemootv1alpha1.EgressRules{APIServer: true})
+	w.APIServer = []APIServerEndpoint{{CIDR: "10.0.0.1/32", Port: 6443}, {CIDR: "10.0.0.2/32", Port: 6443}}
+	egress, _, _ := unstructured.NestedSlice(asCilium(t, Egress(testConfig().WithCilium(true), w).Objects[1]).Object,
+		"spec", "egress")
+	eq(t, "API server rule", egress[1], map[string]any{
+		"toEntities": []any{"kube-apiserver"}, "toPorts": toPorts("TCP", []int32{443, 6443}, nil),
+	})
 }

@@ -48,7 +48,7 @@ operator wants, the operator reports an error and leaves it alone.
 | Each MCPGateway that fronts an external MCPServer (`spec.externalEndpoint`) | `km-gateway-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules derived from the external servers, described in [A gateway's outbound traffic](#a-gateways-outbound-traffic). |
 | Each Moot (its door) | `km-moot-door-gateway-ingress`, and on Cilium `km-moot-door-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.door.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmoot reaches the gateway by a port-forward through the kubelet and needs no entry here. |
 | Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below, with egress mode `Declared`. |
-| Each MCPServer with `spec.isolatedExecution` | `km-mcp-<name>-egress` | In every egress mode: name resolution, what `spec.egress` declares, and the API server with `clusterAccess`. Its programs share the pod's network; see [Code sandbox](../code-sandbox/#network-rules). |
+| Each MCPServer with `spec.isolatedExecution` | `km-mcp-<name>-egress` | In every egress mode: what `spec.egress` declares and the API server with `clusterAccess`, plus name resolution when either is there; nothing otherwise. Its programs share the pod's network; see [Code sandbox](../code-sandbox/#network-rules). |
 
 An MCPServer with `externalEndpoint` has no pod and gets no policy.
 
@@ -319,7 +319,8 @@ policy, so a host rule for a name inside the cluster may not match; declare in-c
 destinations with `allowedServices` and keep `allowedHosts` for names outside the cluster.
 
 Outbound to the API server needs no address from you. On Cilium the rule is the
-`kube-apiserver` entity. On any other CNI it is built from the `kubernetes` EndpointSlice in
+`kube-apiserver` entity, limited to TCP 443 and the port that the `kubernetes` EndpointSlice
+lists, so it does not admit every port of a control plane node. On any other CNI it is built from the `kubernetes` EndpointSlice in
 the `default` namespace, which lists the control plane node addresses and port (for example
 6443), not the Service address 10.96.0.1:443 that clients dial.
 

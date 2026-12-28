@@ -121,7 +121,7 @@ not offered to other namespaces' gateways, as a server with a credential is not.
   The [egress rule](#network-rules) limits that. A program that can reach the crew's tool gateway can call
   any tool the gateway offers, this sandbox included, and name any discussion, so do not declare the
   gateway in `spec.egress`. A program that can reach a tool server with no credential of its own can call it,
-  and name resolution stays open, which can carry data out. With `clusterAccess`, an account that may
+  and where the rule admits name resolution, a lookup can carry data out. With `clusterAccess`, an account that may
   create `services/proxy` or `pods/proxy` reaches Services through the API server, around the rule.
 - **The copy's modes.** The files of the copy are read-only by mode. The program owns them and can change the
   mode and then its copy. Nothing it does there reaches the stored results, and the copy is removed after the
@@ -144,7 +144,9 @@ admits only the crew's gateway, the operator and the server's tool indexer to th
 [Network policies](../network-policies/).
 
 A server with `isolatedExecution` also gets `km-mcp-<name>-egress`, whatever the chart's
-`networkPolicies.egress.mode`, and before its pod is made. The pod may connect to:
+`networkPolicies.egress.mode`, and before its pod is made. A pod that declares nothing (no `spec.egress`
+destination and no `clusterAccess`) may connect to nothing, name resolution included. Otherwise it may
+connect to:
 
 - the cluster's name server;
 - what its `spec.egress` declares, such as the message bus (`bus: true`) for the materializer sidecar, or a
@@ -226,7 +228,8 @@ The sandbox runs code a model wrote, so every run is locked down.
   description tells the model so: no cluster API and no kubectl, so a crew that needs live
   data selects the agents that fetch it.
 - **Limited egress.** A pod with `isolatedExecution` has the [egress rule](#network-rules):
-  name resolution, what `spec.egress` declares, and the API server with `clusterAccess`.
+  what `spec.egress` declares and the API server with `clusterAccess`, with name resolution
+  only when one of these is there.
   It needs a CNI that enforces NetworkPolicy.
 - **A fresh temporary directory.** Each run starts in a new directory, which is also its
   `HOME`, and the directory is removed afterwards.
