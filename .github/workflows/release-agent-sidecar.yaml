@@ -17,6 +17,7 @@ on:
       - 'operator/pkg/natsconn/**'
       - 'operator/pkg/promptfiles/**'
       - 'operator/pkg/secretscreen/**'
+      - 'operator/pkg/workspacetools/**'
       - 'operator/go.mod'
       - 'operator/go.sum'
       - '.github/scripts/retag-image.sh'
