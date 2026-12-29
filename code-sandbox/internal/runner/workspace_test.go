@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
 )
@@ -36,105 +35,38 @@ func workspace(t *testing.T) string {
 	return ws
 }
 
-func confined(t *testing.T, ws string) *Runner {
-	t.Helper()
-	r := newRunner(t)
-	r.Unconfined = false
-	r.WorkspaceDirs = []string{ws}
-	r.Timeout = 20 * time.Second
-	probe, err := r.Execute(context.Background(), "bash", "true", WithThread(threadA))
-	if err != nil || probe.ExitCode != 0 {
-		skipOrFail(t, "this host does not allow the user namespaces confinement needs: %v %+v", err, probe)
-	}
-	return r
-}
-
-// needsConfinement skips a test whose helper starts in new namespaces where the host refuses them,
-// even when the helper itself is a stand-in, and fails it where REQUIRE_CONFINEMENT is set.
-func needsConfinement(t *testing.T) {
-	t.Helper()
-	probe := &Runner{Timeout: 10 * time.Second, MaxOutput: 1024, TempDir: t.TempDir()}
-	if err := probe.ConfinementAvailable(context.Background()); err != nil {
-		skipOrFail(t, "this host does not allow the user namespaces the helper starts in: %v", err)
-	}
-}
-
-// skipOrFail skips a confinement test on a host without user namespaces, and fails it where
-// REQUIRE_CONFINEMENT says the host must have them (the pull request CI job sets it), so a missing
-// capability cannot pass silently there.
-func skipOrFail(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("REQUIRE_CONFINEMENT") != "" {
-		t.Fatalf(format, args...)
-	}
-	t.Skipf(format, args...)
-}
-
-func TestProgramSeesOnlyItsOwnDiscussionInTheWorkspace(t *testing.T) {
-	ws := workspace(t)
-	r := confined(t, ws)
-	code := "import os\nprint(sorted(os.listdir(" + pyq(ws) + ")))\n" +
-		"print(open(" + pyq(ws+"/k8s-config/001-resources_get") + ").read().strip())\n" +
-		"for p in (" + pyq(ws+"/"+threadB+"k8s-config/001-resources_get") + ", " + pyq(ws+"/ns") + "):\n" +
-		"    print(p.rsplit('/',1)[-1], os.path.exists(p))\n"
-	res, err := r.Execute(context.Background(), "python", code, WithThread(threadA))
-	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("run failed: %v %+v", err, res)
-	}
-	want := "['k8s-config']\nmine\n001-resources_get False\nns False\n"
-	if res.Stdout != want {
-		t.Fatalf("program saw:\n%s\nwant:\n%s", res.Stdout, want)
-	}
-}
-
-func TestProgramWithoutADiscussionSeesAnEmptyWorkspace(t *testing.T) {
-	ws := workspace(t)
-	res := execute(t, confined(t, ws), "bash", "ls -A "+ws+" | wc -l")
-	if strings.TrimSpace(res.Stdout) != "0" {
-		t.Fatalf("the workspace should look empty, got %q (%s)", res.Stdout, res.Stderr)
-	}
-}
-
-func TestProgramCannotGetTheWorkspaceBackOrReachTheServer(t *testing.T) {
-	ws := workspace(t)
-	r := confined(t, ws)
-	t.Setenv("SANDBOX_TEST_SECRET", "server-environment-secret")
-	pid := itoa(os.Getpid())
-	code := "umount " + ws + " 2>&1; mount --bind / /mnt 2>&1; ls " + ws + "/ns 2>&1; " +
-		"cat /proc/" + pid + "/root" + ws + "/" + threadB + "k8s-config/001-resources_get 2>&1; " +
-		"cat /proc/" + pid + "/environ 2>&1; ls /proc/" + pid + "/fd 2>&1; ls /proc/" + pid + "/cwd/ 2>&1; " +
-		"grep -c '^CapEff:\\s*0*$' /proc/self/status"
-	res := execute(t, r, "bash", code)
-	for _, leak := range []string{"other discussion", "server-environment-secret"} {
-		if strings.Contains(res.Stdout, leak) {
-			t.Fatalf("the server's %q was readable:\n%s", leak, res.Stdout)
-		}
-	}
-	if strings.Count(res.Stdout, "Permission denied")+strings.Count(res.Stdout, "No such file") < 4 {
-		t.Fatalf("the server's /proc entries should be out of reach:\n%s", res.Stdout)
-	}
-	if !strings.HasSuffix(strings.TrimSpace(res.Stdout), "1") {
-		t.Fatalf("the program still holds capabilities:\n%s", res.Stdout)
-	}
-}
-
 func TestUnconfinedRunLeavesTheWorkspaceVisible(t *testing.T) {
 	ws := workspace(t)
 	r := newRunner(t)
 	r.WorkspaceDirs = []string{ws}
-	r.Unconfined = true
 	res := execute(t, r, "bash", "cat "+ws+"/"+threadB+"k8s-config/001-resources_get")
 	if !strings.Contains(res.Stdout, "other discussion") {
 		t.Fatalf("an unconfined run should read the file, got %q", res.Stdout)
 	}
 }
 
-func TestMissingWorkspaceNeedsNoConfinement(t *testing.T) {
+func TestAMissingWorkspaceIsNotAView(t *testing.T) {
 	r := newRunner(t)
+	remote := &recordingRemote{}
+	r.Remote = remote
 	r.WorkspaceDirs = []string{filepath.Join(t.TempDir(), "absent")}
-	res := execute(t, r, "bash", "echo ok")
-	if strings.TrimSpace(res.Stdout) != "ok" {
-		t.Fatalf("got %q", res.Stdout)
+	execute(t, r, "bash", "echo ok")
+	if remote.calls != 1 || len(remote.last.Views) != 0 {
+		t.Fatalf("calls %d, views %v", remote.calls, remote.last.Views)
+	}
+}
+
+func TestEachWorkspaceDirectoryIsAViewOfTheCallsDiscussion(t *testing.T) {
+	r := newRunner(t)
+	r.WorkspaceDirs = []string{workspace(t)}
+	remote := &recordingRemote{}
+	r.Remote = remote
+	if _, err := r.Execute(context.Background(), "bash", "true", WithThread(threadA)); err != nil {
+		t.Fatal(err)
+	}
+	want := View{Path: r.WorkspaceDirs[0], Thread: threadA}
+	if len(remote.last.Views) != 1 || remote.last.Views[0] != want {
+		t.Fatalf("views %v, want %v", remote.last.Views, want)
 	}
 }
 
@@ -155,7 +87,7 @@ func TestStagedInputIsAFileTheProgramCountsOver(t *testing.T) {
 	if err := os.WriteFile(full, []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := confined(t, ws)
+	r := newRunner(t)
 	in := openInput(t, "k8s-config/002-resources_get", full)
 	code := "n = sum(1 for line in open('inputs/k8s-config/002-resources_get') if line.rstrip().endswith(',decommissioned'))\nprint(n)\n"
 	res, err := r.Execute(context.Background(), "python", code, WithThread(threadA),
@@ -173,7 +105,17 @@ func TestInputNamesMustBePlain(t *testing.T) {
 	}
 }
 
-func pyq(s string) string { return "'" + s + "'" }
+// recordingRemote stands in for the runner container and keeps the last call it was given.
+type recordingRemote struct {
+	calls int
+	last  Call
+}
+
+func (f *recordingRemote) Run(_ context.Context, call Call) (Result, error) {
+	f.calls++
+	f.last = call
+	return Result{}, nil
+}
 
 func itoa(n int) string { return strconv.Itoa(n) }
 

@@ -1,4 +1,5 @@
-package confine
+// Package volumes finds the workspace volumes mounted in this container.
+package volumes
 
 import (
 	"bufio"
@@ -11,10 +12,10 @@ import (
 // workspaceNames are directory names that a workspace volume is mounted under.
 var workspaceNames = map[string]bool{"workspace": true, "artifacts": true}
 
-// UnlistedWorkspaceMounts are the mount points in mountinfo whose name is that of a workspace volume
-// (workspace or artifacts) but that are not among listed, so a program would see them. The buildpacks
+// Unlisted are the mount points in mountinfo whose name is that of a workspace volume (workspace or
+// artifacts) but that are not among listed, so no program is given a view of them. The buildpacks
 // application directory, /workspace, is not a volume and is ignored.
-func UnlistedWorkspaceMounts(mountinfo io.Reader, listed []string) []string {
+func Unlisted(mountinfo io.Reader, listed []string) []string {
 	known := map[string]bool{"/workspace": true}
 	for _, dir := range listed {
 		known[filepath.Clean(dir)] = true
@@ -35,14 +36,14 @@ func UnlistedWorkspaceMounts(mountinfo io.Reader, listed []string) []string {
 	return out
 }
 
-// UnlistedWorkspaceMountsOfHost reads this process's own mounts.
-func UnlistedWorkspaceMountsOfHost(listed []string) []string {
+// UnlistedOnHost reads this process's own mounts.
+func UnlistedOnHost(listed []string) []string {
 	f, err := os.Open("/proc/self/mountinfo")
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
-	return UnlistedWorkspaceMounts(f, listed)
+	return Unlisted(f, listed)
 }
 
 // unescape reads the octal escapes (\040 for a space) mountinfo writes into a path.

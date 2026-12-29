@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -149,7 +150,7 @@ func TestCallsFromThePodsOwnAddressesAreRefused(t *testing.T) {
 func TestReadinessFollowsTheRunner(t *testing.T) {
 	remote := split.NewClient("127.0.0.1:1", "k")
 	srv := &server.Server{Runner: &runner.Runner{}}
-	guard(srv, &runner.Runner{Remote: remote}, remote)
+	guard(srv, remote)
 	handler, err := srv.HTTPHandler()
 	if err != nil {
 		t.Fatal(err)
@@ -162,16 +163,17 @@ func TestReadinessFollowsTheRunner(t *testing.T) {
 }
 
 func TestWhichServersRefuseTheirOwnAddresses(t *testing.T) {
+	withRunner := split.NewClient("127.0.0.1:1", "k")
 	for _, c := range []struct {
-		host       string
-		unconfined bool
-		want       bool
-	}{{"10.0.0.1", false, true}, {"10.0.0.1", true, false}, {"", false, false}} {
+		host   string
+		remote *split.Client
+		want   bool
+	}{{"10.0.0.1", withRunner, true}, {"", withRunner, true}, {"10.0.0.1", nil, false}, {"", nil, false}} {
 		t.Setenv("KUBERNETES_SERVICE_HOST", c.host)
 		srv := &server.Server{}
-		guard(srv, &runner.Runner{Unconfined: c.unconfined}, nil)
+		guard(srv, c.remote)
 		if (srv.Refuse != nil) != c.want {
-			t.Errorf("%+v: refuse=%t", c, srv.Refuse != nil)
+			t.Errorf("host %q, runner %t: refuse=%t", c.host, c.remote != nil, srv.Refuse != nil)
 		}
 	}
 }
@@ -194,22 +196,111 @@ func TestTheChannelSettings(t *testing.T) {
 	}
 }
 
-func TestOffAndNoRunnerRunProgramsHere(t *testing.T) {
+func TestOffRunsProgramsHereWithOrWithoutARunner(t *testing.T) {
+	for _, addr := range []string{"", "127.0.0.1:3999"} {
+		t.Setenv(envRunnerAddr, addr)
+		for _, transport := range []string{transportHTTP, transportStdio} {
+			if c, err := remoteRunner(true, transport); c != nil || err != nil {
+				t.Errorf("addr %q, %s: %v %v", addr, transport, c, err)
+			}
+		}
+	}
+}
+
+func TestNoRunnerAndNotOffIsRefusedWithBothWaysOut(t *testing.T) {
 	t.Setenv(envRunnerAddr, "")
-	if c, err := remoteRunner(false, transportHTTP); c != nil || err != nil {
-		t.Fatalf("no runner configured: %v %v", c, err)
+	for _, transport := range []string{transportHTTP, transportStdio} {
+		c, err := remoteRunner(false, transport)
+		if c != nil || err == nil {
+			t.Fatalf("%s: got %v %v", transport, c, err)
+		}
+		for _, want := range []string{envRunnerAddr, "spec.isolatedExecution", "transport: http",
+			"SANDBOX_CONFINEMENT=off"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: the error does not say %q: %v", transport, want, err)
+			}
+		}
 	}
+}
+
+func TestARunnerNeedsTheHTTPTransport(t *testing.T) {
 	t.Setenv(envRunnerAddr, "127.0.0.1:3999")
-	if c, err := remoteRunner(true, transportHTTP); c != nil || err != nil {
-		t.Fatalf("SANDBOX_CONFINEMENT=off: %v %v", c, err)
+	if _, err := remoteRunner(false, transportStdio); err == nil || !strings.Contains(err.Error(), "MCP_TRANSPORT=http") {
+		t.Fatalf("stdio with a runner must stop the server, got %v", err)
 	}
-	if _, err := remoteRunner(false, transportStdio); err == nil {
-		t.Fatal("stdio with a runner must stop the server")
-	}
-	for r, want := range map[*runner.Runner]string{{}: "namespaces", {Unconfined: true}: "off",
-		{Remote: split.NewClient("127.0.0.1:1", "k")}: "container"} {
-		if got := confinementName(r); got != want {
+}
+
+func TestTheLogNamesTheMode(t *testing.T) {
+	for r, want := range map[*runner.Runner]string{{}: confinementOff,
+		{Remote: split.NewClient("127.0.0.1:1", "k")}: modeContainer} {
+		if got := modeName(r); got != want {
 			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+func TestParseConfinement(t *testing.T) {
+	for value, want := range map[string]bool{"": false, confinementOff: true} {
+		if off, err := parseConfinement(value); err != nil || off != want {
+			t.Errorf("%q: off=%t %v", value, off, err)
+		}
+	}
+	for _, value := range []string{"on", "namespaces", "container", "OFF", "false", " off"} {
+		_, err := parseConfinement(value)
+		if err == nil || !strings.Contains(err.Error(), `"off"`) || !strings.Contains(err.Error(), "unset") {
+			t.Errorf("%q: the error must list the valid values, got %v", value, err)
+		}
+	}
+}
+
+// startFails runs the binary as the server with env and returns what it wrote when it exited with a failure.
+func startFails(t *testing.T, env ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0])
+	cmd.Env = append(append(os.Environ(), asMain+"=1", envRunnerAddr+"=", "MCP_TRANSPORT=http"), env...)
+	out, err := cmd.CombinedOutput()
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("the server should stop at start: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestTheServerDoesNotStartWithoutAWayToRunPrograms(t *testing.T) {
+	if out := startFails(t, envConfinement+"="); !strings.Contains(out, "no runner container is configured") {
+		t.Errorf("got %s", out)
+	}
+	if out := startFails(t, envConfinement+"=on"); !strings.Contains(out, `"on" is not valid`) {
+		t.Errorf("got %s", out)
+	}
+}
+
+func TestTheTerminationMessageIsWrittenOnlyWhereTheFileExists(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "termination-log")
+	writeTermination(path, "why")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a missing file must not be made: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("an older, longer message"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeTermination(path, "why")
+	if got, err := os.ReadFile(path); err != nil || string(got) != "why" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestValidSize(t *testing.T) {
+	for _, ok := range []string{"1", "256m", "2G", "4k"} {
+		if !validSize(ok) {
+			t.Errorf("%q should be a size", ok)
+		}
+	}
+	for _, bad := range []string{"", "m", "1m,uid=0", "-1", "1.5g"} {
+		if validSize(bad) {
+			t.Errorf("%q should not be a size", bad)
 		}
 	}
 }
@@ -234,7 +325,7 @@ func TestTheMCPEndpointTakesOnlyTheCallerKey(t *testing.T) {
 	t.Setenv(envCallerKey, "the-caller-key")
 	remote := split.NewClient("127.0.0.1:1", "k")
 	srv := &server.Server{Runner: &runner.Runner{}}
-	guard(srv, &runner.Runner{Remote: remote}, remote)
+	guard(srv, remote)
 	if os.Getenv(envCallerKey) != "" {
 		t.Error("the caller key stayed in the environment")
 	}
@@ -299,7 +390,7 @@ func TestTheServersStopEndsTheRunner(t *testing.T) {
 	go func() { served <- serveAgent(context.Background(), agent, ln) }()
 
 	srv := &server.Server{Runner: &runner.Runner{}}
-	guard(srv, &runner.Runner{}, split.NewClient(ln.Addr().String(), "key"))
+	guard(srv, split.NewClient(ln.Addr().String(), "key"))
 	front, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

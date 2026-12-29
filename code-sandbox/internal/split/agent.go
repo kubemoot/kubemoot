@@ -149,7 +149,7 @@ func (a *Agent) execute(ctx context.Context, body io.Reader) (runner.Result, err
 				"among the runner's scratch volumes %v", v, a.scratch)
 		}
 	}
-	r := &runner.Runner{Timeout: h.Timeout, MaxOutput: h.MaxOutput, TempDir: a.tempDir, Unconfined: true}
+	r := &runner.Runner{Timeout: h.Timeout, MaxOutput: h.MaxOutput, TempDir: a.tempDir}
 	if h.Reader {
 		r.Reader = &runner.Reader{ToolsDir: h.ToolsDir, Values: h.Env}
 	}

@@ -15,8 +15,8 @@ import (
 var plainName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // ReaderCommands are the commands of the reader's tools directories, sorted, each name once. It refuses
-// a directory that would leave programs without the tools asked for: a relative path, one that
-// confinement hides from programs, one that is missing, or one that holds no executable file. Without
+// a directory that would leave programs without the tools asked for: a relative path, one that the
+// runner container hides from programs, one that is missing, or one that holds no executable file. Without
 // reader mode or tools directories there are no commands.
 func (r *Runner) ReaderCommands() ([]string, error) {
 	if r.Reader == nil {
@@ -58,10 +58,11 @@ func (r *Runner) commandsIn(dir string) ([]string, error) {
 	return names, nil
 }
 
-// hiddenUnder is the directory confinement replaces that dir is in, or "" when a program sees dir: the
-// temporary root (each program gets a private, empty one) and the workspace directories.
+// hiddenUnder is the directory the runner container replaces that dir is in, or "" when a program sees
+// dir: the temporary root (the runner has its own, empty one) and the workspace directories. A program
+// that runs in this container sees every directory.
 func (r *Runner) hiddenUnder(dir string) string {
-	if r.Unconfined {
+	if r.Remote == nil {
 		return ""
 	}
 	temp := r.TempDir
