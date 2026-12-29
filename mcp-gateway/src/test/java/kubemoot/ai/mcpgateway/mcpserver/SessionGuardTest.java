@@ -1,8 +1,8 @@
 package kubemoot.ai.mcpgateway.mcpserver;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
 import kubemoot.ai.mcpgateway.config.McpWire;
+import kubemoot.ai.mcpgateway.service.Caller;
+import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -13,6 +13,7 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** Who the guard lets reach a session: the opener only, however the request names the session. */
 class SessionGuardTest {
 
-    private static final String HEADER = "x-kubemoot-caller";
     private static final String ONE = "system:serviceaccount:crew-a:agent-one";
     private static final String TWO = "system:serviceaccount:crew-a:agent-two";
     private static final String SSE_SESSION = "sse-session";
@@ -29,16 +29,10 @@ class SessionGuardTest {
     private static final String SESSION_PARAM = "sessionId";
 
     private final AtomicInteger reached = new AtomicInteger();
-    private final SessionGuard guard = new SessionGuard(callerScopes());
+    private final SessionGuard guard = new SessionGuard();
 
-    private static CallerScopes callerScopes() {
-        var properties = new McpGatewayProperties();
-        properties.getCallers().setHeader(HEADER);
-        return new CallerScopes(properties, new ObjectMapper());
-    }
-
-    private CallerScopes.Caller caller(String subject) {
-        return new CallerScopes.Caller(subject, null);
+    private Caller caller(String subject) {
+        return new Caller(subject, CallerScope.none(), Set.of(), false);
     }
 
     private ServerRequest request(String method, String caller, String sessionHeader, String sessionParam) {
@@ -49,7 +43,7 @@ class SessionGuardTest {
                                   String sessionParam) {
         var servlet = new MockHttpServletRequest(method, path);
         if (caller != null) {
-            servlet.addHeader(HEADER, caller);
+            servlet.setAttribute(CallerScopes.CALLER_ATTRIBUTE, caller(caller));
         }
         if (sessionHeader != null) {
             servlet.addHeader(McpWire.SESSION_HEADER, sessionHeader);
@@ -144,12 +138,6 @@ class SessionGuardTest {
 
         assertEquals(0, guard.boundSessions());
         assertEquals(HttpStatus.OK, run(request("POST", TWO, null, SSE_SESSION), HttpStatus.OK).statusCode());
-    }
-
-    @Test
-    void aCallerCannotClaimTheOperatorsSubjectInTheHeader() throws Exception {
-        assertEquals(HttpStatus.UNAUTHORIZED,
-            run(request("POST", CallerScopes.OPERATOR_SUBJECT, null, null), HttpStatus.OK).statusCode());
     }
 
     @Test

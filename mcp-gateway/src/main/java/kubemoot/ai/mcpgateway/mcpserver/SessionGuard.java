@@ -1,6 +1,7 @@
 package kubemoot.ai.mcpgateway.mcpserver;
 
 import kubemoot.ai.mcpgateway.config.McpWire;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,42 +13,31 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
- * Who may reach the MCP endpoint, and whose each session is. Every request is admitted by
- * {@link CallerScopes#admit}: with callers configured, one that names none is refused (401), so a
- * pod that sends nothing gets nothing. A session is bound to the caller that opened it, and a request
- * naming it, by header or by query parameter, from any other caller is refused (403). The SDK
- * transports run behind this filter and know nothing of either rule. Sessions are bound by the
+ * Whose each MCP session is. Every request reaches it already admitted by its verified caller
+ * ({@code CallerFilter}); one without a caller on it is refused (401). A session is bound to the
+ * caller that opened it, and a request naming it, by header or by query parameter, from any other
+ * caller is refused (403). The SDK transports run behind this filter and know nothing of either rule. Sessions are bound by the
  * transport wrappers that open them ({@link BoundTransports}); the guard never adopts one.
  */
 final class SessionGuard {
 
-    static final String CALLER_ATTRIBUTE = SessionGuard.class.getName() + ".caller";
-
     private static final Logger log = LoggerFactory.getLogger(SessionGuard.class);
     private static final String SESSION_PARAM = "sessionId";
 
-    private final CallerScopes callerScopes;
     private final SessionBindings bindings = new SessionBindings();
-
-    SessionGuard(CallerScopes callerScopes) {
-        this.callerScopes = callerScopes;
-    }
 
     HandlerFilterFunction<ServerResponse, ServerResponse> filter() {
         return (request, next) -> {
-            Optional<CallerScopes.Caller> caller = callerScopes.admit(request.headers().asHttpHeaders());
-            if (caller.isEmpty()) {
+            if (!(request.attribute(CallerScopes.CALLER_ATTRIBUTE).orElse(null) instanceof Caller caller)) {
                 return ServerResponse.status(HttpStatus.UNAUTHORIZED).body("the request names no caller");
             }
             List<String> sessionIds = sessionIdsOf(request);
-            if (namesAnotherCallersSession(sessionIds, caller.get().subject())) {
+            if (namesAnotherCallersSession(sessionIds, caller.subject())) {
                 log.warn("A request for a session another caller opened was refused");
                 return ServerResponse.status(HttpStatus.FORBIDDEN).body("the session was opened by another caller");
             }
-            request.attributes().put(CALLER_ATTRIBUTE, caller.get());
             ServerResponse response = next.handle(request);
             endBindingsOf(request, response);
             return response;
@@ -92,7 +82,7 @@ final class SessionGuard {
     }
 
     /** Binds a session to the caller of the request that opened it, for the life of the session object. */
-    void bind(String sessionId, CallerScopes.Caller caller, Object session) {
+    void bind(String sessionId, Caller caller, Object session) {
         bindings.bind(sessionId, caller.subject(), session);
         log.info("MCP session opened");
     }

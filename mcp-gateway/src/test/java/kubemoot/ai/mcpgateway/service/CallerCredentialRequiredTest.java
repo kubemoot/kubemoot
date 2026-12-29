@@ -251,7 +251,8 @@ class CallerCredentialRequiredTest {
     void aCallWithNoIdentityInMetaMakesNeitherALeaseNorAnUpstreamCall() {
         register(required(List.of()));
 
-        ToolCallResponse reply = controller.callTool("ping", new ToolCallRequest(Map.of())).block(Duration.ofSeconds(30));
+        ToolCallResponse reply = controller.callTool("ping", new ToolCallRequest(Map.of()),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool()).block(Duration.ofSeconds(30));
 
         assertNotNull(reply);
         assertTrue(reply.isError());
@@ -265,7 +266,8 @@ class CallerCredentialRequiredTest {
         register(required(List.of()));
         Map<String, Object> arguments = Map.of("conversationId", "conv-2", "principalId", "evil");
 
-        ToolCallResponse withoutMeta = controller.callTool("ping", new ToolCallRequest(arguments))
+        ToolCallResponse withoutMeta = controller.callTool("ping", new ToolCallRequest(arguments),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool())
             .block(Duration.ofSeconds(30));
         assertNotNull(withoutMeta);
         assertTrue(withoutMeta.isError());
@@ -325,7 +327,8 @@ class CallerCredentialRequiredTest {
         Map<String, Object> meta = new HashMap<>(identity("conv-1", "principal-a"));
         meta.put("timeZone", "America/New_York");
 
-        controller.callTool("ping", new ToolCallRequest(Map.of(), meta)).block(Duration.ofSeconds(30));
+        controller.callTool("ping", new ToolCallRequest(Map.of(), meta),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool()).block(Duration.ofSeconds(30));
 
         JsonNode forwarded = rpc(expert, "tools/call").get(0).body().path("params").path("_meta");
         assertTrue(forwarded.path("conversationId").isMissingNode());
@@ -378,7 +381,8 @@ class CallerCredentialRequiredTest {
     void modeOffWithRelayContextAndNoIdsForwardsNoIds() {
         register(new CallerCredentialConfig(Mode.OFF, null, null, null, List.of(), true));
 
-        controller.callTool("ping", new ToolCallRequest(Map.of(), Map.of("timeZone", "America/New_York")))
+        controller.callTool("ping", new ToolCallRequest(Map.of(), Map.of("timeZone", "America/New_York")),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool())
             .block(Duration.ofSeconds(30));
 
         JsonNode forwarded = rpc(expert, "tools/call").get(0).body().path("params").path("_meta");
@@ -658,7 +662,8 @@ class CallerCredentialRequiredTest {
         var args = new HashMap<>(arguments);
         args.put("who", conversation);
         ToolCallResponse reply = controller.callTool("ping",
-            new ToolCallRequest(args, identity(conversation, principal))).block(Duration.ofSeconds(30));
+            new ToolCallRequest(args, identity(conversation, principal)),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool()).block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
     }

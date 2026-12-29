@@ -28,6 +28,8 @@ public class ToolRouter {
     public static final String META_SERVER = "kubemoot.ai/server";
     public static final String META_TOOL = "kubemoot.ai/tool";
     public static final String META_PER_PERSON = "kubemoot.ai/perPerson";
+    /** Set on a tool of a server that reads or writes the crew's workspace: its calls name their folder. */
+    public static final String META_WORKSPACE = "kubemoot.ai/workspace";
 
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
@@ -73,6 +75,9 @@ public class ToolRouter {
             if (own.perPerson()) {
                 meta.put(META_PER_PERSON, true);
             }
+            if (own.workspace()) {
+                meta.put(META_WORKSPACE, true);
+            }
             builder.meta(meta);
         }
         return builder.build();
@@ -88,22 +93,23 @@ public class ToolRouter {
     /**
      * Routes a tool call: a meta-tool is answered here, within the caller's scope; any other goes to
      * the one server the tool came from, under the name that server knows it by. A tool that is not
-     * found, or that several servers offer, is an invalid-params error that says what to change.
+     * found, or that several servers offer, is an invalid-params error that says what to change. A
+     * call {@link ToolCallRules} refuses is a tool error that says why, and reaches no server.
      */
-    public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, CallerScope scope) {
-        return route(request, scope, null);
+    public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, Caller caller) {
+        return route(request, caller, null);
     }
 
     /**
-     * As {@link #callTool(McpSchema.CallToolRequest, CallerScope)}, for a call by a crew's agent that presented its
-     * projected token: a server registered to take it is called with it.
+     * As {@link #callTool(McpSchema.CallToolRequest, Caller)}, for a call by a crew's agent that presented its
+     * projected token for calls between crews: a server registered to take it is called with it.
      */
-    public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, CallerScope scope,
+    public Mono<McpSchema.CallToolResult> callTool(McpSchema.CallToolRequest request, Caller caller,
                                                    CallerToken crewToken) {
-        return route(request, scope, crewToken);
+        return route(request, caller, crewToken);
     }
 
-    private Mono<McpSchema.CallToolResult> route(McpSchema.CallToolRequest request, CallerScope scope,
+    private Mono<McpSchema.CallToolResult> route(McpSchema.CallToolRequest request, Caller caller,
                                                  CallerToken crewToken) {
         String toolName = request.name();
         Map<String, Object> arguments = request.arguments() == null ? Map.of() : request.arguments();
@@ -112,13 +118,20 @@ public class ToolRouter {
 
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
             log.info("Executing meta-tool: {}", toolName);
-            String result = metaToolsService.executeMetaTool(toolName, arguments, scope);
+            String result = metaToolsService.executeMetaTool(toolName, arguments, caller.scope());
             return Mono.just(McpSchema.CallToolResult.builder().addTextContent(result).build());
         }
 
         ToolResolution resolution = resolve(toolName);
         if (!resolution.isFound()) {
             return Mono.error(McpError.builder(JSON_RPC_INVALID_PARAMS).message(resolution.failure()).build());
+        }
+
+        var refusal = ToolCallRules.refusal(caller, resolution.offeredBy().get(0), resolution.toolName(),
+            clientManager.usesWorkspace(resolution.serverId()), request.meta());
+        if (refusal.isPresent()) {
+            log.warn("Tool call refused: {}", refusal.get());
+            return Mono.just(McpSchema.CallToolResult.builder().addTextContent(refusal.get()).isError(true).build());
         }
 
         ToolCall forward = ToolCall.of(resolution.toolName(), arguments, request.meta());

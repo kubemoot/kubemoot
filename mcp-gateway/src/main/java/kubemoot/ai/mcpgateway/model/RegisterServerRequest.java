@@ -9,7 +9,8 @@ public record RegisterServerRequest(
     List<ToolOverride> toolOverrides,
     ServerCredential auth,
     CallerCredentialConfig callerCredential,
-    Boolean crewToken
+    Boolean crewToken,
+    Boolean workspace
 ) {
     public RegisterServerRequest {
         if (name == null || name.isBlank()) {
@@ -25,6 +26,13 @@ public record RegisterServerRequest(
         callerCredential = callerCredential == null ? CallerCredentialConfig.OFF : callerCredential;
         // The operator sends crewToken only when it is true; an absent field means no crew token.
         crewToken = Boolean.TRUE.equals(crewToken);
+        workspace = Boolean.TRUE.equals(workspace);
+    }
+
+    /** A registration of a server that does not use the crew's workspace. */
+    public RegisterServerRequest(String name, String url, String transport, List<ToolOverride> toolOverrides,
+                                 ServerCredential auth, CallerCredentialConfig callerCredential, Boolean crewToken) {
+        this(name, url, transport, toolOverrides, auth, callerCredential, crewToken, false);
     }
 
     /** A registration whose calls carry no crew token. */

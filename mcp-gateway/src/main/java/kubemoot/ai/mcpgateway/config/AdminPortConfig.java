@@ -1,5 +1,7 @@
 package kubemoot.ai.mcpgateway.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import kubemoot.ai.mcpgateway.service.CallerScopes;
 import org.apache.catalina.connector.Connector;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -36,6 +38,13 @@ public class AdminPortConfig {
         FilterRegistrationBean<AdminAccessFilter> registration =
                 new FilterRegistrationBean<>(new AdminAccessFilter(adminPort, token));
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<CallerFilter> callerFilter(CallerScopes callers, ObjectMapper mapper) {
+        FilterRegistrationBean<CallerFilter> registration = new FilterRegistrationBean<>(new CallerFilter(callers, mapper));
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 }

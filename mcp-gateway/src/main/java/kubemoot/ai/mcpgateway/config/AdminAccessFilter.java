@@ -12,7 +12,8 @@ import java.security.MessageDigest;
 import java.util.regex.Pattern;
 
 /**
- * Splits the gateway's HTTP surface across two ports.
+ * Splits the gateway's HTTP surface across two ports. Which route a port serves is decided here;
+ * who is calling is decided by {@link CallerFilter}, which runs after this one.
  *
  * <p>The tool port serves tool calls, the MCP endpoints and the read-only tool lists
  * ({@code GET /admin/tools}, {@code GET /admin/servers/{id}/tools}, {@code GET /admin/search/tools})

@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.logging;
 
+import kubemoot.ai.mcpgateway.service.TestCallers;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -64,7 +65,7 @@ class ContentFreeLogsTest {
         gateway.setLevel(Level.ALL);
         gateway.addAppender(appender);
         try {
-            controller.searchTools(QUESTION + " " + SECRET, 5);
+            controller.searchTools(QUESTION + " " + SECRET, 5, TestCallers.everyTool());
         } finally {
             gateway.detachAppender(appender);
             gateway.setLevel(before);

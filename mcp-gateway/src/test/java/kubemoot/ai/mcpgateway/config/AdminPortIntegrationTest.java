@@ -1,8 +1,10 @@
 package kubemoot.ai.mcpgateway.config;
 
+import kubemoot.ai.mcpgateway.authz.FakeVerifierConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -12,11 +14,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** The gateway answers the tool port and the admin port with the split the filter enforces. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(FakeVerifierConfig.class)
 class AdminPortIntegrationTest {
 
     private static final String TOKEN = "integration-token";
@@ -92,8 +96,33 @@ class AdminPortIntegrationTest {
     }
 
     @Test
-    void toolListOnToolPortNeedsNoToken() throws Exception {
-        assertEquals(200, call("GET", toolPort, "/admin/tools", null, null));
+    void everyRouteOfTheToolPortNeedsAToken() throws Exception {
+        for (String path : List.of("/admin/tools", "/admin/search/tools?query=x", "/admin/servers/x/tools", "/tools",
+                "/mcp", "/mcp/messages")) {
+            assertEquals(401, call("GET", toolPort, path, null, null), path);
+        }
+        assertEquals(401, call("POST", toolPort, "/tools/x/call", null, "{}"));
+        assertEquals(401, call("POST", toolPort, "/tools/for-caller", null, "{}"));
+        assertEquals(401, call("POST", toolPort, "/mcp", null, "{}"));
+        assertEquals(401, call("POST", toolPort, "/mcp/messages?sessionId=x", null, "{}"));
+        assertEquals(401, call("GET", toolPort, "/tools", "not-a-token", null));
+    }
+
+    @Test
+    void theOperatorsAdminTokenReadsTheToolPort() throws Exception {
+        assertEquals(200, call("GET", toolPort, "/admin/tools", TOKEN, null));
+        assertEquals(200, call("GET", toolPort, "/tools", TOKEN, null));
+    }
+
+    @Test
+    void anAccountThatIsNotACallerIsRefused() throws Exception {
+        assertEquals(503, call("GET", toolPort, "/tools", "system:serviceaccount:crew-a:agent-one", null),
+            "with no callers list the gateway admits no account");
+    }
+
+    @Test
+    void theHealthProbeNeedsNoToken() throws Exception {
+        assertEquals(200, call("GET", toolPort, "/actuator/health", null, null));
     }
 
     @Test

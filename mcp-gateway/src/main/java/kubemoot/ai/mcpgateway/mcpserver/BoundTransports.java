@@ -4,6 +4,7 @@ import io.modelcontextprotocol.spec.McpServerSession;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransportProvider;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -22,10 +23,10 @@ final class BoundTransports {
     }
 
     /** The caller the guard admitted for the request being handled on this thread, if there is one. */
-    private static Optional<CallerScopes.Caller> callerOfThisRequest() {
+    private static Optional<Caller> callerOfThisRequest() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                && attributes.getRequest().getAttribute(SessionGuard.CALLER_ATTRIBUTE)
-                    instanceof CallerScopes.Caller caller) {
+                && attributes.getRequest().getAttribute(CallerScopes.CALLER_ATTRIBUTE)
+                    instanceof Caller caller) {
             return Optional.of(caller);
         }
         return Optional.empty();
@@ -46,7 +47,7 @@ final class BoundTransports {
         public void setSessionFactory(McpServerSession.Factory factory) {
             delegate.setSessionFactory(transport -> {
                 McpServerSession session = factory.create(transport);
-                Optional<CallerScopes.Caller> caller = callerOfThisRequest();
+                Optional<Caller> caller = callerOfThisRequest();
                 if (caller.isEmpty()) {
                     session.closeGracefully().onErrorComplete().subscribe();
                     throw new IllegalStateException("the caller of an SSE session could not be read");
@@ -82,7 +83,7 @@ final class BoundTransports {
         public void setSessionFactory(McpStreamableServerSession.Factory factory) {
             delegate.setSessionFactory(request -> {
                 McpStreamableServerSession.McpStreamableServerSessionInit init = factory.startSession(request);
-                Optional<CallerScopes.Caller> caller = callerOfThisRequest();
+                Optional<Caller> caller = callerOfThisRequest();
                 if (caller.isEmpty()) {
                     init.session().closeGracefully().onErrorComplete().subscribe();
                     throw new IllegalStateException("the caller of a Streamable HTTP session could not be read");

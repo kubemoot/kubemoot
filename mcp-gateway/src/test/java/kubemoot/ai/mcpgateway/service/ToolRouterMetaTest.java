@@ -28,7 +28,7 @@ class ToolRouterMetaTest {
         when(manager.resolveTool(null, "t")).thenReturn(ToolResolution.found("s1", "t", "s1"));
         when(manager.callTool(any(), any(), any())).thenReturn(Mono.just(ToolReply.of(
             McpSchema.CallToolResult.builder().addTextContent("ok").build())));
-        router.callTool(new McpSchema.CallToolRequest("t", Map.of(), asMeta(meta)), CallerScope.unrestricted()).block();
+        router.callTool(new McpSchema.CallToolRequest("t", Map.of(), asMeta(meta)), TestCallers.everyTool()).block();
         var captor = ArgumentCaptor.forClass(ToolCall.class);
         verify(manager).callTool(eq("s1"), captor.capture(), any());
         return captor.getValue();

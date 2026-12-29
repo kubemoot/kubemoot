@@ -112,7 +112,7 @@ class ToolsForCallerTest {
 
     @Test
     void theSharedListMarksTheToolsOfAServerThatListsPerPerson() {
-        ToolListResponse shared = controller.listTools();
+        ToolListResponse shared = controller.listTools(TestCallers.everyTool());
 
         assertEquals(Set.of("search", "ask_experts"), shared.tools().stream()
             .filter(ToolInfo::perPerson).map(ToolInfo::name).collect(Collectors.toSet()));
@@ -126,7 +126,7 @@ class ToolsForCallerTest {
                 Map.<String, Object>of("principalId", "p"), Map.<String, Object>of("conversationId", "bad id!",
                     "principalId", "p"))) {
             var error = assertThrows(ResponseStatusException.class,
-                () -> controller.listToolsForCaller(body).block(Duration.ofSeconds(5)));
+                () -> controller.listToolsForCaller(body, TestCallers.everyTool()).block(Duration.ofSeconds(5)));
             assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
         }
     }
@@ -135,7 +135,8 @@ class ToolsForCallerTest {
 
     private ToolListResponse forCaller(String conversation, String principal) {
         ToolListResponse reply = controller.listToolsForCaller(
-            Map.of("conversationId", conversation, "principalId", principal)).block(Duration.ofSeconds(30));
+            Map.of("conversationId", conversation, "principalId", principal),
+            TestCallers.everyTool()).block(Duration.ofSeconds(30));
         assertFalse(reply == null);
         return reply;
     }

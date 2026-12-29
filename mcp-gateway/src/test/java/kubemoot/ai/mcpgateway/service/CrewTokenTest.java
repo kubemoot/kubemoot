@@ -137,7 +137,7 @@ class CrewTokenTest {
     private ToolCallResponse call(Map<String, String> headers) {
         HttpHeaders http = new HttpHeaders();
         headers.forEach(http::add);
-        ToolCallResponse reply = controller.callTool("ping", new ToolCallRequest(Map.of()), http)
+        ToolCallResponse reply = controller.callTool("ping", new ToolCallRequest(Map.of()), http, TestCallers.everyTool())
             .block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;

@@ -58,7 +58,7 @@ class ToolRouterTest {
         when(manager.resolveTool(null, "ghost")).thenReturn(ToolResolution.notFound("ghost"));
         ToolRouter router = new ToolRouter(manager, null);
         Throwable failure = assertThrows(Exception.class,
-            () -> router.callTool(request("ghost", Map.of()), CallerScope.unrestricted()).block());
+            () -> router.callTool(request("ghost", Map.of()), TestCallers.everyTool()).block());
         assertEquals(-32602, code(failure));
         verify(manager, never()).callTool(anyString(), any(), any());
     }
@@ -68,7 +68,7 @@ class ToolRouterTest {
         when(meta.isMetaTool("search_tools")).thenReturn(true);
         when(meta.executeMetaTool(eq("search_tools"), eq(Map.of("query", "x")), any())).thenReturn("{\"count\":0}");
         McpSchema.CallToolResult reply = new ToolRouter(manager, meta)
-            .callTool(request("search_tools", Map.of("query", "x")), CallerScope.unrestricted()).block();
+            .callTool(request("search_tools", Map.of("query", "x")), TestCallers.everyTool()).block();
         assertEquals("{\"count\":0}", ((McpSchema.TextContent) reply.content().get(0)).text());
         verify(manager, never()).callTool(anyString(), any(), any());
     }
@@ -78,7 +78,7 @@ class ToolRouterTest {
         when(manager.resolveTool(null, "t")).thenReturn(ToolResolution.found("s1", "t", "s1"));
         when(manager.callTool(anyString(), any(), any()))
             .thenReturn(Mono.just(ToolReply.of(McpSchema.CallToolResult.builder().addTextContent("ok").build())));
-        new ToolRouter(manager, null).callTool(request("t", null), CallerScope.unrestricted()).block();
+        new ToolRouter(manager, null).callTool(request("t", null), TestCallers.everyTool()).block();
         var captor = ArgumentCaptor.forClass(ToolCall.class);
         verify(manager).callTool(anyString(), captor.capture(), any());
         assertEquals(Map.of(), captor.getValue().arguments());

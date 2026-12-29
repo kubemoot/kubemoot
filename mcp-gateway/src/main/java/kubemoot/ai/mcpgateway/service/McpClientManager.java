@@ -99,6 +99,8 @@ public class McpClientManager {
     // Servers whose tools/call carries the calling crew's projected token (a server that verifies it, as a
     // Moot's door does for calls between crews), by server ID.
     private final java.util.Set<String> crewTokenServers = ConcurrentHashMap.newKeySet();
+    // The IDs of the servers that read or write the crew's workspace: their calls name a discussion folder
+    private final java.util.Set<String> workspaceServers = ConcurrentHashMap.newKeySet();
     private final CallerCredentialCaller callerCredentialCaller;
     private final PersonToolLists personToolLists;
     // The MCP path per server ID: /mcp for a streamable server (or the path its URL ends in), /sse for an SSE one
@@ -446,6 +448,7 @@ public class McpClientManager {
         credentials.remove(serverId);
         callerCredentials.remove(serverId);
         crewTokenServers.remove(serverId);
+        workspaceServers.remove(serverId);
         personToolLists.evictServer(serverId);
         endpoints.remove(serverId);
         boolean hadTools = serverTools.remove(serverId) != null;
@@ -991,7 +994,22 @@ public class McpClientManager {
     public List<ToolInfo> getToolsForServer(String serverId) {
         List<ToolInfo> tools = ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
             serverOverrides.get(serverId));
-        return listsPerPerson(serverId) ? tools.stream().map(ToolInfo::asPerPerson).toList() : tools;
+        List<ToolInfo> marked = usesWorkspace(serverId) ? tools.stream().map(ToolInfo::asWorkspace).toList() : tools;
+        return listsPerPerson(serverId) ? marked.stream().map(ToolInfo::asPerPerson).toList() : marked;
+    }
+
+    /** Records whether the server reads or writes the crew's workspace, as the operator registers it. */
+    public void setWorkspace(String serverId, boolean workspace) {
+        if (workspace) {
+            workspaceServers.add(serverId);
+        } else {
+            workspaceServers.remove(serverId);
+        }
+    }
+
+    /** Whether a call of the server's tools must name the discussion folder it runs in. */
+    public boolean usesWorkspace(String serverId) {
+        return workspaceServers.contains(serverId);
     }
 
     private boolean listsPerPerson(String serverId) {
@@ -1014,8 +1032,10 @@ public class McpClientManager {
     }
 
     private Flux<ToolInfo> toolsOfServerFor(String serverId, CallerIdentity who) {
-        List<ToolInfo> shared = ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
+        List<ToolInfo> overridden = ToolOverrides.apply(serverTools.getOrDefault(serverId, Collections.emptyList()),
             serverOverrides.get(serverId));
+        List<ToolInfo> shared = usesWorkspace(serverId)
+            ? overridden.stream().map(ToolInfo::asWorkspace).toList() : overridden;
         CallerCredentialConfig config = callerCredentials.get(serverId);
         ServerRegistration server = servers.get(serverId);
         if (config == null || !config.required() || server == null) {

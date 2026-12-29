@@ -1,147 +1,112 @@
 package kubemoot.ai.mcpgateway.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
+import kubemoot.ai.mcpgateway.authz.Refusal;
+import kubemoot.ai.mcpgateway.model.ToolInfo;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.CallerScope;
-import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
+import kubemoot.ai.mcpgateway.service.TestCallers;
+import kubemoot.ai.mcpgateway.service.ToolResolution;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpHeaders;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The REST route of a meta-tool reads the caller the same way the MCP route does. */
+/** The REST routes hold a caller to its tool list and its discussion folders. */
 class ToolControllerCallerScopeTest {
 
-    private static final String ONE = "system:serviceaccount:crew-a:agent-one";
+    private static final String SERVER = "wx";
+    private static final String SERVER_ID = "wx-id";
+    private static final String ALLOWED = "forecast";
+    private static final String OTHER = "radar";
+    private static final CallerScope ONLY_FORECAST = (server, tool) -> SERVER.equals(server) && ALLOWED.equals(tool);
+    private static final Caller AGENT = new Caller("system:serviceaccount:crew-a:agent-one", ONLY_FORECAST,
+            Set.of(TestCallers.FOLDER), false);
 
-    @TempDir
-    Path dir;
-
+    private final McpClientManager manager = mock(McpClientManager.class);
     private final MetaToolsService meta = mock(MetaToolsService.class);
+    private final ToolController controller = new ToolController(manager, meta);
 
-    private ToolController controller(boolean scoped) throws Exception {
-        var props = new McpGatewayProperties();
-        if (scoped) {
-            Path list = dir.resolve("callers.json");
-            Files.writeString(list, "{\"callers\":{\"" + ONE + "\":[{\"server\":\"wx\",\"tool\":\"forecast\"}]}}");
-            props.getCallers().setHeader("x-kubemoot-caller");
-            props.getCallers().setFile(list.toString());
-        }
+    private ToolController.ToolCallResponse call(String tool, Caller caller, Map<String, Object> requestMeta) {
+        return controller.callTool(tool, new ToolController.ToolCallRequest(Map.of(), requestMeta, null),
+                new HttpHeaders(), caller).block();
+    }
+
+    private void offers(String tool, boolean workspace) {
+        when(manager.resolveTool(any(), eq(tool)))
+                .thenReturn(new ToolResolution(SERVER_ID, tool, List.of(SERVER)));
+        when(manager.usesWorkspace(SERVER_ID)).thenReturn(workspace);
+    }
+
+    private Refusal refused(String tool, Caller caller, Map<String, Object> requestMeta) {
+        Refusal refusal = assertThrows(Refusal.class, () -> call(tool, caller, requestMeta));
+        assertEquals(403, refusal.status());
+        verify(manager, never()).callTool(anyString(), any(), any());
+        return refusal;
+    }
+
+    @Test
+    void aMetaToolCallIsScopedToTheCaller() {
         when(meta.isMetaTool("search_tools")).thenReturn(true);
         when(meta.executeMetaTool(eq("search_tools"), any(), any())).thenReturn("{}");
-        return new ToolController(mock(McpClientManager.class), meta, new CallerScopes(props, new ObjectMapper()));
-    }
 
-    private CallerScope scopeSeen(ToolController controller, HttpHeaders headers) {
-        controller.callTool("search_tools", new ToolController.ToolCallRequest(Map.of("query", "q"), null, null), headers).block();
-        var captor = ArgumentCaptor.forClass(CallerScope.class);
-        verify(meta).executeMetaTool(eq("search_tools"), any(), captor.capture());
-        return captor.getValue();
-    }
+        call("search_tools", AGENT, null);
 
-    @Test
-    void theCallerHeaderNamesTheScopeOfAMetaToolCall() throws Exception {
-        var headers = new HttpHeaders();
-        headers.add("x-kubemoot-caller", ONE);
-        CallerScope scope = scopeSeen(controller(true), headers);
-        assertTrue(scope.allows("wx", "forecast"));
-        assertFalse(scope.allows("wx", "radar"));
+        var scope = ArgumentCaptor.forClass(CallerScope.class);
+        verify(meta).executeMetaTool(eq("search_tools"), any(), scope.capture());
+        assertTrue(scope.getValue() == ONLY_FORECAST);
     }
 
     @Test
-    void aMetaToolCallWithNoHeaderIsRefusedWhenACallerHeaderIsConfigured() throws Exception {
-        var controller = controller(true);
-        var request = new ToolController.ToolCallRequest(Map.of("query", "q"), null, null);
-        assertUnauthorized(() -> controller.callTool("search_tools", request, new HttpHeaders()).block());
-        verify(meta, org.mockito.Mockito.never()).executeMetaTool(any(), any(), any());
+    void aDirectCallOfAToolOutsideTheListIsRefusedAndReachesNoServer() {
+        offers(OTHER, false);
+
+        assertTrue(refused(OTHER, AGENT, null).getMessage().contains("not in the tool list"));
     }
 
     @Test
-    void anOrdinaryToolCallRestListAndPersonListWithNoHeaderAreRefusedWhenACallerHeaderIsConfigured() throws Exception {
-        var controller = controller(true);
-        var request = new ToolController.ToolCallRequest(Map.of(), null, null);
-        assertUnauthorized(() -> controller.callTool("forecast", request, new HttpHeaders()).block());
-        assertUnauthorized(() -> controller.listTools(new HttpHeaders()));
-        assertUnauthorized(() -> controller.listToolsForCaller(PERSON, new HttpHeaders()).block());
+    void aWorkspaceToolNeedsTheCallersOwnFolder() {
+        offers(ALLOWED, true);
+
+        assertTrue(refused(ALLOWED, AGENT, null).getMessage().contains("workspacePrefix"));
+        assertTrue(refused(ALLOWED, AGENT, Map.of("workspacePrefix", "crew-b/crew/thread-1/")).getMessage()
+                .contains("another namespace or crew"));
+        refused(ALLOWED, AGENT, Map.of("workspacePrefix", "crew-a/other/thread-1/"));
     }
 
     @Test
-    void theOperatorsAdminTokenListsAndCallsWithNoCallerHeader() throws Exception {
-        var props = new McpGatewayProperties();
-        props.getCallers().setHeader("x-kubemoot-caller");
-        var manager = mock(McpClientManager.class);
-        when(manager.getAllTools()).thenReturn(java.util.List.of(
-            new kubemoot.ai.mcpgateway.model.ToolInfo("forecast", "", Map.of(), "wx-id", "wx")));
-        var controller = new ToolController(manager, null, new CallerScopes(props, new ObjectMapper(), "operator-secret"));
-        var headers = new HttpHeaders();
-        headers.setBearerAuth("operator-secret");
-        assertTrue(controller.listTools(headers).count() == 1);
-        var wrong = new HttpHeaders();
-        wrong.setBearerAuth("not-it");
-        assertUnauthorized(() -> controller.listTools(wrong));
-    }
+    void anotherCrewsFolderIsRefusedForAnyTool() {
+        offers(ALLOWED, false);
 
-    private static void assertUnauthorized(org.junit.jupiter.api.function.Executable action) {
-        var e = org.junit.jupiter.api.Assertions.assertThrows(
-            org.springframework.web.server.ResponseStatusException.class, action);
-        assertTrue(e.getStatusCode().value() == 401);
+        refused(ALLOWED, AGENT, Map.of("workspacePrefix", "crew-b/crew/thread-1/"));
     }
 
     @Test
-    void aGatewayWithNoCallerHeaderConfiguredKeepsEveryToolForEveryCaller() throws Exception {
-        assertTrue(scopeSeen(controller(false), new HttpHeaders()).isUnrestricted());
-    }
-
-    private ToolController forCallerController(boolean scoped) throws Exception {
-        var manager = mock(McpClientManager.class);
-        var all = java.util.List.of(
-            new kubemoot.ai.mcpgateway.model.ToolInfo("forecast", "", Map.of(), "wx-id", "wx"),
-            new kubemoot.ai.mcpgateway.model.ToolInfo("radar", "", Map.of(), "wx-id", "wx"));
+    void theToolListsHoldOnlyTheCallersTools() {
+        var all = List.of(new ToolInfo(ALLOWED, "", Map.of(), SERVER_ID, SERVER),
+                new ToolInfo(OTHER, "", Map.of(), SERVER_ID, SERVER));
+        when(manager.getAllTools()).thenReturn(all);
         when(manager.getToolsFor(any())).thenReturn(reactor.core.publisher.Mono.just(all));
-        var props = new McpGatewayProperties();
-        if (scoped) {
-            Path list = dir.resolve("callers.json");
-            Files.writeString(list, "{\"callers\":{\"" + ONE + "\":[{\"server\":\"wx\",\"tool\":\"forecast\"}]}}");
-            props.getCallers().setHeader("x-kubemoot-caller");
-            props.getCallers().setFile(list.toString());
-        }
-        return new ToolController(manager, null, new CallerScopes(props, new ObjectMapper()));
-    }
 
-    private static final Map<String, Object> PERSON = Map.of("conversationId", "c1", "principalId", "p1");
+        var shared = new ToolController(manager, null).listTools(AGENT);
+        var person = controller.listToolsForCaller(Map.of("conversationId", "c1", "principalId", "p1"), AGENT).block();
 
-    @Test
-    void aPersonsToolListNamesOnlyWhatTheVerifiedCallerMayUse() throws Exception {
-        var headers = new HttpHeaders();
-        headers.add("x-kubemoot-caller", ONE);
-        var out = forCallerController(true).listToolsForCaller(PERSON, headers).block();
-        assertTrue(out.tools().stream().allMatch(t -> "forecast".equals(t.name())));
-        assertTrue(out.count() == 1);
-    }
-
-    @Test
-    void aPersonsToolListIsEmptyForACallerNotInTheList() throws Exception {
-        var headers = new HttpHeaders();
-        headers.add("x-kubemoot-caller", "system:serviceaccount:crew-a:stranger");
-        assertTrue(forCallerController(true).listToolsForCaller(PERSON, headers).block().tools().isEmpty());
-    }
-
-    @Test
-    void aGatewayWithNoCallerHeaderListsEveryToolOfThePerson() throws Exception {
-        assertTrue(forCallerController(false).listToolsForCaller(PERSON, new HttpHeaders()).block().count() == 2);
+        assertEquals(List.of(ALLOWED), shared.tools().stream().map(ToolInfo::name).toList());
+        assertEquals(List.of(ALLOWED), person.tools().stream().map(ToolInfo::name).toList());
     }
 }
