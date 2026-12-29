@@ -12,7 +12,7 @@ import (
 
 // unchangedServer uses most of what a server with one container can ask for.
 func unchangedServer() *kubemootv1alpha1.MCPServer {
-	mcp := codeSandboxMCPServer(kubemootv1alpha1.TransportHTTP, nil)
+	mcp := oneContainerSandbox(kubemootv1alpha1.TransportHTTP, nil)
 	uid := int64(1000)
 	mcp.Spec.SecurityContext = &corev1.SecurityContext{RunAsUser: &uid, RunAsGroup: &uid}
 	mcp.Spec.EmptyDirVolumes = []kubemootv1alpha1.EmptyDirVolume{{MountPath: "/kubemoot/workspace", SizeLimit: "64Mi"}}
