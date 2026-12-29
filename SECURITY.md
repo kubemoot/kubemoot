@@ -26,8 +26,9 @@ Whether the dashboard chart publishes a Gateway route is a chart value
 
 The MCP gateway's registration API is the exception. It runs on its own port, requires a
 bearer token the operator generates per MCPGateway, and a NetworkPolicy the operator
-creates admits only the operator to that port. Agents keep the tool port and the
-read-only tool list.
+creates admits only the operator to that port. The tool port, the read-only tool list
+included, serves only a caller whose ServiceAccount token the gateway verifies, and
+holds it to its tool list.
 
 ### The bus is divided per namespace
 
