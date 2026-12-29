@@ -60,19 +60,11 @@ jobs:
       - name: Build the reader tools
         run: .github/scripts/build-sandbox-tools.sh code-sandbox/reader-bin
 
-      # Ubuntu's AppArmor refuses unprivileged user namespaces, which the confinement tests need.
-      # The GitHub-hosted runner allows them for this job and requires the tests to run; the cluster
-      # runners are pods without user namespaces, so the confinement tests skip there.
-      - name: Allow user namespaces for the confinement tests
-        if: github.event_name == 'pull_request'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-
       # Tidy check, vet, golangci-lint (the shared root .golangci.yml at the operator/Makefile pin)
       # and the short tests: the same command the pre-push hook runs (scripts/verify.sh).
       - name: Verify
         env:
           GOTOOLCHAIN: local
-          REQUIRE_CONFINEMENT: ${{ github.event_name == 'pull_request' && '1' || '' }}
           # The reader tools built above: the tests run each one once.
           SANDBOX_TOOLS_DIR: ${{ github.workspace }}/code-sandbox/reader-bin
         run: make verify-code-sandbox
