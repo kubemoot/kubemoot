@@ -17,6 +17,7 @@ const (
 	metaServer    = "kubemoot.ai/server"
 	metaTool      = "kubemoot.ai/tool"
 	metaPerPerson = "kubemoot.ai/perPerson"
+	metaWorkspace = "kubemoot.ai/workspace"
 	// nameSeparator joins a server and a tool in the name a gateway lists when two servers offer one name.
 	nameSeparator = "__"
 )
@@ -66,7 +67,7 @@ func (l *listedNames) get(server, name string) string {
 }
 
 // viaProxy reports whether tools go through the tool gateway's proxy, with the agent's token.
-func (d *Door) viaProxy() bool { return d.cfg.TokenFile != "" && d.cfg.Gateway != "" }
+func (d *Door) viaProxy() bool { return d.cfg.ViaProxy && d.cfg.TokenFile != "" && d.cfg.Gateway != "" }
 
 // session opens an MCP session to the proxy's /mcp endpoint. It is short-lived: the token is read for each
 // request and a restarted proxy costs the next operation nothing.
@@ -117,6 +118,7 @@ func gatewayToolOf(t *mcp.Tool) GatewayTool {
 	if t.Annotations != nil && t.Annotations.ReadOnlyHint {
 		g.Annotations = map[string]any{"readOnlyHint": true}
 	}
+	g.Workspace = t.Meta[metaWorkspace] == true
 	if server, ok := t.Meta[metaServer].(string); ok && server != "" {
 		g.ServerName = server
 		if tool, ok := t.Meta[metaTool].(string); ok && tool != "" {
