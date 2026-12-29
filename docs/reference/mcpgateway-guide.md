@@ -134,7 +134,15 @@ The gateway does not bind a call to the exact thread: a caller of the crew may n
 | 403 | The account is not a caller of this gateway, the tool is not in its list, or the folder is not its own |
 | 503 | The gateway cannot decide: the API server cannot be asked, or the callers list is not there yet |
 
-The body's `error` says why in one sentence and holds no token. A refused tool call reaches the agent as a tool error with that sentence. A request is not retried.
+A refusal by the caller rules in this table is one sentence that starts with `refused: `, says why and holds no token. Over HTTP the status carries it in a JSON body (`Content-Type: application/json`) with the single key `error`, and a 401 for the caller's token also carries `WWW-Authenticate: Bearer`:
+
+```json
+{"error": "refused: the request carries no ServiceAccount token (Authorization: Bearer); a caller presents a token projected for the audience kubemoot-mcp-gateway"}
+```
+
+A refused `tools/call` on the MCP endpoint is not an HTTP error: it is a tool result with `isError: true` whose text is that sentence, which reaches the agent as a tool error. A request is not retried.
+
+A calling server recognizes such a refusal by the status and the `refused: ` prefix; the rest of the sentence is for people and agents to read, not to parse. Other rejections have no such prefix or body: an MCP session opened by another caller (a plain-text 403, see [The Java gateway behind the proxy](#the-java-gateway-behind-the-proxy)) and a tool call that breaks an argument rule (a tool error with the rule's own message).
 
 On upgrade, the operator re-renders agent pods so they mount the token, which rolls them. Until a pod has rolled, its requests are refused with 401. Run the operator, the gateway, the agent runtime and the sidecar images from the same release.
 
