@@ -215,7 +215,7 @@ func (s *callerSet) addAgents(ctx context.Context) ([]string, error) {
 }
 
 // addCallingServers adds the account of each tool server that names gateway tools, with exactly those
-// tools and the folder of the server's own crew. A server whose account an agent uses is left out.
+// tools and the folder of the server's own crew. A server whose account is refused is left out.
 func (s *callerSet) addCallingServers(ctx context.Context, crews []string) error {
 	servers := &kubemootv1alpha1.MCPServerList{}
 	if err := s.r.List(ctx, servers, client.InNamespace(s.namespace)); err != nil {
@@ -225,9 +225,11 @@ func (s *callerSet) addCallingServers(ctx context.Context, crews []string) error
 	if err != nil {
 		return err
 	}
+	refused := refusedCallerAccounts(s.agents, servers.Items)
 	for i := range servers.Items {
 		server := &servers.Items[i]
-		if !server.DeletionTimestamp.IsZero() || !callsGateway(server) || s.agents[serverCallerAccount(server)] {
+		_, not := refused[serverCallerAccount(server)]
+		if not || !server.DeletionTimestamp.IsZero() || !callsGateway(server) {
 			continue
 		}
 		if err := s.addCallingServer(ctx, server, serverFolder(server, sole, crews)); err != nil {
