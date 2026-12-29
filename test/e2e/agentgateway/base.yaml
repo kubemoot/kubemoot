@@ -37,7 +37,27 @@ metadata: {name: agw-test}
 # The Kubemoot gateway, the one backend of the proxy. The jar is the gateway's bootJar, mounted from the
 # kind node (run.sh gives the node the directory); the JRE image is pinned by digest. Its tool port is
 # 8080, its admin port 8081 with the token below (a test value). The caller list is the file the operator
-# writes from the same input as the proxy's rules.
+# writes from the same input as the proxy's rules. Its account may create TokenReviews, which is how it
+# verifies the token of every caller.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: crew-gateway, namespace: agw-test}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: agw-test-gateway-token-review}
+rules:
+- apiGroups: ["authentication.k8s.io"]
+  resources: ["tokenreviews"]
+  verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: agw-test-gateway-token-review}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: agw-test-gateway-token-review}
+subjects:
+- {kind: ServiceAccount, name: crew-gateway, namespace: agw-test}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: crew, namespace: agw-test}
@@ -47,6 +67,7 @@ spec:
   template:
     metadata: {labels: {app: crew}}
     spec:
+      serviceAccountName: crew-gateway
       containers:
       - name: gateway
         image: docker.io/library/eclipse-temurin@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
@@ -55,7 +76,6 @@ spec:
         - {name: SERVER_PORT, value: "8080"}
         - {name: MCP_GATEWAY_ADMIN_PORT, value: "8081"}
         - {name: MCP_GATEWAY_ADMIN_TOKEN, value: e2e-admin-token}
-        - {name: MCP_GATEWAY_CALLERS_HEADER, value: x-kubemoot-caller}
         - {name: MCP_GATEWAY_CALLERS_FILE, value: /etc/kubemoot/callers/callers.json}
         - {name: MCP_GATEWAY_METATOOLS_ENABLED, value: "true"}
         - {name: MCP_GATEWAY_TOOLINDEX_ENABLED, value: "true"}
