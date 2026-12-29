@@ -55,36 +55,36 @@ program counts over every row. The discussion comes from the call's `_meta.works
 another discussion, an unknown key, a pattern, more than 32 keys, or any key on a call with no discussion is refused
 before the program runs (`internal/inputs`). Its prefix rules are the gateway's and workspace-access's, checked against one shared file of vectors, `test/fixtures/workspace-prefix-vectors.json`, that all three run.
 
-### What a program sees of the workspace
+### Where a program runs
 
-The workspace volume holds every discussion's results. A program sees `/kubemoot/workspace` and the old
-`/artifacts` as the calling discussion's folder, read-only, or an empty directory for a call with no
-discussion. Three settings decide how:
+The server has two modes. `SANDBOX_CONFINEMENT` unset selects the first, and `off` the second.
 
-- **A second container** (`spec.isolatedExecution` on the MCPServer). The same binary runs as
-  `code-sandbox runner` in a container that mounts none of the server's volumes. For each call the server
-  sends it the program, the inputs and a copy of the view over loopback (`internal/split`), with a key only
-  the two containers have. The server takes an MCP call only with a bearer the runner never has
-  (`SANDBOX_CALLER_KEY`). The runner runs one program at a time (up to 8 calls wait, 30 seconds), ends
-  every process the program started and wipes the writable directories before the next one. A view is at most
-  256 MiB and 20000 entries; links and special files are not copied. It needs no user namespaces.
-- **User and mount namespaces** (the server alone, `internal/confine`, through a re-executed copy of this
-  binary). No capabilities remain, so no mount can be undone, and the program runs in its own pid namespace
-  with a fresh `/proc`. A host that refuses the `/proc` mount keeps the old one, where the kernel's ptrace
-  rules deny every entry of a process in another user namespace; the server logs that once, and
-  `SANDBOX_REQUIRE_PROC=1` makes it a failure instead. The discussion's folder is opened by the helper
-  itself, one component at a time without following a link. This needs user namespaces and mounts, which the
-  `RuntimeDefault` seccomp profile blocks on many runtimes.
-- **`SANDBOX_CONFINEMENT=off`**: neither. A program reads every discussion's files and the server's
-  environment, and there is no isolation between concurrent runs.
+- **container** (`spec.isolatedExecution` on the MCPServer). The same binary runs as `code-sandbox runner`
+  in a second container. For each call the server sends it the program, the inputs and a copy of the view
+  over loopback (`internal/split`), with a key only the two containers have. The server takes an MCP call
+  only with a bearer the runner never has (`SANDBOX_CALLER_KEY`). The runner runs one program at a time (up
+  to 8 calls wait, 30 seconds), ends every process the program started and wipes the writable directories
+  before the next one. A view is at most 256 MiB and 20000 entries; links and special files are not copied.
+  It needs no user namespaces.
+- **off** (`SANDBOX_CONFINEMENT=off`). One container, and programs run beside the server. A program reads
+  every discussion's files and the server's environment, and there is no isolation between concurrent runs.
 
-There is no fallback from one to a weaker one: if the configured way cannot start, every `execute_code` call
-fails with an error that names the cause. A helper failure is a tool error, never a program exit code. The
-server opens an input once, never through a link, takes regular files only, and caps one input at 64 MiB and
-all inputs of a call at 256 MiB. The private temporary directory is a tmpfs of `SANDBOX_TMP_SIZE` (default
-`256m`) that counts against the pod's memory limit. At startup only, the server refuses to start when a
-volume whose mount path is named `workspace` or `artifacts` is mounted somewhere it does not hide (it finds
-volumes by that name, not by content): list the path in `SANDBOX_WORKSPACE_DIRS` or set `WORKSPACE_DIR`.
+| Container | What it sees |
+|-----------|--------------|
+| server (container mode) | the MCPServer's volumes, the workspace among them; it runs no program |
+| `program-runner` (container mode) | none of the server's volumes; at `/kubemoot/workspace` and `/artifacts`, the calling discussion's folder with read-only file modes, or an empty directory for a call with no discussion |
+| server (off) | the MCPServer's volumes; its programs see all of them |
+
+With no runner configured and `SANDBOX_CONFINEMENT` not `off`, the server does not start. The error, in the
+pod's log and termination message, names the cause and both ways out: declare `spec.isolatedExecution`
+(with `transport: http`) on the MCPServer, or set `SANDBOX_CONFINEMENT=off` and accept what off means above.
+A value of `SANDBOX_CONFINEMENT` other than `off` also stops the server, and the error lists the valid ones.
+Neither mode falls back to the other: with a runner that cannot be reached, `execute_code` calls fail.
+
+The server opens an input once, never through a link, takes regular files only, and caps one input at 64 MiB
+and all inputs of a call at 256 MiB. With a runner, the server also refuses to start when a volume whose
+mount path is named `workspace` or `artifacts` is not in its list of workspace directories (it finds volumes
+by that name, not by content): list the path in `SANDBOX_WORKSPACE_DIRS` or set `WORKSPACE_DIR`.
 
 ## How a program runs
 
@@ -135,13 +135,12 @@ once.
 | `EXECUTION_TIMEOUT` | `30` | seconds a program may run |
 | `MAX_OUTPUT_BYTES` | `65536` | cap on each of stdout and stderr |
 | `SANDBOX_TMPDIR` | OS default | where run directories are created |
-| `SANDBOX_CONFINEMENT` | on | `off` removes all isolation between discussions and runs, also on an MCPServer with `isolatedExecution` (one container then); use it only where the pod's workspace holds one discussion's data |
+| `SANDBOX_CONFINEMENT` | unset | unset: programs run in the runner container. `off`: one container and no isolation between discussions and runs, also on an MCPServer with `isolatedExecution`; use it only where the pod's workspace holds one discussion's data. Any other value stops the server at start |
 | `SANDBOX_RUNNER_ADDR`, `SANDBOX_RUNNER_KEY`, `SANDBOX_SCRATCH_DIRS` | set by the operator | the loopback address of the runner, the key of the channel, and the directories the runner empties between runs |
 | `SANDBOX_CALLER_KEY` | set by the operator | the bearer a caller of `/mcp` presents, on a server with a runner; the server does not start with a runner and no key |
-| `SANDBOX_REQUIRE_PROC` | unset | any value: refuse to run a program whose `/proc` cannot be replaced, instead of logging it once |
-| `SANDBOX_TMP_SIZE` | `256m` | size of each run's private temporary directory (tmpfs, in memory) |
-| `SANDBOX_WORKSPACE_DIRS` | empty | more workspace mount paths to hide, comma separated |
-| `WORKSPACE_DIR` | `/kubemoot/workspace` | the workspace mount a program is kept out of (`ARTIFACT_DIR` is read too; `/artifacts` is always included) |
+| `SANDBOX_TMP_SIZE` | `256m` | size of the runner's temporary directory (in memory), set on the MCPServer; a value that is not a size stops the server at start |
+| `SANDBOX_WORKSPACE_DIRS` | empty | more workspace mount paths, comma separated |
+| `WORKSPACE_DIR` | `/kubemoot/workspace` | the workspace mount whose views a program gets (`ARTIFACT_DIR` is read too; `/artifacts` is always included) |
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `http`; any other value stops the server at start |
 | `PORT` | `3000` | the listening port, in `http` mode only; a value that is not a number from 1 to 65535 stops the server at start |
 
@@ -157,8 +156,8 @@ above, and its `execute_code` description still says there is no kubectl and no 
   chooses the account with the MCPServer's `spec.serviceAccountName`; it must be read-only and must have
   no access to Secrets. Reader mode never reads Secrets itself, and the sandbox cannot do more than the
   account may.
-- **Isolation.** Unchanged: `runtimeClassName: gvisor`, non-root, resource limits, the execution timeout,
-  and per-discussion workspace confinement.
+- **Isolation.** The same two modes as compute: `runtimeClassName: gvisor`, non-root, resource limits, the
+  execution timeout, and, with a runner, the view of the calling discussion's workspace only.
 - **Environment.** A program inherits `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
   `PROMETHEUS_URL` and the names in `SANDBOX_READER_ENV`, and nothing else of the server's.
 - **Tools.** `kubectl` (k8s.io/kubectl), `jq` (gojq) and `ht` (httpie-go) are pinned in
@@ -182,14 +181,15 @@ above, and its `execute_code` description still says there is no kubectl and no 
 `spec.imageVolumes`. A toolbox image holds a `bin` directory of statically linked programs: it is mounted as
 files, not run, so a program that needs shared libraries from its own image does not find them. At start the
 server stops, naming the directory, when one is a relative path, is missing, holds no executable file, or is
-hidden from programs (under `SANDBOX_TMPDIR` or a workspace directory).
+hidden from programs (with a runner, under `SANDBOX_TMPDIR` or a workspace directory).
 
 **The description.** `internal/runner/tools.go` reads the executable files of those directories once at start,
 sorted, each name once, keeping only names of letters, digits, dots, underscores and hyphens.
 `internal/server` lists them in the `execute_code` description in reader mode, up to 40 names and then a count
 of the rest.
 
-Enable it on an MCPServer with `serviceAccountName` set to the read-only account and the environment
+Enable it on an MCPServer with `serviceAccountName` set to the read-only account,
+`isolatedExecution.clusterAccess: true`, `transport: http` and the environment
 variables `MCP_TRANSPORT=http`, `SANDBOX_MODE=reader` and `PROMETHEUS_URL`; see the concepts page,
 [Code sandbox](https://kubemoot.org/docs/concepts/code-sandbox/).
 
@@ -197,14 +197,14 @@ variables `MCP_TRANSPORT=http`, `SANDBOX_MODE=reader` and `PROMETHEUS_URL`; see 
 
 | transport | how the server is reached | when to use it |
 |-----------|---------------------------|----------------|
-| `http` | MCP Streamable HTTP at `/mcp` on `PORT`; `/healthz` and `/readyz` answer 200 | Always, for new installs. Required under a sandboxed runtime such as gVisor. |
-| `stdio` (default) | the operator's mcp-bridge sidecar talks to the server over named pipes | Existing deployments; nothing to change. |
+| `http` | MCP Streamable HTTP at `/mcp` on `PORT`; `/healthz` and `/readyz` answer 200 | Always. Required by the runner container and under a sandboxed runtime such as gVisor. |
+| `stdio` (default) | the operator's mcp-bridge sidecar talks to the server over named pipes | Only with `SANDBOX_CONFINEMENT=off`. |
 
 Under a sandboxed runtime such as gVisor, a named pipe in an `emptyDir` shared between
 containers is not visible across them, so the bridged stdio sandbox crash-loops. In `http`
 mode there is no bridge and no pipe: the server listens itself.
 
-For an MCPServer, set `transport: http`, `port` to the same value as `PORT`, and the
+For an MCPServer, set `isolatedExecution`, `transport: http`, `port` to the same value as `PORT`, and the
 environment variable `MCP_TRANSPORT=http`. The operator then adds no bridge sidecar, creates a
 Service on `port`, and registers `http://<name>.<namespace>:<port>` with the gateway, which
 calls `/mcp`. Set `healthPath: /healthz` and `readinessPath: /readyz` for HTTP probes; without

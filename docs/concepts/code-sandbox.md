@@ -63,14 +63,15 @@ part of a discussion are refused before the program runs, with an error that say
 ### What a program can see of the workspace
 
 The workspace volume holds every discussion's results, and a program is written by a model. It can see the
-calling discussion's folder and nothing else of the volume: `/kubemoot/workspace` (and the old `/artifacts`
-mount) shows that folder, read-only, or an empty directory for a call outside any discussion. The stored
-results themselves cannot be changed by a program.
+calling discussion's folder and nothing else of the volume, in container mode: `/kubemoot/workspace` (and the
+`/artifacts` mount) holds a read-only copy of that folder, or is empty for a call outside any discussion. The
+stored results themselves cannot be changed by a program.
 
 ### Run programs in their own container
 
-Set `spec.isolatedExecution` on the MCPServer. The pod then has two containers from the same image and
-user:
+The sandbox has two modes: **container**, where programs run in a second container, and
+[**off**](#confinement-off), where they run beside the server. For container mode, set
+`spec.isolatedExecution` on the MCPServer. The pod then has two containers from the same image and user:
 
 | Container | What it mounts | What it does |
 |-----------|----------------|--------------|
@@ -184,35 +185,33 @@ spec:
   egress: []    # a compute sandbox reaches nothing; add DNS and each service its programs or sidecars read
 ```
 
-### Without a second container
+### Confinement off
 
-Without `isolatedExecution`, the server runs the program in its own container and starts it in a new user
-and mount namespace: the discussion's folder is mounted read-only over the workspace paths, the temporary
-directory is private, the program holds no capabilities, and it has its own process list. A host that
-refuses the `/proc` mount keeps the old one, where the kernel's ptrace rules still deny other processes;
-the server logs that once, and `SANDBOX_REQUIRE_PROC=1` refuses to run instead. This needs user namespaces
-and mounts, which the `RuntimeDefault` seccomp profile blocks on many runtimes.
+`SANDBOX_CONFINEMENT=off` in the MCPServer's `env` selects the other mode: there is one container, programs
+run beside the server, and a program can read every discussion's files in the volume, every other run's files
+and the server's environment. A server without a second container asks its callers for no key. Discussions
+are not isolated from one another: use it only for a pod whose workspace holds one discussion's data.
 
-A server without a second container asks its callers for no key. In a pod it refuses calls from the pod's
-own addresses, but an address does not tell a program from a caller: a program that can reach another
-replica, or the pod's own Service where the reply address is the node's, can call it and name another
-discussion. Use `isolatedExecution`, or outbound rules that leave the sandbox's Service out.
+### When neither is declared
 
-Whichever way is configured, there is no fallback to a weaker one: if it cannot start, every `execute_code`
-call fails with an error that names the cause.
+With no `isolatedExecution` and no `SANDBOX_CONFINEMENT=off`, the server does not start. The pod's log and
+its termination message, which `kubectl describe pod` shows, name the cause and both ways out:
 
-`SANDBOX_CONFINEMENT=off` removes both: there is one container, and a program can read every discussion's
-files in the volume, every other run's files and the server's environment. Discussions are not isolated
-from one another: use it only for a pod whose workspace holds one discussion's data.
+- declare `spec.isolatedExecution` (with `transport: http`) on the MCPServer, or
+- set `SANDBOX_CONFINEMENT=off` and accept what [confinement off](#confinement-off) means.
+
+Any other value of `SANDBOX_CONFINEMENT` also stops the server, and the error lists the valid ones: unset,
+or `off`. Neither mode falls back to the other. When the runner cannot be reached, `execute_code` calls fail
+with an error that says so.
 
 The server opens an input once, each path component relative to the one before it and never through a
 link, so the file it checked is the file it copies; it takes regular files only and caps one input at 64 MiB
-and all inputs of a call at 256 MiB. The temporary directory is memory (`SANDBOX_TMP_SIZE`, default `256m`)
-and counts against the pod's memory limit while a run holds it.
+and all inputs of a call at 256 MiB. The runner's temporary directory is memory (`SANDBOX_TMP_SIZE`, default
+`256m`) and counts against the pod's memory limit while a run holds it.
 
-At startup only, the server refuses to start when a volume whose mount path is named `workspace` or
-`artifacts` is mounted at a path it does not hide (volumes are found by that name, not by content). Name that
-path in `SANDBOX_WORKSPACE_DIRS` (comma separated) or set `WORKSPACE_DIR`.
+With a runner, the server refuses to start when a volume whose mount path is named `workspace` or
+`artifacts` is mounted at a path that is not in its list of workspace directories (volumes are found by that
+name, not by content). Name that path in `SANDBOX_WORKSPACE_DIRS` (comma separated) or set `WORKSPACE_DIR`.
 
 ## How a run is contained
 
@@ -271,7 +270,7 @@ the environment of a program are as before.
 - A Python program in reader mode has the same access as bash: it can run `kubectl` and read the same
   token, so the account's RBAC is the only limit for both languages.
 - The pod still runs under `runtimeClassName: gvisor`, as a non-root user, with resource limits and the
-  execution timeout, and each program still sees only the calling discussion's workspace.
+  execution timeout, and in container mode each program sees only the calling discussion's workspace.
 - A program inherits only these variables: `KUBERNETES_SERVICE_HOST`, `KUBERNETES_SERVICE_PORT`,
   `PROMETHEUS_URL`, and any named in `SANDBOX_READER_ENV` (comma separated, for example `LOKI_URL`).
   The server's other environment stays out of reach. `SANDBOX_READER_ENV` is operator-trusted: it must
@@ -355,7 +354,8 @@ A program still does only what the ServiceAccount's RBAC and the network policy 
 | `EXECUTION_TIMEOUT` | `30` | Seconds a program may run |
 | `MAX_OUTPUT_BYTES` | `65536` | Cap on each of stdout and stderr |
 | `SANDBOX_TMPDIR` | the OS default | Where run directories are created |
-| `MCP_TRANSPORT` | `stdio` | `stdio` or `http`. Use `http` for new installs. |
+| `MCP_TRANSPORT` | `stdio` | `stdio` or `http`. Container mode needs `http`; `stdio` works only with confinement off. |
+| `SANDBOX_CONFINEMENT` | unset | unset: programs run in the second container. `off`: [confinement off](#confinement-off) |
 | `PORT` | `3000` | The listening port when the transport is `http`; an invalid value stops the server at start |
 
 These are environment variables on the sandbox container. The component reference is the

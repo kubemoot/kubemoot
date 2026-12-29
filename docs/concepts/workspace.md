@@ -370,7 +370,7 @@ is three plain name parts. The tool resolves each key inside that thread:
 
 Without a thread in `_meta` (a call from outside a discussion), keys are used as given. `execute_code`
 receives the thread in `_meta` too. It takes the keys of the results a program reads in `inputs` and
-resolves them inside the thread, and it shows the program only that thread's folder at
+resolves them inside the thread. In the sandbox's container mode it shows the program only that thread's folder at
 `/kubemoot/workspace`, so a program that builds a path to another thread's file finds nothing
 ([Code sandbox](../code-sandbox/#what-a-program-can-see-of-the-workspace)), read-only, and in a private temporary directory.
 
