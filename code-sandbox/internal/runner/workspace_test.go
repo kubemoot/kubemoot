@@ -35,13 +35,13 @@ func workspace(t *testing.T) string {
 	return ws
 }
 
-func TestUnconfinedRunLeavesTheWorkspaceVisible(t *testing.T) {
+func TestARunHereSeesTheWholeWorkspace(t *testing.T) {
 	ws := workspace(t)
 	r := newRunner(t)
 	r.WorkspaceDirs = []string{ws}
 	res := execute(t, r, "bash", "cat "+ws+"/"+threadB+"k8s-config/001-resources_get")
 	if !strings.Contains(res.Stdout, "other discussion") {
-		t.Fatalf("an unconfined run should read the file, got %q", res.Stdout)
+		t.Fatalf("a program that runs here should read the file, got %q", res.Stdout)
 	}
 }
 

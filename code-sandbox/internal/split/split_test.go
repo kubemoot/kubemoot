@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 )
@@ -317,6 +319,67 @@ func TestReaderModeInTheRunner(t *testing.T) {
 	res := p.run(t, langSh, "tool-a; echo $PROMETHEUS_URL $LOKI_URL")
 	if res.Stdout != "from-the-tool\nhttp://prom:9090 http://loki:3100\n" {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+// descriptors are the targets of this process's descriptors above stderr: those it opened itself (closed
+// on exec) and those it was started with.
+func descriptors(t *testing.T) (opened, inherited map[string]bool) {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, inherited = map[string]bool{}, map[string]bool{}
+	for _, e := range entries {
+		fd, err := strconv.Atoi(e.Name())
+		if err != nil || fd < 3 {
+			continue
+		}
+		target, linkErr := os.Readlink("/proc/self/fd/" + e.Name())
+		flags, flagErr := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+		switch {
+		case linkErr != nil || flagErr != nil: // closed since it was listed
+		case flags&unix.FD_CLOEXEC != 0:
+			opened[target] = true
+		default:
+			inherited[target] = true
+		}
+	}
+	return opened, inherited
+}
+
+// The runner holds its listener, the call's connection and the call's files while a program runs. The
+// program gets none of them. What the test process was itself started with is not the runner's.
+func TestARunnerProgramHoldsOnlyItsStandardDescriptors(t *testing.T) {
+	p := newPod(t)
+	signals := t.TempDir()
+	listed, release := filepath.Join(signals, "listed"), filepath.Join(signals, "release")
+	code := "import os, time\n" +
+		"for fd in range(3, 256):\n" +
+		"    try:\n        print(os.readlink('/proc/self/fd/%d' % fd), flush=True)\n" +
+		"    except OSError:\n        pass\n" +
+		"open('" + listed + "', 'w').close()\n" +
+		"while not os.path.exists('" + release + "'):\n    time.sleep(0.01)\n"
+	done := make(chan runner.Result, 1)
+	go func() {
+		res, err := p.server.Execute(context.Background(), "python", code)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- res
+	}()
+	waitFor(t, "the program's listing", func() bool { return exists(listed) })
+	opened, inherited := descriptors(t)
+	put(t, release, "")
+	res := <-done
+	if res.ExitCode != 0 || len(opened) == 0 {
+		t.Fatalf("the check saw nothing to compare: opened %v, %+v", opened, res)
+	}
+	for _, target := range strings.Fields(res.Stdout) {
+		if opened[target] && !inherited[target] {
+			t.Errorf("the program holds the runner's descriptor %s", target)
+		}
 	}
 }
 
