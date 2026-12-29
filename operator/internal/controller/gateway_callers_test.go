@@ -17,6 +17,8 @@ import (
 	"slices"
 	"testing"
 
+	networkingv1 "k8s.io/api/networking/v1"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -39,21 +41,28 @@ func readyAuthzGateway() *kubemootv1alpha1.MCPGateway {
 	return gw
 }
 
+// peerName says in a word who a peer of the tool port is.
+func peerName(peer networkingv1.NetworkPolicyPeer) string {
+	switch {
+	case peer.NamespaceSelector != nil:
+		return "namespace:" + peer.NamespaceSelector.MatchLabels[namespaceNameLabel]
+	case peer.PodSelector == nil:
+		return ""
+	case peer.PodSelector.MatchLabels[proxyLabelKey] != "":
+		return "proxy:" + peer.PodSelector.MatchLabels[proxyLabelKey]
+	case len(peer.PodSelector.MatchLabels) == 0:
+		return "same-namespace"
+	case peer.PodSelector.MatchLabels[labelGatewayCaller] != "":
+		return "caller-servers"
+	}
+	return "agents"
+}
+
 func toolPortFrom(r *MCPGatewayReconciler, gw *kubemootv1alpha1.MCPGateway) []string {
-	var out []string
-	for _, peer := range r.buildAdminNetworkPolicy(gw).Spec.Ingress[0].From {
-		switch {
-		case peer.PodSelector != nil && peer.PodSelector.MatchLabels[proxyLabelKey] != "":
-			out = append(out, "proxy:"+peer.PodSelector.MatchLabels[proxyLabelKey])
-		case peer.PodSelector != nil && peer.NamespaceSelector == nil && len(peer.PodSelector.MatchLabels) == 0:
-			out = append(out, "same-namespace")
-		case peer.PodSelector != nil && peer.NamespaceSelector == nil && peer.PodSelector.MatchLabels[labelGatewayCaller] != "":
-			out = append(out, "caller-servers")
-		case peer.PodSelector != nil && peer.NamespaceSelector == nil:
-			out = append(out, "agents")
-		case peer.NamespaceSelector != nil:
-			out = append(out, "namespace:"+peer.NamespaceSelector.MatchLabels[namespaceNameLabel])
-		}
+	peers := r.buildAdminNetworkPolicy(gw).Spec.Ingress[0].From
+	out := make([]string, 0, len(peers))
+	for _, peer := range peers {
+		out = append(out, peerName(peer))
 	}
 	return out
 }
