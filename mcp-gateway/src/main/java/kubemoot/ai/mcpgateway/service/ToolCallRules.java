@@ -18,6 +18,13 @@ public final class ToolCallRules {
     private ToolCallRules() {
     }
 
+    /** Why a call of one of the gateway's own tools is not made, one sentence, or empty when it is. */
+    public static Optional<String> metaRefusal(Caller caller, String tool) {
+        return caller.mayUseMeta(tool) ? Optional.empty()
+                : Optional.of("refused: tool " + tool + " is not in the tool list of " + caller.subject()
+                        + "; a tool server names a gateway tool in spec.callsTools to use it");
+    }
+
     /** Why the call is not made, one sentence, or empty when it is. */
     public static Optional<String> refusal(Caller caller, String server, String tool, boolean workspace, Object meta) {
         if (!caller.scope().allows(server, tool)) {

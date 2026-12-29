@@ -2,6 +2,7 @@ package kubemoot.ai.mcpgateway.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import kubemoot.ai.mcpgateway.authz.BearerToken;
 import kubemoot.ai.mcpgateway.authz.Refusal;
 import kubemoot.ai.mcpgateway.authz.WorkloadVerifier;
 import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
@@ -12,13 +13,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -48,7 +46,6 @@ public class CallerScopes {
      */
     public static final String OPERATOR_SUBJECT = "\u0000operator";
 
-    private static final String BEARER = "bearer ";
     private static final String DEFAULT_ACCOUNT = ":default";
 
     private final Path file;
@@ -59,7 +56,7 @@ public class CallerScopes {
 
     public CallerScopes(McpGatewayProperties properties, ObjectMapper mapper,
             @Value("${mcp.gateway.admin.token:}") String operatorToken, WorkloadVerifier verifier) {
-        this.operatorDigest = operatorToken == null || operatorToken.isBlank() ? null : digest(operatorToken);
+        this.operatorDigest = operatorToken == null || operatorToken.isBlank() ? null : BearerToken.digest(operatorToken.strip());
         String configured = properties.getCallers().getFile();
         this.file = configured == null || configured.isBlank() ? null : Path.of(configured);
         this.mapper = mapper;
@@ -73,13 +70,13 @@ public class CallerScopes {
      *                 that is not a caller of it, 503 when the gateway cannot decide
      */
     public Caller admit(HttpHeaders headers) {
-        String token = bearer(headers.getFirst(HttpHeaders.AUTHORIZATION));
+        String token = BearerToken.from(headers.getFirst(HttpHeaders.AUTHORIZATION));
         if (token == null) {
             throw new Refusal(401, "refused: the request carries no ServiceAccount token (Authorization: Bearer); "
                     + "a caller presents a token projected for the audience kubemoot-mcp-gateway");
         }
-        if (isOperator(token)) {
-            return new Caller(OPERATOR_SUBJECT, CallerScope.unrestricted(), Set.of(), true);
+        if (BearerToken.matches(operatorDigest, token)) {
+            return new Caller(OPERATOR_SUBJECT, CallerScope.unrestricted(), Set.of(), true, null);
         }
         return listed(verifier.verify(token).subject());
     }
@@ -94,7 +91,8 @@ public class CallerScopes {
             throw new Refusal(403, notACaller(subject));
         }
         CallerScope scope = (server, tool) -> tools.contains(key(server, tool));
-        return new Caller(subject, scope, list.folders().getOrDefault(subject, Set.of()), false);
+        return new Caller(subject, scope, list.folders().getOrDefault(subject, Set.of()), false,
+                list.metaTools().get(subject));
     }
 
     private static String notACaller(String subject) {
@@ -104,27 +102,6 @@ public class CallerScopes {
         }
         return "refused: " + subject + " is not a caller of this gateway; an agent runs as its crew's agent "
                 + "account and a tool server names its tools in spec.callsTools";
-    }
-
-    private static String bearer(String authorization) {
-        if (authorization == null || authorization.length() <= BEARER.length()
-                || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
-            return null;
-        }
-        String token = authorization.substring(BEARER.length()).strip();
-        return token.isEmpty() ? null : token;
-    }
-
-    private boolean isOperator(String token) {
-        return operatorDigest != null && MessageDigest.isEqual(operatorDigest, digest(token));
-    }
-
-    private static byte[] digest(String value) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
-        }
     }
 
     private static String key(String server, String tool) {
@@ -168,16 +145,18 @@ public class CallerScopes {
             JsonNode callers = root.path("callers");
             if (!callers.isObject()) {
                 log.warn("The list of callers holds no callers object; no caller is admitted");
-                return new Snapshot(real, modified, size, false, Map.of(), Map.of());
+                return new Snapshot(real, modified, size, false, Map.of(), Map.of(), Map.of());
             }
             Map<String, Set<String>> tools = new HashMap<>();
             callers.fields().forEachRemaining(entry -> tools.put(entry.getKey(), toolsOf(entry.getValue())));
             Map<String, Set<String>> folders = new HashMap<>();
             root.path("folders").fields().forEachRemaining(entry -> folders.put(entry.getKey(), textsOf(entry.getValue())));
-            return new Snapshot(real, modified, size, true, tools, folders);
+            Map<String, Set<String>> metaTools = new HashMap<>();
+            root.path("metaTools").fields().forEachRemaining(entry -> metaTools.put(entry.getKey(), textsOf(entry.getValue())));
+            return new Snapshot(real, modified, size, true, tools, folders, metaTools);
         } catch (IOException e) {
             log.warn("The list of callers is not valid; no caller is admitted: {}", e.getClass().getSimpleName());
-            return new Snapshot(real, modified, size, false, Map.of(), Map.of());
+            return new Snapshot(real, modified, size, false, Map.of(), Map.of(), Map.of());
         }
     }
 
@@ -201,8 +180,9 @@ public class CallerScopes {
     }
 
     private record Snapshot(Path path, FileTime modified, long size, boolean loaded,
-                            Map<String, Set<String>> tools, Map<String, Set<String>> folders) {
-        static final Snapshot EMPTY = new Snapshot(null, null, -1, false, Map.of(), Map.of());
+                            Map<String, Set<String>> tools, Map<String, Set<String>> folders,
+                            Map<String, Set<String>> metaTools) {
+        static final Snapshot EMPTY = new Snapshot(null, null, -1, false, Map.of(), Map.of(), Map.of());
 
         boolean matches(Path p, FileTime m, long s) {
             return p.equals(path) && m.equals(modified) && s == size;

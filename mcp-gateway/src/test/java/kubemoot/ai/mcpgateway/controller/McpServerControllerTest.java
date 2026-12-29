@@ -313,4 +313,19 @@ class McpServerControllerTest {
         Awaitility.await(what).atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(100))
                 .until(condition::getAsBoolean);
     }
+
+    @Test
+    void aToolListHoldsOnlyTheCallersToolsOverEitherTransport() {
+        for (McpSyncClient client : List.of(McpEndpointFixture.streamable(port, ONE), McpEndpointFixture.sse(port, ONE))) {
+            opened.add(client);
+            client.initialize();
+            assertEquals(List.of("forecast"), client.listTools().tools().stream().map(McpSchema.Tool::name).toList());
+        }
+        for (McpSyncClient client : List.of(McpEndpointFixture.streamable(port, OPERATOR_TOKEN),
+                McpEndpointFixture.sse(port, OPERATOR_TOKEN))) {
+            opened.add(client);
+            client.initialize();
+            assertEquals(2, client.listTools().tools().size(), "the backend offers two, so the scope removed one");
+        }
+    }
 }

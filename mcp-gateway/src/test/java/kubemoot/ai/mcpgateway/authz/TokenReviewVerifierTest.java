@@ -9,11 +9,14 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A token is valid for the gateway's audience only, is reviewed once while it is remembered, and never outlives its expiry. */
 class TokenReviewVerifierTest {
@@ -130,13 +133,67 @@ class TokenReviewVerifierTest {
     }
 
     @Test
-    void aRefusedTokenIsNeverRemembered() throws Exception {
+    void aRefusedTokenIsRememberedForAFewSecondsOnly() throws Exception {
         TokenReviewVerifier verifier = verifier(answering(new TokenReviewer.Review(false, "", List.of())));
         String token = jwt(T0.plusSeconds(3600));
-        assertThrows(Refusal.class, () -> verifier.verify(token));
+        assertEquals(401, assertThrows(Refusal.class, () -> verifier.verify(token)).status());
+        assertEquals(401, assertThrows(Refusal.class, () -> verifier.verify(token)).status());
+        assertEquals(1, reviews.get());
+        assertEquals(0, verifier.cached());
+        now = T0.plus(TokenReviewVerifier.REFUSAL_REMEMBERED);
         assertThrows(Refusal.class, () -> verifier.verify(token));
         assertEquals(2, reviews.get());
-        assertEquals(0, verifier.cached());
+    }
+
+    @Test
+    void theRememberedRefusalsAreBounded() throws Exception {
+        TokenReviewVerifier verifier = new TokenReviewVerifier(
+                answering(new TokenReviewer.Review(false, "", List.of())), AUDIENCE, mapper, clock, 2);
+        for (int i = 0; i < 5; i++) {
+            String token = jwt(T0.plusSeconds(100 + i));
+            assertThrows(Refusal.class, () -> verifier.verify(token));
+        }
+        assertEquals(2, verifier.refusedCached());
+    }
+
+    @Test
+    void aReviewThatCannotBeMadeIsNotRemembered() {
+        TokenReviewVerifier verifier = verifier((token, audience) -> {
+            reviews.incrementAndGet();
+            throw new Refusal(503, "refused: the API server is away");
+        });
+        assertThrows(Refusal.class, () -> verifier.verify("t"));
+        assertThrows(Refusal.class, () -> verifier.verify("t"));
+        assertEquals(2, reviews.get());
+        assertEquals(0, verifier.refusedCached());
+    }
+
+    @Test
+    void pastTheBoundOfReviewsAtOnceACallerIsRefusedWith503() throws Exception {
+        var running = new CountDownLatch(TokenReviewVerifier.MAX_REVIEWS);
+        var release = new CountDownLatch(1);
+        TokenReviewVerifier verifier = verifier((token, audience) -> {
+            running.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return accepted(USER);
+        });
+        List<Thread> threads = new java.util.ArrayList<>();
+        for (int i = 0; i < TokenReviewVerifier.MAX_REVIEWS; i++) {
+            String token = "slow-" + i;
+            threads.add(Thread.ofPlatform().start(() -> verifier.verify(token)));
+        }
+        assertTrue(running.await(10, TimeUnit.SECONDS));
+        Refusal refusal = assertThrows(Refusal.class, () -> verifier.verify("one-more"));
+        assertEquals(503, refusal.status());
+        release.countDown();
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        assertEquals("pilot-agents", verifier.verify("one-more").serviceAccount());
     }
 
     @Test

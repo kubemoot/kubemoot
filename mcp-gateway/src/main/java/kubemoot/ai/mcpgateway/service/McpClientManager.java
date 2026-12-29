@@ -186,6 +186,13 @@ public class McpClientManager {
     public ServerRegistration registerServer(String name, String url, String transport,
                                              List<ToolOverride> toolOverrides, ServerCredential credential,
                                              CallerCredentialConfig callerCredential) {
+        return registerServer(name, url, transport, toolOverrides, credential, callerCredential, false);
+    }
+
+    /** As the registration with a caller credential, for a server whose calls name their discussion folder. */
+    public ServerRegistration registerServer(String name, String url, String transport,
+                                             List<ToolOverride> toolOverrides, ServerCredential credential,
+                                             CallerCredentialConfig callerCredential, boolean workspace) {
         List<ToolOverride> overrides = toolOverrides == null ? List.of() : toolOverrides;
         requireHttpForPerPerson(transport, callerCredential);
         // Check if a server with the same name already exists
@@ -196,6 +203,7 @@ public class McpClientManager {
                 log.info("Server {} credential changed, re-registering", name);
                 unregisterServer(existing.id());
             } else if (existing.url().equals(url)) {
+                setWorkspace(existing.id(), workspace);
                 List<ToolOverride> previous = setOverrides(existing.id(), overrides, name);
                 if (!overrides.equals(previous)) {
                     log.info("Server {} tool overrides changed", name);
@@ -218,6 +226,8 @@ public class McpClientManager {
         ServerRegistration registration = ServerRegistration.create(name, url, transport);
         setOverrides(registration.id(), overrides, name);
         setCallerCredential(registration.id(), callerCredential);
+        // Before the server's tools can be listed or called, so no call of them escapes the folder rule.
+        setWorkspace(registration.id(), workspace);
         if (credential != null) {
             credentials.put(registration.id(), credential);
         }

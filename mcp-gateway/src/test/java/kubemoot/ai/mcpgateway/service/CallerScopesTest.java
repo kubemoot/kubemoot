@@ -148,4 +148,16 @@ class CallerScopesTest {
         assertTrue(operator.scope().isUnrestricted());
         assertTrue(CallerScopes.OPERATOR_SUBJECT.indexOf('\u0000') >= 0, "a NUL no Kubernetes name can carry");
     }
+
+    @Test
+    void onlyAnAccountListedUnderMetaToolsIsNarrowedToThoseItNames() throws IOException {
+        String list = "{\"callers\":{\"" + ONE + "\":[],\"" + TWO + "\":[]},"
+            + "\"metaTools\":{\"" + TWO + "\":[\"load_tools\"]}}";
+        CallerScopes scopes = scopes(write(list));
+
+        assertTrue(scopes.admit(bearer(ONE)).mayUseMeta("search_tools"));
+        assertFalse(scopes.admit(bearer(TWO)).mayUseMeta("search_tools"));
+        assertTrue(scopes.admit(bearer(TWO)).mayUseMeta("load_tools"));
+        assertTrue(scopes.admit(bearer(ADMIN)).mayUseMeta("search_tools"));
+    }
 }

@@ -153,11 +153,11 @@ public class McpServerConfig {
         return context.get(CALLER_KEY) instanceof Caller caller ? caller : Caller.nobody();
     }
 
-    /** Whether a listed tool is the caller's: a server's tool when in its scope, a meta-tool always. */
+    /** Whether a listed tool is the caller's: a server's tool when in its scope, a meta-tool when it may use it. */
     static boolean visibleTo(Caller caller, McpSchema.Tool tool) {
         Map<String, Object> meta = tool.meta();
         if (meta == null || !meta.containsKey(ToolRouter.META_SERVER)) {
-            return !caller.subject().isEmpty();
+            return caller.mayUseMeta(tool.name());
         }
         return caller.scope().allows((String) meta.get(ToolRouter.META_SERVER), (String) meta.get(ToolRouter.META_TOOL));
     }

@@ -4,17 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 
 /**
  * The {@link WorkloadVerifier} for Kubernetes ServiceAccount tokens. A token is valid when the API
@@ -22,13 +19,19 @@ import java.util.concurrent.ConcurrentHashMap;
  * server, the Moot store or any other service is refused, and so is the token of a deleted account
  * or pod. A verified token is remembered by its hash (never the token) for at most
  * {@link #MAX_REMEMBERED}, and never past its own expiry, so a burst of calls costs one review. A
- * refused token is not remembered. The callers list is read on every request and is not cached here:
+ * refused token is remembered for {@link #REFUSAL_REMEMBERED}, and at most {@link #MAX_REVIEWS}
+ * reviews run at once, so no pod can flood the API server; a request past that is refused with 503.
+ * The callers list is read on every request and is not cached here:
  * a change of a crew takes effect at once.
  */
 public class TokenReviewVerifier implements WorkloadVerifier {
 
     /** The longest a verified token is remembered: how late a deleted account can still be served. */
     static final Duration MAX_REMEMBERED = Duration.ofSeconds(60);
+    /** How long a refused token is answered from memory. */
+    static final Duration REFUSAL_REMEMBERED = Duration.ofSeconds(5);
+    /** The most reviews that run at once. */
+    static final int MAX_REVIEWS = 32;
     private static final int DEFAULT_MAX_ENTRIES = 4096;
 
     private final TokenReviewer reviewer;
@@ -37,6 +40,8 @@ public class TokenReviewVerifier implements WorkloadVerifier {
     private final Clock clock;
     private final int maxEntries;
     private final Map<String, Entry> verified = new ConcurrentHashMap<>();
+    private final Map<String, Denial> refused = new ConcurrentHashMap<>();
+    private final Semaphore reviews = new Semaphore(MAX_REVIEWS);
 
     public TokenReviewVerifier(TokenReviewer reviewer, String audience, ObjectMapper mapper, Clock clock) {
         this(reviewer, audience, mapper, clock, DEFAULT_MAX_ENTRIES);
@@ -50,21 +55,58 @@ public class TokenReviewVerifier implements WorkloadVerifier {
         this.maxEntries = maxEntries;
     }
 
-    private record Entry(Identity identity, Instant until) {
+    private interface Held {
+        Instant until();
+    }
+
+    private record Entry(Identity identity, Instant until) implements Held {
+    }
+
+    private record Denial(Refusal refusal, Instant until) implements Held {
     }
 
     @Override
     public Identity verify(String bearerToken) {
-        String key = hash(bearerToken);
+        String key = BearerToken.digestHex(bearerToken);
         Instant now = clock.instant();
         Entry hit = verified.get(key);
         if (hit != null && now.isBefore(hit.until())) {
             return hit.identity();
         }
         verified.remove(key);
-        Identity identity = review(bearerToken);
+        refuseAgain(key, now);
+        Identity identity = reviewWithinBound(key, bearerToken, now);
         remember(key, identity, bearerToken, now);
         return identity;
+    }
+
+    private void refuseAgain(String key, Instant now) {
+        Denial denial = refused.get(key);
+        if (denial == null) {
+            return;
+        }
+        if (now.isBefore(denial.until())) {
+            throw new Refusal(denial.refusal().status(), denial.refusal().getMessage());
+        }
+        refused.remove(key);
+    }
+
+    private Identity reviewWithinBound(String key, String token, Instant now) {
+        if (!reviews.tryAcquire()) {
+            throw new Refusal(503, "refused: the caller could not be verified, because " + MAX_REVIEWS
+                    + " token reviews are already running");
+        }
+        try {
+            return review(token);
+        } catch (Refusal refusal) {
+            // Only a verdict on the token is remembered; a review that could not be made is not one.
+            if (refusal.status() == 401) {
+                put(refused, key, new Denial(refusal, now.plus(REFUSAL_REMEMBERED)), now);
+            }
+            throw refusal;
+        } finally {
+            reviews.release();
+        }
     }
 
     private Identity review(String token) {
@@ -87,22 +129,21 @@ public class TokenReviewVerifier implements WorkloadVerifier {
         }
         Instant ceiling = now.plus(MAX_REMEMBERED);
         Instant until = expiry.isBefore(ceiling) ? expiry : ceiling;
-        if (!until.isAfter(now)) {
-            return;
+        if (until.isAfter(now)) {
+            put(verified, key, new Entry(identity, until), now);
         }
-        if (verified.size() >= maxEntries) {
-            makeRoom(now);
-        }
-        verified.put(key, new Entry(identity, until));
     }
 
-    /** Drops the entries that expired, then, while the cache is still full, the one that expires first. */
-    private void makeRoom(Instant now) {
-        verified.values().removeIf(entry -> !now.isBefore(entry.until()));
-        while (verified.size() >= maxEntries) {
-            verified.entrySet().stream().min(Comparator.comparing(e -> e.getValue().until()))
-                    .ifPresentOrElse(oldest -> verified.remove(oldest.getKey()), verified::clear);
+    /** Puts an entry, first dropping the expired ones and, while still full, the one that expires first. */
+    private <T extends Held> void put(Map<String, T> cache, String key, T entry, Instant now) {
+        if (cache.size() >= maxEntries) {
+            cache.values().removeIf(held -> !now.isBefore(held.until()));
         }
+        while (cache.size() >= maxEntries) {
+            cache.entrySet().stream().min(Comparator.comparing((Map.Entry<String, T> e) -> e.getValue().until()))
+                    .ifPresentOrElse(oldest -> cache.remove(oldest.getKey()), cache::clear);
+        }
+        cache.put(key, entry);
     }
 
     /** The {@code exp} claim of a token the API server has accepted, or null when it has none. */
@@ -119,17 +160,13 @@ public class TokenReviewVerifier implements WorkloadVerifier {
         }
     }
 
-    private static String hash(String token) {
-        try {
-            return HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
-        }
-    }
-
     /** The number of verified tokens held, for tests. */
     int cached() {
         return verified.size();
+    }
+
+    /** The number of refused tokens held, for tests. */
+    int refusedCached() {
+        return refused.size();
     }
 }
