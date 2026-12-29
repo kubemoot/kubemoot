@@ -13,7 +13,6 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 )
@@ -97,13 +96,13 @@ func writeFile(tw *tar.Writer, name string, from io.Reader, size int64, mode int
 	return nil
 }
 
-// writeView writes the thread's folder under prefix. As where the program runs in this container, a call
-// with no discussion, or a folder that is missing, is or sits behind a link, is an empty directory.
-func writeView(tw *tar.Writer, prefix string, m confine.Mount, left *budget) error {
-	if m.Thread == "" {
+// writeView writes the thread's folder under prefix. A call with no discussion, or a folder that is
+// missing, is or sits behind a link, is an empty directory.
+func writeView(tw *tar.Writer, prefix string, v runner.View, left *budget) error {
+	if v.Thread == "" {
 		return nil
 	}
-	dir, err := inputs.OpenDir(m.Path, strings.Split(strings.TrimSuffix(m.Thread, "/"), "/"))
+	dir, err := inputs.OpenDir(v.Path, strings.Split(strings.TrimSuffix(v.Thread, "/"), "/"))
 	if err != nil {
 		return nil //nolint:nilerr // the program sees an empty directory
 	}

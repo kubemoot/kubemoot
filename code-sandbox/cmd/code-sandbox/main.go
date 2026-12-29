@@ -11,15 +11,16 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/server"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/volumes"
 )
 
 const (
@@ -27,15 +28,27 @@ const (
 	defaultMaxOutputBytes = 64 * 1024
 )
 
-// fatal logs err with the program prefix and exits.
+// terminationLog is the file Kubernetes reads a container's termination message from.
+var terminationLog = "/dev/termination-log"
+
+// fatal logs err with the program prefix, records it as the container's termination message and exits.
 func fatal(err error) {
+	writeTermination(terminationLog, "code-sandbox: "+err.Error())
 	log.Fatalf("code-sandbox: %v", err)
 }
 
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == confine.Arg {
-		confine.Main(os.Args[2:]) // a program's confining helper, not the server
+// writeTermination writes message to path when it exists. Outside a container it does not, and the log
+// alone carries the message.
+func writeTermination(path, message string) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return
 	}
+	defer func() { _ = f.Close() }()
+	_, _ = f.WriteString(message)
+}
+
+func main() {
 	log.SetOutput(os.Stderr) // in stdio mode stdout carries the MCP protocol
 	if len(os.Args) > 1 && os.Args[1] == runnerArg {
 		runnerMain() // the second container's process, not the server
@@ -55,41 +68,62 @@ func main() {
 		TempDir:   os.Getenv("SANDBOX_TMPDIR"),
 
 		WorkspaceDirs: workspaceDirs(),
-		Unconfined:    os.Getenv("SANDBOX_CONFINEMENT") == confinementOff,
-		TempSize:      tempSize(),
-		RequireProc:   os.Getenv("SANDBOX_REQUIRE_PROC") != "",
 	}
+	off, err := parseConfinement(os.Getenv(envConfinement))
+	if err != nil {
+		fatal(err)
+	}
+	checkTempSize(os.Getenv("SANDBOX_TMP_SIZE"))
 	reader, rc, err := readerSetup(os.Getenv("SANDBOX_MODE"))
 	if err != nil {
 		fatal(err)
 	}
 	r.Reader = rc
-	remote := useRunner(r, transport)
+	remote := useRunner(r, off, transport)
 	commands := toolCommands(r)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	checkMounts(r)
 	log.Printf("code-sandbox up: languages=%v timeout=%s maxOutput=%d transport=%s port=%d "+
 		"workspace=%v confinement=%s reader=%t",
-		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, confinementName(r), reader)
+		runner.Names(), r.Timeout, r.MaxOutput, transport, port, r.WorkspaceDirs, modeName(r), reader)
 	srv := &server.Server{Runner: r, Inputs: inputs.Resolver{Roots: r.WorkspaceDirs}, Reader: reader,
 		Commands: commands}
-	guard(srv, r, remote)
+	guard(srv, remote)
 	if err := serve(ctx, transport, srv, port); err != nil && ctx.Err() == nil {
 		fatal(err)
 	}
 }
 
-// checkMounts stops the server when a confined run would leave a workspace volume out: unlisted, a program
-// would see it here and see it missing in the runner container.
+// checkMounts stops a server with a runner when a workspace volume is left out of its list: a program
+// would find that path empty in the runner container.
 func checkMounts(r *runner.Runner) {
-	if r.Unconfined {
+	if r.Remote == nil {
 		return
 	}
-	if extra := confine.UnlistedWorkspaceMountsOfHost(r.WorkspaceDirs); len(extra) > 0 {
-		fatal(fmt.Errorf("a workspace volume is mounted at %v, which a program would see; "+
+	if extra := volumes.UnlistedOnHost(r.WorkspaceDirs); len(extra) > 0 {
+		fatal(fmt.Errorf("a workspace volume is mounted at %v, which a program would not see; "+
 			"name it in WORKSPACE_DIR or SANDBOX_WORKSPACE_DIRS (or set SANDBOX_CONFINEMENT=off)", extra))
 	}
+}
+
+// envConfinement says whether programs may run in the server's own container; its one value is off.
+const (
+	envConfinement = "SANDBOX_CONFINEMENT"
+	confinementOff = "off"
+)
+
+// parseConfinement reports whether SANDBOX_CONFINEMENT declares confinement off. Unset, programs run in
+// the runner container; any value but off stops the server at start.
+func parseConfinement(v string) (bool, error) {
+	switch v {
+	case "":
+		return false, nil
+	case confinementOff:
+		return true, nil
+	}
+	return false, fmt.Errorf("%s=%q is not valid: leave it unset (programs run in the runner container) or set it to %q",
+		envConfinement, v, confinementOff)
 }
 
 // The values of SANDBOX_MODE.
@@ -152,7 +186,6 @@ const (
 	defaultWorkspaceDir = "/kubemoot/workspace"
 	// legacyWorkspaceDir is the old mount name, which a crew may still mount beside the new one.
 	legacyWorkspaceDir = "/artifacts"
-	confinementOff     = "off"
 )
 
 // workspaceDirs are the paths the workspace volume may be mounted at: the one workspace-access
@@ -182,14 +215,18 @@ func baseWorkspaceDirs() []string {
 	return []string{dir, legacyWorkspaceDir}
 }
 
-// tempSize is the private temporary directory's size limit from SANDBOX_TMP_SIZE; a value that is not a
-// size stops the server at start.
-func tempSize() string {
-	v := os.Getenv("SANDBOX_TMP_SIZE")
-	if v != "" && !confine.ValidSize(v) {
+// sizePattern is a tmpfs size: digits and an optional unit.
+var sizePattern = regexp.MustCompile(`^[0-9]+[kKmMgG]?$`)
+
+// validSize reports whether s is a size for the runner's temporary directory, like 256m.
+func validSize(s string) bool { return sizePattern.MatchString(s) }
+
+// checkTempSize stops the server when SANDBOX_TMP_SIZE, which sizes the runner's temporary directory, is
+// set and is not a size.
+func checkTempSize(v string) {
+	if v != "" && !validSize(v) {
 		fatal(fmt.Errorf("SANDBOX_TMP_SIZE=%q is not a size like 256m", v))
 	}
-	return v
 }
 
 // envInt reads a positive integer from the environment, or returns def.

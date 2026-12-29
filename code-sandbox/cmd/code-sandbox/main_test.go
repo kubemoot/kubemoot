@@ -89,7 +89,7 @@ func TestToolCommandsAreThoseOfTheToolsDirectories(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "flux"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &runner.Runner{Unconfined: true, Reader: &runner.Reader{ToolsDir: dir}}
+	r := &runner.Runner{Reader: &runner.Reader{ToolsDir: dir}}
 	if got := toolCommands(r); !slices.Equal(got, []string{"flux"}) {
 		t.Errorf("reader commands = %v", got)
 	}

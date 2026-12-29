@@ -11,8 +11,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
+	"github.com/kubemoot/kubemoot/code-sandbox/internal/runner"
 )
 
 const (
@@ -21,14 +21,6 @@ const (
 	hostKey = "k8s-config/001-resources_get"
 	otherKy = "k8s-config/002-other"
 )
-
-// TestMain lets the test binary act as the confining helper a run re-executes.
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == confine.Arg {
-		confine.Main(os.Args[2:])
-	}
-	os.Exit(m.Run())
-}
 
 // hostsYAML is a ConfigMap whose data holds a CSV as one text field, the shape of a stored result that a
 // SQL read of the YAML cannot split into rows. It returns the YAML and the number of decommissioned hosts.
@@ -146,19 +138,22 @@ func TestInputsOutsideADiscussionAreRefused(t *testing.T) {
 	}
 }
 
-func TestProgramCannotReadOtherDiscussionsFilesByPath(t *testing.T) {
+// viewRecorder stands in for the runner container and keeps the views it was given.
+type viewRecorder struct{ views []runner.View }
+
+func (v *viewRecorder) Run(_ context.Context, call runner.Call) (runner.Result, error) {
+	v.views = call.Views
+	return runner.Result{}, nil
+}
+
+func TestACallSendsTheRunnerOnlyItsOwnDiscussionsView(t *testing.T) {
 	s, _ := withWorkspace(t)
-	s.Runner.Unconfined = false // confinement is what this test checks; it skips where the host lacks it
-	ws := s.Runner.WorkspaceDirs[0]
-	code := "import os\n" +
-		"print(sorted(os.listdir('" + ws + "')))\n" +
-		"print(os.path.exists('" + ws + "/" + threadB + hostKey + "'))\n"
-	res := callInThread(t, s, threadA, codeArgs("python", code))
-	if res.IsError && strings.Contains(allText(res), "user namespaces") {
-		skipOrFail(t, "this host does not allow user namespaces")
-	}
-	if got := allText(res); !strings.Contains(got, "['k8s-config']") || !strings.Contains(got, "False") {
-		t.Fatalf("the program should see only its own discussion:\n%s", got)
+	remote := &viewRecorder{}
+	s.Runner.Remote = remote
+	res := callInThread(t, s, threadA, codeArgs("python", "print(1)"))
+	want := runner.View{Path: s.Runner.WorkspaceDirs[0], Thread: threadA}
+	if res.IsError || len(remote.views) != 1 || remote.views[0] != want {
+		t.Fatalf("views %v, want %v (%s)", remote.views, want, allText(res))
 	}
 }
 
@@ -182,13 +177,4 @@ func TestExecuteSchemaOffersInputsAndKeepsTheLanguageEnum(t *testing.T) {
 			t.Errorf("%s: inputs offered = %v", tool.Name, has)
 		}
 	}
-}
-
-// skipOrFail skips on a host without user namespaces, and fails where REQUIRE_CONFINEMENT says it must have them.
-func skipOrFail(t *testing.T, msg string) {
-	t.Helper()
-	if os.Getenv("REQUIRE_CONFINEMENT") != "" {
-		t.Fatal(msg)
-	}
-	t.Skip(msg)
 }

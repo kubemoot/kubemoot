@@ -10,17 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
-	"sync"
 	"syscall"
 	"time"
 
-	"github.com/kubemoot/kubemoot/code-sandbox/internal/confine"
 	"github.com/kubemoot/kubemoot/code-sandbox/internal/inputs"
 )
 
@@ -68,32 +64,17 @@ type Runner struct {
 	MaxOutput int
 	// TempDir is where each run's directory is created; empty means the OS default.
 	TempDir string
-	// WorkspaceDirs are the workspace volume's mount paths. A directory that exists is hidden from
-	// the program: it sees the calling discussion's own folder there, or an empty one.
+	// WorkspaceDirs are the workspace volume's mount paths. With a Remote, a program sees the calling
+	// discussion's own folder at each that exists, or an empty one. Without one, programs run in this
+	// container and see the whole volume.
 	WorkspaceDirs []string
-	// Unconfined leaves the workspace visible to the program. It is for a pod without the
-	// namespaces confinement needs; the program then reads every discussion's files.
-	Unconfined bool
-	// TempSize is the size limit of the private temporary directory of each run, in tmpfs syntax
-	// (256m); empty means DefaultTempSize. The memory it uses counts against the pod's limit.
-	TempSize string
-	// RequireProc refuses to run a program whose /proc cannot be replaced; otherwise the run goes on and
-	// the server logs it once.
-	RequireProc bool
 	// Reader turns on reader mode (see Reader); nil is the compute mode, whose programs get the
 	// base environment only.
 	Reader *Reader
-	// Logf reports what the helpers tell the server; nil means the standard logger.
-	Logf func(format string, args ...any)
-	// Self is the sandbox binary that confines the program; empty means this executable.
-	Self string
 
 	// Remote runs a program in another container that never mounts the workspace; nil runs it here.
 	// Only Execute uses it: a syntax check runs no code and stays here.
 	Remote Remote
-
-	procOnce    sync.Once
-	beforeStart func() // a test hook, called after the helper's command is built and before it starts
 }
 
 // Option adjusts one run.
@@ -102,7 +83,6 @@ type Option func(*job)
 type job struct {
 	inputs  []inputs.Input
 	thread  string
-	confine bool
 	prepare func(dir string) error
 }
 
@@ -110,7 +90,7 @@ type job struct {
 func WithInputs(in []inputs.Input) Option { return func(j *job) { j.inputs = in } }
 
 // WithThread names the discussion the program runs for, as "{namespace}/{crew}/{thread}/". Its folder
-// of the workspace is what the program sees in place of the whole workspace.
+// of the workspace is what a program in the runner container sees in place of the whole workspace.
 func WithThread(prefix string) Option { return func(j *job) { j.thread = prefix } }
 
 // WithPrepare calls prepare on the program's directory before the program starts; an error stops the run.
@@ -120,7 +100,7 @@ func WithPrepare(prepare func(dir string) error) Option {
 
 // Execute runs code in the given language.
 func (r *Runner) Execute(ctx context.Context, language, code string, opts ...Option) (Result, error) {
-	j := job{confine: true}
+	j := job{}
 	for _, o := range opts {
 		o(&j)
 	}
@@ -155,10 +135,7 @@ func (r *Runner) withSource(
 		return Result{}, err
 	}
 	cmdline := append(append([]string{}, argv(lang)...), file)
-	if r.Unconfined || !j.confine {
-		return r.run(ctx, cmdline, dir, &syscall.SysProcAttr{Setpgid: true}, nil)
-	}
-	return r.runConfined(ctx, cmdline, dir, j)
+	return r.run(ctx, cmdline, dir)
 }
 
 func lookupLanguage(language string) (Language, error) {
@@ -178,126 +155,6 @@ func prepare(ctx context.Context, dir string, j job) error {
 		return j.prepare(dir)
 	}
 	return nil
-}
-
-// runConfined runs cmdline through the confining helper.
-func (r *Runner) runConfined(ctx context.Context, cmdline []string, dir string, j job) (Result, error) {
-	mounts, err := r.mounts(j)
-	if err != nil {
-		return Result{}, err
-	}
-	status, err := newStatusPipe()
-	if err != nil {
-		return Result{}, err
-	}
-	defer status.close()
-	spec := confine.Spec{Mounts: mounts, RunDir: dir, TempSize: r.tempSize(),
-		RequireProc: r.RequireProc, StatusFD: firstExtraFD}
-	cmdline = confine.Command(r.self(), spec, cmdline)
-	if r.beforeStart != nil {
-		r.beforeStart()
-	}
-	res, err := r.run(ctx, cmdline, dir, confine.Attr(), []*os.File{status.w})
-	r.noteProc(status.report())
-	return res, confinementError(res, err)
-}
-
-// firstExtraFD is the descriptor number of the first extra file a child receives.
-const firstExtraFD = 3
-
-// statusPipe carries the helper's reports to the server.
-type statusPipe struct{ r, w *os.File }
-
-func newStatusPipe() (*statusPipe, error) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	return &statusPipe{r: r, w: w}, nil
-}
-
-func (p *statusPipe) close() {
-	_ = p.r.Close()
-	_ = p.w.Close()
-}
-
-// report is what the helper wrote, read once the run has ended and the parent's copy of the write end is closed.
-func (p *statusPipe) report() string {
-	_ = p.w.Close()
-	_ = p.r.SetReadDeadline(time.Now().Add(time.Second))
-	b, _ := io.ReadAll(io.LimitReader(p.r, 4096))
-	return strings.TrimSpace(string(b))
-}
-
-// noteProc logs, once, that a run could not get its own /proc.
-func (r *Runner) noteProc(report string) {
-	if !strings.HasPrefix(report, confine.ProcNotReplaced) {
-		return
-	}
-	r.procOnce.Do(func() {
-		logf := r.Logf
-		if logf == nil {
-			logf = log.Printf
-		}
-		logf("code-sandbox: programs keep the host's /proc (%s); the kernel's ptrace rules still deny other "+
-			"processes, and SANDBOX_REQUIRE_PROC=1 refuses to run instead", report)
-	})
-}
-
-// confinementError turns a helper that could not set the view up, or a program that could not start in
-// the new namespaces, into a tool error rather than the program's own result.
-func confinementError(res Result, err error) error {
-	const hint = "this needs user namespaces and mounts, which the RuntimeDefault seccomp profile refuses: " +
-		"set isolatedExecution on the MCPServer so programs run in a container of their own, or set " +
-		"SANDBOX_CONFINEMENT=off (which leaves every discussion's files readable to programs)"
-	switch {
-	case err != nil:
-		return fmt.Errorf("the program could not start with the workspace hidden (%s): %w", hint, err)
-	case res.ExitCode == confine.ExitCode && strings.HasPrefix(res.Stderr, confine.FailurePrefix):
-		return fmt.Errorf("%s (%s)", strings.TrimSpace(res.Stderr), hint)
-	}
-	return nil
-}
-
-// mounts are the views that replace the workspace directories that exist. A directory that cannot be
-// examined for a reason other than being absent stops the run: the program must not start with it visible.
-// The helper opens the discussion's folder itself, so nothing is resolved here.
-func (r *Runner) mounts(j job) ([]confine.Mount, error) {
-	var out []confine.Mount
-	for _, dir := range r.WorkspaceDirs {
-		info, err := os.Stat(dir)
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			continue
-		case err != nil:
-			return nil, fmt.Errorf("the workspace %s cannot be examined, so it cannot be hidden: %w", dir, err)
-		case !info.IsDir():
-			continue
-		}
-		out = append(out, confine.Mount{Path: dir, Thread: j.thread})
-	}
-	return out, nil
-}
-
-// DefaultTempSize is the size of the private temporary directory a program gets.
-const DefaultTempSize = "256m"
-
-func (r *Runner) tempSize() string {
-	if r.TempSize != "" {
-		return r.TempSize
-	}
-	return DefaultTempSize
-}
-
-func (r *Runner) self() string {
-	if r.Self != "" {
-		return r.Self
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return os.Args[0]
-	}
-	return self
 }
 
 // MaxInputBytes and MaxTotalBytes cap one staged input and all the inputs of one run.
@@ -367,9 +224,7 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-func (r *Runner) run(
-	ctx context.Context, argv []string, dir string, attr *syscall.SysProcAttr, extra []*os.File,
-) (Result, error) {
+func (r *Runner) run(ctx context.Context, argv []string, dir string) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 
@@ -381,8 +236,7 @@ func (r *Runner) run(
 	cmd.Stdin = nil // os/exec connects the null device: a read sees end of input
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	cmd.SysProcAttr = attr
-	cmd.ExtraFiles = extra
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd) }
 	// A background child that keeps stdout open gets this long before the pipes close.
 	cmd.WaitDelay = 250 * time.Millisecond

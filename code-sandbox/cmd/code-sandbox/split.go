@@ -44,11 +44,21 @@ func channel() (addr, key string, err error) {
 	return addr, key, nil
 }
 
-// remoteRunner is the client of the runner container, or nil where programs run in this one: none is
-// configured, or SANDBOX_CONFINEMENT=off asks for no isolation.
-func remoteRunner(unconfined bool, transport string) (*split.Client, error) {
-	if os.Getenv(envRunnerAddr) == "" || unconfined {
+// errNoRunner is why a server with no runner container and confinement not off does not start.
+var errNoRunner = errors.New("no runner container is configured (" + envRunnerAddr + " is unset) and " +
+	envConfinement + " is not " + confinementOff + ", so there is nowhere to run programs apart from this " +
+	"server. Either declare spec.isolatedExecution (with transport: http) on the MCPServer, or set " +
+	envConfinement + "=" + confinementOff + " and accept that a program reads every discussion's files and the " +
+	"server's environment, with no isolation between concurrent runs")
+
+// remoteRunner is the client of the runner container, or nil where SANDBOX_CONFINEMENT=off has programs run
+// in this one. With neither there is no client and an error.
+func remoteRunner(off bool, transport string) (*split.Client, error) {
+	if off {
 		return nil, nil
+	}
+	if os.Getenv(envRunnerAddr) == "" {
+		return nil, errNoRunner
 	}
 	if transport != transportHTTP {
 		return nil, errors.New("a runner container needs MCP_TRANSPORT=http: the stdio bridge listens on the " +
@@ -67,10 +77,10 @@ func remoteRunner(unconfined bool, transport string) (*split.Client, error) {
 	return split.NewClient(addr, key), nil
 }
 
-// useRunner sends r's programs to the runner container when one is configured. A channel that cannot be
-// used stops the server.
-func useRunner(r *runner.Runner, transport string) *split.Client {
-	remote, err := remoteRunner(r.Unconfined, transport)
+// useRunner sends r's programs to the runner container unless confinement is off. A server that has no
+// usable way to run them stops.
+func useRunner(r *runner.Runner, off bool, transport string) *split.Client {
+	remote, err := remoteRunner(off, transport)
 	if err != nil {
 		fatal(err)
 	}
@@ -86,13 +96,14 @@ func runnerMain() {
 	}
 }
 
-// guard sets what the HTTP server asks of a caller and of the runner. Inside a pod a program shares the
-// server's network, so a confined server refuses the pod's own addresses: a program cannot call it with
-// another discussion's prefix.
-func guard(srv *server.Server, r *runner.Runner, remote *split.Client) {
+// guard sets what the HTTP server asks of a caller and of the runner. A program shares the pod's network,
+// so a server with a runner refuses the pod's own addresses and takes only the caller key: a program
+// cannot call it with another discussion's prefix.
+func guard(srv *server.Server, remote *split.Client) {
 	if remote != nil {
 		srv.Ready = remote.Ready
 		srv.CallerKey = os.Getenv(envCallerKey)
+		srv.Refuse = server.FromOwnAddress
 		srv.Stopping = func(ctx context.Context) {
 			if err := remote.Stop(ctx); err != nil {
 				log.Printf("code-sandbox: %v", err)
@@ -100,21 +111,17 @@ func guard(srv *server.Server, r *runner.Runner, remote *split.Client) {
 		}
 	}
 	_ = os.Unsetenv(envCallerKey)
-	inPod := os.Getenv("KUBERNETES_SERVICE_HOST") != ""
-	if remote != nil || (inPod && !r.Unconfined) {
-		srv.Refuse = server.FromOwnAddress
-	}
 }
 
-// confinementName is how the log names the way programs are kept from the workspace.
-func confinementName(r *runner.Runner) string {
-	switch {
-	case r.Unconfined:
-		return confinementOff
-	case r.Remote != nil:
-		return "container"
+// modeContainer is the log's name for programs that run in the runner container.
+const modeContainer = "container"
+
+// modeName is how the log names where programs run.
+func modeName(r *runner.Runner) string {
+	if r.Remote != nil {
+		return modeContainer
 	}
-	return "namespaces"
+	return confinementOff
 }
 
 // runRunner serves the calls of the server container until a signal or the server ends it.

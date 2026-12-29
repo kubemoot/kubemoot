@@ -91,19 +91,20 @@ func TestReaderCommandsRefuseAHiddenDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{temp, underTemp, link, workspace} {
-		r := &Runner{TempDir: temp, WorkspaceDirs: []string{workspace}, Reader: &Reader{ToolsDir: dir}}
+		r := &Runner{TempDir: temp, WorkspaceDirs: []string{workspace}, Reader: &Reader{ToolsDir: dir},
+			Remote: &recordingRemote{}}
 		if _, err := r.ReaderCommands(); err == nil || !strings.Contains(err.Error(), "hidden") {
 			t.Errorf("%s: %v", dir, err)
 		}
 	}
-	unconfined := &Runner{TempDir: temp, Unconfined: true, Reader: &Reader{ToolsDir: workspace}}
-	if _, err := unconfined.ReaderCommands(); err != nil {
-		t.Errorf("an unconfined runner hides nothing: %v", err)
+	here := &Runner{TempDir: temp, WorkspaceDirs: []string{workspace}, Reader: &Reader{ToolsDir: workspace}}
+	if _, err := here.ReaderCommands(); err != nil {
+		t.Errorf("programs that run here see every directory: %v", err)
 	}
 }
 
 func TestTheDefaultTemporaryRootIsHidden(t *testing.T) {
-	r := &Runner{Reader: &Reader{ToolsDir: toolsDir(t, "ok", probeTool)}}
+	r := &Runner{Reader: &Reader{ToolsDir: toolsDir(t, "ok", probeTool)}, Remote: &recordingRemote{}}
 	if _, err := r.ReaderCommands(); err == nil {
 		t.Error("a directory under the default temporary root was accepted")
 	}

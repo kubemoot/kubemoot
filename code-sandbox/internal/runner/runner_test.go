@@ -8,15 +8,10 @@ import (
 	"time"
 )
 
-// newRunner is a runner for tests of program behaviour. On a host that cannot confine a program it
-// runs unconfined, so those tests still run there; the confinement tests build theirs with confined.
+// newRunner is a runner that runs programs here, for tests of program behaviour.
 func newRunner(t *testing.T) *Runner {
 	t.Helper()
-	r := &Runner{Timeout: 10 * time.Second, MaxOutput: 64 * 1024, TempDir: t.TempDir()}
-	if os.Getenv("REQUIRE_CONFINEMENT") == "" && r.ConfinementAvailable(context.Background()) != nil {
-		r.Unconfined = true
-	}
-	return r
+	return &Runner{Timeout: 10 * time.Second, MaxOutput: 64 * 1024, TempDir: t.TempDir()}
 }
 
 func execute(t *testing.T, r *Runner, language, code string) Result {
