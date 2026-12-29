@@ -174,6 +174,13 @@ func checkAdminRule(t *testing.T, rule networkingv1.NetworkPolicyIngressRule) {
 	}
 }
 
+func assertNamespaceAndOperator(t *testing.T, rule networkingv1.NetworkPolicyIngressRule) {
+	t.Helper()
+	if len(rule.From) != 2 || rule.From[0].PodSelector == nil || len(rule.From[0].PodSelector.MatchLabels) != 0 {
+		t.Errorf("another implementation's tool port admits its namespace and the operator: %+v", rule)
+	}
+}
+
 func TestContextForgeGetsNoAdminPortAndANarrowedToolPort(t *testing.T) {
 	t.Setenv("OPERATOR_NAMESPACE", adminTestOperatorNS)
 	gw := adminTestGW()
@@ -188,8 +195,8 @@ func TestContextForgeGetsNoAdminPortAndANarrowedToolPort(t *testing.T) {
 	}
 	if rules := list.Items[0].Spec.Ingress; len(rules) != 1 {
 		t.Errorf("a gateway without an admin port has one rule, the tool port: %+v", rules)
-	} else if from := rules[0].From; len(from) != 2 || from[0].PodSelector == nil || len(from[0].PodSelector.MatchLabels) != 0 {
-		t.Errorf("another implementation's tool port admits its namespace and the operator: %+v", rules[0])
+	} else {
+		assertNamespaceAndOperator(t, rules[0])
 	}
 	secrets := &corev1.SecretList{}
 	if err := r.List(context.Background(), secrets); err != nil || len(secrets.Items) != 0 {

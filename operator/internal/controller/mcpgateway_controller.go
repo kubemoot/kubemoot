@@ -1117,20 +1117,27 @@ func (r *MCPGatewayReconciler) buildRegistrationPayload(impl kubemootv1alpha1.MC
 		"transport": transport,
 	}
 
-	if impl == kubemootv1alpha1.ImplementationKubemoot && len(mcp.Spec.ToolOverrides) > 0 {
-		payload["toolOverrides"] = mcp.Spec.ToolOverrides
-	}
-	if cc := callerCredentialPayload(mcp); impl == kubemootv1alpha1.ImplementationKubemoot && cc != nil {
-		payload["callerCredential"] = cc
-	}
-	if impl == kubemootv1alpha1.ImplementationKubemoot && mcp.Spec.Registry != nil && mcp.Spec.Registry.ProjectedToken != nil {
-		payload["crewToken"] = true
-	}
-	if impl == kubemootv1alpha1.ImplementationKubemoot && callsNameAFolder(mcp) {
-		payload["workspace"] = true
+	if impl == kubemootv1alpha1.ImplementationKubemoot {
+		addKubemootRegistration(payload, mcp)
 	}
 
 	return payload
+}
+
+// addKubemootRegistration adds what only the Kubemoot gateway reads of a server.
+func addKubemootRegistration(payload map[string]interface{}, mcp *kubemootv1alpha1.MCPServer) {
+	if len(mcp.Spec.ToolOverrides) > 0 {
+		payload["toolOverrides"] = mcp.Spec.ToolOverrides
+	}
+	if cc := callerCredentialPayload(mcp); cc != nil {
+		payload["callerCredential"] = cc
+	}
+	if mcp.Spec.Registry != nil && mcp.Spec.Registry.ProjectedToken != nil {
+		payload["crewToken"] = true
+	}
+	if callsNameAFolder(mcp) {
+		payload["workspace"] = true
+	}
 }
 
 // unregisterMCPServer removes an MCPServer from the gateway registry

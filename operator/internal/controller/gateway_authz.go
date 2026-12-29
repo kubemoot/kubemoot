@@ -248,15 +248,23 @@ func (r *MCPGatewayReconciler) pruneRendered(ctx context.Context, gw *kubemootv1
 			errs = append(errs, err)
 			continue
 		}
-		for i := range list.Items {
-			item := &list.Items[i]
-			// The gateway's caller list carries the same labels and is not rendered: it stays.
-			if keep[renderedKey(gvk, item.GetName())] || (gvk.Kind == "ConfigMap" && item.GetName() == callersConfigMapName(gw)) {
-				continue
-			}
-			if err := r.Delete(ctx, item); client.IgnoreNotFound(err) != nil {
-				errs = append(errs, err)
-			}
+		errs = append(errs, r.deleteUnrendered(ctx, gw, gvk, list.Items, keep))
+	}
+	return errors.Join(errs...)
+}
+
+// deleteUnrendered deletes those of one kind's objects that the latest render does not hold.
+func (r *MCPGatewayReconciler) deleteUnrendered(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
+	gvk schema.GroupVersionKind, items []unstructured.Unstructured, keep map[string]bool) error {
+	var errs []error
+	for i := range items {
+		item := &items[i]
+		// The gateway's caller list carries the same labels and is not rendered: it stays.
+		if keep[renderedKey(gvk, item.GetName())] || (gvk.Kind == "ConfigMap" && item.GetName() == callersConfigMapName(gw)) {
+			continue
+		}
+		if err := r.Delete(ctx, item); client.IgnoreNotFound(err) != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)

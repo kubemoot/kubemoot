@@ -12,6 +12,7 @@ package controller
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -48,18 +49,8 @@ func TestAGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 	if err := r.Get(ctx, key, binding); err != nil {
 		t.Fatal(err)
 	}
-	if len(role.Rules) != 1 || !slices.Equal(role.Rules[0].Resources, []string{tokenReviewsResource}) ||
-		!slices.Equal(role.Rules[0].Verbs, []string{"create"}) || !slices.Equal(role.Rules[0].APIGroups, []string{authenticationGroup}) {
-		t.Errorf("rules = %+v", role.Rules)
-	}
-	var subjects []string
-	for _, s := range binding.Subjects {
-		subjects = append(subjects, s.Namespace+"/"+s.Name)
-	}
-	want := []string{authzNS + "/" + gatewayAccountName(gw), authzNS + "/" + credentialBrokerAccountName(gw.Name)}
-	if !slices.Equal(subjects, want) {
-		t.Errorf("subjects = %v, want %v", subjects, want)
-	}
+	assertOnlyCreatesTokenReviews(t, role)
+	assertGatewayAccounts(t, binding, gw)
 	if err := r.removeGatewayReviewRBAC(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +59,27 @@ func TestAGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 	}
 	if err := r.removeGatewayReviewRBAC(ctx, gw); err != nil {
 		t.Errorf("removing what is gone: %v", err)
+	}
+}
+
+func assertOnlyCreatesTokenReviews(t *testing.T, role *rbacv1.ClusterRole) {
+	t.Helper()
+	want := []rbacv1.PolicyRule{{APIGroups: []string{authenticationGroup}, Resources: []string{tokenReviewsResource},
+		Verbs: []string{"create"}}}
+	if !reflect.DeepEqual(role.Rules, want) {
+		t.Errorf("rules = %+v", role.Rules)
+	}
+}
+
+func assertGatewayAccounts(t *testing.T, binding *rbacv1.ClusterRoleBinding, gw *kubemootv1alpha1.MCPGateway) {
+	t.Helper()
+	subjects := make([]string, 0, len(binding.Subjects))
+	for _, s := range binding.Subjects {
+		subjects = append(subjects, s.Namespace+"/"+s.Name)
+	}
+	want := []string{authzNS + "/" + gatewayAccountName(gw), authzNS + "/" + credentialBrokerAccountName(gw.Name)}
+	if !slices.Equal(subjects, want) {
+		t.Errorf("subjects = %v, want %v", subjects, want)
 	}
 }
 
@@ -190,5 +202,19 @@ func TestWhichServersToolCallsNameAFolder(t *testing.T) {
 		if got := callsNameAFolder(c.server); got != c.want {
 			t.Errorf("%s: got %v", name, got)
 		}
+	}
+}
+
+func TestTheRegistrationSaysWhichServersToolsNameAFolder(t *testing.T) {
+	r, _ := authzReconciler(t)
+	workspace := authzServerObject("w")
+	workspace.Spec.KubemootImage = kubemootv1alpha1.KubemootImageWorkspaceAccess
+	payload := r.buildRegistrationPayload(kubemootv1alpha1.ImplementationKubemoot, workspace)
+	if payload["workspace"] != true {
+		t.Errorf("payload = %v", payload)
+	}
+	other := r.buildRegistrationPayload(kubemootv1alpha1.ImplementationKubemoot, authzServerObject("x"))
+	if _, said := other["workspace"]; said {
+		t.Errorf("payload = %v", other)
 	}
 }
