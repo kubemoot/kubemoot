@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -138,15 +139,35 @@ func rebuildReason(serving, want kubemootv1alpha1.IndexProvenance) string {
 	return rebuildForStore
 }
 
-// jobNameFor names a new Job of a RAGSource. The suffix is random, never the time: a
+// jobNameFor names a new Job of a RAGSource. The suffix counts up from a random start, so
+// one operator process never gives two Jobs the same name, and it is never the time: a
 // name made from the clock repeats when two Jobs start in one second or the clock steps
-// back, and a repeated name is mistaken for the earlier Job, whose result it then reports.
+// back. A repeated name is mistaken for the earlier Job, whose result it then reports.
 func jobNameFor(ragSource, kind string) string {
-	return fmt.Sprintf("%s-%s-%s", ragSource, kind, utilrand.String(jobSuffixLength))
+	return fmt.Sprintf("%s-%s-%s", ragSource, kind, jobSuffix(jobSequence.Add(1)))
 }
 
-// jobSuffixLength is the length of the random part of a Job's name.
-const jobSuffixLength = 6
+// jobSuffix writes n in base 36 at the fixed suffix length; it repeats only after jobSuffixSpace names.
+func jobSuffix(n uint64) string {
+	return fmt.Sprintf("%0*s", jobSuffixLength, strconv.FormatUint(n%jobSuffixSpace, 36))
+}
+
+const (
+	// jobSuffixLength is the length of the suffix of a Job's name.
+	jobSuffixLength = 6
+	// jobSuffixSpace is the number of suffixes of that length: 36 to the power of 6.
+	jobSuffixSpace = 36 * 36 * 36 * 36 * 36 * 36
+)
+
+// jobSequence numbers this process's Jobs. Its random start keeps the names of a restarted
+// operator apart from those of the Jobs an earlier one left behind.
+var jobSequence = newJobSequence()
+
+func newJobSequence() *atomic.Uint64 {
+	sequence := &atomic.Uint64{}
+	sequence.Store(uint64(utilrand.Int63nRange(0, jobSuffixSpace)))
+	return sequence
+}
 
 // buildCollectionName names the collection for a rebuild: the base collection, a short
 // hash of what produces it, and the time, so a collection never reuses an old name.

@@ -20,6 +20,7 @@ import (
 	"context"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -547,6 +548,41 @@ func TestJobNamesDoNotRepeatWithinASecond(t *testing.T) {
 		if !strings.HasPrefix(name, "docs-rag-indexer-") || len(name) != len("docs-rag-indexer-")+jobSuffixLength {
 			t.Fatalf("job name %q has the wrong shape", name)
 		}
+	}
+}
+
+func TestJobSuffixKeepsItsLengthAndWraps(t *testing.T) {
+	for n, want := range map[uint64]string{
+		0:                  "000000",
+		35:                 "00000z",
+		jobSuffixSpace - 1: "zzzzzz",
+		jobSuffixSpace:     "000000",
+	} {
+		if got := jobSuffix(n); got != want {
+			t.Errorf("jobSuffix(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestJobNamesDoNotRepeatAcrossConcurrentReconciles(t *testing.T) {
+	const workers, each = 8, 100
+	names := make(chan string, workers*each)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for range each {
+				names <- jobNameFor("docs-rag", "cleanup")
+			}
+		})
+	}
+	wg.Wait()
+	close(names)
+	seen := map[string]bool{}
+	for name := range names {
+		if seen[name] {
+			t.Fatalf("job name %q repeated", name)
+		}
+		seen[name] = true
 	}
 }
 
