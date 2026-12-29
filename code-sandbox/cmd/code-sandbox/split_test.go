@@ -21,6 +21,9 @@ import (
 // asMain makes a copy of the test binary run the sandbox's main, as one container of a pod does.
 const asMain = "SANDBOX_TEST_AS_MAIN"
 
+// testRunnerAddr is a runner address nothing listens on.
+const testRunnerAddr = "127.0.0.1:3999"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(asMain) != "" {
 		main()
@@ -180,7 +183,7 @@ func TestWhichServersRefuseTheirOwnAddresses(t *testing.T) {
 
 func TestTheChannelSettings(t *testing.T) {
 	cases := []struct{ addr, key, want string }{
-		{"127.0.0.1:3999", "k", ""}, {"nonsense", "k", "not host:port"}, {"10.0.0.1:1", "k", "not a loopback"},
+		{testRunnerAddr, "k", ""}, {"nonsense", "k", "not host:port"}, {"10.0.0.1:1", "k", "not a loopback"},
 		{"127.0.0.1:1", "", "without"},
 	}
 	for _, c := range cases {
@@ -197,7 +200,7 @@ func TestTheChannelSettings(t *testing.T) {
 }
 
 func TestOffRunsProgramsHereWithOrWithoutARunner(t *testing.T) {
-	for _, addr := range []string{"", "127.0.0.1:3999"} {
+	for _, addr := range []string{"", testRunnerAddr} {
 		t.Setenv(envRunnerAddr, addr)
 		for _, transport := range []string{transportHTTP, transportStdio} {
 			if c, err := remoteRunner(true, transport); c != nil || err != nil {
@@ -224,7 +227,7 @@ func TestNoRunnerAndNotOffIsRefusedWithBothWaysOut(t *testing.T) {
 }
 
 func TestARunnerNeedsTheHTTPTransport(t *testing.T) {
-	t.Setenv(envRunnerAddr, "127.0.0.1:3999")
+	t.Setenv(envRunnerAddr, testRunnerAddr)
 	if _, err := remoteRunner(false, transportStdio); err == nil || !strings.Contains(err.Error(), "MCP_TRANSPORT=http") {
 		t.Fatalf("stdio with a runner must stop the server, got %v", err)
 	}
@@ -355,7 +358,7 @@ func TestTheMCPEndpointTakesOnlyTheCallerKey(t *testing.T) {
 }
 
 func TestARunnerWithoutACallerKeyStopsTheServer(t *testing.T) {
-	t.Setenv(envRunnerAddr, "127.0.0.1:3999")
+	t.Setenv(envRunnerAddr, testRunnerAddr)
 	t.Setenv(envRunnerKey, "k")
 	t.Setenv(envCallerKey, "")
 	if _, err := remoteRunner(false, transportHTTP); err == nil || !strings.Contains(err.Error(), envCallerKey) {
