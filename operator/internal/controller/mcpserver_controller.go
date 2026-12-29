@@ -1415,6 +1415,9 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&kubemootv1alpha1.Agent{}, enqueueCallingServers(mgr.GetClient()),
 			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))).
 		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueCallingServers(mgr.GetClient())).
+		// Calling servers follow each other: two that name one account are both refused.
+		Watches(&kubemootv1alpha1.MCPServer{}, enqueueCallingServers(mgr.GetClient()),
+			builder.WithPredicates(callingServerChanged())).
 		Named("mcpserver").
 		WithOptions(controller.Options{MaxConcurrentReconciles: 3}).
 		// Re-reconcile every MCPServer when KubemootConfig changes so a

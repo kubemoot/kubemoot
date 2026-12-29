@@ -2506,6 +2506,12 @@ func (r *MCPGatewayReconciler) watchToolCallers(b *builder.Builder, specChangedO
 			&corev1.ServiceAccount{},
 			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
 			builder.WithPredicates(accountAddedOrRemoved()),
+		).
+		// A calling server's account and crew decide its entry, whether or not the gateway fronts it.
+		Watches(
+			&kubemootv1alpha1.MCPServer{},
+			handler.EnqueueRequestsFromMapFunc(r.findGatewaysInNamespace),
+			builder.WithPredicates(callingServerChanged()),
 		)
 }
 

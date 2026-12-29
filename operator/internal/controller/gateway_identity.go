@@ -27,8 +27,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -124,7 +126,81 @@ func serverCallerAccount(s *kubemootv1alpha1.MCPServer) string {
 // ConditionGatewayCaller is False on an MCPServer whose spec.callsTools is not honored.
 const ConditionGatewayCaller = "GatewayCallerAccepted"
 
-const reasonAccountUsedByAgent = "AccountUsedByAgent"
+const (
+	reasonAccountUsedByAgent     = "AccountUsedByAgent"
+	reasonAccountSharedByServers = "AccountSharedByServers"
+)
+
+// accountRefusal is why no calling server may use an account.
+type accountRefusal struct{ reason, why string }
+
+// refusedCallerAccounts are the accounts of calling servers that are not honored: a token says which
+// account presents it and nothing more, so an account an agent uses, or one that two calling servers
+// name, would give each of them what belongs to the other.
+func refusedCallerAccounts(agents map[string]bool, servers []kubemootv1alpha1.MCPServer) map[string]accountRefusal {
+	refused := map[string]accountRefusal{}
+	seen := map[string]bool{}
+	for i := range servers {
+		s := &servers[i]
+		if !s.DeletionTimestamp.IsZero() || !callsGateway(s) {
+			continue
+		}
+		account := serverCallerAccount(s)
+		switch {
+		case agents[account]:
+			refused[account] = accountRefusal{reasonAccountUsedByAgent, "is used by an agent"}
+		case seen[account]:
+			refused[account] = accountRefusal{reasonAccountSharedByServers, "is named by more than one calling server"}
+		}
+		seen[account] = true
+	}
+	return refused
+}
+
+// accountRefusalOf is why the calling server's account is refused, if it is.
+func (r *MCPServerReconciler) accountRefusalOf(ctx context.Context,
+	s *kubemootv1alpha1.MCPServer) (accountRefusal, bool, error) {
+	if !callsGateway(s) {
+		return accountRefusal{}, false, nil
+	}
+	agents, err := agentAccounts(ctx, r.Client, s.Namespace)
+	if err != nil {
+		return accountRefusal{}, false, err
+	}
+	servers := &kubemootv1alpha1.MCPServerList{}
+	if err := r.List(ctx, servers, client.InNamespace(s.Namespace)); err != nil {
+		return accountRefusal{}, false, fmt.Errorf("listing the tool servers of %s: %w", s.Namespace, err)
+	}
+	refusal, refused := refusedCallerAccounts(agents, servers.Items)[serverCallerAccount(s)]
+	return refusal, refused, nil
+}
+
+// callingServerChanged passes the MCPServer events that change who calls a gateway, as which account
+// and with which folder: a calling server that comes or goes, a new spec or labels, and a change of
+// the crew its annotation names.
+func callingServerChanged() predicate.Predicate {
+	calls := func(obj client.Object) bool {
+		s, ok := obj.(*kubemootv1alpha1.MCPServer)
+		return ok && callsGateway(s)
+	}
+	changed := predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{},
+		annotationChanged(AnnotationNATSCrew))
+	return predicate.Funcs{
+		CreateFunc:  func(e event.CreateEvent) bool { return calls(e.Object) },
+		DeleteFunc:  func(e event.DeleteEvent) bool { return calls(e.Object) },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return (calls(e.ObjectOld) || calls(e.ObjectNew)) && changed.Update(e)
+		},
+	}
+}
+
+// annotationChanged passes the update that changes the value of one annotation.
+func annotationChanged(key string) predicate.Predicate {
+	return predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+		return e.ObjectOld.GetAnnotations()[key] != e.ObjectNew.GetAnnotations()[key]
+	}}
+}
 
 // agentAccounts are the accounts the namespace's agents run as.
 func agentAccounts(ctx context.Context, c client.Client, namespace string) (map[string]bool, error) {
@@ -140,31 +216,27 @@ func agentAccounts(ctx context.Context, c client.Client, namespace string) (map[
 }
 
 // withAcceptedCalls returns the server as it is run. A calling server holds a token of its account,
-// so one that shares an agent's account would be admitted with that agent's tools: its callsTools is
-// not honored, and ConditionGatewayCaller says why.
+// so one whose account is refused (refusedCallerAccounts) has its callsTools not honored, and
+// ConditionGatewayCaller says why.
 func (r *MCPServerReconciler) withAcceptedCalls(ctx context.Context,
 	s *kubemootv1alpha1.MCPServer) (*kubemootv1alpha1.MCPServer, error) {
-	shared := false
-	if callsGateway(s) {
-		accounts, err := agentAccounts(ctx, r.Client, s.Namespace)
-		if err != nil {
-			return nil, err
-		}
-		shared = accounts[serverCallerAccount(s)]
+	refusal, refused, err := r.accountRefusalOf(ctx, s)
+	if err != nil {
+		return nil, err
 	}
-	if !shared {
+	if !refused {
 		meta.RemoveStatusCondition(&s.Status.Conditions, ConditionGatewayCaller)
 		return s, nil
 	}
 	meta.SetStatusCondition(&s.Status.Conditions, metav1.Condition{
-		Type: ConditionGatewayCaller, Status: metav1.ConditionFalse, Reason: reasonAccountUsedByAgent,
+		Type: ConditionGatewayCaller, Status: metav1.ConditionFalse, Reason: refusal.reason,
 		ObservedGeneration: s.Generation,
-		Message: "spec.callsTools is not honored: the account " + serverCallerAccount(s) +
-			" is used by an agent, and a calling server needs an account no agent uses",
+		Message: "spec.callsTools is not honored: the account " + serverCallerAccount(s) + " " + refusal.why +
+			", and a calling server needs an account no agent uses and no other calling server names",
 	})
-	refused := s.DeepCopy()
-	refused.Spec.CallsTools = nil
-	return refused, nil
+	run := s.DeepCopy()
+	run.Spec.CallsTools = nil
+	return run, nil
 }
 
 // withResolvedAccess returns the server as it is run: with the NATS access it resolves to, and with
