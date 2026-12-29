@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 
@@ -21,6 +23,7 @@ import java.util.concurrent.Semaphore;
  * {@link #MAX_REMEMBERED}, and never past its own expiry, so a burst of calls costs one review. A
  * refused token is remembered for {@link #REFUSAL_REMEMBERED}, and at most {@link #MAX_REVIEWS}
  * reviews run at once, so no pod can flood the API server; a request past that is refused with 503.
+ * Calls that arrive with one token while it is being reviewed share that review.
  * The callers list is read on every request and is not cached here:
  * a change of a crew takes effect at once.
  */
@@ -42,6 +45,8 @@ public class TokenReviewVerifier implements WorkloadVerifier {
     private final Map<String, Entry> verified = new ConcurrentHashMap<>();
     private final Map<String, Denial> refused = new ConcurrentHashMap<>();
     private final Semaphore reviews = new Semaphore(MAX_REVIEWS);
+    /** The review that is running for a token hash. */
+    private final Map<String, CompletableFuture<Identity>> running = new ConcurrentHashMap<>();
 
     public TokenReviewVerifier(TokenReviewer reviewer, String audience, ObjectMapper mapper, Clock clock) {
         this(reviewer, audience, mapper, clock, DEFAULT_MAX_ENTRIES);
@@ -75,9 +80,39 @@ public class TokenReviewVerifier implements WorkloadVerifier {
         }
         verified.remove(key);
         refuseAgain(key, now);
-        Identity identity = reviewWithinBound(key, bearerToken, now);
-        remember(key, identity, bearerToken, now);
-        return identity;
+        return sharedReview(key, bearerToken, now);
+    }
+
+    private Identity sharedReview(String key, String token, Instant now) {
+        CompletableFuture<Identity> mine = new CompletableFuture<>();
+        CompletableFuture<Identity> first = running.putIfAbsent(key, mine);
+        if (first != null) {
+            return outcomeOf(first);
+        }
+        try {
+            Identity identity = reviewWithinBound(key, token, now);
+            remember(key, identity, token, now);
+            mine.complete(identity);
+            return identity;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            // Only an Error leaves it open: no waiter is left waiting.
+            mine.completeExceptionally(new Refusal(503, "refused: the caller could not be verified"));
+            running.remove(key, mine);
+        }
+    }
+
+    private static Identity outcomeOf(CompletableFuture<Identity> review) {
+        try {
+            return review.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof Refusal refusal) {
+                throw new Refusal(refusal.status(), refusal.getMessage());
+            }
+            throw e;
+        }
     }
 
     private void refuseAgain(String key, Instant now) {

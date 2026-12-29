@@ -160,4 +160,15 @@ class CallerScopesTest {
         assertTrue(scopes.admit(bearer(TWO)).mayUseMeta("load_tools"));
         assertTrue(scopes.admit(bearer(ADMIN)).mayUseMeta("search_tools"));
     }
+
+    @Test
+    void anAccountDroppedFromTheListIsRefusedThoughItsTokenStillVerifies() throws IOException {
+        Path file = write(LIST);
+        CallerScopes scopes = scopes(file);
+        assertEquals(ONE, scopes.admit(bearer(ONE)).subject());
+
+        write("{\"callers\":{\"" + TWO + "\":[]}}");
+
+        assertEquals(403, statusOf(scopes, bearer(ONE)));
+    }
 }

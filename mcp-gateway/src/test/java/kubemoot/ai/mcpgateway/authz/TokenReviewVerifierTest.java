@@ -197,6 +197,56 @@ class TokenReviewVerifierTest {
     }
 
     @Test
+    void callsWithOneUncachedTokenShareOneReviewHoweverManyTheyAre() throws Exception {
+        assertEquals(java.util.Collections.nCopies(TokenReviewVerifier.MAX_REVIEWS * 2, "pilot-agents"),
+                together(accepted(USER)));
+        assertEquals(1, reviews.get());
+    }
+
+    @Test
+    void callsThatShareARefusedReviewAreEachRefused() throws Exception {
+        assertEquals(java.util.Collections.nCopies(TokenReviewVerifier.MAX_REVIEWS * 2, "401"),
+                together(new TokenReviewer.Review(false, "", List.of())));
+        assertEquals(1, reviews.get());
+    }
+
+    /** The outcome of twice the bound of calls with one token, all waiting on the one review before it answers. */
+    private List<String> together(TokenReviewer.Review answer) throws Exception {
+        var release = new CountDownLatch(1);
+        TokenReviewVerifier verifier = verifier((token, audience) -> {
+            reviews.incrementAndGet();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return answer;
+        });
+        String token = jwt(T0.plusSeconds(3600));
+        List<String> outcomes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<Thread> threads = new java.util.ArrayList<>();
+        for (int i = 0; i < TokenReviewVerifier.MAX_REVIEWS * 2; i++) {
+            threads.add(Thread.ofPlatform().start(() -> {
+                try {
+                    outcomes.add(verifier.verify(token).serviceAccount());
+                } catch (Refusal refusal) {
+                    outcomes.add(String.valueOf(refusal.status()));
+                }
+            }));
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < deadline
+                && !threads.stream().allMatch(t -> t.getState() == Thread.State.WAITING)) {
+            Thread.onSpinWait();
+        }
+        release.countDown();
+        for (Thread thread : threads) {
+            thread.join();
+        }
+        return outcomes;
+    }
+
+    @Test
     void concurrentCallsWithOneTokenAllGetTheSameAnswer() throws Exception {
         TokenReviewVerifier verifier = verifier(answering(accepted(USER)));
         String token = jwt(T0.plusSeconds(3600));
