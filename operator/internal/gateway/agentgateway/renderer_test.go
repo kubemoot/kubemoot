@@ -506,3 +506,20 @@ func TestWithNoControllerNamespaceOnlyTheProxyIsAdmittedToTheKeys(t *testing.T) 
 		t.Errorf("%d peers, want the proxy's pods only", len(peers))
 	}
 }
+
+func TestTheCallersTokenIsPassedOnToTheGatewayOnBothRoutes(t *testing.T) {
+	passed := map[string]bool{}
+	in := input()
+	in.Backend.Service = in.Name
+	for _, obj := range render(t, in) {
+		u := &unstructured.Unstructured{Object: obj.Object}
+		if _, found, _ := unstructured.NestedMap(u.Object, "spec", "backend", "auth", "passthrough"); !found {
+			continue
+		}
+		targets, _, _ := unstructured.NestedSlice(u.Object, "spec", "targetRefs")
+		passed[targets[0].(map[string]any)["kind"].(string)] = true
+	}
+	if !passed[kindBackend] || !passed["Service"] {
+		t.Errorf("targets = %v, want the MCP backend and the gateway's Service", passed)
+	}
+}

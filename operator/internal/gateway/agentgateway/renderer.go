@@ -43,7 +43,7 @@ const (
 	// RoutePath is the path prefix the proxy routes to the backend.
 	RoutePath = mcpPath
 	// PersonToolsPath is the REST route that lists one person's tools. It is no MCP request, so the
-	// proxy passes it to the backend's Service after the same token check and caller header.
+	// proxy passes it to the backend's Service after the same token check.
 	PersonToolsPath = "/tools/for-caller"
 
 	// JWKSPort is the port the JWKS proxy serves on and JWKSPath the document the gateway reads.
@@ -145,8 +145,11 @@ func (r *Renderer) Render(in gateway.Input) ([]gateway.Object, error) {
 		return nil, fmt.Errorf("no JWKS proxy image is configured")
 	}
 	jwks := r.jwksObjects(in)
-	out := make([]gateway.Object, 0, 6+len(jwks))
+	out := make([]gateway.Object, 0, 7+len(jwks))
 	out = append(out, newGateway(in), newRoute(in), newJWTPolicy(in), newProxyIngress(in), newBackend(in), newAuthzPolicy(in))
+	if in.Backend.Service != "" {
+		out = append(out, newServiceTokenPolicy(in))
+	}
 	return append(out, jwks...), nil
 }
 
@@ -300,12 +303,27 @@ func newJWTPolicy(in gateway.Input) gateway.Object {
 // JWKSName is the name of the JWKS proxy's Deployment, Service and ServiceAccount.
 func JWKSName(gatewayName string) string { return bounded(gatewayName + "-jwks") }
 
+// passthroughAuth puts the caller's token, which the JWT check removes, back on the request to the
+// backend: the Kubemoot gateway verifies it itself on every request.
+func passthroughAuth() map[string]any {
+	return map[string]any{"passthrough": map[string]any{}}
+}
+
+// newServiceTokenPolicy passes the caller's token on to the backend's Service, where the REST route
+// that lists one person's tools goes.
+func newServiceTokenPolicy(in gateway.Input) gateway.Object {
+	return object(policyGVK, in.Namespace, bounded(in.Name+"-token"), nil, map[string]any{
+		keyTargetRefs: []any{map[string]any{keyGroup: "", kindKey: "Service", nameKey: in.Backend.Service}},
+		"backend":     map[string]any{"auth": passthroughAuth()},
+	})
+}
+
 // newAuthzPolicy allows each caller its tools on the backend. A call outside the rules is refused
 // and a tool listing shows only the tools the caller may call. A backend with no rule allows nothing.
 func newAuthzPolicy(in gateway.Input) gateway.Object {
 	return object(policyGVK, in.Namespace, bounded(backendName(in)+"-authz"), nil, map[string]any{
 		keyTargetRefs: targetBackend(in),
-		"backend": map[string]any{"mcp": map[string]any{"authorization": map[string]any{
+		"backend": map[string]any{"auth": passthroughAuth(), "mcp": map[string]any{"authorization": map[string]any{
 			"action": "Allow",
 			"policy": map[string]any{"matchExpressions": toAnySlice(Expressions(in))},
 		}}},
