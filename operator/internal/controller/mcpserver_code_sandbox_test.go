@@ -45,9 +45,17 @@ func codeSandboxMCPServer(transport kubemootv1alpha1.MCPTransport, command []str
 	}
 }
 
+// oneContainerSandbox is a sandbox that declares confinement off, so its programs run in the server's
+// container: the image does not start with neither that nor isolatedExecution.
+func oneContainerSandbox(transport kubemootv1alpha1.MCPTransport, command []string) *kubemootv1alpha1.MCPServer {
+	mcp := codeSandboxMCPServer(transport, command)
+	mcp.Spec.Env = []corev1.EnvVar{{Name: envConfinement, Value: confinementOff}}
+	return mcp
+}
+
 func TestCodeSandboxPodIsContainedAndStartsThroughTheImageEntrypoint(t *testing.T) {
 	r := &MCPServerReconciler{ConfigCache: NewConfigCache()}
-	spec := r.buildDeployment(codeSandboxMCPServer(kubemootv1alpha1.TransportHTTP, nil)).Spec.Template.Spec
+	spec := r.buildDeployment(oneContainerSandbox(kubemootv1alpha1.TransportHTTP, nil)).Spec.Template.Spec
 	if len(spec.Containers) != 1 {
 		t.Fatalf("want the server container alone, got %d containers", len(spec.Containers))
 	}
@@ -96,7 +104,7 @@ func boolIs(p *bool, want bool) bool { return p != nil && *p == want }
 // image's launcher.
 func TestCodeSandboxStdioIsStartedByTheLauncher(t *testing.T) {
 	r := &MCPServerReconciler{ConfigCache: NewConfigCache()}
-	mcp := codeSandboxMCPServer(kubemootv1alpha1.TransportStdio, []string{codeSandboxLauncher})
+	mcp := oneContainerSandbox(kubemootv1alpha1.TransportStdio, []string{codeSandboxLauncher})
 	_, _, main := r.applyBridgeSidecar(mcp, buildMCPServerContainer(mcp, 3000), nil, nil)
 	if i := slices.Index(main.Args, "--"); i < 0 || main.Args[i+1] != codeSandboxLauncher {
 		t.Errorf("the bridge must run %s, got args %v", codeSandboxLauncher, main.Args)
@@ -108,7 +116,7 @@ func TestCodeSandboxStdioIsStartedByTheLauncher(t *testing.T) {
 // spec.securityContext; the pod then runs as before and keeps the mode's hardening.
 func TestRelaxedCodeSandboxPodPinsTheUserThroughTheSecurityContext(t *testing.T) {
 	r := &MCPServerReconciler{ConfigCache: NewConfigCache()}
-	mcp := codeSandboxMCPServer(kubemootv1alpha1.TransportHTTP, nil)
+	mcp := oneContainerSandbox(kubemootv1alpha1.TransportHTTP, nil)
 	mcp.Spec.SecurityMode = kubemootv1alpha1.SecurityModeRelaxed
 
 	unpinned := r.buildDeployment(mcp).Spec.Template.Spec.Containers[0].SecurityContext

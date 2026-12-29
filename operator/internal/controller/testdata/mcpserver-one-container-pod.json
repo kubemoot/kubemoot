@@ -70,6 +70,10 @@
         ],
         "env": [
           {
+            "name": "SANDBOX_CONFINEMENT",
+            "value": "off"
+          },
+          {
             "name": "KUBEMOOT_NAMESPACE",
             "valueFrom": {
               "fieldRef": {
