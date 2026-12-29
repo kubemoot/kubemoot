@@ -13,6 +13,8 @@ import kubemoot.ai.mcpgateway.model.RegisterServerRequest;
 import kubemoot.ai.mcpgateway.model.ServerRegistration;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolSearchResult;
+import kubemoot.ai.mcpgateway.service.Caller;
+import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.ToolSearchService;
 
@@ -53,6 +55,7 @@ public class AdminController {
             request.callerCredential()
         );
         clientManager.setCrewToken(registration.id(), request.crewToken());
+        clientManager.setWorkspace(registration.id(), request.workspace());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(registration);
     }
@@ -79,8 +82,8 @@ public class AdminController {
     }
 
     @GetMapping("/tools")
-    public Map<String, Object> listTools() {
-        List<ToolInfo> tools = clientManager.getAllTools();
+    public Map<String, Object> listTools(@RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
+        List<ToolInfo> tools = allowedTo(caller, clientManager.getAllTools());
         return Map.of(
             "count", tools.size(),
             "tools", tools
@@ -88,13 +91,14 @@ public class AdminController {
     }
 
     @GetMapping("/servers/{id}/tools")
-    public ResponseEntity<List<ToolInfo>> listServerTools(@PathVariable String id) {
+    public ResponseEntity<List<ToolInfo>> listServerTools(@PathVariable String id,
+            @RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
         ServerRegistration server = clientManager.getServer(id);
         if (server == null) {
             return ResponseEntity.notFound().build();
         }
 
-        return ResponseEntity.ok(clientManager.getToolsForServer(id));
+        return ResponseEntity.ok(allowedTo(caller, clientManager.getToolsForServer(id)));
     }
 
     /**
@@ -131,13 +135,18 @@ public class AdminController {
     @GetMapping("/search/tools")
     public List<ToolSearchResult> searchTools(
             @RequestParam String query,
-            @RequestParam(defaultValue = "10") int topK) {
+            @RequestParam(defaultValue = "10") int topK,
+            @RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
         if (toolSearchService == null) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                 "Tool search not configured. Enable mcp.gateway.tool-index.enabled and set query-service-url");
         }
         log.info("Searching tools (query {}, topK: {})", LogContent.size(query), topK);
         LogContent.debug(log, "Tool search query: {}", query);
-        return toolSearchService.searchTools(query, topK);
+        return toolSearchService.searchTools(query, topK, caller.scope());
+    }
+
+    private static List<ToolInfo> allowedTo(Caller caller, List<ToolInfo> tools) {
+        return tools.stream().filter(t -> caller.scope().allows(t.serverName(), t.name())).toList();
     }
 }

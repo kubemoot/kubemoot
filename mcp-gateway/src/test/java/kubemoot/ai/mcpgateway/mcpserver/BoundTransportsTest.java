@@ -1,12 +1,12 @@
 package kubemoot.ai.mcpgateway.mcpserver;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.spec.McpServerSession;
 import io.modelcontextprotocol.spec.McpServerTransport;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransportProvider;
-import kubemoot.ai.mcpgateway.config.McpGatewayProperties;
+import kubemoot.ai.mcpgateway.service.Caller;
+import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +17,7 @@ import reactor.core.publisher.Mono;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -32,7 +33,7 @@ class BoundTransportsTest {
     private static final String CALLER = "system:serviceaccount:crew-a:agent-one";
     private static final Duration TIMEOUT = Duration.ofSeconds(1);
 
-    private final SessionGuard guard = new SessionGuard(new CallerScopes(new McpGatewayProperties(), new ObjectMapper()));
+    private final SessionGuard guard = new SessionGuard();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     @AfterEach
@@ -43,7 +44,7 @@ class BoundTransportsTest {
     private void requestFrom(String subject) {
         var servlet = new MockHttpServletRequest();
         if (subject != null) {
-            servlet.setAttribute(SessionGuard.CALLER_ATTRIBUTE, new CallerScopes.Caller(subject, null));
+            servlet.setAttribute(CallerScopes.CALLER_ATTRIBUTE, new Caller(subject, CallerScope.none(), Set.of(), false));
         }
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servlet));
     }

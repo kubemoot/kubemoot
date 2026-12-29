@@ -22,11 +22,11 @@ import java.util.concurrent.Executors;
 
 /**
  * What the tests of the gateway's MCP endpoint share: a backend MCP server that offers two tools,
- * and SDK clients that reach the endpoint over each of its transports as a given caller.
+ * and SDK clients that reach the endpoint over each of its transports as a given caller, whose
+ * token the fake verifier of the tests reads as its account.
  */
 public final class McpEndpointFixture {
 
-    public static final String CALLER_HEADER = "x-kubemoot-caller";
     public static final String AGENT_ONE = "system:serviceaccount:crew-a:agent-one";
     public static final String AGENT_TWO = "system:serviceaccount:crew-a:agent-two";
     public static final String LIST = "{\"callers\":{\"" + AGENT_ONE + "\":[{\"server\":\"wx\",\"tool\":\"forecast\"}]}}";
@@ -128,7 +128,7 @@ public final class McpEndpointFixture {
     public static HttpRequest.Builder requestAs(String subject) {
         HttpRequest.Builder builder = HttpRequest.newBuilder();
         if (subject != null) {
-            builder.header(CALLER_HEADER, subject);
+            builder.header("Authorization", "Bearer " + subject);
         }
         return builder;
     }

@@ -9,7 +9,7 @@ import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.config.McpWire;
 import kubemoot.ai.mcpgateway.model.CallerToken;
-import kubemoot.ai.mcpgateway.service.CallerScope;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.ToolRouter;
@@ -59,8 +59,8 @@ public class McpServerConfig {
     }
 
     @Bean
-    SessionGuard sessionGuard(CallerScopes callerScopes) {
-        return new SessionGuard(callerScopes);
+    SessionGuard sessionGuard() {
+        return new SessionGuard();
     }
 
     @Bean
@@ -84,7 +84,7 @@ public class McpServerConfig {
 
     /** The caller admitted for the request, as the tool handlers read it. */
     private static McpTransportContext contextOf(ServerRequest request) {
-        Object caller = request.attribute(SessionGuard.CALLER_ATTRIBUTE).orElse(null);
+        Object caller = request.attribute(CallerScopes.CALLER_ATTRIBUTE).orElse(null);
         if (caller == null) {
             return McpTransportContext.EMPTY;
         }
@@ -116,6 +116,7 @@ public class McpServerConfig {
                 .tools(true).resources(false, true).prompts(true).build())
             .strictToolNameValidation(false)
             .validateToolInputs(false)
+            .addToolFilter((context, tool) -> Mono.just(visibleTo(callerOf(context), tool)))
             .build();
         log.info("MCP endpoint served by the MCP Java SDK at {}", MCP_PATH);
         return server;
@@ -147,14 +148,26 @@ public class McpServerConfig {
         }
     }
 
+    /** The caller on a request's context; a request with none (never made through the guard) is nobody. */
+    private static Caller callerOf(McpTransportContext context) {
+        return context.get(CALLER_KEY) instanceof Caller caller ? caller : Caller.nobody();
+    }
+
+    /** Whether a listed tool is the caller's: a server's tool when in its scope, a meta-tool always. */
+    static boolean visibleTo(Caller caller, McpSchema.Tool tool) {
+        Map<String, Object> meta = tool.meta();
+        if (meta == null || !meta.containsKey(ToolRouter.META_SERVER)) {
+            return !caller.subject().isEmpty();
+        }
+        return caller.scope().allows((String) meta.get(ToolRouter.META_SERVER), (String) meta.get(ToolRouter.META_TOOL));
+    }
+
     private static Mono<McpSchema.CallToolResult> callTool(ToolRouter router, McpAsyncServerExchange exchange,
                                                             McpSchema.CallToolRequest request) {
-        // A call with no caller on it (never made through the guard) sees no tools: it fails closed.
-        CallerScope scope = exchange.transportContext().get(CALLER_KEY) instanceof CallerScopes.Caller caller
-            ? caller.scope() : CallerScope.none();
+        Caller caller = callerOf(exchange.transportContext());
         // The crew's token rides on the same request as the call, whether it came by the proxy or straight.
         return exchange.transportContext().get(CREW_TOKEN_KEY) instanceof CallerToken crew
-            ? router.callTool(request, scope, crew) : router.callTool(request, scope);
+            ? router.callTool(request, caller, crew) : router.callTool(request, caller);
     }
 
     /**

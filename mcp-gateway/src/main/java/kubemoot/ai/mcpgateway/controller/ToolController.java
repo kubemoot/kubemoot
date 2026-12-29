@@ -15,10 +15,13 @@ import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.model.ToolCall;
 import kubemoot.ai.mcpgateway.model.ToolReply;
 import kubemoot.ai.mcpgateway.model.ToolInfo;
+import kubemoot.ai.mcpgateway.authz.Refusal;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.CallerScope;
 import kubemoot.ai.mcpgateway.service.CallerScopes;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.MetaToolsService;
+import kubemoot.ai.mcpgateway.service.ToolCallRules;
 import kubemoot.ai.mcpgateway.service.ToolResolution;
 
 import java.time.Duration;
@@ -39,29 +42,18 @@ public class ToolController {
 
     private final McpClientManager clientManager;
     private final MetaToolsService metaToolsService;
-    private final CallerScopes callerScopes;
 
-    public ToolController(
-            McpClientManager clientManager,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService) {
-        this(clientManager, metaToolsService, CallerScopes.unscoped());
-    }
-
-    @org.springframework.beans.factory.annotation.Autowired
     public ToolController(McpClientManager clientManager,
-            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService,
-            CallerScopes callerScopes) {
+            @org.springframework.beans.factory.annotation.Autowired(required = false) MetaToolsService metaToolsService) {
         this.clientManager = clientManager;
         this.metaToolsService = metaToolsService;
-        this.callerScopes = callerScopes;
     }
 
     /**
-     * List all available tools from all connected MCP servers.
+     * List the tools of the connected MCP servers that the caller may use.
      */
     @GetMapping
-    public ToolListResponse listTools(@RequestHeader HttpHeaders headers) {
-        CallerScopes.Caller caller = callerScopes.admit(headers).orElseThrow(ToolController::noCaller);
+    public ToolListResponse listTools(@RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
         List<ToolInfo> tools = new ArrayList<>(clientManager.getAllTools().stream()
             .filter(t -> caller.scope().allows(t.serverName(), t.name())).toList());
 
@@ -71,16 +63,6 @@ public class ToolController {
         }
 
         return new ToolListResponse(tools.size(), tools);
-    }
-
-    /** As {@link #listTools(HttpHeaders)}, for a request that names no caller. */
-    public ToolListResponse listTools() {
-        return listTools(new HttpHeaders());
-    }
-
-    /** The refusal for a request on a scoped gateway that names no caller and is not the operator's. */
-    private static ResponseStatusException noCaller() {
-        return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "the request names no caller");
     }
 
     /**
@@ -93,28 +75,18 @@ public class ToolController {
      */
     @PostMapping("/for-caller")
     public Mono<ToolListResponse> listToolsForCaller(@RequestBody Map<String, Object> body,
-                                                     @RequestHeader HttpHeaders headers) {
+            @RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
         CallerIdentity who = CallerIdentity.from(body);
         if (who == null) {
             return Mono.error(new ResponseStatusException(
                 HttpStatus.BAD_REQUEST, "conversationId and principalId are required"));
         }
-        // Behind a tool gateway, the list names only what the verified caller may use.
-        var caller = callerScopes.admit(headers);
-        if (caller.isEmpty()) {
-            return Mono.error(noCaller());
-        }
-        CallerScope scope = caller.get().scope();
+        CallerScope scope = caller.scope();
         return clientManager.getToolsFor(who).map(all -> {
             List<ToolInfo> tools = all.stream().filter(t -> scope.allows(t.serverName(), t.name())).toList();
             log.info("Listed {} tools for a caller", tools.size());
             return new ToolListResponse(tools.size(), tools);
         });
-    }
-
-    /** As {@link #listToolsForCaller(Map, HttpHeaders)}, for a request that names no caller. */
-    public Mono<ToolListResponse> listToolsForCaller(Map<String, Object> body) {
-        return listToolsForCaller(body, new HttpHeaders());
     }
 
     /**
@@ -130,18 +102,15 @@ public class ToolController {
     public Mono<ToolCallResponse> callTool(
             @PathVariable String toolName,
             @RequestBody ToolCallRequest request,
-            @RequestHeader HttpHeaders headers) {
+            @RequestHeader HttpHeaders headers,
+            @RequestAttribute(CallerScopes.CALLER_ATTRIBUTE) Caller caller) {
 
-        var caller = callerScopes.admit(headers);
-        if (caller.isEmpty()) {
-            return Mono.error(noCaller());
-        }
         Map<String, Object> arguments = request.arguments() != null ? request.arguments() : Map.of();
         log.info("Tool call request: {}", toolName);
 
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
-            return callMetaTool(toolName, arguments, caller.get().scope());
+            return callMetaTool(toolName, arguments, caller.scope());
         }
 
         // The call goes to the server it names, or to the one server that offers the tool; never to a guess
@@ -151,13 +120,15 @@ public class ToolController {
             return Mono.just(new ToolCallResponse(true, resolution.failure()));
         }
 
-        return forwardToolCall(resolution.serverId(), resolution.offeredBy().get(0), toolName, arguments, request.meta(),
-            CallerToken.ofCrewHeader(headers.getFirst(CallerToken.CREW_HEADER)));
-    }
+        String serverName = resolution.offeredBy().get(0);
+        var refusal = ToolCallRules.refusal(caller, serverName, toolName,
+            clientManager.usesWorkspace(resolution.serverId()), request.meta());
+        if (refusal.isPresent()) {
+            return Mono.error(new Refusal(HttpStatus.FORBIDDEN.value(), refusal.get()));
+        }
 
-    /** As {@link #callTool(String, ToolCallRequest, HttpHeaders)}, for a call that names no caller. */
-    public Mono<ToolCallResponse> callTool(String toolName, ToolCallRequest request) {
-        return callTool(toolName, request, new HttpHeaders());
+        return forwardToolCall(resolution.serverId(), serverName, toolName, arguments, request.meta(),
+            CallerToken.ofCrewHeader(headers.getFirst(CallerToken.CREW_HEADER)));
     }
 
     /**

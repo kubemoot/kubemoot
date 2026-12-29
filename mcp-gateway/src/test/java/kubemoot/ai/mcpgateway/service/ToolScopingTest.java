@@ -10,6 +10,7 @@ import kubemoot.ai.mcpgateway.controller.ToolController.ToolCallRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Flux;
 
@@ -68,7 +69,8 @@ class ToolScopingTest {
     }
 
     private ToolController.ToolCallResponse call(String tool, String server) {
-        return controller.callTool(tool, new ToolCallRequest(Map.of(), null, server)).block(WAIT);
+        return controller.callTool(tool, new ToolCallRequest(Map.of(), null, server), new HttpHeaders(),
+            TestCallers.everyTool()).block(WAIT);
     }
 
     @Test
@@ -121,7 +123,7 @@ class ToolScopingTest {
     @Test
     void thePrefixIsRemovedBeforeTheCallReachesTheServer() {
         var reply = router.callTool(new io.modelcontextprotocol.spec.McpSchema.CallToolRequest(
-            PERSON + "__" + SEARCH, Map.of(), null), CallerScope.unrestricted()).block(WAIT);
+            PERSON + "__" + SEARCH, Map.of(), null), TestCallers.everyTool()).block(WAIT);
 
         assertTrue(reply != null && !Boolean.TRUE.equals(reply.isError()));
         assertEquals(List.of(SEARCH), person.called, "the server was called by its own tool name");
@@ -132,7 +134,7 @@ class ToolScopingTest {
     void theMcpEndpointRefusesABareNameTwoServersOffer() {
         var failure = org.junit.jupiter.api.Assertions.assertThrows(io.modelcontextprotocol.spec.McpError.class,
             () -> router.callTool(new io.modelcontextprotocol.spec.McpSchema.CallToolRequest(SEARCH, Map.of(), null),
-                CallerScope.unrestricted()).block(WAIT));
+                TestCallers.everyTool()).block(WAIT));
 
         assertEquals(-32602, failure.getJsonRpcError().code());
         assertTrue(shared.called.isEmpty() && person.called.isEmpty());

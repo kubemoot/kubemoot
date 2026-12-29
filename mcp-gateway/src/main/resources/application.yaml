@@ -20,6 +20,11 @@ mcp:
     admin:
       port: ${MCP_GATEWAY_ADMIN_PORT:0}
       token: ${MCP_GATEWAY_ADMIN_TOKEN:}
+    # Every request presents a ServiceAccount token for the audience kubemoot-mcp-gateway, checked
+    # with the cluster's TokenReview; no setting turns this off. The callers list names the accounts
+    # that may call, their tools and their discussion folders. The operator writes it.
+    callers:
+      file: ${MCP_GATEWAY_CALLERS_FILE:}
     # Leases a person's token for servers registered with callerCredential mode Required. The
     # operator sets the address and projects the ServiceAccount token the gateway presents.
     credential-broker:

@@ -19,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * these are the answers a client of any language sees. The tests that checked the same of the gateway's
  * own router (ToolRouterTest, ToolRouterMetaTest) moved here when the router left the protocol to the SDK.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "mcp.gateway.admin.token=endpoint-test-token")
 class McpEndpointTest {
 
     private static final String INITIALIZE = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
@@ -42,6 +43,7 @@ class McpEndpointTest {
 
     private HttpResponse<String> post(String sessionId, String body) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .header("Authorization", "Bearer endpoint-test-token")
             .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
             .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.ofString(body));
         if (sessionId != null) {

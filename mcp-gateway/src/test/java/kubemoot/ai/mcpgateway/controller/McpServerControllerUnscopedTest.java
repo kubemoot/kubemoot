@@ -1,75 +1,39 @@
 package kubemoot.ai.mcpgateway.controller;
 
-import io.modelcontextprotocol.client.McpSyncClient;
-import io.modelcontextprotocol.spec.McpSchema;
-import kubemoot.ai.mcpgateway.mcpserver.McpEndpointFixture;
-import kubemoot.ai.mcpgateway.service.CallerScope;
-import kubemoot.ai.mcpgateway.service.McpClientManager;
-import kubemoot.ai.mcpgateway.service.ToolRouter;
-import org.awaitility.Awaitility;
-import org.junit.jupiter.api.AfterAll;
+import kubemoot.ai.mcpgateway.authz.FakeVerifierConfig;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.context.annotation.Import;
 
-import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Map;
+import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.verify;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** With no caller header configured, a client's header changes nothing: the endpoint serves every caller the same. */
+/** A header that names a caller identifies nobody: only the token does. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(properties = "mcp.gateway.callers.header=")
+@Import(FakeVerifierConfig.class)
 class McpServerControllerUnscopedTest {
 
-    private static final McpEndpointFixture.Backend BACKEND = startBackend();
+    private static final String SUBJECT = "system:serviceaccount:crew-a:agent-one";
 
     @Value("${local.server.port}")
     private int port;
 
-    @Autowired
-    private McpClientManager manager;
-
-    @MockitoSpyBean
-    private ToolRouter router;
-
-    private static McpEndpointFixture.Backend startBackend() {
-        try {
-            return new McpEndpointFixture.Backend();
-        } catch (IOException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    @AfterAll
-    static void stopBackend() {
-        BACKEND.stop();
-    }
-
     @Test
-    void theCallerHeaderIsIgnoredWhenNoneIsConfigured() throws Exception {
-        manager.registerServer("wx", BACKEND.url(), "http");
-        Awaitility.await("the tools are on the endpoint").atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(100))
-                .ignoreExceptions().until(() -> {
-                    try (McpSyncClient probe = McpEndpointFixture.streamable(port, null)) {
-                        probe.initialize();
-                        return probe.listTools().tools().size() == 2;
-                    }
-                });
-        try (McpSyncClient client = McpEndpointFixture.streamable(port, "system:serviceaccount:crew-a:someone")) {
-            client.initialize();
-            client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
-        }
+    void theCallerHeaderNeverConfersIdentity() throws Exception {
+        for (String path : List.of("/mcp", "/tools")) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                    .header("x-kubemoot-caller", SUBJECT).header("Accept", "text/event-stream")
+                    .timeout(Duration.ofSeconds(15)).GET().build();
 
-        var scope = ArgumentCaptor.forClass(CallerScope.class);
-        verify(router).callTool(any(), scope.capture());
-        assertTrue(scope.getValue().isUnrestricted(), "a client's header must not narrow or widen anything");
+            assertEquals(401, HttpClient.newHttpClient()
+                    .send(request, HttpResponse.BodyHandlers.discarding()).statusCode(), path);
+        }
     }
 }

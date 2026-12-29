@@ -304,24 +304,12 @@ public class McpGatewayProperties {
     }
 
     /**
-     * Who is calling, when a tool gateway in front of this one checks every call. {@code header}
-     * names the request header that carries the caller's verified subject; it is set only when that
-     * gateway is the only client of the tool port (the operator sets it together with a network
-     * policy that admits nothing else), because any client could otherwise write it. {@code file}
-     * is the list of tools each caller may use. With no header every caller sees every tool, as
-     * before. With a header, a caller that sends none, or is not in the list, sees none.
+     * The callers of the gateway: {@code file} is the list the operator writes of the accounts that
+     * may call, the tools of each and the discussion folders each may name. With no file, or one
+     * that cannot be read, no caller but the operator is admitted.
      */
     public static class Callers {
-        private String header = "";
         private String file = "";
-
-        public String getHeader() {
-            return header;
-        }
-
-        public void setHeader(String header) {
-            this.header = header;
-        }
 
         public String getFile() {
             return file;

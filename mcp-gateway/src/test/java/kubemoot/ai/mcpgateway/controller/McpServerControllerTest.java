@@ -4,7 +4,8 @@ import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 import kubemoot.ai.mcpgateway.mcpserver.McpEndpointFixture;
 
-import kubemoot.ai.mcpgateway.service.CallerScope;
+import kubemoot.ai.mcpgateway.authz.FakeVerifierConfig;
+import kubemoot.ai.mcpgateway.service.Caller;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.ToolRouter;
 import org.awaitility.Awaitility;
@@ -16,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -50,10 +52,10 @@ import static org.mockito.Mockito.verify;
  * front of the SDK's transports.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(FakeVerifierConfig.class)
 class McpServerControllerTest {
 
     private static final String OPERATOR_TOKEN = "operator-secret";
-    private static final String CALLER_HEADER = McpEndpointFixture.CALLER_HEADER;
     private static final String ONE = McpEndpointFixture.AGENT_ONE;
     private static final String TWO = McpEndpointFixture.AGENT_TWO;
     private static Path callers;
@@ -88,7 +90,6 @@ class McpServerControllerTest {
 
     @DynamicPropertySource
     static void scoped(DynamicPropertyRegistry registry) {
-        registry.add("mcp.gateway.callers.header", () -> CALLER_HEADER);
         registry.add("mcp.gateway.callers.file", callers::toString);
         registry.add("mcp.gateway.admin.token", () -> OPERATOR_TOKEN);
     }
@@ -99,7 +100,7 @@ class McpServerControllerTest {
         awaitTrue("the tools are on the endpoint", () -> {
             try (McpSyncClient probe = McpEndpointFixture.streamable(port, ONE)) {
                 probe.initialize();
-                return probe.listTools().tools().size() == 2;
+                return probe.listTools().tools().size() == 1;
             } catch (RuntimeException e) {
                 return false;
             }
@@ -131,11 +132,9 @@ class McpServerControllerTest {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
             .header("Content-Type", "application/json").header("Accept", "application/json, text/event-stream")
             .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.ofString(body));
-        if (subject != null) {
-            request.header(CALLER_HEADER, subject);
-        }
-        if (bearer != null) {
-            request.header("Authorization", "Bearer " + bearer);
+        String token = bearer != null ? bearer : subject;
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
         }
         if (session != null) {
             request.header("Mcp-Session-Id", session);
@@ -149,7 +148,7 @@ class McpServerControllerTest {
     @Test
     void theFirstEventNamesTheMessageEndpointForThatSession() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
-            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+            .header("Accept", "text/event-stream").header("Authorization", "Bearer " + ONE).GET().build();
         HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
             .send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
@@ -167,7 +166,7 @@ class McpServerControllerTest {
 
         List<McpSchema.Tool> tools = client.listTools().tools();
 
-        assertEquals(List.of("forecast", "radar"), tools.stream().map(McpSchema.Tool::name).sorted().toList(),
+        assertEquals(List.of("forecast"), tools.stream().map(McpSchema.Tool::name).sorted().toList(),
             "the reply to the message came back on the session's stream");
     }
 
@@ -179,19 +178,20 @@ class McpServerControllerTest {
         assertEquals(400, post("/mcp/messages", ONE, null, null, INITIALIZE).statusCode());
         assertEquals(404, post("/mcp/messages?sessionId=no-such-session", ONE, null, null, INITIALIZE).statusCode());
 
-        assertEquals(2, open.listTools().tools().size(), "the open session is unharmed");
+        assertEquals(1, open.listTools().tools().size(), "the open session is unharmed");
     }
 
     @Test
-    void theCallerHeaderNamesTheScopeWhenOneIsConfigured() {
+    void theCallersTokenNamesTheScope() {
         McpSyncClient client = streamable(ONE);
         client.initialize();
         client.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
 
-        var scope = ArgumentCaptor.forClass(CallerScope.class);
-        verify(router).callTool(any(), scope.capture());
-        assertTrue(scope.getValue().allows("wx", "forecast"));
-        assertFalse(scope.getValue().allows("wx", "radar"));
+        var caller = ArgumentCaptor.forClass(Caller.class);
+        verify(router).callTool(any(), caller.capture());
+        assertEquals(ONE, caller.getValue().subject());
+        assertTrue(caller.getValue().scope().allows("wx", "forecast"));
+        assertFalse(caller.getValue().scope().allows("wx", "radar"));
         assertEquals(List.of("forecast"), backend.called);
     }
 
@@ -221,7 +221,7 @@ class McpServerControllerTest {
     }
 
     @Test
-    void aMessageWithNoCallerHeaderIsRefusedWhenOneIsConfigured() throws Exception {
+    void aMessageWithNoTokenIsRefused() throws Exception {
         assertEquals(401, post("/mcp", null, null, null, INITIALIZE).statusCode());
         assertEquals(401, post("/mcp/messages?sessionId=x", null, null, null, INITIALIZE).statusCode());
         HttpRequest open = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
@@ -232,9 +232,10 @@ class McpServerControllerTest {
     }
 
     @Test
-    void theOperatorsAdminTokenIsAdmittedWithNoCallerHeader() throws Exception {
+    void theOperatorsAdminTokenIsAdmitted() throws Exception {
         assertEquals(200, post("/mcp", null, OPERATOR_TOKEN, null, INITIALIZE).statusCode());
         assertEquals(401, post("/mcp", null, "another", null, INITIALIZE).statusCode());
+        assertEquals(403, post("/mcp", "system:serviceaccount:crew-a:stranger", null, null, INITIALIZE).statusCode());
     }
 
     @Test
@@ -251,7 +252,7 @@ class McpServerControllerTest {
     @Test
     void anSseSessionIsBoundToTheCallerThatOpenedIt() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
-            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+            .header("Accept", "text/event-stream").header("Authorization", "Bearer " + ONE).GET().build();
         HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
             .send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
@@ -268,7 +269,7 @@ class McpServerControllerTest {
     @Test
     void aJunkSessionHeaderDoesNotHideAnSseSessionAnotherCallerOpened() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
-            .header("Accept", "text/event-stream").header(CALLER_HEADER, ONE).GET().build();
+            .header("Accept", "text/event-stream").header("Authorization", "Bearer " + ONE).GET().build();
         HttpResponse<java.io.InputStream> stream = HttpClient.newHttpClient()
             .send(request, HttpResponse.BodyHandlers.ofInputStream());
         try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream.body()))) {
@@ -289,10 +290,23 @@ class McpServerControllerTest {
         viaSse.initialize();
 
         var overHttp = viaHttp.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
-        var overSse = viaSse.callTool(new McpSchema.CallToolRequest("radar", Map.of()));
+        var overSse = viaSse.callTool(new McpSchema.CallToolRequest("forecast", Map.of()));
 
         assertEquals("wx:forecast", ((McpSchema.TextContent) overHttp.content().get(0)).text());
-        assertEquals("wx:radar", ((McpSchema.TextContent) overSse.content().get(0)).text());
+        assertEquals("wx:forecast", ((McpSchema.TextContent) overSse.content().get(0)).text());
+    }
+
+    @Test
+    void aToolOutsideTheCallersListIsRefusedOverBothTransportsAndReachesNoServer() {
+        for (McpSyncClient client : List.of(streamable(ONE), sse(ONE))) {
+            client.initialize();
+
+            var reply = client.callTool(new McpSchema.CallToolRequest("radar", Map.of()));
+
+            assertTrue(reply.isError());
+            assertTrue(((McpSchema.TextContent) reply.content().get(0)).text().contains("not in the tool list"));
+        }
+        assertTrue(backend.called.isEmpty());
     }
 
     private static void awaitTrue(String what, BooleanSupplier condition) {

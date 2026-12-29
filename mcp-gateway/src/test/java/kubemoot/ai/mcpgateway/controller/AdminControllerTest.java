@@ -7,6 +7,8 @@ import kubemoot.ai.mcpgateway.model.ToolInfo;
 import kubemoot.ai.mcpgateway.model.ToolSearchResult;
 import kubemoot.ai.mcpgateway.service.McpClientManager;
 import kubemoot.ai.mcpgateway.service.ToolSearchService;
+import kubemoot.ai.mcpgateway.service.CallerScope;
+import kubemoot.ai.mcpgateway.service.TestCallers;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,7 +46,7 @@ class AdminControllerTest {
         when(manager.getServer("gone")).thenReturn(null);
         assertEquals(HttpStatus.NOT_FOUND, controller.getServer("gone").getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND, controller.unregisterServer("gone").getStatusCode());
-        assertEquals(HttpStatus.NOT_FOUND, controller.listServerTools("gone").getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, controller.listServerTools("gone", TestCallers.everyTool()).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND, controller.getServerFeedback("gone").getStatusCode());
         verify(manager, never()).unregisterServer(any());
         verify(manager, never()).consumeFeedback(any());
@@ -59,7 +61,7 @@ class AdminControllerTest {
         when(manager.consumeFeedback("s1")).thenReturn(feedback);
 
         assertEquals(server, controller.getServer("s1").getBody());
-        assertEquals(tools, controller.listServerTools("s1").getBody());
+        assertEquals(tools, controller.listServerTools("s1", TestCallers.everyTool()).getBody());
         assertEquals(feedback, controller.getServerFeedback("s1").getBody());
         assertEquals(HttpStatus.NO_CONTENT, controller.unregisterServer("s1").getStatusCode());
         verify(manager).unregisterServer("s1");
@@ -68,17 +70,34 @@ class AdminControllerTest {
     @Test
     void allToolsAreCounted() {
         when(manager.getAllTools()).thenReturn(List.of(new ToolInfo("t", "d", Map.of(), "s1", "n")));
-        assertEquals(1, controller.listTools().get("count"));
+        assertEquals(1, controller.listTools(TestCallers.everyTool()).get("count"));
     }
 
     @Test
     void searchAnswersFromTheIndexOrIs503WhenThereIsNone() {
         List<ToolSearchResult> hits = List.of(new ToolSearchResult("n", "t", "d", 0.5, Map.of()));
-        when(search.searchTools("q", 4)).thenReturn(hits);
-        assertEquals(hits, controller.searchTools("q", 4));
+        when(search.searchTools(org.mockito.ArgumentMatchers.eq("q"), org.mockito.ArgumentMatchers.eq(4),
+            org.mockito.ArgumentMatchers.any(CallerScope.class))).thenReturn(hits);
+        assertEquals(hits, controller.searchTools("q", 4, TestCallers.everyTool()));
 
         ResponseStatusException refused = assertThrows(ResponseStatusException.class,
-            () -> new AdminController(manager, null).searchTools("q", 4));
+            () -> new AdminController(manager, null).searchTools("q", 4, TestCallers.everyTool()));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, refused.getStatusCode());
+    }
+
+    @Test
+    void theOpenReadsHoldOnlyTheCallersTools() {
+        when(manager.getAllTools()).thenReturn(List.of(new ToolInfo("t", "d", Map.of(), "s1", "n"),
+                new ToolInfo("u", "d", Map.of(), "s1", "n")));
+        var listed = List.of(new ToolInfo("t", "d", Map.of(), "s1", "n"), new ToolInfo("u", "d", Map.of(), "s1", "n"));
+        when(manager.getToolsForServer("s1")).thenReturn(listed);
+        when(manager.getServer("s1")).thenReturn(org.mockito.Mockito.mock(
+                kubemoot.ai.mcpgateway.model.ServerRegistration.class));
+        var caller = new kubemoot.ai.mcpgateway.service.Caller("system:serviceaccount:crew-a:agent-one",
+                (server, tool) -> "t".equals(tool), java.util.Set.of(), false);
+
+        assertEquals(1, controller.listTools(caller).get("count"));
+        assertEquals(List.of("t"),
+                controller.listServerTools("s1", caller).getBody().stream().map(ToolInfo::name).toList());
     }
 }

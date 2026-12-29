@@ -351,7 +351,8 @@ class CallerAccountCredentialTest {
 
     private ToolCallResponse callAs(String principal) {
         ToolCallResponse reply = controller.callTool("ping", new ToolCallRequest(Map.of(),
-            Map.of("conversationId", CONVERSATION, "principalId", principal))).block(Duration.ofSeconds(30));
+            Map.of("conversationId", CONVERSATION, "principalId", principal)),
+            new org.springframework.http.HttpHeaders(), TestCallers.everyTool()).block(Duration.ofSeconds(30));
         assertNotNull(reply);
         return reply;
     }
