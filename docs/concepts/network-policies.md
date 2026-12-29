@@ -30,7 +30,7 @@ list of values is in the [KubemootConfig and chart guide](../../reference/kubemo
 The production profile adds two chart-rendered policies outside the crew namespaces: one on the NATS server's monitoring port 8222 and one on the `kubemoot-vllm` model server pod (see [the hardened production profile](../../operating/hardened-production-profile/)). With the flag off the operator creates none of the `km-...` objects below. When you turn it
 off after it was on, the operator deletes the objects it generated and nothing else. One
 policy does not depend on the flag: every MCP gateway gets its `<gateway>-admin` policy, so
-a gateway's tool port is never open to every pod (see [Who may call a gateway](#who-may-call-a-gateway)).
+a gateway's tool port is not open to every pod (see [Who may call a gateway](#who-may-call-a-gateway)).
 
 ## What the operator generates
 
@@ -44,7 +44,7 @@ operator wants, the operator reports an error and leaves it alone.
 |-----|---------|-----|
 | Each crew namespace (a namespace that holds at least one `Crew`; the operator labels it `kubemoot.ai/crew`) | `km-default-deny`, `km-crew-internal` | Every pod refuses ingress unless a policy admits it. The pods of the namespace, the operator, and the metrics scraper may reach every pod that is not a tool server or a tool gateway. |
 | Each MCPServer with a pod | `km-mcp-<name>-ingress` | Only the crew's gateway, the operator and the indexer of the server's own tool index reach the server, on the port its Service exposes (the bridge port for a stdio server). A shared server in the operator namespace admits the gateway of every namespace that holds a `Crew`. |
-| Each MCPGateway | the `<gateway>-admin` policy (created for every gateway, with the flag on or off) | The tool port admits the crew's namespace, the operator, and the metrics scraper when the chart names one, instead of every pod. The admin port stays operator only. |
+| Each MCPGateway | the `<gateway>-admin` policy (created for every gateway, with the flag on or off) | The tool port admits the crew's agent pods, the tool servers that call it, the proxy when it is in force, the operator, and the metrics scraper when the chart names one. The admin port is operator only. |
 | Each MCPGateway that fronts an external MCPServer (`spec.externalEndpoint`) | `km-gateway-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules derived from the external servers, described in [A gateway's outbound traffic](#a-gateways-outbound-traffic). |
 | Each Moot (its door) | `km-moot-door-gateway-ingress`, and on Cilium `km-moot-door-gateway-entities` | Callers from outside the namespace reach the gateway on port 8080: the namespaces in `spec.door.network.allowedIngress`, the Gateway API proxy, and the API server's service proxy used by `kubectl ask`. kmoot reaches the gateway by a port-forward through the kubelet and needs no entry here. |
 | Each MCPServer or Agent with `spec.egress` | `km-mcp-<name>-egress` or `km-agent-<name>-egress`, and on Cilium the same name with `-fqdn` | Outbound rules, described below, with egress mode `Declared`. |
@@ -95,36 +95,38 @@ there are protected one by one by their `km-mcp-<name>-ingress` policy.
 ### Who may call a gateway
 
 A crew's MCP gateway serves every tool of the crew on its tool port (8080 by default), and
-the tools act with the credentials of their tool servers. The `<gateway>-admin` policy
-therefore admits only:
+the tools act with the credentials of their tool servers. The gateway verifies the
+ServiceAccount token of every request itself (see
+[Who may call the tool port](../../reference/mcpgateway-guide/#who-may-call-the-tool-port));
+the `<gateway>-admin` policy is a second line, and admits only:
 
-- the pods of the crew's own namespace (the agents and the coordinator, which find the
-  gateway in their namespace);
+- the agent pods of the crew's own namespace;
+- the tool servers that declare `spec.callsTools`;
+- the tool authorization proxy, when it is in force;
 - the operator's namespace (registration, and the operator's own checks);
-- the metrics scraper, when `security.networkPolicies.metricsScraper` names one.
+- the metrics scraper, when `security.networkPolicies.metricsScraper` names one. The scraper
+  needs the port that serves metrics, which is the tool port, and it cannot call a tool
+  without a token.
 
 It is a plain `networking.k8s.io/v1` `NetworkPolicy`, so it works on any CNI that enforces
-policy, with no Cilium type. The dashboard, the crew liaison, and the fitness judge do not
-call a tool gateway: the dashboard reads the Kubernetes API and the message bus, the
-liaison calls the discussion gateway, and the judge runs in the crew's own namespace or
-the operator's.
+policy, with no Cilium type. On a cluster that does not enforce `NetworkPolicy`, and with
+`security.networkPolicies.enabled: false`, the token check still applies. The dashboard, the
+crew liaison, and the fitness judge do not call a tool gateway: the dashboard reads the
+Kubernetes API and the message bus, the liaison calls the discussion gateway, and the judge
+runs in the crew's own namespace or the operator's.
 
-A pod in another namespace that must use a crew's tools needs an allow policy you write in
-the crew namespace, selecting the gateway pods (`app.kubernetes.io/component: mcp-gateway`).
-Policies add up, so yours widens the generated one for exactly the callers you name.
-
-Upgrading from a release that opened the tool port to every pod changes only this: the
-operator rewrites the policy of each gateway at its next reconcile, which happens when it
-starts. A cluster that does not enforce `NetworkPolicy` is unaffected.
+Another pod that must use a crew's tools needs both a place in the callers list and an allow
+policy you write in the crew namespace, selecting the gateway pods
+(`app.kubernetes.io/component: mcp-gateway`).
 
 ### The tool authorization proxy
 
 With `toolGateway.enabled` (see [per-call tool authorization](../../reference/mcpgateway-guide/#per-call-tool-authorization)), each MCPGateway also gets an agentgateway proxy in its namespace. The network policies are the same in demo and production mode, because the operator renders them with the proxy and they do not follow `global.mode`:
 
-- Tool authorization needs a CNI that enforces `NetworkPolicy`. The gateway behind the proxy trusts a caller header that any pod able to reach its tool port could send; only the policy below keeps every pod but the proxy off that port. Without enforcement the check can be gone around.
+- The gateway behind the proxy verifies the caller's token again, so a pod that reaches it without going through the proxy is checked too.
 - The proxy's pods carry their own component label, `app.kubernetes.io/component: tool-proxy`, so the policies written for the crew gateway's pods (`km-mcp-<name>-ingress`, which admits the gateway to each tool server, and the credential lease port) do not admit the proxy. The namespace's `km-crew-internal` policy covers it like any other pod, and the agents' own egress names the proxy's pods (the proxy's label) in place of the gateway once the proxy is in force.
 - All of this switches on only when the proxy's objects are applied (`ToolAuthzReady` is `True`); before that the policies are those of a crew without the proxy.
-- `<gateway>-admin` also changes: the tool port admits the proxy's pods (and the operator and metrics scraper), no longer the crew's own pods, so the proxy is the only way an agent reaches a tool.
+- `<gateway>-admin` admits the proxy's pods to the tool port along with the crew's agent pods.
 - `<gateway>-tools-ingress` admits the pods of the crew's own namespace to the proxy, the way the `<gateway>-admin` policy does for the tool port. It holds where the namespace's baseline policy is not generated, and `km-crew-internal` admits the same pods once it is. A caller in another namespace needs a policy you write.
 - `<gateway>-jwks` admits the proxy's pods and agentgateway's controller (the one that fetches the signing keys and hands them to the proxy) to the JWKS proxy, on its one port.
 

@@ -238,6 +238,8 @@ security:
 # Needs the Gateway API CRDs (standard channel, v1) on the cluster; docs/reference/mcpgateway-guide.md
 # has the install notes. The operator renders the Gateway, HTTPRoute, backends and policies
 # of each MCPGateway, and the images below are pinned by digest.
+# Every MCPGateway verifies the caller of each request itself, whether this is on or off; on adds a proxy
+# that checks the same token and tool list in front of it.
 toolGateway:
   enabled: false
   # The issuer of the cluster's ServiceAccount tokens. Empty: the operator reads it from its own token.

@@ -194,6 +194,7 @@ spec:
 | `healthPath` | string | | HTTP health check path (TCP probe if unset) |
 | `readinessPath` | string | | HTTP readiness path (falls back to healthPath) |
 | `serviceAccountName` | string | | K8s service account (needed for cluster access); see [Secrets and tools](../../concepts/secrets-and-tools/) |
+| `callsTools` | []string | | Gateway tools this server itself calls, as `tool` or `server/tool`; see [A tool server that calls the gateway](../mcpgateway-guide/#a-tool-server-that-calls-the-gateway) |
 | `runtimeClassName` | string | | Kubernetes RuntimeClass for the pod, for example `gvisor`. Empty or unset, the pod sets no `runtimeClassName` and uses the node's default runtime. MCP servers have no realm default. While the class does not exist the operator holds the Deployment and reports `RuntimeClassAvailable=False`. See [Isolation](../../concepts/isolation/) and the [code sandbox](../../concepts/code-sandbox/) |
 | `isolatedExecution` | IsolatedExecution | | Runs the code the server is asked to execute in a second container that mounts none of the server's volumes; for the [code sandbox](../../concepts/code-sandbox/#run-programs-in-their-own-container). Needs `transport: http`; see [IsolatedExecution](#isolatedexecution) |
 | `registry` | RegistryConfig | | Gateway registration settings |
