@@ -99,14 +99,77 @@ switches_in() {
   file_lines "${wiring}" | grep -E '\bif[[:space:]]*\(| \? |\bswitch\b'
 }
 
-# token_conditions <file>: for each line that gives the token, the nearest if above it in its function, or "none".
+# unreturned_catches: of the Java source on stdin, each catch of a Refusal whose block has no return statement
+# of its own (at the block's own depth, not under an if, an else or a loop).
+unreturned_catches() {
+  awk '
+    { line = $0; gsub(/"(\\.|[^"\\])*"/, "\"\"", line); gsub(/\047(\\.|[^\047\\])*\047/, "0", line); code = code line " " }
+    END {
+      while (match(code, /catch[[:space:]]*\([^)]*Refusal[^)]*\)/)) {
+        head = substr(code, RSTART, RLENGTH)
+        code = substr(code, RSTART + RLENGTH)
+        depth = 0; own = 0; stmt = ""
+        for (i = 1; i <= length(code); i++) {
+          c = substr(code, i, 1)
+          if (c == ";" && depth == 1 && stmt ~ /^[[:space:]]*return([^A-Za-z0-9_]|$)/) own = 1
+          if (c == "{") depth++
+          if (c == "}" && --depth == 0) break
+          if (c == "{" || c == "}" || c == ";") stmt = ""; else stmt = stmt c
+        }
+        if (!own) print head
+      }
+    }'
+}
+
+# list_branches: of a Go function on stdin, each if, switch or for other than an if whose body only returns and
+# whose condition tests nothing but isKubemootGateway, the number of containers or an error.
+list_branches() {
+  awk '
+    function allowed(head,    cond, terms, n, i, t) {
+      if (head !~ /^\t+if .*\{$/) return 0
+      cond = head; sub(/^\t+if /, "", cond); sub(/[[:space:]]*\{$/, "", cond); sub(/^.*;[[:space:]]*/, "", cond)
+      n = split(cond, terms, /\|\||&&/)
+      for (i = 1; i <= n; i++) {
+        t = terms[i]; gsub(/^[[:space:]]*!?|[[:space:]]+$/, "", t)
+        if (t !~ /^isKubemootGateway\([A-Za-z]+\)$/ && t !~ /^len\([A-Za-z0-9_.]*Containers\) (==|!=|<|<=|>|>=) [0-9]+$/ &&
+            t !~ /^[A-Za-z]*[Ee]rr (==|!=) nil$/ && t !~ /^[A-Za-z]*[Ee]rrors\.Is[A-Za-z]*\([A-Za-z]*[Ee]rr(, [A-Za-z.]+)?\)$/) return 0
+      }
+      return 1
+    }
+    function body_line(s) {
+      if (s == indent "}") { if (!returns) print head; body = 0; return 1 }
+      if (s ~ ("^" indent "\treturn( |$)")) { returns++; return 1 }
+      if (returns && s ~ ("^" indent "\t(\t|[)}])")) return 1
+      print head; body = 0; return 0
+    }
+    { s = $0; gsub(/"(\\.|[^"\\])*"/, "\"\"", s); gsub(/`[^`]*`/, "``", s); sub(/[[:space:]]+$/, "", s) }
+    body && body_line(s) { next }
+    joining { sub(/^[[:space:]]+/, "", s); s = head " " s; joining = 0 }
+    s !~ /(^|[^A-Za-z0-9_.])(if|switch|for)([^A-Za-z0-9_]|$)/ { next }
+    s ~ /(&&|\|\|)$/ { head = s; joining = 1; next }
+    !allowed(s) { print s; next }
+    { head = s; match(s, /^\t+/); indent = substr(s, 1, RLENGTH); body = 1; returns = 0 }
+    END { if (joining || (body && !returns)) print head }'
+}
+
+# token_conditions <file>: for each line that gives the token, the nearest if above it in its function (or
+# "none"), then every if, for or switch around that if, other than one on the ok of r.toolRouteOf.
 token_conditions() {
   file_lines "$1" | awk '
-    /^func / { last = "none" }
-    /^\t*(} else )?if / { last = $0 }
-    /toolGatewayTokenWiring\(|Name:[[:space:]]*envToolGatewayTokenFile|Tools\.TokenFile[[:space:]]*=[^=]/ {
+    function around(    i) {
       print (last == "" ? "none" : last)
-    }'
+      for (i = 1; i <= n; i++)
+        if (depth[i] < at && open[i] !~ /^\t*if [A-Za-z_]+, ok := r\.toolRouteOf\(.*\); ok \{$/ &&
+            !(routed && open[i] ~ /^\t*if ok \{$/)) print open[i]
+    }
+    function leave(d) { while (n > 0 && depth[n] >= d) n-- }
+    { match($0, /^\t*/); d = RLENGTH }
+    /^func / { last = "none"; n = 0; at = 0; routed = 0 }
+    /^\t*}/ && !/^\t*} else \{/ { leave(d) }
+    /^\t*[A-Za-z_]+, ok :?= r\.toolRouteOf\(/ { routed = 1 }
+    /toolGatewayTokenWiring\(|Name:[[:space:]]*envToolGatewayTokenFile|Tools\.TokenFile[[:space:]]*=[^=]/ { around() }
+    /^\t*(} else )?(if|for|switch)[ {]/ { n++; depth[n] = d; open[n] = $0 }
+    /^\t*(} else )?if / { last = $0; at = d }'
 }
 
 # tool-port-verifies-caller/nothing-read: a named file is missing, and then no other case is judged.
@@ -146,15 +209,18 @@ admitting="$(file_lines "${admission}" | block 'Caller[[:space:]]+admit[[:space:
   arch_fail admits-unverified "${admission}: admit does not call verifier.verify"
 
 # tool-port-verifies-caller/continues-after-refusal
-refused="$(block 'catch[[:space:]]*\([^)]*Refusal[^)]*\)' <<<"${filtering}")"
-if [ -n "${refused}" ] && [ "$(grep -cE '\breturn\b' <<<"${refused}")" -eq 0 ]; then
-  arch_fail continues-after-refusal "${filter}: the block that catches a Refusal does not return"
-fi
+unreturned="$(unreturned_catches <<<"${filtering}")"
+[ -z "${unreturned}" ] ||
+  arch_fail continues-after-refusal "${filter}: a block that catches a Refusal has no return of its own: ${unreturned//$'\n'/ }"
 
 # tool-port-verifies-caller/conditional-list
 check_consults conditional-list "${callers}" applyCallerScope syncCallerList
 check_called "${reconciler}" syncCallers syncCallerList
 check_called "${reconciler}" addAccessToDeployment applyCallerScope
+for name in applyCallerScope syncCallerList; do
+  branches="$(file_lines "${callers}" | go_body "${name}" | list_branches)"
+  [ -z "${branches}" ] || arch_fail conditional-list "${callers}: ${name} branches on: ${branches//$'\n'/ }"
+done
 
 # tool-port-verifies-caller/conditional-token
 check_consults conditional-token "${token}" toolTokenWanted
