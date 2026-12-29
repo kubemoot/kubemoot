@@ -80,3 +80,32 @@ func TestOnlyAWorkspaceToolCallNamesTheTurnsFolder(t *testing.T) {
 		}
 	}
 }
+
+// TestTheFolderIsNamedForTheToolsTheRuntimeNamesItFor reads the fixture the agent runtime's
+// WorkspaceScopeTest reads, so the two agree.
+func TestTheFolderIsNamedForTheToolsTheRuntimeNamesItFor(t *testing.T) {
+	raw, err := os.ReadFile("../../../operator/pkg/mesh/testdata/folder-tools.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools struct{ Named, NotNamed []string }
+	if err := json.Unmarshal(raw, &tools); err != nil {
+		t.Fatal(err)
+	}
+	if len(tools.Named) == 0 || len(tools.NotNamed) == 0 {
+		t.Fatal("the fixture is empty")
+	}
+	registry := turn.NewRegistry()
+	meter := registry.Open("k", turn.Info{ThreadID: "thread-1"})
+	d := New(Config{Namespace: "ns", Crew: "crew"}, registry, nil)
+	for _, name := range tools.Named {
+		if got := d.callMeta(meter, GatewayTool{Name: name})[metaWorkspacePrefix]; got != "ns/crew/thread-1/" {
+			t.Errorf("%s: folder = %q", name, got)
+		}
+	}
+	for _, name := range tools.NotNamed {
+		if got := d.callMeta(meter, GatewayTool{Name: name}); got != nil {
+			t.Errorf("%s carries %v", name, got)
+		}
+	}
+}

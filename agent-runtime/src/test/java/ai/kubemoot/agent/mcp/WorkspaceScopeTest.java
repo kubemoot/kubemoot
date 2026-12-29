@@ -1,7 +1,11 @@
 package ai.kubemoot.agent.mcp;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
 
@@ -66,6 +70,20 @@ class WorkspaceScopeTest {
         // The sandbox shows the program its own discussion at the workspace path, so the path needs no rewriting.
         try (var scope = WorkspaceScope.bind(PREFIX)) {
             assertTrue(WorkspaceScope.metaFor("execute_code").containsKey(WorkspaceScope.META_KEY));
+        }
+    }
+
+    /** The same fixture the sidecar's tools door tests read, so the two name the folder for the same tools. */
+    @Test
+    void theFolderIsNamedForTheToolsOfTheSharedFixture() throws IOException {
+        JsonNode tools = new ObjectMapper().readTree(
+                Path.of("..", "operator/pkg/mesh/testdata/folder-tools.json").toFile());
+        assertTrue(tools.path("named").size() > 0 && tools.path("notNamed").size() > 0, "the fixture is empty");
+        try (var scope = WorkspaceScope.bind(PREFIX)) {
+            tools.path("named").forEach(tool -> assertEquals(Map.of(WorkspaceScope.META_KEY, PREFIX),
+                    WorkspaceScope.metaFor(tool.asText()), tool.asText()));
+            tools.path("notNamed").forEach(tool ->
+                    assertTrue(WorkspaceScope.metaFor(tool.asText()).isEmpty(), tool.asText()));
         }
     }
 }
