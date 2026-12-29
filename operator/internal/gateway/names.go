@@ -83,6 +83,16 @@ func ruleTools(r ToolRule, offered []string) []string {
 	return out
 }
 
+// metaToolsOf are the Backend's own tools the caller may call.
+func (in Input) metaToolsOf(c Caller) []string {
+	if c.MetaTools == nil {
+		return in.MetaTools
+	}
+	return slices.DeleteFunc(slices.Clone(in.MetaTools), func(m string) bool {
+		return !slices.Contains(c.MetaTools, m)
+	})
+}
+
 // AllowedNames are the names a caller's calls carry at the Backend: the exposed name of each allowed
 // tool, then the meta-tools of the Input, sorted without repeats.
 func (in Input) AllowedNames(c Caller) []string {
@@ -90,7 +100,7 @@ func (in Input) AllowedNames(c Caller) []string {
 	for _, ref := range Allowed(in.Servers, c) {
 		set[ExposedName(in.Servers, ref.Server, ref.Tool)] = true
 	}
-	for _, m := range in.MetaTools {
+	for _, m := range in.metaToolsOf(c) {
 		set[m] = true
 	}
 	out := make([]string, 0, len(set))

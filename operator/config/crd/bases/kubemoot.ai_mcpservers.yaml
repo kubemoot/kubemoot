@@ -75,7 +75,8 @@ spec:
                   bare tool name one server offers. The server's pods are given a token for the gateway, mounted at
                   the path KUBEMOOT_GATEWAY_TOKEN_FILE names, which they send as "Authorization: Bearer" on every
                   request, and may call exactly these tools. Without serviceAccountName the operator makes the
-                  server an account of its own.
+                  server an account of its own; an account named there must be one no agent uses. The gateway's own
+                  tools (search_tools, load_tools) are usable only when named here.
                 items:
                   maxLength: 253
                   minLength: 1
@@ -2789,6 +2790,9 @@ spec:
             x-kubernetes-validations:
             - message: isolatedExecution needs transport http
               rule: '!has(self.isolatedExecution) || self.transport == ''http'''
+            - message: 'callsTools cannot be set with isolatedExecution: a program
+                shares the pod''s network, which does not reach the gateway'
+              rule: '!has(self.callsTools) || !has(self.isolatedExecution)'
             - message: callsTools needs pods the operator runs, not externalEndpoint
               rule: '!has(self.callsTools) || !has(self.externalEndpoint)'
             - message: callsTools needs an account of the server's own, never default

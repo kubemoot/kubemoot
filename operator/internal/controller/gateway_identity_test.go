@@ -16,6 +16,7 @@ import (
 	"slices"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,7 +38,7 @@ func TestAGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 	ctx := context.Background()
 	r, _ := authzReconciler(t)
 	gw := authzGatewayObject()
-	if err := r.ensureGatewayReviewRBAC(ctx, gw); err != nil {
+	if err := r.ensureGatewayReviewRBAC(ctx, gw, runningAs(gatewayAccountName(gw))); err != nil {
 		t.Fatal(err)
 	}
 	key := client.ObjectKey{Name: gatewayReviewRBACName(gw)}
@@ -50,7 +51,15 @@ func TestAGatewayMayCreateTokenReviewsAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertOnlyCreatesTokenReviews(t, role)
-	assertGatewayAccounts(t, binding, gw)
+	assertSubjects(t, binding, gatewayAccountName(gw))
+	broker := credentialBrokerAccountName(gw.Name)
+	if err := r.ensureGatewayReviewRBAC(ctx, gw, runningAs(broker)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Get(ctx, key, binding); err != nil {
+		t.Fatal(err)
+	}
+	assertSubjects(t, binding, gatewayAccountName(gw), broker)
 	if err := r.removeGatewayReviewRBAC(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +80,24 @@ func assertOnlyCreatesTokenReviews(t *testing.T, role *rbacv1.ClusterRole) {
 	}
 }
 
-func assertGatewayAccounts(t *testing.T, binding *rbacv1.ClusterRoleBinding, gw *kubemootv1alpha1.MCPGateway) {
+func runningAs(account string) *appsv1.Deployment {
+	d := &appsv1.Deployment{}
+	d.Spec.Template.Spec.ServiceAccountName = account
+	return d
+}
+
+func assertSubjects(t *testing.T, binding *rbacv1.ClusterRoleBinding, accounts ...string) {
 	t.Helper()
-	subjects := make([]string, 0, len(binding.Subjects))
+	got := make([]string, 0, len(binding.Subjects))
 	for _, s := range binding.Subjects {
-		subjects = append(subjects, s.Namespace+"/"+s.Name)
+		got = append(got, s.Namespace+"/"+s.Name)
 	}
-	want := []string{authzNS + "/" + gatewayAccountName(gw), authzNS + "/" + credentialBrokerAccountName(gw.Name)}
-	if !slices.Equal(subjects, want) {
-		t.Errorf("subjects = %v, want %v", subjects, want)
+	want := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		want = append(want, authzNS+"/"+a)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("subjects = %v, want %v", got, want)
 	}
 }
 
@@ -88,7 +106,7 @@ func TestAnotherImplementationIsGivenNoTokenReviewRight(t *testing.T) {
 	r, _ := authzReconciler(t)
 	gw := authzGatewayObject()
 	gw.Spec.Implementation = kubemootv1alpha1.ImplementationDocker
-	if err := r.ensureGatewayReviewRBAC(ctx, gw); err != nil {
+	if err := r.ensureGatewayReviewRBAC(ctx, gw, runningAs(gatewayAccountName(gw))); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Get(ctx, client.ObjectKey{Name: gatewayReviewRBACName(gw)}, &rbacv1.ClusterRole{}); !apierrors.IsNotFound(err) {
@@ -100,7 +118,7 @@ func TestACallingServerIsACallerWithExactlyTheToolsItNames(t *testing.T) {
 	server := callingServerObject(serverOne + "/" + toolEcho)
 	account := serverCallerAccount(server)
 	agent := authzAgent("a1", []string{toolSum}, nil)
-	r, _ := authzReconciler(t, authzAccountObject(authzAccount), authzAccountObject(account), agent, server)
+	r, _ := authzReconciler(t, authzAccountObject(authzAccount), authzAccountObject(account), crewNamed(authzCrew), agent, server)
 
 	syncOnce(t, r, *authzServerObject(serverOne, toolEcho, toolSum))
 
@@ -114,7 +132,7 @@ func TestACallingServerIsACallerWithExactlyTheToolsItNames(t *testing.T) {
 		t.Errorf("folders of the agent = %v, want %v", list.Folders[callerSubject], agentFolder)
 	}
 	if !slices.Equal(list.Folders[subject], []string{agentFolder}) {
-		t.Errorf("folders of the server = %v, want the crews of the namespace", list.Folders[subject])
+		t.Errorf("folders of the server = %v, want the crew of the namespace", list.Folders[subject])
 	}
 }
 

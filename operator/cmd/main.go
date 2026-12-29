@@ -637,7 +637,7 @@ func runOperator() {
 		}).SetupWithManager},
 		{"MCPServer", (&controller.MCPServerReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), ConfigCache: configCache, NATSPublisher: natsPublisher,
-			NetPol: netPol, Recorder: mgr.GetEventRecorder("mcpserver-controller"),
+			NetPol: netPol, ToolAuthz: toolAuthz, Recorder: mgr.GetEventRecorder("mcpserver-controller"),
 		}).SetupWithManager},
 		{"EmbeddingModel", (&controller.EmbeddingModelReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Pulls: modelPulls, Fingerprints: vectorStores,

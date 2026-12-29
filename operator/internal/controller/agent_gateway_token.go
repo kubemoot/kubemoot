@@ -80,14 +80,19 @@ func (r *AgentReconciler) toolRouteOf(ctx context.Context, namespace string) (to
 }
 
 func (r *AgentReconciler) routeAmong(items []kubemootv1alpha1.MCPGateway, namespace string) (toolRoute, bool) {
-	if own := selectToolGateway(items); own != nil && toolAuthzActive(r.ToolAuthz, own) {
+	return routeAmong(r.ToolAuthz, items, namespace)
+}
+
+// routeAmong is where the pods of a namespace with these gateways reach their tools.
+func routeAmong(authz *ToolAuthz, items []kubemootv1alpha1.MCPGateway, namespace string) (toolRoute, bool) {
+	if own := selectToolGateway(items); own != nil && toolAuthzActive(authz, own) {
 		in := gateway.Input{Name: own.Name, Namespace: namespace, Port: gatewayToolPort(own)}
-		host := r.ToolAuthz.Renderer.ServiceName(in)
+		host := authz.Renderer.ServiceName(in)
 		return toolRoute{
 			endpoint:    fmt.Sprintf("http://%s.%s:%d", host, namespace, in.Port),
 			kubemoot:    true,
 			viaProxy:    true,
-			proxyLabels: r.ToolAuthz.Renderer.ProxySelector(in),
+			proxyLabels: authz.Renderer.ProxySelector(in),
 		}, true
 	}
 	gw := selectCrewGateway(items)

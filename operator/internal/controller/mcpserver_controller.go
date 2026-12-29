@@ -45,6 +45,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
@@ -71,6 +72,8 @@ type MCPServerReconciler struct {
 	NATSPublisher *kubemootnats.Publisher
 	// NetPol applies the network policies generated for the server. Nil generates none.
 	NetPol *NetPolicySync
+	// ToolAuthz says where a calling server reaches its gateway.
+	ToolAuthz *ToolAuthz
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mcpservers,verbs=get;list;watch;create;update;patch;delete
@@ -146,7 +149,7 @@ func (r *MCPServerReconciler) reconcileManagedMCPServer(ctx context.Context, mcp
 		return ctrl.Result{}, err
 	}
 	mcpServer = withQueryWorkspace(withQueryEngineEnv(withResolvedImage(mcpServer, res.Image), res.QueryEngine), res.QueryEngine)
-	if mcpServer, err = r.withNATSAccess(ctx, mcpServer); err != nil {
+	if mcpServer, err = r.withResolvedAccess(ctx, mcpServer); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -1408,6 +1411,10 @@ func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// deleted. See agent_runtimeclass.go.
 		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.runtimeClassRequests),
 			builder.WithPredicates(runtimeClassAppearsOrGoes())).
+		// A calling server follows the agents whose accounts it must not share, and its gateway.
+		Watches(&kubemootv1alpha1.Agent{}, enqueueCallingServers(mgr.GetClient()),
+			builder.WithPredicates(predicate.Or(predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))).
+		Watches(&kubemootv1alpha1.MCPGateway{}, enqueueCallingServers(mgr.GetClient())).
 		Named("mcpserver").
 		WithOptions(controller.Options{MaxConcurrentReconciles: 3}).
 		// Re-reconcile every MCPServer when KubemootConfig changes so a
