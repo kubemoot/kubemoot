@@ -12,9 +12,10 @@
 # answers the renderer meant (an allowed call works through the proxy and the gateway, a tool outside the
 # caller's list is refused and hidden from tools/list, no token, a garbage token, a wrong audience and an
 # expired token are 401, a removed agent's still-valid token is refused once the render without it is
-# applied), and what only the line has: that the gateway admits nothing but the proxy (a direct call from any
-# other pod is blocked), that the gateway's search meta-tool names only the verified caller's tools even
-# when the client sends the caller header itself, and that a person's tool list is scoped the same way.
+# applied), and what only the line has: that the gateway's tool port is closed to other pods, that the gateway
+# verifies the token the proxy passes on and refuses a request without one,
+# that the gateway's search meta-tool names only the verified caller's tools even when the client sends
+# the caller header itself, and that a person's tool list is scoped the same way.
 #
 # Needs kind, kubectl, helm, jq, go, a JDK 25 for the gateway's bootJar. It makes its own kind cluster and a
 # throwaway KUBECONFIG, and deletes the cluster when it ends, never touching the caller's context.
@@ -148,7 +149,7 @@ check "a direct call from an agent's pod is blocked" '^000$' "$(kubectl -n crew-
 check "a direct call from another pod beside the gateway is blocked" '^000$' "$(admin stranger http://crew.agw-test.svc:8080/tools || true)"
 check "the admin port is closed to a pod that is not the operator" '^000$' "$(admin stranger http://crew.agw-test.svc:8081/admin/tools || true)"
 
-say "the gateway itself refuses a request that names no caller"
+say "the gateway verifies every caller itself"
 # A port-forward reaches the pod through the kubelet, around the NetworkPolicy, which is how a pod on a
 # cluster whose CNI does not enforce it would reach the port.
 kubectl -n "${ns}" port-forward deploy/crew 18080:8080 >"${work}/pf.log" 2>&1 &
@@ -156,11 +157,15 @@ pf=$!
 trap 'kill "${pf}" 2>/dev/null || true; cleanup' EXIT
 for _ in $(seq 1 30); do curl -s -m 2 -o /dev/null http://127.0.0.1:18080/actuator/health && break; sleep 1; done
 direct() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$@"; }
-check "a request with no caller header is refused" '^401$' "$(direct http://127.0.0.1:18080/tools)"
-check "a tool call with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/tools/echo/call -H 'content-type: application/json' -d '{}')"
-check "the MCP endpoint with no caller header is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
-check "the operator's admin token is let through with no caller header" '^200$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer e2e-admin-token')"
+check "a request with no token is refused" '^401$' "$(direct http://127.0.0.1:18080/tools)"
+check "a tool call with no token is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/tools/echo/call -H 'content-type: application/json' -d '{}')"
+check "the MCP endpoint with no token is refused" '^401$' "$(direct -X POST http://127.0.0.1:18080/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+check "the operator's admin token is let through" '^200$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer e2e-admin-token')"
 check "a wrong token is not taken for the operator" '^401$' "$(direct http://127.0.0.1:18080/tools -H 'Authorization: Bearer not-the-token')"
+check "a caller header without a token is refused" '^401$' "$(direct http://127.0.0.1:18080/tools -H 'x-kubemoot-caller: system:serviceaccount:crew-a:agent-one')"
+own="$(kubectl -n crew-a exec agent-one -- cat /var/run/secrets/mcp/token)"
+check "a caller's token is verified on the gateway itself" '^200$' "$(direct http://127.0.0.1:18080/tools -H "Authorization: Bearer ${own}")"
+check "a tool outside the caller's list is refused on the gateway itself" '^403$' "$(direct -X POST http://127.0.0.1:18080/tools/get-env/call -H "Authorization: Bearer ${own}" -H 'content-type: application/json' -d '{}')"
 kill "${pf}" 2>/dev/null || true
 
 say "the search meta-tool names only the verified caller's tools"

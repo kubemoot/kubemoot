@@ -28,7 +28,7 @@ Needs kind (with a CNI that enforces NetworkPolicy, as kindnet does), kubectl, h
 | | the admin port is closed to a pod that is not the operator |
 | | `search_tools` names only the verified caller's tools, also when the client sends the caller header itself |
 | | `POST /tools/for-caller` through the proxy lists only the caller's tools, and is 401 without a token |
-| Gateway | a request with no caller header is refused (`GET /tools`, a tool call, `/mcp/messages`); the operator's admin token is let through; a wrong token is not |
+| Gateway | a request with no token is refused (`GET /tools`, a tool call, `/mcp`), also when it carries a caller header; a caller's token and the operator's admin token are let through; a wrong token is not |
 | Sessions | two callers each open an upstream session of their own through the proxy (no pooling), and none is answered as another caller's (no 403) |
 | Methods | `resources/list` and `prompts/list` answer with a token and 401 without; `resources/read` serves no file |
 | Keys | with the JWKS proxy gone and agentgateway's controller and proxy restarted, a token of the cluster issuer keeps working (the controller keeps the last keys in a ConfigMap), a garbage token and a token signed by an unknown key are 401, and the same token works once the keys return |
@@ -40,29 +40,7 @@ written for it.
 
 ## Result
 
-Run on kind v0.32 (Kubernetes 1.35), agentgateway v1.8.1, the branch's gateway jar: every check passes, 0 failures.
-The run printed these checks as `PASS`:
-
-- the admin port takes the registration from the operator pod
-- an allowed call works through the proxy and the gateway
-- a tool outside the caller's list is refused
-- tools/list shows the caller's tools, says which server offers each tool, and hides the others
-- no token, a garbage token and a token for another audience are refused
-- an unexpired token works
-- a direct call from an agent's pod, and from another pod beside the gateway, is blocked
-- the admin port is closed to a pod that is not the operator
-- a caller with echo finds it with `search_tools`, and one without `get-env` does not
-- a caller header sent by the client does not widen the search
-- a caller with `get-env` finds it, and does not find a tool it may not use
-- the person's tool list holds the caller's tools only, and is refused without a token
-- the caller works before its removal, and its still-valid token is refused after the render without it
-- an expired token is refused
-
-Two things the first runs showed, now fixed in the renderer and the script:
-
-- agentgateway's controller (not its proxy) fetches the signing keys from the JWKS proxy. The JWKS proxy's policy
-  admitted the proxy pods only, so with an enforcing CNI no token could be verified. It now admits the controller.
-- the removal render passed its switch as a command word instead of an environment assignment.
+The script prints `PASS` or `FAIL` for each check and exits non-zero when a check fails.
 
 ## Known failure: the keys-unreachable check
 
