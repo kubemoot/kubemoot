@@ -2,7 +2,7 @@
 # Rule: program-container
 # ADL: NEVER [program-container] the container that runs agent-written programs reaches what the server holds, or a container of its pod asks for more privilege
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
-# Engine: the production-code reader, judged by awk and grep over the four builders
+# Engine: the production-code reader, judged by awk and grep over the five builders
 set -uo pipefail
 # shellcheck source=lib/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/lib.sh"
@@ -12,6 +12,7 @@ program_builder=operator/internal/controller/mcpserver_isolated_execution.go
 pod_builder=operator/internal/controller/mcpserver_controller.go
 egress_builder=operator/internal/controller/mcpserver_isolated_egress.go
 policy_builder=operator/internal/controller/netpol_workloads.go
+server_start="code-sandbox/cmd/code-sandbox/split.go"
 
 # code_of <path>: of the reader lines on stdin, those of one file, without the comment at the end of a line
 # (allowance program-container/comment; the reader already dropped the comment lines).
@@ -138,9 +139,30 @@ check_destinations() {
     "$(grep -E '\.Egress[[:space:]]*=([^=]|$)' <<<"$1" | grep -vE '=[[:space:]]*netpol\.EgressDeclared[[:space:]]*$')"
 }
 
+# runs_here: of the function remoteRunner on stdin, the returns of no client and no error outside the block
+# taken when off is true (allowance program-container/declared-off).
+runs_here() {
+  awk '
+    /^\tif off \{[ \t]*$/ { off_block = 1; next }
+    /^\t}/ { off_block = 0 }
+    !off_block && /(^|[^A-Za-z0-9_])return[ \t]+nil,[ \t]*nil([^A-Za-z0-9_]|$)/'
+}
+
+# check_server_start <code of the sandbox server start>: program-container/server-runs-program.
+check_server_start() {
+  local body
+  body="$(function_of remoteRunner <<<"$1")"
+  if [ -z "${body}" ]; then
+    arch_fail server-runs-program "${server_start} has no function remoteRunner, so nothing shows the server refuses to run programs itself"
+    return
+  fi
+  report server-runs-program "${server_start}" "runs programs in the server without confinement declared off" \
+    "$(runs_here <<<"${body}")"
+}
+
 # program-container/nothing-read: a builder is missing, and then no other case is judged.
 missing=0
-for file in "${program_builder}" "${pod_builder}" "${egress_builder}" "${policy_builder}"; do
+for file in "${program_builder}" "${pod_builder}" "${egress_builder}" "${policy_builder}" "${server_start}"; do
   [ -f "${file}" ] || { arch_fail nothing-read "${file} is not in the tree"; missing=1; }
 done
 [ "${missing}" -eq 0 ] || arch_done
@@ -172,5 +194,8 @@ check_egress_function "${egress_code}"
 check_destinations "${egress_code}"
 report open-egress "${policy_builder}" "does not call isolatedEgress before netpol.Egress" \
   "$(code_of "${policy_builder}" <<<"${code}" | uncalled)"
+
+# program-container/server-runs-program
+check_server_start "$(code_of "${server_start}" <<<"${code}")"
 
 arch_done

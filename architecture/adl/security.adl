@@ -87,19 +87,24 @@ ASSERT [tool-images/comment] a comment line that names an install or download co
 # A program shares its pod's network. The tool gateway adds the server's caller key to the calls it forwards, so a program
 # that reaches the gateway can run code in another discussion's name: the operator writes the pod's egress policy itself,
 # whatever the chart's egress mode, and adds no destination of its own.
+# A server that runs programs beside itself hands them everything it holds, so it does that only when confinement is declared
+# off: with no runner container and no such declaration it does not start.
 # Evidence is read from the source production-code of adl/sources.adl.
 DEFINE COMPONENT program-container
-DESCRIPTION The container that runs agent-written programs never mounts the workspace or artifacts volumes, the containers of its pod ask for no added capability and no Unconfined profile, and the pod has an egress policy that does not admit the tool gateway
+DESCRIPTION The container that runs agent-written programs never mounts the workspace or artifacts volumes, the containers of its pod ask for no added capability and no Unconfined profile, and the pod has an egress policy that does not admit the tool gateway; the sandbox server runs no program in its own container unless confinement is declared off
 DEFINE BUILDER program container builder AS operator/internal/controller/mcpserver_isolated_execution.go
 DEFINE BUILDER tool server pod builder AS operator/internal/controller/mcpserver_controller.go
 DEFINE BUILDER program egress builder AS operator/internal/controller/mcpserver_isolated_egress.go
 DEFINE BUILDER tool server policy builder AS operator/internal/controller/netpol_workloads.go
+DEFINE BUILDER sandbox server start AS code-sandbox/cmd/code-sandbox/split.go
 NEVER [program-container] the container that runs agent-written programs reaches what the server holds, or a container of its pod asks for more privilege
 NEVER [program-container/server-volume] the program container builder gives the program container what the server holds: the mounts of the server container, the volumes or mounts that the operator makes for the server from emptyDirVolumes or secretVolumes or adds to sidecars, a persistent volume claim or a host path, or the environment sources (EnvFrom) of the server
 NEVER [program-container/added-capability] the program container builder or the tool server pod builder adds a capability, or sets privileged or allowPrivilegeEscalation to true
 NEVER [program-container/unconfined] the program container builder or the tool server pod builder gives a container or a pod the Unconfined seccomp or AppArmor profile
 NEVER [program-container/shared-namespace] the program container builder or the tool server pod builder makes containers share a process list or a namespace of the node: shareProcessNamespace, hostPID, hostIPC or hostNetwork set to true
 NEVER [program-container/open-egress] a server with spec.isolatedExecution can go without its own egress policy, or that policy admits the tool gateway: the program egress builder does not set the egress mode to netpol.EgressDeclared, or does not give the workload rules, or returns early on anything but spec.isolatedExecution being nil (such as isolatesExecution, the chart's egress mode or spec.egress being unset); or it adds a destination of its own, by setting Defaults, Services, Bus, AllowedServices, AllowedHosts or AllowedCIDRs; or the tool server policy builder does not call isolatedEgress before it calls netpol.Egress
-WHEN one of the four builders is not in the tree THEN [program-container/nothing-read] the rule fails with this case alone, because what is missing cannot be checked
+NEVER [program-container/server-runs-program] the sandbox server starts programs in its own container without confinement declared off: the sandbox server start has no function remoteRunner, or that function returns no runner client and no error anywhere but in the block taken when off is true
+WHEN one of the five builders is not in the tree THEN [program-container/nothing-read] the rule fails with this case alone, because what is missing cannot be checked
 ASSERT [program-container/image-volumes] the image volumes of an MCPServer, which are mounted read-only, are allowed in the program container
 ASSERT [program-container/comment] a comment line that names any of these is not code, so it is allowed
+ASSERT [program-container/declared-off] the sandbox server start returning no runner client and no error in the block taken when off is true, which is confinement declared off, is allowed
