@@ -274,7 +274,7 @@ public class McpClientService {
         log.debug("Calling tool {} on server {}", actualToolName, serverName);
         var request = McpSchema.CallToolRequest.builder(actualToolName)
                 .arguments(arguments);
-        var meta = mergeMeta(null, callMeta(actualToolName));
+        var meta = mergeMeta(null, callMeta(actualToolName, false));
         if (!meta.isEmpty()) {
             request.meta(meta);
         }
@@ -299,12 +299,12 @@ public class McpClientService {
 
     /**
      * The MCP {@code _meta} of a call to {@code toolName}: the requester of the running turn, for a
-     * tool that reads stored tool results the thread's key prefix, and the turn's conversation and
+     * tool that uses the workspace the thread's key prefix, and the turn's conversation and
      * principal ids. The runtime sets every entry; the caller's keys win, and the model's
      * arguments never reach {@code _meta}.
      */
-    private static Map<String, Object> callMeta(String toolName) {
-        var meta = mergeMeta(requesterMeta(), WorkspaceScope.metaFor(toolName));
+    private static Map<String, Object> callMeta(String toolName, boolean usesWorkspace) {
+        var meta = mergeMeta(requesterMeta(), WorkspaceScope.metaFor(toolName, usesWorkspace));
         return mergeMeta(meta, callerMeta());
     }
 
@@ -345,7 +345,8 @@ public class McpClientService {
         log.debug("Calling tool {} via gateway REST API", reportedName);
 
         try {
-            var meta = callMeta(ref.name());
+            var listed = gatewayTools.get(ref);
+            var meta = callMeta(ref.name(), listed != null && listed.workspace());
             var result = ref.hasServer()
                     ? gatewayClient.callTool(ref.server(), ref.name(), arguments, meta)
                     : gatewayClient.callTool(ref.name(), arguments, meta);
@@ -626,6 +627,7 @@ public class McpClientService {
         private static final String SERVER_KEY = "kubemoot.ai/server";
         private static final String TOOL_KEY = "kubemoot.ai/tool";
         private static final String PER_PERSON_KEY = "kubemoot.ai/perPerson";
+        private static final String WORKSPACE_KEY = "kubemoot.ai/workspace";
         /** Joins a server and a tool in the name the gateway lists when two servers offer one name. */
         private static final String SEPARATOR = "__";
 
@@ -686,7 +688,9 @@ public class McpClientService {
             }
             listedNames.put(key(server, name), tool.name());
             boolean perPerson = Boolean.TRUE.equals(meta.get(PER_PERSON_KEY));
-            return new GatewayClient.ToolInfo(name, tool.description() == null ? "" : tool.description(), tool.inputSchema(), server, perPerson);
+            boolean workspace = Boolean.TRUE.equals(meta.get(WORKSPACE_KEY));
+            return new GatewayClient.ToolInfo(name, tool.description() == null ? "" : tool.description(),
+                    tool.inputSchema(), server, perPerson, workspace);
         }
 
         private static String key(String server, String name) {

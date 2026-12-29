@@ -131,6 +131,9 @@ type Caller struct {
 	// Grants lists, for each server, the tools the account may call. A server with no grant is
 	// not callable by it.
 	Grants []Grant
+	// Folders are the "namespace/crew/" parts of the discussion folders the account may name in a
+	// call. Only the Kubemoot gateway reads them.
+	Folders []string
 }
 
 // Grant is the tools one caller may call on one server: the union of its Rules.

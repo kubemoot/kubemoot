@@ -269,6 +269,10 @@ func (r *MCPServerReconciler) reconcileDeployment(ctx context.Context, mcpServer
 		return nil, err
 	}
 
+	if err := r.ensureCallerAccount(ctx, mcpServer); err != nil {
+		return nil, fmt.Errorf("the account the server calls its gateway with: %w", err)
+	}
+
 	keys, keyErr := r.ensureChannelKeys(ctx, mcpServer)
 	if keyErr != nil {
 		return nil, keyErr
@@ -410,6 +414,7 @@ func (r *MCPServerReconciler) buildDeployment(mcpServer *kubemootv1alpha1.MCPSer
 		applyBusCreds(spec, busacct.SecretName(busacct.ClassMCP, mcpServer.Name),
 			crewIdentity(mcpServer.Namespace, crew).InboxPrefix(profile), natsContainersOf(mcpServer, spec)...)
 	}
+	applyGatewayCaller(mcpServer, deployment)
 	// Last, so that nothing given to the server's containers, a bus credential included, reaches the runner.
 	applyIsolatedExecution(mcpServer, &deployment.Spec.Template.Spec)
 	return deployment

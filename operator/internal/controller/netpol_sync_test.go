@@ -167,16 +167,16 @@ func TestGatewayAdminPolicyToolPortIsNeverOpenToEveryPod(t *testing.T) {
 		r         *MCPGatewayReconciler
 		wantPeers int
 	}{
-		"no setting":             {&MCPGatewayReconciler{}, 2},
-		"flag off":               {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{OperatorNamespace: defaultOperatorNamespace}}}, 2},
-		"flag on":                {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{Enabled: true, Ingress: true, OperatorNamespace: defaultOperatorNamespace}}}, 2},
-		"flag off, with scraper": {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{Metrics: scraper}}}, 3},
+		"no setting":             {&MCPGatewayReconciler{}, 3},
+		"flag off":               {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{OperatorNamespace: defaultOperatorNamespace}}}, 3},
+		"flag on":                {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{Enabled: true, Ingress: true, OperatorNamespace: defaultOperatorNamespace}}}, 3},
+		"flag off, with scraper": {&MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{Metrics: scraper}}}, 4},
 	}
 	for name, c := range cases {
 		p := c.r.buildAdminNetworkPolicy(gw)
 		rule := p.Spec.Ingress[0]
 		if len(rule.From) != c.wantPeers || rule.Ports[0].Port.IntVal != 8080 {
-			t.Errorf("%s: the tool port admits the namespace and the operator (and a configured scraper): %+v", name, rule)
+			t.Errorf("%s: the tool port admits its callers and the operator (and a configured scraper): %+v", name, rule)
 		}
 		if len(p.Spec.Ingress) != 2 || p.Spec.Ingress[1].Ports[0].Port.IntVal != gatewayAdminPort(gw) {
 			t.Errorf("%s: the admin port rule must stay: %+v", name, p.Spec.Ingress)
@@ -190,7 +190,7 @@ func TestGatewayAdminPolicyFollowsTheOperatorNamespaceEnv(t *testing.T) {
 	// A Config built for another namespace does not override where the operator runs.
 	r := &MCPGatewayReconciler{NetPol: &NetPolicySync{Config: netpol.Config{OperatorNamespace: "previous-ns"}}}
 	from := r.buildAdminNetworkPolicy(gw).Spec.Ingress[0].From
-	if got := from[1].NamespaceSelector.MatchLabels[namespaceNameLabel]; got != "ops-ns" {
+	if got := from[2].NamespaceSelector.MatchLabels[namespaceNameLabel]; got != "ops-ns" {
 		t.Errorf("the operator peer is %q, want ops-ns", got)
 	}
 }

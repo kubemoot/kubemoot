@@ -148,14 +148,17 @@ func TestAdminNetworkPolicyAdmitsOnlyTheOperatorToTheAdminPort(t *testing.T) {
 
 func checkToolRule(t *testing.T, rule networkingv1.NetworkPolicyIngressRule) {
 	t.Helper()
-	if rule.Ports[0].Port.IntVal != 8080 || len(rule.From) != 2 {
-		t.Fatalf("tool port must admit two peers, the crew namespace and the operator namespace: %+v", rule)
+	if rule.Ports[0].Port.IntVal != 8080 || len(rule.From) != 3 {
+		t.Fatalf("tool port must admit three peers, the agent pods, the calling servers and the operator namespace: %+v", rule)
 	}
-	if rule.From[0].PodSelector == nil || rule.From[0].NamespaceSelector != nil {
-		t.Errorf("first peer must be the pods of the policy's own namespace: %+v", rule.From[0])
+	for i, label := range []string{labelComponent, labelGatewayCaller} {
+		peer := rule.From[i]
+		if peer.PodSelector == nil || peer.NamespaceSelector != nil || peer.PodSelector.MatchLabels[label] == "" {
+			t.Errorf("peer %d must be pods of the policy's own namespace labelled %s: %+v", i, label, peer)
+		}
 	}
-	if got := rule.From[1].NamespaceSelector.MatchLabels[namespaceNameLabel]; got != adminTestOperatorNS || rule.From[1].PodSelector != nil {
-		t.Errorf("second peer must be the operator namespace %q: %+v", adminTestOperatorNS, rule.From[1])
+	if got := rule.From[2].NamespaceSelector.MatchLabels[namespaceNameLabel]; got != adminTestOperatorNS || rule.From[2].PodSelector != nil {
+		t.Errorf("third peer must be the operator namespace %q: %+v", adminTestOperatorNS, rule.From[2])
 	}
 }
 
@@ -185,8 +188,8 @@ func TestContextForgeGetsNoAdminPortAndANarrowedToolPort(t *testing.T) {
 	}
 	if rules := list.Items[0].Spec.Ingress; len(rules) != 1 {
 		t.Errorf("a gateway without an admin port has one rule, the tool port: %+v", rules)
-	} else {
-		checkToolRule(t, rules[0])
+	} else if from := rules[0].From; len(from) != 2 || from[0].PodSelector == nil || len(from[0].PodSelector.MatchLabels) != 0 {
+		t.Errorf("another implementation's tool port admits its namespace and the operator: %+v", rules[0])
 	}
 	secrets := &corev1.SecretList{}
 	if err := r.List(context.Background(), secrets); err != nil || len(secrets.Items) != 0 {

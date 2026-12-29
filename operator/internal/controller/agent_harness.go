@@ -173,7 +173,8 @@ func (r *AgentReconciler) buildContract(ctx context.Context, agent *kubemootv1al
 	}
 	if route, ok := r.toolRouteOf(ctx, agent.Namespace); ok {
 		c.Tools.Gateway = route.endpoint
-		if route.viaProxy {
+		c.Tools.ViaProxy = route.viaProxy
+		if route.kubemoot {
 			c.Tools.TokenFile = toolGatewayTokenFile
 		}
 	}

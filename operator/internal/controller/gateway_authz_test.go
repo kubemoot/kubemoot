@@ -332,7 +332,7 @@ func TestAnSSEServerIsReachedAtItsService(t *testing.T) {
 func syncOnce(t *testing.T, r *MCPGatewayReconciler, servers ...kubemootv1alpha1.MCPServer) *kubemootv1alpha1.MCPGateway {
 	t.Helper()
 	gw := authzGatewayObject()
-	if err := r.syncToolAuthz(context.Background(), gw, servers); err != nil {
+	if err := r.syncCallers(context.Background(), gw, servers); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	return gw
@@ -528,12 +528,12 @@ func TestAccountEventsPassOnlyWhenWhoMayCallChanges(t *testing.T) {
 	}
 }
 
-func TestTheReadyMessageSaysToolAuthzNeedsACNIThatEnforcesNetworkPolicy(t *testing.T) {
+func TestTheReadyMessageSaysTheGatewayVerifiesTheCallerToo(t *testing.T) {
 	r, _ := authzReconciler(t)
 	gw := authzGatewayObject()
 	r.recordToolAuthz(gw, nil)
 	cond := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
-	if cond == nil || !strings.Contains(cond.Message, "CNI that enforces NetworkPolicy") {
+	if cond == nil || !strings.Contains(cond.Message, "verifies the caller's token") {
 		t.Errorf("condition = %+v", cond)
 	}
 }

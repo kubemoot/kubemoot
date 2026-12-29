@@ -30,6 +30,15 @@ class WorkspaceScopeTest {
     }
 
     @Test
+    void aToolTheGatewayListsAsAWorkspaceToolNamesTheThreadWhateverItsName() {
+        try (var scope = WorkspaceScope.bind(PREFIX)) {
+            assertEquals(Map.of(WorkspaceScope.META_KEY, PREFIX), WorkspaceScope.metaFor("validate_code", true));
+            assertTrue(WorkspaceScope.metaFor("validate_code", false).isEmpty());
+        }
+        assertTrue(WorkspaceScope.metaFor("validate_code", true).isEmpty(), "outside a thread");
+    }
+
+    @Test
     void outsideAThreadNothingIsSent() {
         assertTrue(WorkspaceScope.metaFor("workspace_query").isEmpty());
         try (var scope = WorkspaceScope.bind(null)) {

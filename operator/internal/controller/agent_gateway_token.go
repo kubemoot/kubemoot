@@ -35,6 +35,9 @@ const (
 	toolGatewayTokenSeconds = int64(3600)
 	// envToolGatewayTokenFile names the token file for the agent runtime.
 	envToolGatewayTokenFile = "KUBEMOOT_GATEWAY_TOKEN_FILE"
+	// envToolGatewayViaProxy tells the agent runtime that the endpoint is the tool gateway product's
+	// proxy, which it speaks MCP to; without it the runtime calls the gateway's REST routes.
+	envToolGatewayViaProxy = "KUBEMOOT_GATEWAY_VIA_PROXY"
 )
 
 // toolGatewayTokenWiring is the volume and mount that give an agent the token it presents to the tool gateway.
@@ -51,10 +54,12 @@ func toolGatewayTokenWiring() (corev1.Volume, corev1.VolumeMount) {
 		corev1.VolumeMount{Name: toolGatewayTokenVolume, MountPath: toolGatewayTokenDir, ReadOnly: true}
 }
 
-// toolRoute is how an agent of a namespace reaches its tools: the address it calls, whether that is the
+// toolRoute is how an agent of a namespace reaches its tools: the address it calls, whether a
+// Kubemoot gateway answers there (which the agent presents its token to), whether that is through the
 // tool gateway product's proxy and, if so, the labels of the proxy's pods.
 type toolRoute struct {
 	endpoint    string
+	kubemoot    bool
 	viaProxy    bool
 	proxyLabels map[string]string
 }
@@ -80,6 +85,7 @@ func (r *AgentReconciler) routeAmong(items []kubemootv1alpha1.MCPGateway, namesp
 		host := r.ToolAuthz.Renderer.ServiceName(in)
 		return toolRoute{
 			endpoint:    fmt.Sprintf("http://%s.%s:%d", host, namespace, in.Port),
+			kubemoot:    true,
 			viaProxy:    true,
 			proxyLabels: r.ToolAuthz.Renderer.ProxySelector(in),
 		}, true
@@ -88,7 +94,8 @@ func (r *AgentReconciler) routeAmong(items []kubemootv1alpha1.MCPGateway, namesp
 	if gw == nil {
 		return toolRoute{}, false
 	}
-	return toolRoute{endpoint: fmt.Sprintf("http://%s.%s:%d", gw.Name, namespace, gatewayToolPort(gw))}, true
+	return toolRoute{endpoint: fmt.Sprintf("http://%s.%s:%d", gw.Name, namespace, gatewayToolPort(gw)),
+		kubemoot: isKubemootGateway(gw)}, true
 }
 
 // selectToolGateway picks the namespace's tool gateway from its MCPGateways: the first Kubemoot
@@ -102,9 +109,9 @@ func selectToolGateway(items []kubemootv1alpha1.MCPGateway) *kubemootv1alpha1.MC
 	return selectCrewGateway(copies)
 }
 
-// toolTokenWanted reports whether an agent is given the tool gateway's token: its calls go through the
-// proxy, which is the case once tool authorization is on and applied for the namespace's gateway.
+// toolTokenWanted reports whether an agent is given the tool gateway's token: its tools come from a
+// Kubemoot gateway, directly or through the proxy, and every request there needs it.
 func (r *AgentReconciler) toolTokenWanted(ctx context.Context, agent *kubemootv1alpha1.Agent) bool {
 	route, ok := r.toolRouteOf(ctx, agent.Namespace)
-	return ok && route.viaProxy
+	return ok && route.kubemoot
 }

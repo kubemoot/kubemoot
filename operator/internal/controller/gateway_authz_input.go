@@ -41,7 +41,9 @@ const (
 	metaToolSearch = "search_tools"
 	metaToolLoad   = "load_tools"
 	ssePath        = "/sse"
-	schemeHTTPS    = "https"
+	// noCrewFolder is the runtime's crew segment for an agent in no crew (CrewScope.ARTIFACT_NO_CREW).
+	noCrewFolder = "nocrew"
+	schemeHTTPS  = "https"
 )
 
 // buildAuthzInput is everything the seam renders for one gateway.
@@ -153,39 +155,120 @@ func externalAuthzServer(m *kubemootv1alpha1.MCPServer, transport, defaultPath s
 	}, true
 }
 
-// authzCallers lists the ServiceAccounts the agents of the namespace run as, each with the tools its
-// agents may call on each server. An account the cluster no longer has is left out: its token
+// callerSet collects the callers of one namespace's gateway, one per ServiceAccount.
+type callerSet struct {
+	r         *MCPGatewayReconciler
+	namespace string
+	fronted   []gateway.Server
+	offers    map[string][]string
+	byAccount map[string]*gateway.Caller
+}
+
+// authzCallers lists the ServiceAccounts that may call the gateway, each with the tools it may call on
+// each server: the accounts the agents of the namespace run as, and those of the tool servers that
+// name gateway tools (spec.callsTools). An account the cluster no longer has is left out: its token
 // stays valid until it expires, so the rules are what stops it.
 func (r *MCPGatewayReconciler) authzCallers(ctx context.Context, namespace string,
 	servers []kubemootv1alpha1.MCPServer, fronted []gateway.Server) ([]gateway.Caller, error) {
-	agents := &kubemootv1alpha1.AgentList{}
-	if err := r.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+	set := &callerSet{r: r, namespace: namespace, fronted: fronted, offers: toolInventory(servers),
+		byAccount: map[string]*gateway.Caller{}}
+	crews, err := set.addAgents(ctx)
+	if err != nil {
 		return nil, err
 	}
-	offers := toolInventory(servers)
-	byAccount := map[string]*gateway.Caller{}
+	if err := set.addCallingServers(ctx, crews); err != nil {
+		return nil, err
+	}
+	return orderedCallers(set.byAccount), nil
+}
+
+// addAgents adds each agent's account with its tools and the folder of its crew, and returns the
+// folders of every crew with an agent.
+func (s *callerSet) addAgents(ctx context.Context) ([]string, error) {
+	agents := &kubemootv1alpha1.AgentList{}
+	if err := s.r.List(ctx, agents, client.InNamespace(s.namespace)); err != nil {
+		return nil, err
+	}
+	var crews []string
 	for i := range agents.Items {
 		agent := &agents.Items[i]
-		account := agentAccount(agent)
-		if !agent.DeletionTimestamp.IsZero() || account == "" || account == defaultAgentAccount {
+		if !agent.DeletionTimestamp.IsZero() {
 			continue
 		}
-		caller, ok := byAccount[account]
-		if !ok {
-			exists, err := r.accountExists(ctx, namespace, account)
-			if err != nil {
-				return nil, err
-			}
-			if !exists {
-				continue
-			}
-			caller = &gateway.Caller{Namespace: namespace, ServiceAccount: account}
-			byAccount[account] = caller
+		folder := crewFolder(s.namespace, agent.Labels[labelCrew])
+		crews = appendUnique(crews, folder)
+		caller, err := s.caller(ctx, agentAccount(agent))
+		if err != nil {
+			return nil, err
 		}
-		tools := resolveAgentWorkspace(ctx, r.Client, r.ConfigCache, agent).tools
-		addAgentRules(caller, tools.enabled, tools.disabled, fronted, offers)
+		if caller == nil {
+			continue
+		}
+		caller.Folders = appendUnique(caller.Folders, folder)
+		tools := resolveAgentWorkspace(ctx, s.r.Client, s.r.ConfigCache, agent).tools
+		addAgentRules(caller, tools.enabled, tools.disabled, s.fronted, s.offers)
 	}
-	return orderedCallers(byAccount), nil
+	return crews, nil
+}
+
+// addCallingServers adds the account of each tool server that names gateway tools, with exactly those
+// tools. It may name a folder of any crew of the namespace: it works for whichever agent called it.
+func (s *callerSet) addCallingServers(ctx context.Context, crews []string) error {
+	servers := &kubemootv1alpha1.MCPServerList{}
+	if err := s.r.List(ctx, servers, client.InNamespace(s.namespace)); err != nil {
+		return err
+	}
+	for i := range servers.Items {
+		server := &servers.Items[i]
+		if !server.DeletionTimestamp.IsZero() || !callsGateway(server) {
+			continue
+		}
+		caller, err := s.caller(ctx, serverCallerAccount(server))
+		if err != nil {
+			return err
+		}
+		if caller == nil {
+			continue
+		}
+		for _, folder := range crews {
+			caller.Folders = appendUnique(caller.Folders, folder)
+		}
+		addAgentRules(caller, server.Spec.CallsTools, nil, s.fronted, s.offers)
+	}
+	return nil
+}
+
+// caller is the entry of an account, or nil for one that is never a caller: none, the namespace's
+// default, or one the cluster does not have.
+func (s *callerSet) caller(ctx context.Context, account string) (*gateway.Caller, error) {
+	if account == "" || account == defaultAgentAccount {
+		return nil, nil
+	}
+	if caller, ok := s.byAccount[account]; ok {
+		return caller, nil
+	}
+	exists, err := s.r.accountExists(ctx, s.namespace, account)
+	if err != nil || !exists {
+		return nil, err
+	}
+	s.byAccount[account] = &gateway.Caller{Namespace: s.namespace, ServiceAccount: account}
+	return s.byAccount[account], nil
+}
+
+// crewFolder is the "namespace/crew/" part of a crew's discussion folders, as the agent runtime builds
+// them; an agent in no crew uses the runtime's placeholder.
+func crewFolder(namespace, crew string) string {
+	if crew == "" {
+		crew = noCrewFolder
+	}
+	return namespace + "/" + crew + "/"
+}
+
+func appendUnique(list []string, s string) []string {
+	if contains(list, s) {
+		return list
+	}
+	return append(list, s)
 }
 
 func (r *MCPGatewayReconciler) accountExists(ctx context.Context, namespace, name string) (bool, error) {

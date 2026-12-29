@@ -45,8 +45,12 @@ func toolPortFrom(r *MCPGatewayReconciler, gw *kubemootv1alpha1.MCPGateway) []st
 		switch {
 		case peer.PodSelector != nil && peer.PodSelector.MatchLabels[proxyLabelKey] != "":
 			out = append(out, "proxy:"+peer.PodSelector.MatchLabels[proxyLabelKey])
-		case peer.PodSelector != nil && peer.NamespaceSelector == nil:
+		case peer.PodSelector != nil && peer.NamespaceSelector == nil && len(peer.PodSelector.MatchLabels) == 0:
 			out = append(out, "same-namespace")
+		case peer.PodSelector != nil && peer.NamespaceSelector == nil && peer.PodSelector.MatchLabels[labelGatewayCaller] != "":
+			out = append(out, "caller-servers")
+		case peer.PodSelector != nil && peer.NamespaceSelector == nil:
+			out = append(out, "agents")
 		case peer.NamespaceSelector != nil:
 			out = append(out, "namespace:"+peer.NamespaceSelector.MatchLabels[namespaceNameLabel])
 		}
@@ -54,17 +58,14 @@ func toolPortFrom(r *MCPGatewayReconciler, gw *kubemootv1alpha1.MCPGateway) []st
 	return out
 }
 
-func TestWithTheProxyOnTheToolPortAdmitsOnlyTheProxyAndTheOperator(t *testing.T) {
+func TestWithTheProxyOnTheToolPortAdmitsItsCallersAndTheOperator(t *testing.T) {
 	r, _ := authzReconciler(t)
 	r.NetPol = &NetPolicySync{Config: netpol.Config{OperatorNamespace: defaultOperatorNamespace}}
 	gw := readyAuthzGateway()
 	got := toolPortFrom(r, gw)
-	want := []string{"proxy:" + authzGateway, "namespace:" + defaultOperatorNamespace}
+	want := []string{"agents", "caller-servers", "proxy:" + authzGateway, "namespace:" + defaultOperatorNamespace}
 	if !slices.Equal(got, want) {
 		t.Errorf("tool port peers = %v, want %v", got, want)
-	}
-	if slices.Contains(got, "same-namespace") {
-		t.Error("an agent's pod may call the gateway directly")
 	}
 }
 
@@ -78,11 +79,20 @@ func TestTheAdminPortRuleIsTheSameBehindTheProxy(t *testing.T) {
 	}
 }
 
-func TestWithTheFeatureOffTheToolPortAdmitsTheCrewAsBefore(t *testing.T) {
+func TestWithTheFeatureOffTheToolPortAdmitsNoProxy(t *testing.T) {
 	r, _ := authzReconciler(t)
 	r.ToolAuthz = nil
 	got := toolPortFrom(r, readyAuthzGateway())
-	if len(got) == 0 || got[0] != "same-namespace" {
+	if len(got) < 2 || got[0] != "agents" || got[1] != "caller-servers" || slices.Contains(got, "same-namespace") {
+		t.Errorf("tool port peers = %v", got)
+	}
+}
+
+func TestAGatewayOfAnotherImplementationAdmitsItsNamespace(t *testing.T) {
+	r, _ := authzReconciler(t)
+	gw := authzGatewayObject()
+	gw.Spec.Implementation = kubemootv1alpha1.ImplementationDocker
+	if got := toolPortFrom(r, gw); len(got) == 0 || got[0] != "same-namespace" {
 		t.Errorf("tool port peers = %v", got)
 	}
 }
@@ -104,34 +114,26 @@ func scopedDeployment(t *testing.T) *appsv1.Deployment {
 	return d
 }
 
-func TestUntilToolAuthzIsReadyTheToolPortAndTheGatewayStayAsTheyWere(t *testing.T) {
-	r, _ := authzReconciler(t)
-	for name, status := range map[string]metav1.ConditionStatus{"no condition": "", "not ready": metav1.ConditionFalse} {
+func TestEveryKubemootGatewayReadsTheCallerListWithOrWithoutToolAuthz(t *testing.T) {
+	for name, authz := range map[string]bool{"tool authorization on": true, "tool authorization off": false} {
 		t.Run(name, func(t *testing.T) {
-			gw := authzGatewayObject()
-			if status != "" {
-				gw.Status.Conditions = []metav1.Condition{{Type: ConditionToolAuthzReady, Status: status, Reason: reasonProductMissing}}
+			r, _ := authzReconciler(t)
+			if !authz {
+				r.ToolAuthz = nil
 			}
-			if got := toolPortFrom(r, gw); len(got) == 0 || got[0] != "same-namespace" {
-				t.Errorf("tool port peers = %v, want the crew first", got)
+			d := r.buildDeployment(authzGatewayObject())
+			r.applyCallerScope(authzGatewayObject(), d)
+			env := map[string]string{}
+			for _, e := range d.Spec.Template.Spec.Containers[0].Env {
+				env[e.Name] = e.Value
 			}
-			d := r.buildDeployment(gw)
-			before := len(d.Spec.Template.Spec.Containers[0].Env)
-			r.applyCallerScope(gw, d)
-			if len(d.Spec.Template.Spec.Volumes) != 0 || len(d.Spec.Template.Spec.Containers[0].Env) != before {
-				t.Error("the gateway trusts a caller header before a proxy is in front of it")
+			if env[envCallersFile] != callersDir+"/"+callersKey || len(d.Spec.Template.Spec.Volumes) != 1 {
+				t.Errorf("env = %v, volumes = %+v", env, d.Spec.Template.Spec.Volumes)
+			}
+			if got := d.Spec.Template.Spec.AutomountServiceAccountToken; got == nil || !*got {
+				t.Error("the gateway cannot check a token without its own")
 			}
 		})
-	}
-}
-
-func TestCallerScopeNamesTheHeaderAndTheListFile(t *testing.T) {
-	env := map[string]string{}
-	for _, e := range scopedDeployment(t).Spec.Template.Spec.Containers[0].Env {
-		env[e.Name] = e.Value
-	}
-	if env[envCallersHeader] != gateway.CallerHeader || env[envCallersFile] != callersDir+"/"+callersKey {
-		t.Errorf("env = %v", env)
 	}
 }
 
@@ -148,14 +150,15 @@ func TestCallerListIsAnOptionalReadOnlyConfigMapVolume(t *testing.T) {
 	}
 }
 
-func TestNoCallerScopeWithTheFeatureOff(t *testing.T) {
+func TestAGatewayOfAnotherImplementationGetsNoCallerList(t *testing.T) {
 	r, _ := authzReconciler(t)
-	r.ToolAuthz = nil
-	d := r.buildDeployment(authzGatewayObject())
-	before := len(d.Spec.Template.Spec.Containers[0].Env)
-	r.applyCallerScope(authzGatewayObject(), d)
-	if len(d.Spec.Template.Spec.Volumes) != 0 || len(d.Spec.Template.Spec.Containers[0].Env) != before {
-		t.Error("the gateway trusts a caller header with no proxy in front of it")
+	gw := authzGatewayObject()
+	gw.Spec.Implementation = kubemootv1alpha1.ImplementationDocker
+	d := r.buildDeployment(gw)
+	before := len(d.Spec.Template.Spec.Volumes)
+	r.applyCallerScope(gw, d)
+	if len(d.Spec.Template.Spec.Volumes) != before {
+		t.Error("another implementation was given the list")
 	}
 }
 
