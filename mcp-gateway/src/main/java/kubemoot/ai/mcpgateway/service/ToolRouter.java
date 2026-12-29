@@ -117,6 +117,10 @@ public class ToolRouter {
         log.info("Routing tool call: {}", toolName);
 
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
+            var notTheirs = ToolCallRules.metaRefusal(caller, toolName);
+            if (notTheirs.isPresent()) {
+                return refused(notTheirs.get());
+            }
             log.info("Executing meta-tool: {}", toolName);
             String result = metaToolsService.executeMetaTool(toolName, arguments, caller.scope());
             return Mono.just(McpSchema.CallToolResult.builder().addTextContent(result).build());
@@ -130,8 +134,7 @@ public class ToolRouter {
         var refusal = ToolCallRules.refusal(caller, resolution.offeredBy().get(0), resolution.toolName(),
             clientManager.usesWorkspace(resolution.serverId()), request.meta());
         if (refusal.isPresent()) {
-            log.warn("Tool call refused: {}", refusal.get());
-            return Mono.just(McpSchema.CallToolResult.builder().addTextContent(refusal.get()).isError(true).build());
+            return refused(refusal.get());
         }
 
         ToolCall forward = ToolCall.of(resolution.toolName(), arguments, request.meta());
@@ -139,6 +142,11 @@ public class ToolRouter {
         Mono<ToolReply> reply = crewToken == null ? clientManager.callTool(resolution.serverId(), forward, who)
             : clientManager.callTool(resolution.serverId(), forward, who, crewToken);
         return reply.flatMap(ToolRouter::result);
+    }
+
+    private static Mono<McpSchema.CallToolResult> refused(String why) {
+        log.warn("Tool call refused: {}", why);
+        return Mono.just(McpSchema.CallToolResult.builder().addTextContent(why).isError(true).build());
     }
 
     /** The reply as the SDK server answers it: the result, or the MCP error the backend gave. */

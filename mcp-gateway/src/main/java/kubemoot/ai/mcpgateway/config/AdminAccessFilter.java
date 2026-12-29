@@ -1,5 +1,6 @@
 package kubemoot.ai.mcpgateway.config;
 
+import kubemoot.ai.mcpgateway.authz.BearerToken;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,7 +9,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.regex.Pattern;
 
 /**
@@ -27,7 +27,6 @@ import java.util.regex.Pattern;
 public class AdminAccessFilter extends OncePerRequestFilter {
 
     private static final String ADMIN_PREFIX = "/admin";
-    private static final String BEARER = "bearer ";
     private static final Pattern SERVER_TOOLS = Pattern.compile("^/admin/servers/[^/]+/tools$");
 
     private final int adminPort;
@@ -35,7 +34,7 @@ public class AdminAccessFilter extends OncePerRequestFilter {
 
     public AdminAccessFilter(int adminPort, String token) {
         this.adminPort = adminPort;
-        this.tokenDigest = (token == null || token.isBlank()) ? null : digest(token);
+        this.tokenDigest = (token == null || token.isBlank()) ? null : BearerToken.digest(token.strip());
     }
 
     @Override
@@ -131,24 +130,6 @@ public class AdminAccessFilter extends OncePerRequestFilter {
     }
 
     private boolean authorized(HttpServletRequest request) {
-        if (tokenDigest == null) {
-            return false;
-        }
-        String header = request.getHeader("Authorization");
-        if (header == null || header.length() <= BEARER.length()
-                || !header.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
-            return false;
-        }
-        String presented = header.substring(BEARER.length()).trim();
-        return MessageDigest.isEqual(tokenDigest, digest(presented));
-    }
-
-    /** Equal-length digests make the comparison independent of the token's length and content. */
-    private static byte[] digest(String value) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is unavailable", e);
-        }
+        return BearerToken.matches(tokenDigest, BearerToken.from(request.getHeader("Authorization")));
     }
 }

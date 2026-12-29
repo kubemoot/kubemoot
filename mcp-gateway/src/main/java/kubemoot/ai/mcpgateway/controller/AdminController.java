@@ -52,10 +52,10 @@ public class AdminController {
             request.transport(),
             request.toolOverrides(),
             request.auth(),
-            request.callerCredential()
+            request.callerCredential(),
+            request.workspace()
         );
         clientManager.setCrewToken(registration.id(), request.crewToken());
-        clientManager.setWorkspace(registration.id(), request.workspace());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(registration);
     }

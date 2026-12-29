@@ -109,4 +109,17 @@ class ToolControllerCallerScopeTest {
         assertEquals(List.of(ALLOWED), shared.tools().stream().map(ToolInfo::name).toList());
         assertEquals(List.of(ALLOWED), person.tools().stream().map(ToolInfo::name).toList());
     }
+
+    @Test
+    void aCallingServerHasOnlyTheGatewayToolsItNames() {
+        when(meta.isMetaTool("search_tools")).thenReturn(true);
+        when(meta.getMetaTools()).thenReturn(List.of(new ToolInfo("search_tools", "", Map.of(), "_meta", "_meta")));
+        when(manager.getAllTools()).thenReturn(List.of());
+        var server = new Caller("system:serviceaccount:crew-a:srv", ONLY_FORECAST, Set.of(), false, Set.of());
+
+        assertTrue(refused("search_tools", server, null).getMessage().contains("spec.callsTools"));
+        verify(meta, never()).executeMetaTool(anyString(), any(), any());
+        assertTrue(controller.listTools(server).tools().isEmpty());
+        assertEquals(1, controller.listTools(AGENT).tools().size());
+    }
 }

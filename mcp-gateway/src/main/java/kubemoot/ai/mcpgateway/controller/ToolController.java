@@ -59,7 +59,8 @@ public class ToolController {
 
         // Add meta-tools if enabled
         if (metaToolsService != null) {
-            tools.addAll(metaToolsService.getMetaTools());
+            tools.addAll(metaToolsService.getMetaTools().stream()
+                .filter(t -> caller.mayUseMeta(t.name())).toList());
         }
 
         return new ToolListResponse(tools.size(), tools);
@@ -110,6 +111,10 @@ public class ToolController {
 
         // Check if it's a meta-tool
         if (metaToolsService != null && metaToolsService.isMetaTool(toolName)) {
+            var notTheirs = ToolCallRules.metaRefusal(caller, toolName);
+            if (notTheirs.isPresent()) {
+                return Mono.error(new Refusal(HttpStatus.FORBIDDEN.value(), notTheirs.get()));
+            }
             return callMetaTool(toolName, arguments, caller.scope());
         }
 

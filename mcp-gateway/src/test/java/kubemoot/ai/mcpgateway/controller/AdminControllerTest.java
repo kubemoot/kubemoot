@@ -35,8 +35,8 @@ class AdminControllerTest {
 
     @Test
     void registeringAServerReturns201WithTheRegistration() {
-        when(manager.registerServer(eq("n"), eq("http://x"), eq("http"), any(), any(), any())).thenReturn(server);
-        var response = controller.registerServer(new RegisterServerRequest("n", "http://x", "http", null, null, null));
+        when(manager.registerServer(eq("n"), eq("http://x"), eq("http"), any(), any(), any(), eq(true))).thenReturn(server);
+        var response = controller.registerServer(new RegisterServerRequest("n", "http://x", "http", null, null, null, null, true));
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
         assertEquals(server, response.getBody());
     }
