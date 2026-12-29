@@ -193,6 +193,7 @@ func (a *App) doors() (*modeldoor.Door, *toolsdoor.Door) {
 		Agent: a.c.Identity.Agent, Aliases: a.aliases, Phase: a2a.PhaseEvaluating, RequireTurn: true, Log: a.log},
 		a.placer, a.reg, a.met)
 	t := toolsdoor.New(toolsdoor.Config{Gateway: a.c.Tools.Gateway, TokenFile: a.c.Tools.TokenFile,
+		ViaProxy: a.c.Tools.ViaProxy, Namespace: a.c.Identity.Namespace, Crew: a.c.Identity.Crew,
 		Enabled: a.c.Tools.Enabled, Disabled: a.c.Tools.Disabled, RequireTurn: true}, a.reg, a.met)
 	return m, t
 }

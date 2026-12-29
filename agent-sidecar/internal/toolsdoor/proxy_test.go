@@ -79,7 +79,7 @@ func tokenFile(t *testing.T, value string) string {
 }
 
 func proxyDoor(p *fakeProxy, file string) *Door {
-	return New(Config{Gateway: p.URL, TokenFile: file, RequireTurn: false}, turn.NewRegistry(), nil)
+	return New(Config{Gateway: p.URL, TokenFile: file, ViaProxy: true, RequireTurn: false}, turn.NewRegistry(), nil)
 }
 
 func TestWithATokenFileToolsAreListedThroughTheProxyWithTheirServers(t *testing.T) {

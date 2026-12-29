@@ -26,6 +26,10 @@ const maxGatewayBody = 16 << 20
 const (
 	metaRequestDate = "requestDate"
 	metaTimeZone    = "timeZone"
+	// metaWorkspacePrefix names the discussion folder a call runs in: namespace/crew/thread/.
+	metaWorkspacePrefix = "workspacePrefix"
+	// noCrew is the crew segment of the folder of an agent in no crew, as the agent runtime writes it.
+	noCrew = "nocrew"
 )
 
 // Config is the agent's tool policy from the contract file.
@@ -33,10 +37,15 @@ type Config struct {
 	// RequireTurn refuses a tool call that belongs to no open turn. Listing tools is always allowed.
 	RequireTurn bool
 	Gateway     string
-	// TokenFile is the projected ServiceAccount token the agent presents to the tool gateway's proxy. When
-	// set, Gateway is that proxy and tools are listed and called over its MCP endpoint, which lists only the
-	// tools this agent's account may use; unset, Gateway is the crew gateway and its REST routes are used.
+	// TokenFile is the projected ServiceAccount token the agent presents on every request to the gateway,
+	// which serves no request without one.
 	TokenFile string
+	// ViaProxy says Gateway is the tool gateway product's proxy: tools are listed and called over its MCP
+	// endpoint. Otherwise Gateway is the crew gateway and its REST routes are used.
+	ViaProxy bool
+	// Namespace and Crew are the agent's, which with a turn's thread name its discussion folder.
+	Namespace string
+	Crew      string
 	Enabled   []string // empty means every tool the gateway lists
 	Disabled  []string
 }
@@ -65,6 +74,9 @@ type GatewayTool struct {
 	// Annotations are the tool's MCP annotations (readOnlyHint, idempotentHint), when the gateway
 	// passes them on. A tool without them is never answered from an earlier call.
 	Annotations map[string]any `json:"annotations,omitempty"`
+	// Workspace marks a tool of a server that reads or writes the crew's workspace: a call of it names
+	// the discussion folder.
+	Workspace bool `json:"workspace,omitempty"`
 }
 
 // Reusable reports whether an identical repeat call returns the same result: the tool declares
@@ -102,13 +114,20 @@ type Door struct {
 	registry *turn.Registry
 	metrics  *obs.Metrics
 	http     *http.Client
+	rest     *http.Client
 	listed   listedNames
 }
 
 // New returns a tools door. metrics may be nil.
 func New(cfg Config, registry *turn.Registry, metrics *obs.Metrics) *Door {
-	return &Door{cfg: cfg, registry: registry, metrics: metrics, http: &http.Client{Timeout: 60 * time.Second,
+	d := &Door{cfg: cfg, registry: registry, metrics: metrics, http: &http.Client{Timeout: 60 * time.Second,
 		Transport: obs.Transport(nil, "mcp-gateway")}}
+	d.rest = d.http
+	if cfg.TokenFile != "" {
+		d.rest = &http.Client{Timeout: d.http.Timeout,
+			Transport: tokenTransport{base: d.http.Transport, file: cfg.TokenFile}}
+	}
+	return d
 }
 
 // Handler returns the streamable HTTP handler for /mcp. Each session sees the tools the gateway lists now,
@@ -169,7 +188,7 @@ func (d *Door) run(ctx context.Context, meter *turn.Meter, t GatewayTool, args j
 		d.count("reused")
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: reusedNote}}}, nil
 	}
-	text, failed, err := d.call(ctx, t.ServerName, t.Name, args, requesterMeta(meter))
+	text, failed, err := d.call(ctx, t.ServerName, t.Name, args, d.callMeta(meter, t))
 	ok := !failed && err == nil
 	if meter != nil {
 		meter.ToolCall(t.Name, !ok)
@@ -214,6 +233,24 @@ func (d *Door) count(result string) {
 	}
 }
 
+// callMeta is the _meta of a call of the tool: the requester's, and for a workspace tool the turn's
+// discussion folder.
+func (d *Door) callMeta(m *turn.Meter, t GatewayTool) map[string]string {
+	meta := requesterMeta(m)
+	if !t.Workspace || m == nil || m.Info().ThreadID == "" {
+		return meta
+	}
+	if meta == nil {
+		meta = map[string]string{}
+	}
+	crew := d.cfg.Crew
+	if crew == "" {
+		crew = noCrew
+	}
+	meta[metaWorkspacePrefix] = d.cfg.Namespace + "/" + crew + "/" + m.Info().ThreadID + "/"
+	return meta
+}
+
 // requesterMeta is the _meta a tool call carries: the requester's date and time zone when the
 // turn has them, nothing otherwise (no _meta at all, so a gateway that does not read it sees the
 // call it always saw).
@@ -244,7 +281,7 @@ func (d *Door) List(ctx context.Context) ([]GatewayTool, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := d.http.Do(req)
+	resp, err := d.rest.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +325,7 @@ func (d *Door) call(ctx context.Context, server, name string, args json.RawMessa
 		return "", true, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := d.http.Do(req)
+	resp, err := d.rest.Do(req)
 	if err != nil {
 		return "", true, err
 	}
