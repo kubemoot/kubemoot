@@ -896,7 +896,7 @@ may not state a number that did not come from running code.
 
 The compute sandbox is the [code sandbox](../code-sandbox/)
 ([`code-sandbox`](https://github.com/kubemoot/kubemoot/blob/main/code-sandbox/README.md) in the repository),
-an MCP stdio server that exposes `execute_code` and `validate_code` for Python
+an MCP server that exposes `execute_code` and `validate_code` for Python
 (standard library only) or bash. The pod is the sandbox: the container that runs
 programs holds no credentials and talks to nothing itself, and the crew's network policy
 limits the pod's egress to the message bus. A **materializer sidecar** (the same
