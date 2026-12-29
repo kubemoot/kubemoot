@@ -23,9 +23,13 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kubemootv1alpha1 "github.com/kubemoot/kubemoot/operator/api/v1alpha1"
 	meshcontract "github.com/kubemoot/kubemoot/operator/pkg/mesh"
@@ -46,30 +50,43 @@ func gatewayReviewRBACName(gw *kubemootv1alpha1.MCPGateway) string {
 }
 
 // ensureGatewayReviewRBAC gives the gateway's accounts the one cluster right it needs: create
-// TokenReviews. The credential broker's account is bound too, because a gateway that leases runs as it.
-func (r *MCPGatewayReconciler) ensureGatewayReviewRBAC(ctx context.Context, gw *kubemootv1alpha1.MCPGateway) error {
+// TokenReviews. A gateway that leases runs as the credential broker's account, which is bound while
+// the gateway's pod runs as it.
+func (r *MCPGatewayReconciler) ensureGatewayReviewRBAC(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
+	d *appsv1.Deployment) error {
 	if !isKubemootGateway(gw) {
 		return nil
 	}
-	name := gatewayReviewRBACName(gw)
+	subjects := []rbacv1.Subject{accountSubject(gw.Namespace, gatewayAccountName(gw))}
+	if broker := credentialBrokerAccountName(gw.Name); d.Spec.Template.Spec.ServiceAccountName == broker {
+		subjects = append(subjects, accountSubject(gw.Namespace, broker))
+	}
 	labels := map[string]string{labelManagedBy: managedByValue, labelInstance: gw.Name}
+	return ensureTokenReviewRBAC(ctx, r.Client, gatewayReviewRBACName(gw), labels, subjects)
+}
+
+func accountSubject(namespace, name string) rbacv1.Subject {
+	return rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: namespace}
+}
+
+// ensureTokenReviewRBAC makes the ClusterRole and binding that let the subjects create TokenReviews
+// and nothing else.
+func ensureTokenReviewRBAC(ctx context.Context, c client.Client, name string, labels map[string]string,
+	subjects []rbacv1.Subject) error {
 	role := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, role, func() error {
+	if _, err := controllerutil.CreateOrUpdate(ctx, c, role, func() error {
 		role.Labels = mergeLabels(role.Labels, labels)
 		role.Rules = []rbacv1.PolicyRule{{APIGroups: []string{authenticationGroup},
-			Resources: []string{tokenReviewsResource}, Verbs: []string{"create"}}}
+			Resources: []string{tokenReviewsResource}, Verbs: []string{verbCreate}}}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("the ClusterRole %s: %w", name, err)
 	}
 	binding := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, binding, func() error {
+	if _, err := controllerutil.CreateOrUpdate(ctx, c, binding, func() error {
 		binding.Labels = mergeLabels(binding.Labels, labels)
 		binding.RoleRef = rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindClusterRole, Name: name}
-		binding.Subjects = []rbacv1.Subject{
-			{Kind: rbacv1.ServiceAccountKind, Name: gatewayAccountName(gw), Namespace: gw.Namespace},
-			{Kind: rbacv1.ServiceAccountKind, Name: credentialBrokerAccountName(gw.Name), Namespace: gw.Namespace},
-		}
+		binding.Subjects = subjects
 		return nil
 	}); err != nil {
 		return fmt.Errorf("the ClusterRoleBinding %s: %w", name, err)
@@ -82,10 +99,10 @@ func (r *MCPGatewayReconciler) removeGatewayReviewRBAC(ctx context.Context, gw *
 	if !isKubemootGateway(gw) {
 		return nil
 	}
-	meta := metav1.ObjectMeta{Name: gatewayReviewRBACName(gw)}
-	for _, obj := range []client.Object{&rbacv1.ClusterRoleBinding{ObjectMeta: meta}, &rbacv1.ClusterRole{ObjectMeta: meta}} {
+	named := metav1.ObjectMeta{Name: gatewayReviewRBACName(gw)}
+	for _, obj := range []client.Object{&rbacv1.ClusterRoleBinding{ObjectMeta: named}, &rbacv1.ClusterRole{ObjectMeta: named}} {
 		if err := r.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
-			return fmt.Errorf("removing %s: %w", meta.Name, err)
+			return fmt.Errorf("removing %s: %w", named.Name, err)
 		}
 	}
 	return nil
@@ -102,6 +119,82 @@ func serverCallerAccount(s *kubemootv1alpha1.MCPServer) string {
 		return s.Spec.ServiceAccountName
 	}
 	return boundedName(s.Name + callerAccountSuffix)
+}
+
+// ConditionGatewayCaller is False on an MCPServer whose spec.callsTools is not honored.
+const ConditionGatewayCaller = "GatewayCallerAccepted"
+
+const reasonAccountUsedByAgent = "AccountUsedByAgent"
+
+// agentAccounts are the accounts the namespace's agents run as.
+func agentAccounts(ctx context.Context, c client.Client, namespace string) (map[string]bool, error) {
+	agents := &kubemootv1alpha1.AgentList{}
+	if err := c.List(ctx, agents, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing the agents of %s: %w", namespace, err)
+	}
+	accounts := make(map[string]bool, len(agents.Items))
+	for i := range agents.Items {
+		accounts[agentAccount(&agents.Items[i])] = true
+	}
+	return accounts, nil
+}
+
+// withAcceptedCalls returns the server as it is run. A calling server holds a token of its account,
+// so one that shares an agent's account would be admitted with that agent's tools: its callsTools is
+// not honored, and ConditionGatewayCaller says why.
+func (r *MCPServerReconciler) withAcceptedCalls(ctx context.Context,
+	s *kubemootv1alpha1.MCPServer) (*kubemootv1alpha1.MCPServer, error) {
+	shared := false
+	if callsGateway(s) {
+		accounts, err := agentAccounts(ctx, r.Client, s.Namespace)
+		if err != nil {
+			return nil, err
+		}
+		shared = accounts[serverCallerAccount(s)]
+	}
+	if !shared {
+		meta.RemoveStatusCondition(&s.Status.Conditions, ConditionGatewayCaller)
+		return s, nil
+	}
+	meta.SetStatusCondition(&s.Status.Conditions, metav1.Condition{
+		Type: ConditionGatewayCaller, Status: metav1.ConditionFalse, Reason: reasonAccountUsedByAgent,
+		ObservedGeneration: s.Generation,
+		Message: "spec.callsTools is not honored: the account " + serverCallerAccount(s) +
+			" is used by an agent, and a calling server needs an account no agent uses",
+	})
+	refused := s.DeepCopy()
+	refused.Spec.CallsTools = nil
+	return refused, nil
+}
+
+// withResolvedAccess returns the server as it is run: with the NATS access it resolves to, and with
+// callsTools only when its account may carry them.
+func (r *MCPServerReconciler) withResolvedAccess(ctx context.Context,
+	s *kubemootv1alpha1.MCPServer) (*kubemootv1alpha1.MCPServer, error) {
+	resolved, err := r.withNATSAccess(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	return r.withAcceptedCalls(ctx, resolved)
+}
+
+// enqueueCallingServers reconciles the namespace's calling servers when an agent or a gateway
+// changes: either may change whether a server is accepted, or where its gateway is.
+func enqueueCallingServers(c client.Client) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
+		servers := &kubemootv1alpha1.MCPServerList{}
+		if err := c.List(ctx, servers, client.InNamespace(obj.GetNamespace())); err != nil {
+			logf.FromContext(ctx).Error(err, "listing the calling servers", "namespace", obj.GetNamespace())
+			return nil
+		}
+		var requests []reconcile.Request
+		for i := range servers.Items {
+			if callsGateway(&servers.Items[i]) {
+				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&servers.Items[i])})
+			}
+		}
+		return requests
+	})
 }
 
 // ensureCallerAccount makes the account of a calling server that names none. It carries no

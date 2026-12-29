@@ -177,11 +177,16 @@ func uniqueStrings(values ...string) []string {
 // gateway product's proxy is in front of them, the proxy's pods, which carry a component label of
 // their own. The agent has no business calling the gateway behind the proxy then.
 func (r *AgentReconciler) toolGatewayDest(ctx context.Context, namespace string) (netpol.Dest, bool) {
+	return toolGatewayDest(ctx, r.Client, r.ToolAuthz, namespace)
+}
+
+// toolGatewayDest is the pods and port a namespace's tool calls go to.
+func toolGatewayDest(ctx context.Context, c client.Reader, authz *ToolAuthz, namespace string) (netpol.Dest, bool) {
 	list := &kubemootv1alpha1.MCPGatewayList{}
-	if err := r.List(ctx, list, client.InNamespace(namespace)); err != nil {
+	if err := c.List(ctx, list, client.InNamespace(namespace)); err != nil {
 		return netpol.Dest{}, false
 	}
-	route, ok := r.routeAmong(list.Items, namespace)
+	route, ok := routeAmong(authz, list.Items, namespace)
 	if !ok {
 		return netpol.Dest{}, false
 	}

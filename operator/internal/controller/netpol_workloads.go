@@ -63,6 +63,7 @@ func (r *MCPServerReconciler) reconcileNetworkPolicies(ctx context.Context, mcpS
 		Selector: mcpServerPodLabels(mcpServer), Rules: mcpServer.Spec.Egress,
 	}
 	isolatedEgress(mcpServer, &cfg, &workload)
+	r.attachToolGateway(ctx, mcpServer, &workload)
 	if err := r.NetPol.attachAPIServer(ctx, cfg, &workload); err != nil {
 		return err
 	}
@@ -74,6 +75,16 @@ func (r *MCPServerReconciler) reconcileNetworkPolicies(ctx context.Context, mcpS
 	egress := netpol.Egress(cfg, workload)
 	setEgressCondition(&mcpServer.Status.Conditions, mcpServer.Generation, egress.Status)
 	return r.NetPol.Apply(ctx, mcpServer, mcpServer.Namespace, append(objects, egress.Objects...))
+}
+
+// attachToolGateway lets a calling server whose egress is restricted reach its gateway.
+func (r *MCPServerReconciler) attachToolGateway(ctx context.Context, s *kubemootv1alpha1.MCPServer, w *netpol.Workload) {
+	if w.Rules == nil || !callsGateway(s) {
+		return
+	}
+	if dest, ok := toolGatewayDest(ctx, r.Client, r.ToolAuthz, s.Namespace); ok {
+		w.Defaults = append(w.Defaults, dest)
+	}
 }
 
 // attachAPIServer reads the API server's addresses into the workload when it asks for the

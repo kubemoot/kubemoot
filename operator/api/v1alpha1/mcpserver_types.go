@@ -402,6 +402,7 @@ type IsolatedExecution struct {
 
 // MCPServerSpec defines the desired state of MCPServer
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || self.transport == 'http'",message="isolatedExecution needs transport http"
+// +kubebuilder:validation:XValidation:rule="!has(self.callsTools) || !has(self.isolatedExecution)",message="callsTools cannot be set with isolatedExecution: a program shares the pod's network, which does not reach the gateway"
 // +kubebuilder:validation:XValidation:rule="!has(self.callsTools) || !has(self.externalEndpoint)",message="callsTools needs pods the operator runs, not externalEndpoint"
 // +kubebuilder:validation:XValidation:rule="!has(self.callsTools) || !has(self.serviceAccountName) || self.serviceAccountName != 'default'",message="callsTools needs an account of the server's own, never default"
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.isolatedExecution.clusterAccess) || !self.isolatedExecution.clusterAccess || has(self.serviceAccountName)",message="isolatedExecution.clusterAccess needs serviceAccountName"
@@ -550,7 +551,8 @@ type MCPServerSpec struct {
 	// bare tool name one server offers. The server's pods are given a token for the gateway, mounted at
 	// the path KUBEMOOT_GATEWAY_TOKEN_FILE names, which they send as "Authorization: Bearer" on every
 	// request, and may call exactly these tools. Without serviceAccountName the operator makes the
-	// server an account of its own.
+	// server an account of its own; an account named there must be one no agent uses. The gateway's own
+	// tools (search_tools, load_tools) are usable only when named here.
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MinLength=1

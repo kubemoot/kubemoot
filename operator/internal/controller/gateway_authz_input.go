@@ -162,6 +162,8 @@ type callerSet struct {
 	fronted   []gateway.Server
 	offers    map[string][]string
 	byAccount map[string]*gateway.Caller
+	// agents are the accounts an agent runs as: no calling server shares one.
+	agents map[string]bool
 }
 
 // authzCallers lists the ServiceAccounts that may call the gateway, each with the tools it may call on
@@ -171,7 +173,7 @@ type callerSet struct {
 func (r *MCPGatewayReconciler) authzCallers(ctx context.Context, namespace string,
 	servers []kubemootv1alpha1.MCPServer, fronted []gateway.Server) ([]gateway.Caller, error) {
 	set := &callerSet{r: r, namespace: namespace, fronted: fronted, offers: toolInventory(servers),
-		byAccount: map[string]*gateway.Caller{}}
+		byAccount: map[string]*gateway.Caller{}, agents: map[string]bool{}}
 	crews, err := set.addAgents(ctx)
 	if err != nil {
 		return nil, err
@@ -192,6 +194,7 @@ func (s *callerSet) addAgents(ctx context.Context) ([]string, error) {
 	var crews []string
 	for i := range agents.Items {
 		agent := &agents.Items[i]
+		s.agents[agentAccount(agent)] = true
 		if !agent.DeletionTimestamp.IsZero() {
 			continue
 		}
@@ -212,30 +215,64 @@ func (s *callerSet) addAgents(ctx context.Context) ([]string, error) {
 }
 
 // addCallingServers adds the account of each tool server that names gateway tools, with exactly those
-// tools. It may name a folder of any crew of the namespace: it works for whichever agent called it.
+// tools and the folder of the server's own crew. A server whose account an agent uses is left out.
 func (s *callerSet) addCallingServers(ctx context.Context, crews []string) error {
 	servers := &kubemootv1alpha1.MCPServerList{}
 	if err := s.r.List(ctx, servers, client.InNamespace(s.namespace)); err != nil {
 		return err
 	}
+	sole, err := crewNamesIn(ctx, s.r.Client, s.namespace)
+	if err != nil {
+		return err
+	}
 	for i := range servers.Items {
 		server := &servers.Items[i]
-		if !server.DeletionTimestamp.IsZero() || !callsGateway(server) {
+		if !server.DeletionTimestamp.IsZero() || !callsGateway(server) || s.agents[serverCallerAccount(server)] {
 			continue
 		}
-		caller, err := s.caller(ctx, serverCallerAccount(server))
-		if err != nil {
+		if err := s.addCallingServer(ctx, server, serverFolder(server, sole, crews)); err != nil {
 			return err
 		}
-		if caller == nil {
-			continue
-		}
-		for _, folder := range crews {
-			caller.Folders = appendUnique(caller.Folders, folder)
-		}
-		addAgentRules(caller, server.Spec.CallsTools, nil, s.fronted, s.offers)
 	}
 	return nil
+}
+
+func (s *callerSet) addCallingServer(ctx context.Context, server *kubemootv1alpha1.MCPServer, folder string) error {
+	caller, err := s.caller(ctx, serverCallerAccount(server))
+	if err != nil || caller == nil {
+		return err
+	}
+	if folder != "" {
+		caller.Folders = appendUnique(caller.Folders, folder)
+	}
+	if caller.MetaTools == nil {
+		caller.MetaTools = []string{}
+	}
+	for _, name := range []string{metaToolSearch, metaToolLoad} {
+		if contains(server.Spec.CallsTools, name) {
+			caller.MetaTools = appendUnique(caller.MetaTools, name)
+		}
+	}
+	addAgentRules(caller, server.Spec.CallsTools, nil, s.fronted, s.offers)
+	return nil
+}
+
+// serverFolder is the discussion folder of a calling server's own crew, or empty when the server has
+// no crew or its crew has no agent. crewNames are the namespace's Crews, agentFolders the folders of
+// the crews with agents.
+func serverFolder(server *kubemootv1alpha1.MCPServer, crewNames, agentFolders []string) string {
+	crew := server.Annotations[AnnotationNATSCrew]
+	if crew == "" {
+		crew = impliedNATSCrew(server, crewNames)
+	}
+	if crew == "" {
+		return ""
+	}
+	folder := crewFolder(server.Namespace, crew)
+	if !contains(agentFolders, folder) {
+		return ""
+	}
+	return folder
 }
 
 // caller is the entry of an account, or nil for one that is never a caller: none, the namespace's

@@ -306,23 +306,8 @@ func (r *MootReconciler) ensureStoreServiceAccount(ctx context.Context, moot *ku
 
 // ensureStoreRBAC gives the store's ServiceAccount the one right it needs: create TokenReviews.
 func (r *MootReconciler) ensureStoreRBAC(ctx context.Context, moot *kubemootv1alpha1.Moot) error {
-	name := storeRBACName(moot.Status.Namespace)
-	cr := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	if _, err := controllerutil.CreateOrUpdate(ctx, r.Client, cr, func() error {
-		cr.Labels = storeLabels()
-		cr.Rules = []rbacv1.PolicyRule{{APIGroups: []string{authenticationGroup}, Resources: []string{tokenReviewsResource}, Verbs: []string{"create"}}}
-		return nil
-	}); err != nil {
-		return err
-	}
-	crb := &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: name}}
-	_, err := controllerutil.CreateOrUpdate(ctx, r.Client, crb, func() error {
-		crb.Labels = storeLabels()
-		crb.RoleRef = rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: kindClusterRole, Name: name}
-		crb.Subjects = []rbacv1.Subject{{Kind: "ServiceAccount", Name: MootStoreName, Namespace: moot.Status.Namespace}}
-		return nil
-	})
-	return err
+	return ensureTokenReviewRBAC(ctx, r.Client, storeRBACName(moot.Status.Namespace), storeLabels(),
+		[]rbacv1.Subject{accountSubject(moot.Status.Namespace, MootStoreName)})
 }
 
 // ensureHashKey makes the Moot's pseudonym key once. It is never updated: rotating it ends every link

@@ -151,4 +151,14 @@ var _ = Describe("MCPServer isolatedExecution validation", func() {
 		Expect(apierrors.IsInvalid(err)).To(BeTrue(), "got %v", err)
 		Expect(err.Error()).To(ContainSubstring("needs serviceAccountName"))
 	})
+
+	It("refuses callsTools beside it, and default or an external endpoint with callsTools", func() {
+		spec := isolated(false, "", kubemootv1alpha1.TransportHTTP)
+		spec.CallsTools = []string{"everything/echo"}
+		Expect(create("cel-isolated-calls", spec)).To(MatchError(ContainSubstring("cannot be set with isolatedExecution")))
+		Expect(create("cel-calls-default", kubemootv1alpha1.MCPServerSpec{Image: "registry/mcp:1",
+			ServiceAccountName: "default", CallsTools: []string{"echo"}})).To(MatchError(ContainSubstring("never default")))
+		Expect(create("cel-calls-external", kubemootv1alpha1.MCPServerSpec{ExternalEndpoint: "http://external:9000",
+			CallsTools: []string{"echo"}})).To(MatchError(ContainSubstring("not externalEndpoint")))
+	})
 })

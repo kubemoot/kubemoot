@@ -20,6 +20,8 @@ import (
 type CallerList struct {
 	Callers map[string][]CallerTool `json:"callers"`
 	Folders map[string][]string     `json:"folders,omitempty"`
+	// MetaTools lists, for a caller that does not have every one, the Backend's own tools it may use.
+	MetaTools map[string][]string `json:"metaTools,omitempty"`
 }
 
 // CallerTool is one tool of one server a caller may use.
@@ -31,7 +33,8 @@ type CallerTool struct {
 // CallerListJSON writes the list of callers and their tools from the same input as the product's rules,
 // so the two cannot disagree.
 func CallerListJSON(in Input) ([]byte, error) {
-	list := CallerList{Callers: map[string][]CallerTool{}, Folders: map[string][]string{}}
+	list := CallerList{Callers: map[string][]CallerTool{}, Folders: map[string][]string{},
+		MetaTools: map[string][]string{}}
 	for _, c := range in.Callers {
 		allowed := Allowed(in.Servers, c)
 		tools := make([]CallerTool, 0, len(allowed))
@@ -44,6 +47,9 @@ func CallerListJSON(in Input) ([]byte, error) {
 		list.Callers[c.Subject()] = tools
 		if len(c.Folders) > 0 {
 			list.Folders[c.Subject()] = c.Folders
+		}
+		if c.MetaTools != nil {
+			list.MetaTools[c.Subject()] = c.MetaTools
 		}
 	}
 	return json.Marshal(list)
