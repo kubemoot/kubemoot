@@ -24,6 +24,9 @@ const asMain = "SANDBOX_TEST_AS_MAIN"
 // testRunnerAddr is a runner address nothing listens on.
 const testRunnerAddr = "127.0.0.1:3999"
 
+// testDeadAddr is the address of a client that no test connects.
+const testDeadAddr = "127.0.0.1:1"
+
 func TestMain(m *testing.M) {
 	if os.Getenv(asMain) != "" {
 		main()
@@ -151,7 +154,7 @@ func TestCallsFromThePodsOwnAddressesAreRefused(t *testing.T) {
 }
 
 func TestReadinessFollowsTheRunner(t *testing.T) {
-	remote := split.NewClient("127.0.0.1:1", "k")
+	remote := split.NewClient(testDeadAddr, "k")
 	srv := &server.Server{Runner: &runner.Runner{}}
 	guard(srv, remote)
 	handler, err := srv.HTTPHandler()
@@ -166,7 +169,7 @@ func TestReadinessFollowsTheRunner(t *testing.T) {
 }
 
 func TestWhichServersRefuseTheirOwnAddresses(t *testing.T) {
-	withRunner := split.NewClient("127.0.0.1:1", "k")
+	withRunner := split.NewClient(testDeadAddr, "k")
 	for _, c := range []struct {
 		host   string
 		remote *split.Client
@@ -184,7 +187,7 @@ func TestWhichServersRefuseTheirOwnAddresses(t *testing.T) {
 func TestTheChannelSettings(t *testing.T) {
 	cases := []struct{ addr, key, want string }{
 		{testRunnerAddr, "k", ""}, {"nonsense", "k", "not host:port"}, {"10.0.0.1:1", "k", "not a loopback"},
-		{"127.0.0.1:1", "", "without"},
+		{testDeadAddr, "", "without"},
 	}
 	for _, c := range cases {
 		t.Setenv(envRunnerAddr, c.addr)
@@ -235,7 +238,7 @@ func TestARunnerNeedsTheHTTPTransport(t *testing.T) {
 
 func TestTheLogNamesTheMode(t *testing.T) {
 	for r, want := range map[*runner.Runner]string{{}: confinementOff,
-		{Remote: split.NewClient("127.0.0.1:1", "k")}: modeContainer} {
+		{Remote: split.NewClient(testDeadAddr, "k")}: modeContainer} {
 		if got := modeName(r); got != want {
 			t.Errorf("got %s, want %s", got, want)
 		}
@@ -277,6 +280,20 @@ func TestTheServerDoesNotStartWithoutAWayToRunPrograms(t *testing.T) {
 	if out := startFails(t, envConfinement+"=on"); !strings.Contains(out, `"on" is not valid`) {
 		t.Errorf("got %s", out)
 	}
+}
+
+func TestATemporarySizeThatIsNotASizeStopsTheServer(t *testing.T) {
+	out := startFails(t, envConfinement+"="+confinementOff, "SANDBOX_TMP_SIZE=lots")
+	if !strings.Contains(out, `SANDBOX_TMP_SIZE="lots" is not a size`) {
+		t.Errorf("got %s", out)
+	}
+}
+
+func TestATemporarySizeLetsTheServerStart(t *testing.T) {
+	addr := freeAddr(t)
+	_, port, _ := net.SplitHostPort(addr)
+	container(t, "http://"+addr+server.ReadinessPath, []string{envRunnerAddr + "=",
+		envConfinement + "=" + confinementOff, "SANDBOX_TMP_SIZE=256m", "MCP_TRANSPORT=http", "PORT=" + port})
 }
 
 func TestTheTerminationMessageIsWrittenOnlyWhereTheFileExists(t *testing.T) {
@@ -326,7 +343,7 @@ func TestScratchDirs(t *testing.T) {
 // any address; the health paths take none.
 func TestTheMCPEndpointTakesOnlyTheCallerKey(t *testing.T) {
 	t.Setenv(envCallerKey, "the-caller-key")
-	remote := split.NewClient("127.0.0.1:1", "k")
+	remote := split.NewClient(testDeadAddr, "k")
 	srv := &server.Server{Runner: &runner.Runner{}}
 	guard(srv, remote)
 	if os.Getenv(envCallerKey) != "" {
