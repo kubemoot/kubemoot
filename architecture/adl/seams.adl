@@ -136,7 +136,7 @@ ASSERT [dashboards-through-the-map/outside-dashboard] a chart library named outs
 ASSERT [dashboards-through-the-map/comments-not-read] a comment line that names a chart library or a dashboard API is not a use of it
 
 DEFINE COMPONENT tool-gateway-seam
-DESCRIPTION Every tool call is authorized at one gateway product, which Kubemoot reaches only through the renderer seam, so a failed or superseded product is a new renderer and not a rewrite
+DESCRIPTION Kubemoot reaches the tool gateway product, which checks tool calls in front of its own gateway when it is turned on, only through the renderer seam, so a failed or superseded product is a new renderer and not a rewrite
 # The operator derives an input from MCPGateway, MCPServer, Crew and Agent, and one package renders it into the product's objects (the tool gateway seam of docs/concepts/the-table-and-the-harnesses.md).
 # Code that names the product's API anywhere else makes leaving it a rewrite.
 # The cases read the sources production-code, dependency-files and chart-files of adl/sources.adl. The chart-template case skips two paths: the chart's Chart.yaml, which installs the product as a dependency and so names its registry,

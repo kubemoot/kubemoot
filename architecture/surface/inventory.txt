@@ -1752,6 +1752,7 @@ crd-field	MCPServer.kind
 crd-field	MCPServer.metadata
 crd-field	MCPServer.spec
 crd-field	MCPServer.spec.args
+crd-field	MCPServer.spec.callsTools
 crd-field	MCPServer.spec.capabilities
 crd-field	MCPServer.spec.command
 crd-field	MCPServer.spec.description

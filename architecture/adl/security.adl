@@ -22,7 +22,7 @@ DEFINE IDENTIFIED kubemoot-operator-reports-api AS ports 443: the Service of the
 DEFINE IDENTIFIED kubemoot-dashboard AS ports 80 3000: a person's Kubernetes bearer token by TokenReview, or an OIDC sign-in through oauth2-proxy, and every Kubernetes call then carries the person's own token; the proxy trust path, auth.trustedProxy, and the anonymous read path, auth.anonymousReadOnly, are both off by default in the chart and become gap G11 of the assessment when turned on
 # Identified and known listeners of the Services the operator creates while it runs (the cases of zero-trust-live), named by the component label of the Service and the name of its port, as the operator sets them in operator/internal/controller.
 DEFINE IDENTIFIED discussion-gateway AS ports https: the Moot door over TLS on 8443 answers a Kubernetes bearer token by TokenReview, an OIDC ID token, a service token or a signed trusted-hop assertion, and the crew's asker rule and the owner of the conversation decide the action
-DEFINE IDENTIFIED mcp-gateway AS ports admin: the admin port answers a static random bearer token of its own, compared in constant time, and the mutating routes are served only here
+DEFINE IDENTIFIED mcp-gateway AS ports http admin: the tool port answers a ServiceAccount token of the gateway's audience that the gateway verifies by TokenReview, admits an account of its callers list or the operator, and holds each caller to its tools; the admin port answers a static random bearer token of its own, compared in constant time, and the mutating routes are served only there
 DEFINE IDENTIFIED moot-store AS ports http: the store resolves a projected ServiceAccount token with the audience of the store to its crew by TokenReview
 # Known gaps: DEFINE GAP <component> AS ports <numbers>: the card that closes the gap, or why it is not classified.
 DEFINE GAP kubemoot-operator-liaison AS ports 80 8080: [[Install Mode - Demo or Production]] (gap G17: with the chart default, no shared token and Kubernetes tokens off, the liaison relies on the edge in front of it, and the production profile requires token or Kubernetes token authentication on it)
@@ -33,7 +33,6 @@ DEFINE GAP kubemoot-vllm AS ports 8000 8001: [[Install Mode - Demo or Production
 DEFINE PROBE kubemoot-operator AS ports 8081: the health probe port serves /healthz and /readyz and nothing else (healthz.Ping in operator/cmd/main.go), and the operator's metrics are on 8080, behind authentication
 DEFINE GAP discussion-gateway AS ports http: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G4, the plain port 80 of the door, which carries person bearer tokens for the Gateway API route, the API server service proxy and the fitness runner)
 DEFINE GAP discussion-gateway AS ports internal: [[Keys Outside the Tool Process]] (gap G4 for the credential lease port 8081, which answers a ServiceAccount token over plain HTTP and returns a person's access token; frozen for Agent Substrate)
-DEFINE GAP mcp-gateway AS ports http: [[Tool Calls Authorized per Call at the Gateway]] (gaps G1 and G2: the tool port knows no caller and authorizes no call)
 DEFINE GAP mcp-server AS ports mcp: [[Tool Calls Authorized per Call at the Gateway]] (gap G14: a tool server accepts any connection that the network policy admits)
 DEFINE GAP query-service AS ports http: [[Internal Calls Encrypted and the Operator's Reach Narrowed]] (gap G9: the query service accepts any caller on plain HTTP)
 DEFINE GAP agent AS ports http: [[Zero Trust Gap Assessment]] (assessment pending: the Service of an agent Deployment, which the assessment did not walk)
@@ -60,6 +59,27 @@ WHEN a list of the recording or of the cluster is missing, empty or not JSON THE
 WHEN the recording or the cluster holds no Service that the operator created THEN [zero-trust-live/no-operator-service] the rule fails with this case, because there is nothing to judge
 WHEN the identified listeners, read from the architecture directory of the recording when it holds one and from this repository otherwise, are empty THEN [zero-trust-live/lists-empty] the rule fails with this case, because a reader that finds no list would make every verdict misleading
 ASSERT [zero-trust-live/listed-listener] a listener in the identified listeners, in the known gaps or in the probe-only listeners is allowed, as in zero-trust, and an object the operator did not create is not this rule's concern
+
+# The Kubemoot tool gateway runs tools for whoever it takes a caller to be, so it takes nobody's word for that:
+# not a header, not a network policy and not the proxy in front of it.
+# The cases read the gateway's caller filter and its registration, the gateway's program source, and the two places
+# of the operator that decide who gets the callers list and the gateway token.
+DEFINE COMPONENT tool-port-verifies-caller
+DESCRIPTION The Kubemoot tool gateway verifies the caller's ServiceAccount token on every request, and the operator gives every install what that check needs
+DEFINE DIRECTORY gateway source AS mcp-gateway/src/main
+DEFINE FILE caller filter AS mcp-gateway/src/main/java/kubemoot/ai/mcpgateway/config/CallerFilter.java
+DEFINE FILE filter registration AS mcp-gateway/src/main/java/kubemoot/ai/mcpgateway/config/AdminPortConfig.java
+DEFINE FILE callers wiring AS operator/internal/controller/gateway_callers.go
+DEFINE FILE agent token wiring AS operator/internal/controller/agent_gateway_token.go
+NEVER [tool-port-verifies-caller] the tool gateway serves a tool-port request without verifying who sent it, or an install is rendered without what the check needs
+NEVER [tool-port-verifies-caller/open-path] the caller filter names a path that it does not check other than the health and info probes
+NEVER [tool-port-verifies-caller/switchable] the caller filter can be turned off or narrowed: it is not registered, or it or its registration is conditional on a property or a profile, sets the registration enabled or disabled, or limits the filter to some paths
+NEVER [tool-port-verifies-caller/header-identity] program source of the gateway reads the caller header x-kubemoot-caller, so that a header says who called
+NEVER [tool-port-verifies-caller/conditional-list] the operator renders the callers list, or mounts it in the gateway, depending on the proxy, a NetworkPolicy or the install mode
+NEVER [tool-port-verifies-caller/conditional-token] the operator decides whether an agent pod gets the gateway token from the proxy, a NetworkPolicy or the install mode, and not only from whether the agent uses a Kubemoot gateway
+WHEN one of the files the rule names is not in the tree THEN [tool-port-verifies-caller/nothing-read] the rule fails with this case alone, because nothing was checked
+ASSERT [tool-port-verifies-caller/probes] the health and info probes are served without a token, because a kubelet probe has none and they run no tool
+ASSERT [tool-port-verifies-caller/comments-not-read] a comment line that names the header, a condition or a path is not code
 
 # A crew adds programs to a tool server by mounting an image, so what a pod runs is what was reviewed.
 DEFINE COMPONENT tool-images
