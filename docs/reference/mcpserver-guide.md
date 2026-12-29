@@ -313,8 +313,14 @@ The server runs one program at a time; raise `replicas` to run more. The field b
 whatever the chart's egress mode: what `spec.egress` declares and the API server with `clusterAccess`,
 plus name resolution when either is there, for both containers of the pod. It needs a CNI that enforces NetworkPolicy; see
 [Network rules](../../concepts/code-sandbox/#network-rules). An image whose MCPServer sets this field must start a runner with
-`/cnb/process/runner`, which the `code-sandbox` image does. With `SANDBOX_CONFINEMENT=off` in `env` there is
-one container.
+`/cnb/process/runner`, which the `code-sandbox` image does.
+
+The `code-sandbox` image runs in one of two modes. With this field, programs run in the second container,
+which sees none of the server's volumes, only the calling discussion's stored results. With
+`SANDBOX_CONFINEMENT=off` in `env` there is one container, programs run beside the server, and they read
+everything it holds. An MCPServer that runs the image with neither does not start; the pod's log and
+termination message give the reason and both ways out. See
+[Code sandbox](../../concepts/code-sandbox/#when-neither-is-declared).
 
 ### ImageVolume
 

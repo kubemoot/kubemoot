@@ -32,7 +32,7 @@ The example uses a crew named `my-crew` in the namespace `apps`, with Prometheus
 `monitoring`. Replace `<version>` with a released version of the `code-sandbox` image.
 
 It assumes a `RuntimeClass` named `gvisor`. Another sandboxed runtime works too, and so does the node's
-default runtime: with `isolatedExecution` the sandbox needs no user namespaces. Kubemoot installs no
+default runtime: the sandbox needs no user namespaces. Kubemoot installs no
 runtime; see [Isolation](../isolation/).
 
 The shell runs programs in a second container of the pod, which alone holds the account's token
@@ -380,7 +380,7 @@ or later. Without a toolbox, the terminal agent needs no image volume support.
 | `Output was cut short; print less.` | Stdout or stderr passed `MAX_OUTPUT_BYTES` (default 65536 each). | Filter in the program. |
 | Exit code 127, `command not found` | The command is in no tools directory. | Add it to the toolbox, or use what the tool description lists. |
 | `Error from server (Forbidden)` | The account's RBAC does not allow the read. | Grant it, if the crew should read it. A refusal is a finding the agent reports. |
-| Every `execute_code` call fails with an error about namespaces or mounts | The MCPServer has no `isolatedExecution`, and the pod's runtime blocks user namespaces. | Set `isolatedExecution`. See [the code sandbox](../code-sandbox/#run-programs-in-their-own-container). |
+| The sandbox's pod restarts, and its termination message says no runner container is configured | The MCPServer has neither `isolatedExecution` nor `SANDBOX_CONFINEMENT=off`. | Set `isolatedExecution`. See [the code sandbox](../code-sandbox/#when-neither-is-declared). |
 | `The sandbox runs one program at a time` | More calls arrived than one pod takes. | Raise `replicas`. |
 | `RuntimeClassAvailable=False`, reason `RuntimeClassMissing` | The named class does not exist. | Install the runtime and its `RuntimeClass`. |
 | The server's pod does not start, and its events name the image volume | The node or cluster does not support image volumes, or cannot pull the image. | Check the versions above, the digest, and the pull secrets. |
