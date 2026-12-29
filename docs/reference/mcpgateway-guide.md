@@ -112,7 +112,9 @@ spec:
 
 The operator then gives the server's pod an account of its own (`<name>-caller`, unless `spec.serviceAccountName` names one, which may not be `default`), mounts the token, sets `KUBEMOOT_GATEWAY_TOKEN_FILE`, labels the pod `kubemoot.ai/gateway-caller` so the network policy admits it, and lists the account with those tools. The program sends the token itself. A calling server with `spec.egress` also gets an egress rule to the gateway.
 
-A calling server needs an account no agent uses, because its token would be admitted with that agent's tools. When `serviceAccountName` names an agent's account (such as `<crew>-agents`), the operator leaves `callsTools` unhonored: no token, no label and no entry of its own, and the MCPServer's condition `GatewayCallerAccepted` is `False` and says so.
+A calling server needs an account of its own: one no agent uses and no other calling server names, because a token says which account presents it and nothing more. When `serviceAccountName` names an agent's account (such as `<crew>-agents`), or two calling servers name one account (another's `<name>-caller` included), the operator leaves `callsTools` of each such server unhonored: no token, no label and no entry of its own, and the MCPServer's condition `GatewayCallerAccepted` is `False` and says so.
+
+A server's running pod keeps its token until the rollout replaces it: an account that calling servers come to share leaves the callers list, so the gateway refuses that token, while an account an agent takes up stays listed with the agents' tools, so that pod is admitted with them until it is gone.
 
 A calling server names discussion folders of its own crew only: the crew of its `kubemoot.ai/nats-crew` annotation or `kubemoot.ai/crew` label, else the namespace's only Crew. With no crew, or a crew with no agent, it has no folder.
 
