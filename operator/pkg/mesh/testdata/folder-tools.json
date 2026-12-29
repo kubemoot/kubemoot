@@ -1,0 +1,8 @@
+{
+  "named": [
+    "workspace_list", "workspace_describe", "workspace_query", "workspace_head", "workspace_tail", "workspace_grep",
+    "artifact_head", "artifact_tail", "artifact_grep", "artifact_count", "artifact_rows", "artifact_select", "artifact_jq",
+    "workspace-access.workspace_query", "execute_code", "sandbox.execute_code"
+  ],
+  "notNamed": ["resources_list", "pods_list", "execute_query", "validate_code", "my_artifact_tool", "workspace"]
+}

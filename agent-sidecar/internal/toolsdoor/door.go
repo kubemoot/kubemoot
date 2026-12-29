@@ -10,12 +10,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/obs"
 	"github.com/kubemoot/kubemoot/agent-sidecar/internal/turn"
+	"github.com/kubemoot/kubemoot/operator/pkg/workspacetools"
 )
 
 // maxGatewayBody bounds what the door reads from the gateway: a tool result, or the tool list.
@@ -24,6 +26,8 @@ const maxGatewayBody = 16 << 20
 // The keys of the requester's date and time zone in a tool call's _meta. They match the keys the
 // tools read (see the card "Tools Get the Requester Date and Time Zone").
 const (
+	// codeTool runs a program over the discussion's stored results.
+	codeTool        = "execute_code"
 	metaRequestDate = "requestDate"
 	metaTimeZone    = "timeZone"
 	// metaWorkspacePrefix names the discussion folder a call runs in: namespace/crew/thread/.
@@ -233,11 +237,22 @@ func (d *Door) count(result string) {
 	}
 }
 
-// callMeta is the _meta of a call of the tool: the requester's, and for a workspace tool the turn's
-// discussion folder.
+// readsStoredResults is true for the tools that read stored tool results by key, which the agent
+// runtime also names the discussion folder for, whether or not the gateway lists them as workspace tools.
+func readsStoredResults(tool string) bool {
+	_, base, served := strings.Cut(tool, ".")
+	if !served {
+		base = tool
+	}
+	return workspacetools.IsRead(tool) || base == codeTool
+}
+
+// callMeta is the _meta of a call of the tool: the requester's, and for a tool that runs in the
+// discussion's folder that folder.
 func (d *Door) callMeta(m *turn.Meter, t GatewayTool) map[string]string {
 	meta := requesterMeta(m)
-	if !t.Workspace || m == nil || m.Info().ThreadID == "" {
+	inFolder := t.Workspace || readsStoredResults(t.Name)
+	if !inFolder || m == nil || m.Info().ThreadID == "" {
 		return meta
 	}
 	if meta == nil {
