@@ -118,10 +118,15 @@ class GatewayClientProxyTest {
     }
 
     private GatewayClient client(Path tokenFile, Path crewTokenFile) {
+        return client(tokenFile, crewTokenFile, tokenFile != null);
+    }
+
+    private GatewayClient client(Path tokenFile, Path crewTokenFile, boolean viaProxy) {
         var props = mock(AgentProperties.class);
         var gateway = mock(AgentProperties.Gateway.class);
         when(props.gateway()).thenReturn(gateway);
         when(gateway.endpoint()).thenReturn(Optional.of("http://127.0.0.1:" + server.getAddress().getPort()));
+        when(gateway.viaProxy()).thenReturn(viaProxy);
         when(gateway.tokenFile()).thenReturn(Optional.ofNullable(tokenFile).map(Path::toString));
         when(gateway.peerTokenFile()).thenReturn(Optional.ofNullable(crewTokenFile).map(Path::toString));
         return new GatewayClient(props, MAPPER, new ai.kubemoot.agent.mcp.ProxyToolsFactory());
@@ -275,5 +280,39 @@ class GatewayClientProxyTest {
 
         assertTrue(result.success());
         assertEquals(List.of("crew-token-3"), seen);
+    }
+
+    @Test
+    void theRestRoutesCarryTheTokenAsTheFileHoldsItAndATokenDoesNotChooseTheProxy() throws IOException {
+        var seen = new CopyOnWriteArrayList<String>();
+        server.createContext("/tools/echo/call", exchange -> {
+            seen.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+            reply(exchange, 200, "{\"isError\":false,\"content\":\"ok\"}");
+        });
+        server.createContext("/admin/tools", exchange -> {
+            seen.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
+            reply(exchange, 200, "{\"count\":1,\"tools\":[{\"name\":\"echo\",\"workspace\":true}]}");
+        });
+        Path file = token("first");
+        var client = client(file, null, false);
+
+        assertFalse(client.viaProxy());
+        assertTrue(client.listTools().get(0).workspace());
+        Files.writeString(file, "renewed");
+        assertTrue(client.callTool("echo", Map.of(), Map.of()).success());
+
+        assertEquals(List.of("Bearer first", "Bearer renewed"), seen);
+        assertTrue(authorizations.isEmpty(), "the MCP endpoint is not used");
+    }
+
+    @Test
+    void aRefusedRestRequestSaysWhatTheGatewayRefused() throws IOException {
+        server.createContext("/tools/echo/call", exchange -> reply(exchange, 403, "{\"error\":\"refused: not yours\"}"));
+        server.createContext("/admin/tools", exchange -> reply(exchange, 403, "{\"error\":\"refused: not a caller\"}"));
+        var client = client(token("t"), null, false);
+
+        assertTrue(client.listTools().isEmpty());
+        assertTrue(client.lastListError().orElseThrow().contains("refused: not a caller"));
+        assertTrue(client.callTool("echo", Map.of(), Map.of()).error().contains("refused: not yours"));
     }
 }

@@ -103,14 +103,14 @@ func (c Config) metricsPeers() []networkingv1.NetworkPolicyPeer {
 	return []networkingv1.NetworkPolicyPeer{peer}
 }
 
-// ToolPortPeers are the callers of a crew gateway's tool port: first, the operator namespace, and
-// the metrics scraper. first is the crew's own namespace for a gateway its agents call, or the
-// pods of a tool gateway product's proxy for one that only the proxy may call (an agent that
-// reached the port would go around the proxy's check of who it is and which tool it may use).
-func ToolPortPeers(c Config, first networkingv1.NetworkPolicyPeer) []networkingv1.NetworkPolicyPeer {
+// ToolPortPeers are the callers of a crew gateway's tool port: the peers given (the crew's agent
+// pods, the tool servers that call it, a tool gateway product's proxy), the operator namespace, and
+// the metrics scraper, which the same port serves. The gateway checks every caller's token besides.
+func ToolPortPeers(c Config, callers ...networkingv1.NetworkPolicyPeer) []networkingv1.NetworkPolicyPeer {
 	metrics := c.metricsPeers()
-	peers := make([]networkingv1.NetworkPolicyPeer, 0, 2+len(metrics))
-	peers = append(peers, first, c.operatorNamespacePeer())
+	peers := make([]networkingv1.NetworkPolicyPeer, 0, len(callers)+1+len(metrics))
+	peers = append(peers, callers...)
+	peers = append(peers, c.operatorNamespacePeer())
 	return append(peers, metrics...)
 }
 
@@ -313,9 +313,9 @@ func ciliumPolicy(name, namespace string, spec map[string]any) *unstructured.Uns
 	return u
 }
 
-// GatewayToolPort is the ingress rule of a crew gateway's tool port: first (see ToolPortPeers),
+// GatewayToolPort is the ingress rule of a crew gateway's tool port: the callers (see ToolPortPeers),
 // the operator, and the metrics scraper. It is the tool port rule of every gateway's -admin
 // policy, whether or not the network policy flag is on.
-func GatewayToolPort(c Config, port int32, first networkingv1.NetworkPolicyPeer) networkingv1.NetworkPolicyIngressRule {
-	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeers(c, first), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
+func GatewayToolPort(c Config, port int32, callers ...networkingv1.NetworkPolicyPeer) networkingv1.NetworkPolicyIngressRule {
+	return networkingv1.NetworkPolicyIngressRule{From: ToolPortPeers(c, callers...), Ports: []networkingv1.NetworkPolicyPort{tcpPort(port)}}
 }

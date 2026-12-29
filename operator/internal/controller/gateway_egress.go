@@ -55,6 +55,9 @@ func (r *MCPGatewayReconciler) reconcileEgress(ctx context.Context, gateway *kub
 		if err := r.NetPol.attachGatewayDestinations(ctx, gateway, servers, &workload); err != nil {
 			return err
 		}
+		if err := r.NetPol.attachAPIServer(ctx, cfg, &workload); err != nil {
+			return err
+		}
 	}
 	egress := netpol.Egress(cfg, workload)
 	setEgressCondition(&gateway.Status.Conditions, gateway.Generation, egress.Status)
@@ -74,7 +77,8 @@ func (s *NetPolicySync) attachGatewayDestinations(ctx context.Context, gateway *
 		return nil
 	}
 	namespace := gateway.Namespace
-	w.Rules = &kubemootv1alpha1.EgressRules{}
+	// The gateway checks each caller's token with the API server.
+	w.Rules = &kubemootv1alpha1.EgressRules{APIServer: true}
 	other, invalidOther, err := s.gatewayOtherDests(ctx, gateway)
 	if err != nil {
 		return err

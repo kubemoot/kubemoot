@@ -58,10 +58,9 @@ const (
 	// reasonProxyLost marks a gateway whose proxy was in force and whose CRDs went missing: the
 	// condition is False but the proxy path stays in force (see toolAuthzActive).
 	reasonProxyLost = "ProxyLost"
-	// toolAuthzNeedsNetworkPolicy is the part of the ready message that says what the proxy's check
-	// depends on: the caller header is a claim any pod that reaches the tool port can make, so it holds
-	// only where the CNI enforces NetworkPolicy and keeps every pod but the proxy off that port.
-	toolAuthzNeedsNetworkPolicy = "tool authorization needs a CNI that enforces NetworkPolicy, because only the policy keeps other pods off the gateway's tool port"
+	// toolAuthzAlsoAtGateway is the part of the ready message that says the proxy's check is not the
+	// only one: the gateway behind it verifies the caller's token on every request.
+	toolAuthzAlsoAtGateway = "the gateway verifies the caller's token again, so a pod that reaches it directly is checked too"
 )
 
 // ToolAuthz is the tool gateway seam as the operator uses it. A nil value, or one with no Renderer,
@@ -87,9 +86,6 @@ func (r *MCPGatewayReconciler) syncToolAuthz(ctx context.Context, gw *kubemootv1
 	if err == nil {
 		err = r.applyRendered(ctx, gw, in)
 	}
-	if err == nil {
-		err = r.applyCallerList(ctx, gw, in)
-	}
 	r.recordToolAuthz(gw, err)
 	return err
 }
@@ -97,7 +93,7 @@ func (r *MCPGatewayReconciler) syncToolAuthz(ctx context.Context, gw *kubemootv1
 func (r *MCPGatewayReconciler) recordToolAuthz(gw *kubemootv1alpha1.MCPGateway, err error) {
 	previous := meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady)
 	cond := metav1.Condition{Type: ConditionToolAuthzReady, Status: metav1.ConditionTrue, Reason: reasonToolAuthzApplied,
-		Message:            "every tool call is checked by " + r.ToolAuthz.Renderer.Name() + "; " + toolAuthzNeedsNetworkPolicy,
+		Message:            "every tool call is checked by " + r.ToolAuthz.Renderer.Name() + "; " + toolAuthzAlsoAtGateway,
 		ObservedGeneration: gw.Generation}
 	switch {
 	case err == nil:
@@ -139,7 +135,7 @@ func (r *MCPGatewayReconciler) recordProductMissing(gw *kubemootv1alpha1.MCPGate
 	cond.Status = metav1.ConditionFalse
 	if proxyWasInForce(previous) {
 		cond.Reason = reasonProxyLost
-		cond.Message = "the CRDs of " + name + " are gone after tool authorization was in force; the tool port stays closed to every pod but the proxy, so agents' tool calls fail until " + name + " is back"
+		cond.Message = "the CRDs of " + name + " are gone after tool authorization was in force; agents stay pointed at the proxy, so their tool calls fail until " + name + " is back"
 		if previous.Reason != reasonProxyLost {
 			r.eventToolAuthz(gw, reasonProxyLost, cond.Message)
 		}
@@ -254,7 +250,8 @@ func (r *MCPGatewayReconciler) pruneRendered(ctx context.Context, gw *kubemootv1
 		}
 		for i := range list.Items {
 			item := &list.Items[i]
-			if keep[renderedKey(gvk, item.GetName())] {
+			// The gateway's caller list carries the same labels and is not rendered: it stays.
+			if keep[renderedKey(gvk, item.GetName())] || (gvk.Kind == "ConfigMap" && item.GetName() == callersConfigMapName(gw)) {
 				continue
 			}
 			if err := r.Delete(ctx, item); client.IgnoreNotFound(err) != nil {

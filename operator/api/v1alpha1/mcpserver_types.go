@@ -402,6 +402,8 @@ type IsolatedExecution struct {
 
 // MCPServerSpec defines the desired state of MCPServer
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || self.transport == 'http'",message="isolatedExecution needs transport http"
+// +kubebuilder:validation:XValidation:rule="!has(self.callsTools) || !has(self.externalEndpoint)",message="callsTools needs pods the operator runs, not externalEndpoint"
+// +kubebuilder:validation:XValidation:rule="!has(self.callsTools) || !has(self.serviceAccountName) || self.serviceAccountName != 'default'",message="callsTools needs an account of the server's own, never default"
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.isolatedExecution.clusterAccess) || !self.isolatedExecution.clusterAccess || has(self.serviceAccountName)",message="isolatedExecution.clusterAccess needs serviceAccountName"
 // +kubebuilder:validation:XValidation:rule="!has(self.isolatedExecution) || !has(self.registry) || ((!has(self.registry.authSecretRef) || size(self.registry.authSecretRef) == 0) && !has(self.registry.projectedToken) && (!has(self.registry.callerCredential) || self.registry.callerCredential.mode != 'Required'))",message="isolatedExecution takes no registry.authSecretRef, projectedToken or callerCredential mode Required: the operator makes the server's caller key"
 // +kubebuilder:validation:XValidation:rule="(has(self.image) ? 1 : 0) + (has(self.externalEndpoint) ? 1 : 0) + (has(self.kubemootImage) ? 1 : 0) <= 1",message="image, externalEndpoint, and kubemootImage are mutually exclusive, set only one"
@@ -543,6 +545,18 @@ type MCPServerSpec struct {
 	// If not specified, uses HealthPath or TCP probes if HealthPath is also not set
 	// +optional
 	ReadinessPath string `json:"readinessPath,omitempty"`
+
+	// CallsTools names the tools this server calls on its crew's MCP gateway, each "server/tool" or a
+	// bare tool name one server offers. The server's pods are given a token for the gateway, mounted at
+	// the path KUBEMOOT_GATEWAY_TOKEN_FILE names, which they send as "Authorization: Bearer" on every
+	// request, and may call exactly these tools. Without serviceAccountName the operator makes the
+	// server an account of its own.
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=253
+	// +optional
+	CallsTools []string `json:"callsTools,omitempty"`
 
 	// ServiceAccountName is the Kubernetes service account for the MCP server pods
 	// Required for MCP servers that need cluster access (e.g., kubernetes-mcp-server)

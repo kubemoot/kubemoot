@@ -179,7 +179,7 @@ func (r *CrewFitnessSuiteReconciler) smokeCrewTools(ctx context.Context, namespa
 	hc := r.toolSmokeHTTPClient()
 	token := r.smokeOperatorToken(ctx, gw)
 	if token == "" && gatewayTellsCallersApart(gw) {
-		// The gateway takes the operator by this token once it tells callers apart; sending none would
+		// The gateway takes the operator by this token; sending none would
 		// read its 401 as a failure of every tool. Say what is missing instead.
 		return failEachServer(servers.Items, toolSmokeNoTokenReason), nil
 	}
@@ -190,9 +190,9 @@ func (r *CrewFitnessSuiteReconciler) smokeCrewTools(ctx context.Context, namespa
 }
 
 // smokeOperatorToken is the gateway's admin token, which the Kubemoot gateway takes for the operator on
-// its tool port when it tells callers apart (tool authorization on). A gateway with no admin port (not
-// a Kubemoot gateway) has none to give and the smoke calls it as it always did; a gateway whose Secret
-// cannot be read gives none too, which smokeCrewTools reports as its own row once the gateway needs it.
+// its tool port. A gateway with no admin port (not a Kubemoot gateway) has none to give and the smoke
+// calls it with no credential; a gateway whose Secret cannot be read gives none too, which
+// smokeCrewTools reports as its own row.
 func (r *CrewFitnessSuiteReconciler) smokeOperatorToken(ctx context.Context, gw *kubemootv1alpha1.MCPGateway) string {
 	if !gatewayHasAdminPort(gw) {
 		return ""
@@ -204,10 +204,10 @@ func (r *CrewFitnessSuiteReconciler) smokeOperatorToken(ctx context.Context, gw 
 	return string(secret.Data[gatewayAdminTokenKey])
 }
 
-// gatewayTellsCallersApart reports whether the gateway's tool port needs an identified caller: its
-// ToolAuthzReady condition says the tool proxy is, or was until it was lost, in force.
+// gatewayTellsCallersApart reports whether the gateway's tool port needs an identified caller, which
+// every Kubemoot gateway's does.
 func gatewayTellsCallersApart(gw *kubemootv1alpha1.MCPGateway) bool {
-	return proxyWasInForce(meta.FindStatusCondition(gw.Status.Conditions, ConditionToolAuthzReady))
+	return isKubemootGateway(gw)
 }
 
 // withAdminBearer returns a copy of the client that presents the token on every request.

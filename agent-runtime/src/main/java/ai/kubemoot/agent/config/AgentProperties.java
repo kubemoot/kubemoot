@@ -406,11 +406,17 @@ public interface AgentProperties {
         Optional<String> endpoint();
 
         /**
-         * The projected ServiceAccount token (KUBEMOOT_GATEWAY_TOKEN_FILE) the agent presents to the tool
-         * gateway's proxy. When set, the endpoint is that proxy: tools are listed and called through its MCP
-         * endpoint, which lists only what this agent's account may use. Unset, the endpoint is the gateway's own.
+         * The projected ServiceAccount token (KUBEMOOT_GATEWAY_TOKEN_FILE) the agent presents on every
+         * request to the gateway, which serves no request without one.
          */
         Optional<String> tokenFile();
+
+        /**
+         * True (KUBEMOOT_GATEWAY_VIA_PROXY) when the endpoint is the tool gateway product's proxy: tools are
+         * listed and called through its MCP endpoint. Otherwise the endpoint is the gateway's own REST routes.
+         */
+        @WithDefault("false")
+        boolean viaProxy();
 
         /**
          * The projected ServiceAccount token (KUBEMOOT_GATEWAY_PEER_TOKEN_FILE) bound to the audience of calls

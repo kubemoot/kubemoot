@@ -45,8 +45,16 @@ public final class WorkspaceScope {
 
     /** The {@code _meta} entries that name the thread for {@code toolName}: empty for any other tool or outside a thread. */
     static Map<String, Object> metaFor(String toolName) {
+        return metaFor(toolName, false);
+    }
+
+    /**
+     * As {@link #metaFor(String)}, also naming the thread for a tool the gateway lists as one of a server
+     * that uses the workspace ({@code declared}), whatever the tool's name.
+     */
+    static Map<String, Object> metaFor(String toolName, boolean declared) {
         String prefix = CURRENT.get();
-        if (prefix == null || prefix.isBlank() || !readsStoredResults(toolName)) {
+        if (prefix == null || prefix.isBlank() || !(declared || readsStoredResults(toolName))) {
             return Map.of();
         }
         return Map.of(META_KEY, prefix);

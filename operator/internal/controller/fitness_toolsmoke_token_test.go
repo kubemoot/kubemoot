@@ -81,8 +81,10 @@ func TestTheToolSmokeReportsAMissingOperatorTokenInsteadOfReadingA401AsAToolFail
 	servers := []kubemootv1alpha1.MCPServer{{ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: authzNS}}}
 	scoped := scopedSmokeGateway(t)
 	r := smokeSuiteReconciler(t)
-	if !gatewayTellsCallersApart(scoped) || gatewayTellsCallersApart(authzGatewayObject()) {
-		t.Fatal("a gateway tells callers apart exactly when its proxy is in force")
+	other := authzGatewayObject()
+	other.Spec.Implementation = kubemootv1alpha1.ImplementationDocker
+	if !gatewayTellsCallersApart(scoped) || !gatewayTellsCallersApart(authzGatewayObject()) || gatewayTellsCallersApart(other) {
+		t.Fatal("every Kubemoot gateway tells callers apart, with or without the tool proxy")
 	}
 	if r.smokeOperatorToken(ctx, scoped) != "" {
 		t.Fatal("the fixture must have no token")

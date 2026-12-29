@@ -59,8 +59,8 @@ func TestAnAgentKeepsTheDirectGatewayUntilToolAuthzIsReady(t *testing.T) {
 			if !ok || route.viaProxy || route.endpoint != "http://gw."+authzNS+":8080" {
 				t.Errorf("route = %+v ok=%v, want the gateway itself", route, ok)
 			}
-			if r.toolTokenWanted(context.Background(), authzAgent("a1", nil, nil)) {
-				t.Error("a token is given before the proxy is applied")
+			if !r.toolTokenWanted(context.Background(), authzAgent("a1", nil, nil)) {
+				t.Error("the gateway itself is called without a token")
 			}
 			dest, _ := r.toolGatewayDest(context.Background(), authzNS)
 			if dest.PodLabels[labelComponent] != componentMCPGateway {
@@ -114,7 +114,7 @@ func TestTheTokenIsProjectedForTheGatewaysAudienceOnly(t *testing.T) {
 	}
 }
 
-func TestAnAgentIsGivenTheTokenOnlyWhenAuthzIsOnAndTheNamespaceHasAGateway(t *testing.T) {
+func TestAnAgentIsGivenTheTokenWhenTheNamespaceHasAKubemootGateway(t *testing.T) {
 	on := &ToolAuthz{Renderer: &stubRenderer{}, Issuer: authzIssuer}
 	agent := authzAgent("a1", nil, nil)
 	cases := map[string]struct {
@@ -124,8 +124,8 @@ func TestAnAgentIsGivenTheTokenOnlyWhenAuthzIsOnAndTheNamespaceHasAGateway(t *te
 	}{
 		"on with a gateway":          {on, true, true},
 		"on without a gateway":       {on, false, false},
-		"off with a gateway":         {nil, true, false},
-		"no renderer with a gateway": {&ToolAuthz{}, true, false},
+		"off with a gateway":         {nil, true, true},
+		"no renderer with a gateway": {&ToolAuthz{}, true, true},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -137,21 +137,10 @@ func TestAnAgentIsGivenTheTokenOnlyWhenAuthzIsOnAndTheNamespaceHasAGateway(t *te
 	}
 }
 
-func TestTheEnvNamesTheTokenFileOnlyWhenAuthzIsOn(t *testing.T) {
-	agent := authzAgent("a1", nil, nil)
-	has := func(r *AgentReconciler) bool {
-		for _, e := range r.agentGatewayEnvVars(context.Background(), agent) {
-			if e.Name == envToolGatewayTokenFile && e.Value == toolGatewayTokenFile {
-				return true
-			}
-		}
-		return false
-	}
-	if !has(tokenReconciler(t, &ToolAuthz{Renderer: &stubRenderer{}}, true)) {
-		t.Error("the token file is not named with authorization on")
-	}
-	if has(tokenReconciler(t, nil, true)) {
-		t.Error("the token file is named with authorization off")
+func TestAnAgentOfAnotherImplementationsGatewayIsGivenNoToken(t *testing.T) {
+	r := tokenReconcilerWith(t, nil, readyGateway("a-forge", kubemootv1alpha1.ImplementationContextForge, ""))
+	if r.toolTokenWanted(context.Background(), authzAgent("a1", nil, nil)) {
+		t.Error("a token for the Kubemoot gateway is given where none runs")
 	}
 }
 
@@ -170,8 +159,8 @@ func TestWithAuthzOnAnAgentCallsTheProxyAndHoldsTheTokenFile(t *testing.T) {
 	if env["KUBEMOOT_GATEWAY_ENDPOINT"] != "http://gw-proxy."+authzNS+":8080" {
 		t.Errorf("endpoint = %q, want the proxy's Service", env["KUBEMOOT_GATEWAY_ENDPOINT"])
 	}
-	if env[envToolGatewayTokenFile] != toolGatewayTokenFile {
-		t.Errorf("token file = %q", env[envToolGatewayTokenFile])
+	if env[envToolGatewayTokenFile] != toolGatewayTokenFile || env[envToolGatewayViaProxy] != valueTrue {
+		t.Errorf("token file = %q, via proxy = %q", env[envToolGatewayTokenFile], env[envToolGatewayViaProxy])
 	}
 }
 
@@ -180,8 +169,8 @@ func TestWithAuthzOffAnAgentCallsTheGatewayAsToday(t *testing.T) {
 	if env["KUBEMOOT_GATEWAY_ENDPOINT"] != "http://gw."+authzNS+":8080" {
 		t.Errorf("endpoint = %q", env["KUBEMOOT_GATEWAY_ENDPOINT"])
 	}
-	if _, ok := env[envToolGatewayTokenFile]; ok {
-		t.Error("a token file is named with no tool authorization")
+	if _, proxied := env[envToolGatewayViaProxy]; proxied || env[envToolGatewayTokenFile] != toolGatewayTokenFile {
+		t.Errorf("env = %v, want the token file and no proxy", env)
 	}
 }
 

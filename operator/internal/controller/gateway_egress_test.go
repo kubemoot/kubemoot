@@ -72,6 +72,22 @@ type gwEgressEnv struct {
 	gw  *aiv1alpha1.MCPGateway
 }
 
+const apiServerTestPort = int32(6443)
+
+func TestAGatewayThatIsRestrictedStillReachesTheAPIServer(t *testing.T) {
+	e := newGwEgressEnv(t, gwEgressConfig(netpol.EgressDeclared), false, gwEgressServer("oreilly-mcp", "https://"+gwOReilly))
+	e.reconcile()
+	found := false
+	for _, rule := range e.policy().Spec.Egress {
+		if len(rule.To) == 1 && rule.To[0].IPBlock != nil && rule.To[0].IPBlock.CIDR == "192.168.1.10/32" {
+			found = len(rule.Ports) == 1 && rule.Ports[0].Port.IntVal == apiServerTestPort
+		}
+	}
+	if !found {
+		t.Errorf("no rule to the API server, so no token can be checked: %+v", e.policy().Spec.Egress)
+	}
+}
+
 func newGwEgressEnv(t *testing.T, cfg netpol.Config, cilium bool, servers ...client.Object) *gwEgressEnv {
 	t.Helper()
 	scheme := gatewayScheme(t)
@@ -79,7 +95,14 @@ func newGwEgressEnv(t *testing.T, cfg netpol.Config, cilium bool, servers ...cli
 		t.Fatal(err)
 	}
 	gw := gwEgressGateway()
-	objs := append([]client.Object{gw}, servers...)
+	port := apiServerTestPort
+	apiServer := &discoveryv1.EndpointSlice{
+		ObjectMeta: metav1.ObjectMeta{Name: kubernetesServiceName, Namespace: metav1.NamespaceDefault,
+			Labels: map[string]string{discoveryv1.LabelServiceName: kubernetesServiceName}},
+		Endpoints: []discoveryv1.Endpoint{{Addresses: []string{"192.168.1.10"}}},
+		Ports:     []discoveryv1.EndpointPort{{Port: &port}},
+	}
+	objs := append([]client.Object{gw, apiServer}, servers...)
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
 	r := &MCPGatewayReconciler{Client: cli, Scheme: scheme, NetPol: &NetPolicySync{
 		Client: cli, Scheme: scheme, Config: cfg, CiliumInstalled: func() bool { return cilium },
@@ -104,11 +127,15 @@ func (e *gwEgressEnv) policy() *networkingv1.NetworkPolicy {
 }
 
 // worldPorts are the ports of the rules that allow addresses outside the cluster.
+// worldPorts are the ports the policy opens to addresses, the API server's (for token review) aside.
 func worldPorts(p *networkingv1.NetworkPolicy) []int32 {
 	var out []int32
 	for _, rule := range p.Spec.Egress {
 		if len(rule.To) == 1 && rule.To[0].IPBlock != nil {
 			for _, port := range rule.Ports {
+				if port.Port.IntVal == apiServerTestPort {
+					continue
+				}
 				out = append(out, port.Port.IntVal)
 			}
 		}

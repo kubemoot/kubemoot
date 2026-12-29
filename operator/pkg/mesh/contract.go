@@ -162,10 +162,13 @@ type Tools struct {
 	Gateway string `json:"gateway,omitempty"`
 	// TokenFile is the projected ServiceAccount token (audience kubemoot-mcp-gateway) the sidecar presents on every
 	// gateway call, read from the file each time because the kubelet renews it. The gateway identifies the agent's
-	// crew from it and refuses a call without it.
-	TokenFile string   `json:"tokenFile,omitempty"`
-	Enabled   []string `json:"enabled,omitempty"`
-	Disabled  []string `json:"disabled,omitempty"`
+	// account from it and refuses a call without it.
+	TokenFile string `json:"tokenFile,omitempty"`
+	// ViaProxy says Gateway is the tool gateway product's proxy, which the sidecar speaks MCP to; without it
+	// the sidecar calls the gateway's REST routes.
+	ViaProxy bool     `json:"viaProxy,omitempty"`
+	Enabled  []string `json:"enabled,omitempty"`
+	Disabled []string `json:"disabled,omitempty"`
 	// NativeTools is recorded for the dashboard and the receipt; the harness image applies it.
 	NativeTools NativeTools `json:"nativeTools,omitempty"`
 }

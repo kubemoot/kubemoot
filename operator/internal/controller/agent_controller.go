@@ -1304,8 +1304,11 @@ func (r *AgentReconciler) agentGatewayEnvVars(ctx context.Context, agent *kubemo
 	if r.peerTokenSource(ctx, agent.Namespace) != nil {
 		env = append(env, corev1.EnvVar{Name: envPeerTokenFile, Value: peerTokenFile})
 	}
-	if route.viaProxy {
+	if route.kubemoot {
 		env = append(env, corev1.EnvVar{Name: envToolGatewayTokenFile, Value: toolGatewayTokenFile})
+	}
+	if route.viaProxy {
+		env = append(env, corev1.EnvVar{Name: envToolGatewayViaProxy, Value: valueTrue})
 	}
 	return env
 }

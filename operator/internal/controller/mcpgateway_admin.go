@@ -230,19 +230,26 @@ func (r *MCPGatewayReconciler) toolPortConfig() netpol.Config {
 	return cfg
 }
 
-// toolPortRule is the tool port's ingress rule. With tool authorization on, only the product's proxy
-// pods may call the port: the proxy checks who calls and which tool, and an agent that reached
-// the port itself would go around that check. The Kubemoot gateway trusts the caller header the
-// proxy sets (see gatewayCallerEnv) only because of this rule.
+// toolPortRule is the tool port's ingress rule. A Kubemoot gateway's port admits the crew's agent
+// pods, the tool servers that call it, the tool gateway product's proxy when it is in force, and the
+// operator. It is a second line: the gateway verifies every caller's token whether or not a CNI
+// enforces the policy. Another implementation's port admits every pod of the namespace.
 func (r *MCPGatewayReconciler) toolPortRule(gateway *kubemootv1alpha1.MCPGateway) networkingv1.NetworkPolicyIngressRule {
 	port := gatewayToolPort(gateway)
-	if !r.gatewayBehindProxy(gateway) {
+	if !isKubemootGateway(gateway) {
 		return netpol.GatewayToolPort(r.toolPortConfig(), port, netpol.CrewPeer())
 	}
-	return netpol.GatewayToolPort(r.toolPortConfig(), port, netpol.PodPeer(r.proxySelector(gateway)))
+	callers := []networkingv1.NetworkPolicyPeer{
+		netpol.PodPeer(map[string]string{labelComponent: componentAgent, "app.kubernetes.io/part-of": partOfValue}),
+		netpol.PodPeer(map[string]string{labelGatewayCaller: valueTrue}),
+	}
+	if r.gatewayBehindProxy(gateway) {
+		callers = append(callers, netpol.PodPeer(r.proxySelector(gateway)))
+	}
+	return netpol.GatewayToolPort(r.toolPortConfig(), port, callers...)
 }
 
-// buildAdminNetworkPolicy admits the tool port to the crew's namespace, the operator, and
+// buildAdminNetworkPolicy admits the tool port to its callers (see toolPortRule), the operator, and
 // the metrics scraper, and the admin port to the operator only.
 func (r *MCPGatewayReconciler) buildAdminNetworkPolicy(gateway *kubemootv1alpha1.MCPGateway) *networkingv1.NetworkPolicy {
 	tcp := corev1.ProtocolTCP
@@ -272,7 +279,7 @@ func (r *MCPGatewayReconciler) buildAdminNetworkPolicy(gateway *kubemootv1alpha1
 }
 
 // reconcileAdminAccess creates the admin token Secret (for a gateway with an admin port) and
-// the NetworkPolicy that keeps the tool port to the crew and the operator and the admin
+// the NetworkPolicy that keeps the tool port to its callers and the operator and the admin
 // port to the operator. Every gateway gets the policy.
 func (r *MCPGatewayReconciler) reconcileAdminAccess(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) error {
 	if gatewayHasAdminPort(gateway) {

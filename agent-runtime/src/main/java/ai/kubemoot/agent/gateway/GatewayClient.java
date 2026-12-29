@@ -36,7 +36,7 @@ public class GatewayClient {
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
     private final String endpoint;
-    /** Set when a token file is configured: tools go through the tool gateway's proxy over MCP. */
+    /** Set when the endpoint is the tool gateway's proxy: tools go through it over MCP. */
     private final ToolProxy proxy;
     private final java.util.Optional<java.nio.file.Path> tokenFile;
     /** Set when the agent has a token for calls between crews. */
@@ -59,7 +59,7 @@ public class GatewayClient {
     }
 
     private ToolProxy createProxy(ToolProxy.Factory proxies) {
-        if (tokenFile.isEmpty() || endpoint.isEmpty()) {
+        if (!gatewayConfig.viaProxy() || tokenFile.isEmpty() || endpoint.isEmpty()) {
             return null;
         }
         var crewToken = crewTokenFile.isPresent() ? (ToolProxy.TokenSource) this::readCrewToken : null;
@@ -122,15 +122,15 @@ public class GatewayClient {
             return listThroughProxy();
         }
         try {
-            var request = HttpRequest.newBuilder()
+            var request = authorized(HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/admin/tools"))
                     .timeout(DEFAULT_TIMEOUT)
-                    .GET()
+                    .GET())
                     .build();
 
             var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                return listFailed("gateway answered HTTP " + response.statusCode(), null);
+                return listFailed("gateway answered HTTP " + response.statusCode() + refusalIn(response), null);
             }
             var out = parseTools(mapper.readTree(response.body()));
             lastListError = null;
@@ -155,9 +155,22 @@ public class GatewayClient {
         }
     }
 
-    /** Adds the agent's token to a request that goes to the tool gateway's proxy; others are sent as they are. */
+    /** Adds the agent's token, as its file holds it now, to a request to the gateway. */
     private HttpRequest.Builder authorized(HttpRequest.Builder request) throws java.io.IOException {
-        return proxy == null ? request : request.header("Authorization", "Bearer " + readToken().strip());
+        return tokenFile.isEmpty() ? request : request.header("Authorization", "Bearer " + readToken().strip());
+    }
+
+    /** The sentence a gateway that refuses the caller (401, 403) gives in its body's {@code error}, or empty. */
+    private String refusalIn(HttpResponse<String> response) {
+        if (response.statusCode() != 401 && response.statusCode() != 403) {
+            return "";
+        }
+        try {
+            String error = mapper.readTree(response.body()).path("error").asText("");
+            return error.isEmpty() ? "" : ": " + error;
+        } catch (java.io.IOException e) {
+            return "";
+        }
     }
 
     /**
@@ -212,7 +225,8 @@ public class GatewayClient {
                     t.path("description").asText(""),
                     t.path("inputSchema").isMissingNode() ? null : t.get("inputSchema"),
                     t.path("serverName").asText(""),
-                    t.path("perPerson").asBoolean(false)));
+                    t.path("perPerson").asBoolean(false),
+                    t.path("workspace").asBoolean(false)));
         }
         return out;
     }
@@ -257,11 +271,11 @@ public class GatewayClient {
         }
         try {
             var body = mapper.writeValueAsString(callBody(server, arguments, meta));
-            var request = HttpRequest.newBuilder()
+            var request = authorized(HttpRequest.newBuilder()
                     .uri(URI.create(endpoint + "/tools/" + toolName + "/call"))
                     .timeout(DEFAULT_TIMEOUT)
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body));
+                    .POST(HttpRequest.BodyPublishers.ofString(body)));
             if (crewTokenFile.isPresent()) {
                 request.header(CREW_TOKEN_HEADER, readCrewToken().strip());
             }
@@ -328,14 +342,21 @@ public class GatewayClient {
      * A gateway tool; {@code server} names the MCPServer that offers it, empty from a gateway that does
      * not say. {@code perPerson} is true, in the gateway's shared list, for a tool of a server whose
      * calls carry the asking person's credential: whether a given person may use it is not in that list.
+     * {@code workspace} is true for a tool of a server that reads or writes the crew's workspace: its
+     * calls name the thread's folder.
      */
-    public record ToolInfo(String name, String description, Object inputSchema, String server, boolean perPerson) {
+    public record ToolInfo(String name, String description, Object inputSchema, String server, boolean perPerson,
+                           boolean workspace) {
         public ToolInfo(String name, String description, Object inputSchema) {
-            this(name, description, inputSchema, "", false);
+            this(name, description, inputSchema, "", false, false);
         }
 
         public ToolInfo(String name, String description, Object inputSchema, String server) {
-            this(name, description, inputSchema, server, false);
+            this(name, description, inputSchema, server, false, false);
+        }
+
+        public ToolInfo(String name, String description, Object inputSchema, String server, boolean perPerson) {
+            this(name, description, inputSchema, server, perPerson, false);
         }
     }
     public record ToolCallResult(String toolName, boolean success, String result, String error) {}

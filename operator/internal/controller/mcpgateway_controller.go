@@ -168,6 +168,19 @@ func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	return r.registerAndReport(ctx, gateway, deployment, mcpServers)
 }
 
+// syncCallers writes who may call the gateway: the Kubemoot gateway's own list, and the tool gateway
+// product's rules when tool authorization is on. A cluster without the product's CRDs is a state.
+func (r *MCPGatewayReconciler) syncCallers(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
+	servers []kubemootv1alpha1.MCPServer) error {
+	if err := r.syncCallerList(ctx, gw, servers); err != nil {
+		return err
+	}
+	if err := r.syncToolAuthz(ctx, gw, servers); err != nil && !meta.IsNoMatchError(err) {
+		return err
+	}
+	return nil
+}
+
 // registerAndReport registers the MCPServers and reports status from the deployment state.
 func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, deployment *appsv1.Deployment, mcpServers []kubemootv1alpha1.MCPServer) (ctrl.Result, error) {
 	registeredServers, registration := r.syncMCPServerRegistrations(ctx, gateway, mcpServers)
@@ -175,8 +188,8 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 		return r.failRegistration(ctx, gateway, registration)
 	}
 	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
-	if err := r.syncToolAuthz(ctx, gateway, mcpServers); err != nil && !meta.IsNoMatchError(err) {
-		logf.FromContext(ctx).Error(err, "Applying the tool authorization objects failed; they are applied again")
+	if err := r.syncCallers(ctx, gateway, mcpServers); err != nil {
+		logf.FromContext(ctx).Error(err, "Applying the gateway's callers failed; they are applied again")
 		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
 		return ctrl.Result{}, err
 	}
@@ -281,6 +294,9 @@ func (r *MCPGatewayReconciler) addAccessToDeployment(ctx context.Context, gatewa
 	}
 	if err := r.applyCredentialBroker(ctx, gateway, d); err != nil {
 		return fmt.Errorf("credential broker: %w", err)
+	}
+	if err := r.ensureGatewayReviewRBAC(ctx, gateway); err != nil {
+		return fmt.Errorf("token review: %w", err)
 	}
 	r.applyCallerScope(gateway, d)
 	return nil
@@ -1110,6 +1126,9 @@ func (r *MCPGatewayReconciler) buildRegistrationPayload(impl kubemootv1alpha1.MC
 	if impl == kubemootv1alpha1.ImplementationKubemoot && mcp.Spec.Registry != nil && mcp.Spec.Registry.ProjectedToken != nil {
 		payload["crewToken"] = true
 	}
+	if impl == kubemootv1alpha1.ImplementationKubemoot && callsNameAFolder(mcp) {
+		payload["workspace"] = true
+	}
 
 	return payload
 }
@@ -1304,6 +1323,9 @@ func (r *MCPGatewayReconciler) handleDeletion(ctx context.Context, gateway *kube
 	// Deployment and Service will be garbage collected via owner references; the cluster-scoped
 	// binding of the tool gateway's JWKS proxy is not.
 	if err := r.removeToolAuthz(ctx, gateway); err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := r.removeGatewayReviewRBAC(ctx, gateway); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -2454,13 +2476,11 @@ func (r *MCPGatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("mcpgateway")
 	// With tool authorization off the gateway controller watches exactly what it did before it
 	// existed: a flag that is off adds no watch and no reconcile.
-	if r.ToolAuthz.Enabled() {
-		b = r.watchToolCallers(b, specChangedOnly)
-	}
+	b = r.watchToolCallers(b, specChangedOnly)
 	return b.WithOptions(controller.Options{MaxConcurrentReconciles: 1}).Complete(r)
 }
 
-// watchToolCallers adds the watches that keep the tool gateway's rules current: the tool gateway
+// watchToolCallers adds the watches that keep the gateway's callers current: the gateway
 // allows each caller the tools its agents declare, so an added, edited or removed agent or account
 // reaches the rules on the reconcile this starts, and a removed account is refused at once.
 func (r *MCPGatewayReconciler) watchToolCallers(b *builder.Builder, specChangedOnly builder.WatchesOption) *builder.Builder {

@@ -15,9 +15,11 @@ import (
 	"sort"
 )
 
-// CallerList is the file the Kubemoot gateway reads: for each caller's subject, the tools it may use.
+// CallerList is the file the Kubemoot gateway reads: for each caller's subject, the tools it may use
+// and the discussion folders it may name. An account it does not hold is not a caller.
 type CallerList struct {
 	Callers map[string][]CallerTool `json:"callers"`
+	Folders map[string][]string     `json:"folders,omitempty"`
 }
 
 // CallerTool is one tool of one server a caller may use.
@@ -29,7 +31,7 @@ type CallerTool struct {
 // CallerListJSON writes the list of callers and their tools from the same input as the product's rules,
 // so the two cannot disagree.
 func CallerListJSON(in Input) ([]byte, error) {
-	list := CallerList{Callers: map[string][]CallerTool{}}
+	list := CallerList{Callers: map[string][]CallerTool{}, Folders: map[string][]string{}}
 	for _, c := range in.Callers {
 		allowed := Allowed(in.Servers, c)
 		tools := make([]CallerTool, 0, len(allowed))
@@ -40,6 +42,9 @@ func CallerListJSON(in Input) ([]byte, error) {
 			return tools[i].Server+"/"+tools[i].Tool < tools[j].Server+"/"+tools[j].Tool
 		})
 		list.Callers[c.Subject()] = tools
+		if len(c.Folders) > 0 {
+			list.Folders[c.Subject()] = c.Folders
+		}
 	}
 	return json.Marshal(list)
 }

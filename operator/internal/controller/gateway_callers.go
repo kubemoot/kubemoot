@@ -8,11 +8,10 @@ You may obtain a copy of the License at
     http://www.apache.org/licenses/LICENSE-2.0
 */
 
-// gateway_callers.go is what the Kubemoot gateway needs to sit behind the tool gateway product: the
-// network rule that makes the proxy its only client, the header it trusts for who is calling, and the
-// list of tools each caller may use, which its search and load tools show instead of every tool. The
-// product still decides every call; the list only keeps the agent from being offered a tool it
-// would be refused.
+// gateway_callers.go is what the Kubemoot gateway needs to tell its callers apart, in every install:
+// the list of the accounts that may call it, the tools each may use and the discussion folders each may
+// name, and the volume that mounts it. The gateway verifies each caller's ServiceAccount token itself
+// and refuses an account the list does not hold.
 package controller
 
 import (
@@ -33,18 +32,15 @@ import (
 // +kubebuilder:rbac:groups=core,resources=configmaps,verbs=get;list;watch;create;update;patch;delete
 
 const (
-	// envCallersHeader and envCallersFile switch the gateway's caller scope on: the request header
-	// that names the caller, and the file that lists each caller's tools.
-	envCallersHeader = "MCP_GATEWAY_CALLERS_HEADER"
-	envCallersFile   = "MCP_GATEWAY_CALLERS_FILE"
-	callersDir       = "/etc/kubemoot/callers"
-	callersKey       = "callers.json"
-	callersVolume    = "callers"
+	// envCallersFile names the file that lists the gateway's callers.
+	envCallersFile = "MCP_GATEWAY_CALLERS_FILE"
+	callersDir     = "/etc/kubemoot/callers"
+	callersKey     = "callers.json"
+	callersVolume  = "callers"
 )
 
 // gatewayBehindProxy reports whether the product's proxy stands in front of this gateway: the
-// proxy's objects are applied (ToolAuthzReady is True), so the tool port may be closed to every
-// other pod. Before that the gateway stays as it was and the agents call it directly.
+// proxy's objects are applied (ToolAuthzReady is True), so the proxy's pods are admitted to the tool port.
 func (r *MCPGatewayReconciler) gatewayBehindProxy(gw *kubemootv1alpha1.MCPGateway) bool {
 	return toolAuthzActive(r.ToolAuthz, gw)
 }
@@ -56,23 +52,38 @@ func (r *MCPGatewayReconciler) proxySelector(gw *kubemootv1alpha1.MCPGateway) ma
 
 func callersConfigMapName(gw *kubemootv1alpha1.MCPGateway) string { return gw.Name + "-callers" }
 
-// applyCallerScope gives the gateway the header to trust and the list to read. The list volume is
-// optional: a gateway that starts before the list exists lists nothing to any caller until it does.
+// applyCallerScope gives a Kubemoot gateway the list to read. The list volume is optional: a gateway
+// that starts before the list exists admits no account until it does.
 func (r *MCPGatewayReconciler) applyCallerScope(gw *kubemootv1alpha1.MCPGateway, d *appsv1.Deployment) {
-	if !r.gatewayBehindProxy(gw) || len(d.Spec.Template.Spec.Containers) == 0 {
+	if !isKubemootGateway(gw) || len(d.Spec.Template.Spec.Containers) == 0 {
 		return
 	}
 	optional := true
 	spec := &d.Spec.Template.Spec
+	// The gateway checks callers' tokens with TokenReview, which needs its own.
+	spec.AutomountServiceAccountToken = boolPtr(true)
 	spec.Volumes = append(spec.Volumes, corev1.Volume{Name: callersVolume, VolumeSource: corev1.VolumeSource{
 		ConfigMap: &corev1.ConfigMapVolumeSource{
 			LocalObjectReference: corev1.LocalObjectReference{Name: callersConfigMapName(gw)}, Optional: &optional},
 	}})
 	c := &spec.Containers[0]
 	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: callersVolume, MountPath: callersDir, ReadOnly: true})
-	c.Env = append(c.Env,
-		corev1.EnvVar{Name: envCallersHeader, Value: gateway.CallerHeader},
-		corev1.EnvVar{Name: envCallersFile, Value: callersDir + "/" + callersKey})
+	c.Env = append(c.Env, corev1.EnvVar{Name: envCallersFile, Value: callersDir + "/" + callersKey})
+}
+
+// syncCallerList writes the callers of a Kubemoot gateway from the live Agents, MCPServers and
+// ServiceAccounts. It is written from the same callers as the tool gateway product's rules.
+func (r *MCPGatewayReconciler) syncCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
+	servers []kubemootv1alpha1.MCPServer) error {
+	if !isKubemootGateway(gw) {
+		return nil
+	}
+	fronted := authzServers(servers)
+	callers, err := r.authzCallers(ctx, gw.Namespace, servers, fronted)
+	if err != nil {
+		return fmt.Errorf("finding the gateway's callers: %w", err)
+	}
+	return r.applyCallerList(ctx, gw, gateway.Input{Servers: fronted, Callers: callers})
 }
 
 // applyCallerList writes the list of callers and their tools the gateway reads. It is written from the
