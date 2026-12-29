@@ -202,8 +202,8 @@ Whichever way is configured, there is no fallback to a weaker one: if it cannot 
 call fails with an error that names the cause.
 
 `SANDBOX_CONFINEMENT=off` removes both: there is one container, and a program can read every discussion's
-files in the volume, every other run's files and the server's environment. There is no isolation between
-discussions: use it only for a pod whose workspace holds one discussion's data.
+files in the volume, every other run's files and the server's environment. Discussions are not isolated
+from one another: use it only for a pod whose workspace holds one discussion's data.
 
 The server opens an input once, each path component relative to the one before it and never through a
 link, so the file it checked is the file it copies; it takes regular files only and caps one input at 64 MiB
