@@ -226,7 +226,7 @@ the tool travel with the tool, so a call that is not offered it reads none of th
 - Only an agent that gathers (no `discussRole`, or `tooler`) can be asked. It need not have
   been in the first subcommittee. A call that names nobody who can be asked is refused inside
   the same exchange, and the model answers.
-- A call that arrives after the thread left `SYNTHESIZING` (the hard ceiling closed it, say) is
+- A call that arrives after the thread left `SYNTHESIZING`, was stopped or began to close is
   dropped, and the thread answers once.
 - A model published as unable to call tools is sent none. When a server refuses the request that
   carries the tool, the call is made once more without it.

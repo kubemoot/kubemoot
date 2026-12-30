@@ -2100,23 +2100,40 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * SYNTHESIZING to EVALUATING for a second brief: the phase waits for {@code agents} alone, and the
-     * review is convened again after it. False when another coordinator owns the thread.
+     * SYNTHESIZING to EVALUATING for a second brief: the phase waits for the asked agents alone, and the
+     * review is convened again after it. False when the thread no longer synthesizes, was stopped or is
+     * closing, when its one second brief is spent, or when another coordinator owns it.
      */
-    boolean enterSecondGathering(ThreadState state, List<String> agents) {
+    boolean enterSecondGathering(ThreadState state, List<SecondBriefState.Ask> asks,
+                                 ChatService.SimpleLlmResult result) {
+        if (!state.claimSecondGathering(() -> prepareSecondGathering(state, asks, result))) {
+            log.warn("Thread {} - a second brief was dropped (phase {}, stopped {})", state.threadId,
+                    state.phase, state.stopped);
+            return false;
+        }
+        boolean logged = events.get().briefedAgain(state);
+        if (logged) {
+            enterPhase(state, SecondBrief.REASON);
+        }
+        return logged;
+    }
+
+    /** What the second gathering waits for, set before its phase shows; false when the bound is spent. */
+    private boolean prepareSecondGathering(ThreadState state, List<SecondBriefState.Ask> asks,
+                                           ChatService.SimpleLlmResult result) {
+        if (!state.secondBrief.claim(asks, result.inputTokens(), result.outputTokens())) {
+            return false;
+        }
+        SecondBrief.keepEarlierReports(state);
+        var agents = asks.stream().map(SecondBriefState.Ask::agent).toList();
+        log.info("Thread {} → EVALUATING: the coordinator briefs {} again", state.threadId, agents);
         state.pendingEvaluations.clear();
         state.phaseRoster.set(PhaseRoster.of(agents));
         agents.forEach(agent -> openTurnDeadline(state, agent));
         state.reviewSecondPass.set(List.of());
         state.reviewFirstPass.set(List.of());
         state.reviewSkipped = null;
-        state.phaseStarted = Instant.now();
-        state.phase = Phase.EVALUATING;
-        boolean logged = events.get().briefedAgain(state);
-        if (logged) {
-            enterPhase(state, SecondBrief.REASON);
-        }
-        return logged;
+        return true;
     }
 
     /** A restarted coordinator sends again the second briefs still awaited. */
@@ -3636,7 +3653,7 @@ public class DiscussionOrchestrator {
 
     /** A finding as the review shows it: cut, with the working and output of the calls it names below it. */
     private static String shown(String finding, Map<String, String> extras, String kind, String agent) {
-        return cutKeepingCalls(finding) + extras.getOrDefault(kind + "/" + agent, "");
+        return SecondBrief.cutEach(finding, DiscussionOrchestrator::cutKeepingCalls) + extras.getOrDefault(kind + "/" + agent, "");
     }
 
     /** What the review shows of the calls' working: read from the thread's stored files, nothing without a bus. */
@@ -3830,10 +3847,8 @@ public class DiscussionOrchestrator {
             // The call that asked for a second brief is part of what the synthesis cost.
             state.synthesisInputTokens = state.secondBrief.tokensIn() + synthesisResult.inputTokens();
             state.synthesisOutputTokens = state.secondBrief.tokensOut() + synthesisResult.outputTokens();
-            if (state.stopped) {
-                return;
-            }
-            if (secondBrief.carryOut(state, offer, synthesisResult)) {
+            // The second brief first: its claim refuses a stopped thread and says that the call was dropped.
+            if (secondBrief.carryOut(state, offer, synthesisResult) || state.stopped) {
                 return;
             }
 
@@ -4146,9 +4161,7 @@ public class DiscussionOrchestrator {
      * repeat of one that got out before the restart is dropped.
      */
     void finishClose(ThreadState state, String channel, String response, String outcome) {
-        if (state.closeWait.get() == null) {
-            state.closeWait.set(outage.startWait());
-        }
+        state.startCloseWait(outage::startWait);
         if (notOurs(state)) {
             // Another coordinator owns the thread: publish nothing, but do not keep the asker waiting.
             state.closeWait.set(null);
@@ -4408,11 +4421,12 @@ public class DiscussionOrchestrator {
     }
 
     /** The agreeing contributions by agent, each as its findings are judged ({@link MessageRecord#findingText}). */
-    private static Map<String, String> agreedFindings(ThreadState state) {
+    static Map<String, String> agreedFindings(ThreadState state) {
         var findings = new java.util.LinkedHashMap<String, String>();
         state.agreeSignals.forEach((agent, content) -> findings.put(agent, state.messages.stream()
                 .filter(m -> agent.equals(m.agentName) && content.equals(m.content))
-                .map(MessageRecord::findingText).findFirst().orElseGet(() -> reportsIn(state, agent, content))));
+                .map(MessageRecord::findingText).findFirst()
+                .orElseGet(() -> state.secondBrief.taken() ? reportsIn(state, agent, content) : content)));
         return findings;
     }
 
@@ -4421,7 +4435,7 @@ public class DiscussionOrchestrator {
         var parts = state.messages.stream()
                 .filter(m -> agent.equals(m.agentName) && !m.replaced() && FINDING_TYPES.contains(m.messageType))
                 .filter(m -> !m.content.isBlank() && content.contains(m.content))
-                .map(MessageRecord::findingText).distinct().collect(java.util.stream.Collectors.joining("\n\n"));
+                .map(MessageRecord::findingText).distinct().collect(java.util.stream.Collectors.joining(SecondBrief.REPORT_BREAK));
         return parts.isEmpty() ? content : parts;
     }
 
@@ -6576,6 +6590,21 @@ public class DiscussionOrchestrator {
             }
             phase = next;
             phaseStarted = Instant.now();
+            return true;
+        }
+
+        /**
+         * The one step that takes the thread from SYNTHESIZING back to EVALUATING: refused, with nothing
+         * changed, when the thread left that phase, was stopped or is closing. {@code prepare} sets what
+         * the gathering waits for and may refuse; the phase shows only after it, so a sweep that sees
+         * EVALUATING sees the whole roster.
+         */
+        synchronized boolean claimSecondGathering(java.util.function.BooleanSupplier prepare) {
+            if (phase != Phase.SYNTHESIZING || stopped || closeWait.get() != null || !prepare.getAsBoolean()) {
+                return false;
+            }
+            phaseStarted = Instant.now();
+            phase = Phase.EVALUATING;
             return true;
         }
 
