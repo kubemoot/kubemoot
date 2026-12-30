@@ -273,6 +273,13 @@ public interface AgentProperties {
          */
         Optional<Integer> recheckMaxRounds();
 
+        /**
+         * Second briefs a question may have: 1 offers the coordinator the brief_again tool with its
+         * synthesis, 0 or absent does not. Set on the coordinator
+         * (KUBEMOOT_DISCUSS_SECOND_BRIEF_MAX_ROUNDS) from the archetype's secondBrief block.
+         */
+        Optional<Integer> secondBriefMaxRounds();
+
         @WithDefault("10")
         int advisoryTimeoutSeconds();
 

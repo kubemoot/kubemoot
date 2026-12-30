@@ -322,6 +322,8 @@ public class DiscussionOrchestrator {
     private final RatifyPolicy ratifyPolicy;
     /** Most clarifying questions relayed per thread, from the archetype's recheck block (0: none). */
     private final int recheckMaxRounds;
+    /** The one second brief a question may have, when the archetype allows it. */
+    private final SecondBrief secondBrief;
     // Whether the coordinator may answer a turn directly (empty tooler selection).
     // Off for single-specialist crews (the fitness judge) so the coordinator always
     // delegates to its specialist. Set via KUBEMOOT_DISCUSS_ANSWER_DIRECTLY.
@@ -447,6 +449,7 @@ public class DiscussionOrchestrator {
         this.ratifyPolicy = RatifyPolicy.of(properties.discuss().ratifyEnabled(),
                 properties.discuss().ratifyMaxRounds(), properties.discuss().ratifyRoster());
         this.recheckMaxRounds = recheckRounds(properties.discuss().recheckMaxRounds());
+        this.secondBrief = new SecondBrief(this, properties.discuss().secondBriefMaxRounds());
         this.answerDirectlyEnabled = properties.discuss().answerDirectly();
         int advTimeout = properties.discuss().advisoryTimeoutSeconds();
         this.advisoryTimeoutSeconds = advTimeout > 0 ? advTimeout : 10;
@@ -778,7 +781,8 @@ public class DiscussionOrchestrator {
      * See [[Discussion Request Pump Can Wedge a Crew]].
      */
     private int totalBudgetSeconds() {
-        return Math.toIntExact(hardCeilingSeconds() + readingBudgetSeconds() + 60);
+        return Math.toIntExact(hardCeilingSeconds() + readingBudgetSeconds()
+                + (secondBrief.enabled() ? secondBriefBudgetSeconds() : 0) + 60);
     }
 
     /**
@@ -1366,6 +1370,7 @@ public class DiscussionOrchestrator {
         }
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
+            state.secondBrief.signalled(agentName, applied);
             followRecheck(state, agentName, applied, content, answering ? answers : "", new VerdictMove(earlier, now));
             reading.signalled(state, agentName, applied, msg, awaitedUntil);
         } else {
@@ -2093,6 +2098,37 @@ public class DiscussionOrchestrator {
         return result.text();
     }
 
+    /**
+     * SYNTHESIZING to EVALUATING for a second brief: the phase waits for {@code agents} alone, and the
+     * review is convened again after it. False when another coordinator owns the thread.
+     */
+    boolean enterSecondGathering(ThreadState state, List<String> agents) {
+        state.pendingEvaluations.clear();
+        state.phaseRoster.set(PhaseRoster.of(agents));
+        agents.forEach(agent -> openTurnDeadline(state, agent));
+        state.reviewSecondPass.set(List.of());
+        state.reviewFirstPass.set(List.of());
+        state.reviewSkipped = null;
+        state.phaseStarted = Instant.now();
+        state.phase = Phase.EVALUATING;
+        boolean logged = events.get().briefedAgain(state);
+        if (logged) {
+            enterPhase(state, SecondBrief.REASON);
+        }
+        return logged;
+    }
+
+    /** A restarted coordinator sends again the second briefs still awaited. */
+    void resumeSecondBrief(ThreadState state) {
+        secondBrief.resume(state);
+    }
+
+    /** What the hard ceiling allows for a second brief: the gathering, its review and a second synthesis. */
+    private long secondBriefBudgetSeconds() {
+        return (long) properties.triageModel().timeoutSeconds() + evaluationTimeoutSeconds + reviewTimeoutSeconds
+                + synthesisTimeoutSeconds;
+    }
+
     /** A restarted coordinator takes up the readings its log holds open. */
     void resumeReadings(ThreadState state) {
         reading.resume(state);
@@ -2130,6 +2166,7 @@ public class DiscussionOrchestrator {
         state.ratify.reset();
         state.recheck.reset();
         state.readings.newQuestion();
+        state.secondBrief.reset();
         state.declaredSignals.clear();
         state.reviewSecondPass.set(List.of());
         state.reviewFirstPass.set(List.of());
@@ -2244,7 +2281,8 @@ public class DiscussionOrchestrator {
         // pauses. Don't force-close a paused discussion.
         if (state.phase == Phase.PAUSED) return false;
         long age = Duration.between(state.questionStarted(), now).getSeconds();
-        long ceiling = hardCeilingSeconds() + (state.readings.decided() ? readingBudgetSeconds() : 0);
+        long ceiling = hardCeilingSeconds() + (state.readings.decided() ? readingBudgetSeconds() : 0)
+                + (state.secondBrief.taken() ? secondBriefBudgetSeconds() : 0);
         if (age <= ceiling) return false;
         if (!state.transitioning.compareAndSet(false, true)) return true; // another sweep owns it
         try {
@@ -2371,7 +2409,8 @@ public class DiscussionOrchestrator {
 
         // Fast settle: enough substantive agrees + quiet, without waiting out a
         // slow straggler's deadline. See [[Coordinator Sufficient-Agrees Settle]].
-        if (cfg.fastPath() && hasSufficientConsensus(state, now)) {
+        // Not in a second gathering: the earlier agrees would settle it before the agents asked again answer.
+        if (cfg.fastPath() && !state.secondBrief.taken() && hasSufficientConsensus(state, now)) {
             log.info("Thread {} sufficient consensus ({} agrees), settling - {} pending dropped",
                     state.threadId, toolerAgreeCount(state), state.pendingEvaluations.size());
             settle(state, cfg, "fast_path");
@@ -3782,13 +3821,17 @@ public class DiscussionOrchestrator {
             String threadText = ManifestText.strip(formatThread(state), false) + stored;
             String threadPrefix = signalContext + "\n\n" + SynthesisFiles.rulesFor(threadText);
             state.synthesisInput = threadPrefix + threadText;
-            var synthesisResult = synthesize(systemPromptFor(state), threadPrefix + threadText,
-                    state.threadId);
+            var offer = secondBrief.offer(state);
+            var synthesisResult = synthesizeOffering(state, threadPrefix + threadText, offer);
             // Cleaned here, once: the draft, the caller, memory and the bus all get this text.
             String response = publishable(synthesisResult.text(), state);
-            state.synthesisInputTokens = synthesisResult.inputTokens();
-            state.synthesisOutputTokens = synthesisResult.outputTokens();
+            // The call that asked for a second brief is part of what the synthesis cost.
+            state.synthesisInputTokens = state.secondBrief.tokensIn() + synthesisResult.inputTokens();
+            state.synthesisOutputTokens = state.secondBrief.tokensOut() + synthesisResult.outputTokens();
             if (state.stopped) {
+                return;
+            }
+            if (secondBrief.carryOut(state, offer, synthesisResult)) {
                 return;
             }
 
@@ -3832,6 +3875,17 @@ public class DiscussionOrchestrator {
     ChatService.SimpleLlmResult synthesize(String systemPrompt, String conversation, String threadId) {
         var result = chatService.simpleLlmCallWithTokens(systemPrompt, conversation);
         recordPlacedCall(threads.get(threadId), PHASE_SYNTHESIS, result);
+        return result;
+    }
+
+    /** The synthesis call, offering the second brief when there is one to offer; see {@link SecondBrief}. */
+    private ChatService.SimpleLlmResult synthesizeOffering(ThreadState state, String conversation,
+                                                           Optional<SecondBriefTool> offer) {
+        if (offer.isEmpty()) {
+            return synthesize(systemPromptFor(state), conversation, state.threadId);
+        }
+        var result = chatService.simpleLlmCallOffering(systemPromptFor(state), conversation, offer.get());
+        recordPlacedCall(threads.get(state.threadId), PHASE_SYNTHESIS, result);
         return result;
     }
 
@@ -4780,6 +4834,7 @@ public class DiscussionOrchestrator {
             sb.append("- ").append(PromptFiles.section(BLOCKS_FILE, "review-not-convened")).append("\n");
         }
         appendQuestions(sb, state);
+        sb.append(SecondBriefTool.context(state.secondBrief));
         sb.append("Original question: \"").append(state.userQuery).append("\"");
         return sb.toString();
     }
@@ -5061,6 +5116,7 @@ public class DiscussionOrchestrator {
                     tokenMetadata.put(FIELD_REVIEW_SKIPPED, state.reviewSkipped);
                 }
                 ReadingReport.close(this, state, tokenMetadata);
+                SecondBrief.close(state, tokenMetadata);
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS, state.recheck.extraRounds());
                 tokenMetadata.put(FIELD_EXTRA_ROUNDS_CHANGED, state.recheck.extraRoundsChanged());
                 tokenMetadata.put("totalTokens", Map.of(
@@ -6463,6 +6519,8 @@ public class DiscussionOrchestrator {
         volatile ReadingReport.Counts readingCounts;
         /** The thread's reading round; it outlives a reopen, since a thread has one reading decision. */
         final ReadState readings = new ReadState();
+        /** The question's one second brief: what was asked and who reported. */
+        final SecondBriefState secondBrief = new SecondBriefState();
 
         /** True while a clarifying question or a reading round waits for an agent. */
         boolean holdsForTurns() {

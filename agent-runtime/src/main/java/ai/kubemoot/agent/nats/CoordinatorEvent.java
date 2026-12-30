@@ -48,6 +48,8 @@ record CoordinatorEvent(String eventId, String type, String threadId, int round,
     static final String READING_DECIDED = "reading_decided";
     /** A reading task went to its reader. */
     static final String READING_SENT = "reading_sent";
+    /** The synthesis asked for a second brief: the thread gathers again before it answers. */
+    static final String BRIEFED_AGAIN = "briefed_again";
 
     /** The event as the JSON object that goes on the bus. */
     ObjectNode toJson(ObjectMapper mapper) {
