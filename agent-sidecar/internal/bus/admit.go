@@ -32,6 +32,7 @@ const (
 	typeReviewReady   = kbus.DiscussionMessageMessageTypeReviewReady
 	typeFollowUp      = kbus.DiscussionMessageMessageType("follow_up")
 	typeReply         = kbus.DiscussionMessageMessageTypeReply
+	typeSecondBrief   = kbus.DiscussionMessageMessageTypeSecondBrief
 )
 
 // RoleAnalyst acts in the review phase only.
@@ -43,7 +44,7 @@ func triggers(role string) []kbus.DiscussionMessageMessageType {
 	if role == RoleAnalyst {
 		return []kbus.DiscussionMessageMessageType{typeReviewReady}
 	}
-	return []kbus.DiscussionMessageMessageType{typeAdvisoryReady, typeFollowUp, typeReply}
+	return []kbus.DiscussionMessageMessageType{typeAdvisoryReady, typeFollowUp, typeReply, typeSecondBrief}
 }
 
 // Verdict is what admission decided about one message.
@@ -118,7 +119,9 @@ func (a *Admission) Judge(m kbus.DiscussionMessage) Verdict {
 	if !selected(m, a.Agent) {
 		return NotSelected
 	}
-	if !a.permit(m.ThreadID) {
+	// A second brief is a turn the coordinator owes an answer to, and it sends one per question,
+	// so the rate limit does not refuse it.
+	if m.MessageType != typeSecondBrief && !a.permit(m.ThreadID) {
 		return Limited
 	}
 	return Run
