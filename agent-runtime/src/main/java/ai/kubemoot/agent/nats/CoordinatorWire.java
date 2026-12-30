@@ -75,6 +75,16 @@ final class CoordinatorWire {
     // --- values of the synthesis_done outcome that are not the synthesis call's ---
     /** Tools ran and the discussion held no fact, so the answer says no data was obtained and the model was not called. */
     static final String NO_DATA = "no_data";
+    /**
+     * The turn has no answer: the synthesis held none, or no contribution had a finding. Also the
+     * {@code metadata.outcome} of every answer message that is not an answer.
+     */
+    static final String NO_ANSWER = "no_answer";
+
+    /** True for a synthesis_done outcome whose text says there is no answer. */
+    static boolean isUnanswered(String outcome) {
+        return NO_ANSWER.equals(outcome) || NO_DATA.equals(outcome);
+    }
 
     // --- values of cause ---
     static final String CAUSE_REPORTED = "reported";

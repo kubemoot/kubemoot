@@ -253,4 +253,34 @@ class DiscussionFactsTest {
         assertTrue(CallManifest.MAX_CHARS + CallManifest.MAX_INLINE_CHARS <= DiscussionSubscriber.STATEMENT_MAX_CHARS,
                 "a tooler's manifest is its statement, which the bus cuts at that size");
     }
+
+    @Test
+    void onlyContributionsWithoutFindingsHaveNothingToAnswerFrom() {
+        assertTrue(DiscussionFacts.onlyWithoutFindings(List.of(agree("a", ""), agree("b", "[SYNTHESIZE]"))));
+        assertTrue(DiscussionFacts.onlyWithoutFindings(List.of(agree("a", DESCRIPTIONS),
+                new Message("b", "stand_aside", ""))));
+    }
+
+    @Test
+    void oneFindingVerdictPeerAnswerOrPostedResultIsSomethingToAnswerFrom() {
+        var empty = agree("a", "");
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of(empty, agree("b", "3 CronJobs"))));
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of(empty, new Message("b", "signal", ""))));
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of(empty, new Message("b", "peer_answer", "4 nodes"))));
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of(agree("b", "[RESULT]\nrows\n[END RESULT]"))));
+    }
+
+    @Test
+    void aThreadWithNoContributionIsNotThatCase() {
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of()));
+        assertFalse(DiscussionFacts.onlyWithoutFindings(List.of(new Message("a", "stand_aside", ""),
+                new Message("b", "failure", "boom"))));
+    }
+
+    @Test
+    void onlyAContributionRespondsWithoutFindings() {
+        assertTrue(DiscussionFacts.respondedWithoutFindings("concern", DESCRIPTIONS));
+        assertFalse(DiscussionFacts.respondedWithoutFindings("agree", "3 CronJobs\n" + DESCRIPTIONS));
+        assertFalse(DiscussionFacts.respondedWithoutFindings("stand_aside", ""));
+    }
 }
