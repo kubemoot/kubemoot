@@ -22,11 +22,21 @@ final class SignalVerdicts {
             return DiscussionSubscriber.contribution(TurnContribution.leading(stated, beside), "");
         }
 
-        /** The verdict's statement, then the finding: what a concern, a block or a question posts. */
-        String after(String stated) {
+        /** The verdict's statement, then the finding: what an agree, a concern, a block or a question posts. */
+        String after(String words) {
+            if (words.isEmpty()) {
+                return contribution();
+            }
+            // the call's words are the model's own, so none may pose as a line of the runtime
+            String stated = CallManifest.defuseMarkers(words);
             String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
             String body = said.isBlank() ? stated : stated + "\n\n" + said.strip();
             return DiscussionSubscriber.contribution(body, files);
         }
+    }
+
+    static {
+        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.after(c.stated()), c));
+        BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
     }
 }

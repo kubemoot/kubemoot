@@ -94,4 +94,10 @@ class ReadingTest {
 
     void eachTurnHasItsOwnConversationItsOwnReadsAndItsOwnAllowance() {
     }
+
+    void aToolersResultItSawWholeButDidNotPostIsUnread() {
+    }
+
+    void aToolersAgreeOverAnUnpostedResultGetsTheReadingRoundAsked() {
+    }
 }
