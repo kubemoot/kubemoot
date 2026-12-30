@@ -12,6 +12,8 @@ DESCRIPTION Gather once more, before the answer, what the reports left unverifie
 ASSERT this can be called once for a question
 ASSERT the agents that can be asked: ${agents}
 WHEN a part of the question stays unverified or a report does not answer what it was asked, and another gathering could settle it THEN call this tool instead of answering
+ASSERT a second brief says what was shown and what is still missing
+ASSERT what stays unverified after it is said as unknown
 WHEN the reports answer the question, or no gathering could settle the rest THEN answer without calling it
 
 <!-- section: agent -->
