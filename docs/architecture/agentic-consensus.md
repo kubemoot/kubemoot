@@ -394,13 +394,13 @@ reviews build on what the agent remembers of the thread and stay as they were. E
 each turn is placed by the [scheduler](../scheduler/) like any other.
 
 The settlement waits for every task to end: a reply, a failure signal, or the task's missed turn
-deadline. Then the discussion advances as it would have, and what was not read is still said to be
-not read. What a reader opened without giving a finding is said to be opened with nothing reported. The thread's hard ceiling, counted from the question being answered, allows a question with
+deadline. Then the discussion advances as it would have, and what no reader read is still said to be
+not shown. What a reader opened without giving a finding is said to be opened with nothing reported. The thread's hard ceiling, counted from the question being answered, allows a question with
 a reading round one decision call and two turns' time to start and to answer, one after the other: a
 safety net sized for the serial case, because tasks sent together still queue for the model on a single
 accelerator. When the ceiling fires,
 the thread is closed with what it has, the answer says how many stored results, and of what size, were
-not read, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
+not shown, and later replies from readers change nothing. See [Reading tasks](../../concepts/signals-and-protocol/#reading-tasks).
 
 ## The answer goes back to the table
 

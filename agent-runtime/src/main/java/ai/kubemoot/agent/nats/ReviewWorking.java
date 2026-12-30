@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.TextCut;
 import ai.kubemoot.agent.logging.LogContent;
@@ -241,6 +242,6 @@ final class ReviewWorking {
         for (String heading : HEADINGS) {
             out = out.replace(heading, "(" + heading.substring(1));
         }
-        return CallManifest.defuseMarkers(out);
+        return TurnContribution.defused(out);
     }
 }

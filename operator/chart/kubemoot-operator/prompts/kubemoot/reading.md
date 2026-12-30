@@ -8,11 +8,11 @@ schema: reading.schema.json
 ---
 
 <!-- section: decide -->
-The team is ready to answer. Some results its tools stored were never read, so nothing said about them is checked.
+The team is ready to answer. Some results its tools stored were never shown to the team, so the team has not checked what they hold.
 
 User question: "${query}"
 
-Stored results nobody has read, by the agent and tool that produced them:
+Stored results the team has not been shown, by the agent and tool that produced them:
 ${groups}
 
 Agents that can read stored results (capability catalog):
@@ -35,7 +35,7 @@ An empty list means nothing more needs to be read.
   ${key}: rows ${rows}, ${bytes} bytes
 
 <!-- section: task -->
-[READING] A question is about to be answered, and stored results it may rest on have not been read.
+[READING] A question is about to be answered, and stored results it may rest on have not been shown to the team.
 [READING] User question: "${query}"
 [READING] What to find: ${find}
 [READING] Stored results to read: ${keys}

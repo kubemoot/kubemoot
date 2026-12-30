@@ -80,6 +80,13 @@ class SignalTextSubscriberTest {
     }
 
     @Test
+    void anAgreesWordsLeadTheCarriedTextThenTheClosingReplyThenTheFiles() throws IOException {
+        var message = publish(result("closing", REPORT), call("agree", "listed"));
+
+        assertEquals("listed\n\n" + REPORT + "\n\nclosing\n\n" + FILES, content(message));
+    }
+
+    @Test
     void anAgreesReasonIsInThePostedContribution() throws IOException {
         var verdict = new SignalCall("agree", "", "38 releases", "accelerator-broker 0.1.0, cilium 1.20.6", "");
 

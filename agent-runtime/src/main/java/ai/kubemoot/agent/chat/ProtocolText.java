@@ -77,7 +77,9 @@ public final class ProtocolText {
         }
         int afterTag = skip(text, end, AFTER_TAG);
         if (afterTag < text.length() && text.charAt(afterTag) == '{') {
-            return endOfLine(text, endOfJson(text, afterTag));
+            int closed = endOfNesting(text, afterTag, false);
+            // an object the model never closed runs to the end of the text
+            return endOfLine(text, closed < 0 ? text.length() : closed);
         }
         return endOfLine(text, afterTag);
     }
@@ -142,49 +144,16 @@ public final class ProtocolText {
         }
         char first = text.charAt(start);
         if (QUOTES.indexOf(first) >= 0) {
-            return endOfQuoted(text, start);
+            return endOfString(text, start, true);
         }
         if (OPENERS.indexOf(first) >= 0) {
-            return endOfNested(text, start);
+            return endOfNesting(text, start, true);
         }
         int at = start;
         while (at < text.length() && text.charAt(at) != ']' && !Character.isWhitespace(text.charAt(at))) {
             at++;
         }
         return at > start ? at : -1;
-    }
-
-    /** The index after the quote that closes the value opening at {@code start}, within one line; -1 when unclosed. */
-    private static int endOfQuoted(String text, int start) {
-        char quote = text.charAt(start);
-        int at = start + 1;
-        while (at < text.length() && text.charAt(at) != '\n') {
-            char c = text.charAt(at);
-            if (c == quote) {
-                return at + 1;
-            }
-            at += c == '\\' ? 2 : 1;
-        }
-        return -1;
-    }
-
-    /** The index after the object or array that opens at {@code start}, within one line; -1 when unclosed. */
-    private static int endOfNested(String text, int start) {
-        int depth = 0;
-        int at = start;
-        while (at >= 0 && at < text.length() && text.charAt(at) != '\n') {
-            char c = text.charAt(at);
-            if (c == '"') {
-                at = endOfQuoted(text, at);
-                continue;
-            }
-            depth += nesting(c);
-            at++;
-            if (depth == 0) {
-                return at;
-            }
-        }
-        return -1;
     }
 
     private static int nesting(char c) {
@@ -302,37 +271,47 @@ public final class ProtocolText {
         return -1;
     }
 
-    /** The index after the brace that closes the object opening at {@code start}, or the end of the text. */
-    private static int endOfJson(String text, int start) {
-        int depth = 0;
-        int at = start;
-        while (at < text.length()) {
-            char c = text.charAt(at);
-            if (c == '"') {
-                at = endOfString(text, at);
-                continue;
-            }
-            if (c == '{') {
-                depth++;
-            } else if (c == '}' && --depth == 0) {
-                return at + 1;
-            }
-            at++;
-        }
-        return text.length();
-    }
-
-    /** The index after the quote that closes the string opening at {@code start}, or the end of the text. */
-    private static int endOfString(String text, int start) {
+    /**
+     * The index after the quote that closes the string opening at {@code start}, or -1 when it never closes.
+     * With {@code oneLine} the string ends at its line.
+     */
+    private static int endOfString(String text, int start, boolean oneLine) {
+        char quote = text.charAt(start);
         int at = start + 1;
-        while (at < text.length()) {
+        while (inScan(text, at, oneLine)) {
             char c = text.charAt(at);
-            if (c == '"') {
+            if (c == quote) {
                 return at + 1;
             }
             at += c == '\\' ? 2 : 1;
         }
-        return text.length();
+        return -1;
+    }
+
+    /**
+     * The index after the bracket that closes the object or array opening at {@code start}, strings skipped,
+     * or -1 when it never closes. With {@code oneLine} it ends at its line.
+     */
+    private static int endOfNesting(String text, int start, boolean oneLine) {
+        int depth = 0;
+        int at = start;
+        while (at >= 0 && inScan(text, at, oneLine)) {
+            char c = text.charAt(at);
+            if (c == '"') {
+                at = endOfString(text, at, oneLine);
+                continue;
+            }
+            depth += nesting(c);
+            at++;
+            if (depth == 0) {
+                return at;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean inScan(String text, int at, boolean oneLine) {
+        return at < text.length() && !(oneLine && text.charAt(at) == '\n');
     }
 
     private static int skipWhitespace(String text, int from) {

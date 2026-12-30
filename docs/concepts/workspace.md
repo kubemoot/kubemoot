@@ -236,8 +236,8 @@ what a workspace read tool (`workspace_query`, `workspace_head`, `workspace_tail
 The agent's signal lists them in `metadata.unreadResults`
 ([Signals and Protocol](../signals-and-protocol/#unread-results)), and the coordinator is told
 of them when it writes the answer: one line per producer and tool, with the number of results,
-and their total size, each line marked as not read. A result the coordinator itself is shown whole
-(below) is not counted. An unread result is not evidence: the answer says what was not read, by
+and their total size, each line marked as not shown. A result the coordinator itself is shown whole
+(below) is not counted. An unread result is not evidence: the answer says what was not checked, by
 what the data is about and not by agent or tool name, and does not present its contents as known.
 A line of that view that the answer repeats is removed from it.
 
