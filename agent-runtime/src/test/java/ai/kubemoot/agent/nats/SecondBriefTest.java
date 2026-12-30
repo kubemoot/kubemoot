@@ -349,14 +349,33 @@ class SecondBriefTest extends ResumeRestartHarness {
     }
 
     @Test
-    void aCallThatArrivesWhileThePhaseIsChangingIsDropped() throws Exception {
-        duringSynthesis = () -> state().transitioning.set(true);
+    void aCallThatArrivesWhileTheThreadIsBeingClosedIsDropped() throws Exception {
+        duringSynthesis = () -> {
+            state().transitioning.set(true);
+            state().phase = DiscussionOrchestrator.Phase.CLOSED;
+        };
 
         firstRound();
 
         assertTrue(briefs().isEmpty());
         assertFalse(state().secondBrief.taken());
-        assertEquals(DiscussionOrchestrator.Phase.SYNTHESIZING, state().phase);
+    }
+
+    @Test
+    void aTransitionStillHeldByTheSweepThatStartedTheSynthesisIsWaitedFor() throws Exception {
+        duringSynthesis = () -> {
+            var thread = state();
+            thread.transitioning.set(true);
+            Thread.ofVirtual().start(() -> {
+                java.util.concurrent.locks.LockSupport.parkNanos(50_000_000L);
+                thread.transitioning.set(false);
+            });
+        };
+
+        firstRound();
+
+        assertEquals(1, briefs().size());
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase);
     }
 
     @Test
