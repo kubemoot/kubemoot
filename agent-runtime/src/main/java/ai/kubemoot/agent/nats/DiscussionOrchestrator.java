@@ -3822,7 +3822,8 @@ public class DiscussionOrchestrator {
             String threadPrefix = signalContext + "\n\n" + SynthesisFiles.rulesFor(threadText);
             state.synthesisInput = threadPrefix + threadText;
             var offer = secondBrief.offer(state);
-            var synthesisResult = synthesizeOffering(state, threadPrefix + threadText, offer);
+            var synthesisResult = synthesize(systemPromptFor(state), threadPrefix + threadText,
+                    state.threadId, offer);
             // Cleaned here, once: the draft, the caller, memory and the bus all get this text.
             String response = publishable(synthesisResult.text(), state);
             // The call that asked for a second brief is part of what the synthesis cost.
@@ -3879,13 +3880,13 @@ public class DiscussionOrchestrator {
     }
 
     /** The synthesis call, offering the second brief when there is one to offer; see {@link SecondBrief}. */
-    private ChatService.SimpleLlmResult synthesizeOffering(ThreadState state, String conversation,
-                                                           Optional<SecondBriefTool> offer) {
+    private ChatService.SimpleLlmResult synthesize(String systemPrompt, String conversation, String threadId,
+                                                   Optional<SecondBriefTool> offer) {
         if (offer.isEmpty()) {
-            return synthesize(systemPromptFor(state), conversation, state.threadId);
+            return synthesize(systemPrompt, conversation, threadId);
         }
-        var result = chatService.simpleLlmCallOffering(systemPromptFor(state), conversation, offer.get());
-        recordPlacedCall(threads.get(state.threadId), PHASE_SYNTHESIS, result);
+        var result = chatService.simpleLlmCallOffering(systemPrompt, conversation, offer.get());
+        recordPlacedCall(threads.get(threadId), PHASE_SYNTHESIS, result);
         return result;
     }
 
