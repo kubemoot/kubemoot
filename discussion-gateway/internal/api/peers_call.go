@@ -25,8 +25,9 @@ const (
 	outcomeCalling = "calling"
 	// contentCalling and contentNotQueued are the content of the peer_answer of a call that began, and of one whose
 	// question could not be queued.
-	contentCalling   = "The call to the other crew is made. Its answer, or why there is none, follows."
-	contentNotQueued = "The call to the other crew could not be made."
+	contentCalling    = "The call to the other crew is made. Its answer, or why there is none, follows."
+	contentNotQueued  = "The call to the other crew could not be made."
+	contentUnanswered = "The crew's thread ended without an answer."
 )
 
 // peerEffects is what the state of a call needs done in the world: the door's three acts.
@@ -49,8 +50,10 @@ type peerCall struct {
 	rec lineage.Record
 	fx  peerEffects
 	// synthesis is the callee's answer once it has one, and stopped says the callee's thread ended on a stop.
-	synthesis     string
-	hasSynthesis  bool
+	synthesis    string
+	hasSynthesis bool
+	// unanswered says the callee closed its turn as not answered: its synthesis says why.
+	unanswered    bool
 	stopped       bool
 	calleeClosed  bool
 	callerClosed  bool
@@ -126,6 +129,7 @@ func (c *peerCall) onCallee(ctx context.Context, m discussMsg) {
 	case msgSynthesis:
 		c.synthesis, c.hasSynthesis = m.data.Content, true
 		c.stopped = metaString(m.data, metaOutcome) == outcomeStopped
+		c.unanswered = metaString(m.data, metaOutcome) == outcomeNoAnswer
 	case msgThreadClose:
 		c.calleeClosed = true
 		c.settle(ctx)
@@ -195,7 +199,9 @@ func (c *peerCall) settle(ctx context.Context) {
 	case c.stopped:
 		outcome, content = lineage.OutcomeCanceled, "The crew's thread was stopped before it answered."
 	case !c.hasSynthesis:
-		outcome, content = lineage.OutcomeFailed, "The crew's thread ended without an answer."
+		outcome, content = lineage.OutcomeFailed, contentUnanswered
+	case c.unanswered:
+		outcome, content = lineage.OutcomeFailed, contentUnanswered+" It said:\n\n"+c.synthesis
 	}
 	c.rec.Outcome = outcome
 	c.saveLocked(ctx)

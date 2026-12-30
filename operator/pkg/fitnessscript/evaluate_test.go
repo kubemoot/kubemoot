@@ -86,7 +86,7 @@ DEFER synthesis REFLECTS "the reference"`)
 		{Type: evFinding, Agent: "b", Signal: signalFailure},
 		{Type: evDone},
 	}
-	reply := "No agent could answer: no model server can serve this crew right now."
+	reply := "This question could not be answered: no model server can serve this crew right now."
 	cases := []struct {
 		name  string
 		state RunState
@@ -156,6 +156,19 @@ DEFER synthesis REFLECTS "the reference"`)
 				}
 			}
 		})
+	}
+}
+
+// A turn that closed because no lookup gave data is judged by the gates, as before the outcome existed.
+func TestARunWithNoDataIsJudged(t *testing.T) {
+	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
+ASSERT(synthesis is not empty)`)
+	said := "I could not get the data needed to answer this question."
+	events := []SignalEvent{{Type: "synthesis", Content: said, Outcome: outcomeNoAnswer, NoData: true}, {Type: evDone}}
+	for _, r := range Evaluate(ft.Assertions, RunState{PostOK: true, Events: events, Synthesis: said}) {
+		if !r.Passed {
+			t.Errorf("%q: %q", r.Raw, r.Message)
+		}
 	}
 }
 

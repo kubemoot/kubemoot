@@ -16,8 +16,11 @@ const (
 	msgThreadPause   = "thread_pause"
 	msgThreadResume  = "thread_resume"
 	// metaOutcome and outcomeStopped mark the synthesis and the close of a turn a person stopped.
-	metaOutcome    = "outcome"
-	outcomeStopped = "stopped"
+	metaOutcome = "outcome"
+	// outcomeNoAnswer marks the synthesis of a turn that produced no answer, and metaNoData one that had no data.
+	outcomeNoAnswer = "no_answer"
+	metaNoData      = "noData"
+	outcomeStopped  = "stopped"
 )
 
 // conversationThread is a thread of a conversation, as the discussion stream shows it.

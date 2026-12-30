@@ -135,6 +135,19 @@ func TestACalleeThatClosesWithoutAnAnswerFailed(t *testing.T) {
 	}
 }
 
+// A callee that closed its turn as not answered brought no answer: the call failed, and the caller reads why.
+func TestACalleeThatClosesAsNotAnsweredFailed(t *testing.T) {
+	ctx := context.Background()
+	c, w := newCall()
+	c.onCallee(ctx, calleeStart(calleeThr, callReq))
+	c.onCallee(ctx, msg(calleeThr, msgSynthesis, map[string]interface{}{metaOutcome: outcomeNoAnswer}, "Nothing to say."))
+	c.onCallee(ctx, msg(calleeThr, msgThreadClose, nil, ""))
+	want := contentUnanswered + " It said:\n\nNothing to say."
+	if len(w.answered) != 1 || w.answered[0] != (answered{lineage.OutcomeFailed, want}) {
+		t.Fatalf("answers %+v", w.answered)
+	}
+}
+
 // A callee thread a person stopped closes with the stopped text: that is a canceled call, not an answer.
 func TestACalleeThreadThatWasStoppedIsACanceledCall(t *testing.T) {
 	ctx := context.Background()
