@@ -27,6 +27,7 @@ import io.modelcontextprotocol.spec.McpError;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.util.Objects;
 import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,6 +60,9 @@ import java.util.stream.Collectors;
 @ApplicationScoped
 @RegisterForReflection(targets = McpSchema.class)
 public class McpClientService {
+
+    /** Between the text parts of one tool result; the tool gateway's REST answer uses the same. */
+    private static final String TEXT_PART_SEPARATOR = "\n";
 
     private static final Logger log = LoggerFactory.getLogger(McpClientService.class);
     private static final ObjectMapper objectMapper = new ObjectMapper();
@@ -283,18 +287,30 @@ public class McpClientService {
     }
 
     /**
-     * Map an MCP tool result to a {@link ToolResult}: the first text content is the
+     * Map an MCP tool result to a {@link ToolResult}: its text ({@link #textOf}) is the
      * result, or the error when the server marks the call failed. An absent
      * {@code isError} means success, as the MCP spec defines it.
      */
     static ToolResult toToolResult(String toolName, McpSchema.CallToolResult result) {
-        String content = null;
-        if (result.content() != null && !result.content().isEmpty()
-                && result.content().getFirst() instanceof McpSchema.TextContent tc) {
-            content = tc.text();
-        }
+        String content = textOf(result);
         boolean failed = Boolean.TRUE.equals(result.isError());
         return new ToolResult(toolName, !failed, content, failed ? content : null);
+    }
+
+    /**
+     * Every text part of a tool result in order, joined by {@link #TEXT_PART_SEPARATOR} as the tool
+     * gateway joins them; parts that are not text are skipped. Null when no part is text.
+     */
+    static String textOf(McpSchema.CallToolResult result) {
+        if (result.content() == null) {
+            return null;
+        }
+        var parts = result.content().stream()
+                .filter(McpSchema.TextContent.class::isInstance)
+                .map(part -> ((McpSchema.TextContent) part).text())
+                .filter(Objects::nonNull)
+                .toList();
+        return parts.isEmpty() ? null : String.join(TEXT_PART_SEPARATOR, parts);
     }
 
     /**
@@ -739,11 +755,7 @@ public class McpClientService {
         }
 
         private static GatewayClient.ToolCallResult toResult(String toolName, McpSchema.CallToolResult result) {
-            String content = null;
-            if (result.content() != null && !result.content().isEmpty()
-                    && result.content().getFirst() instanceof McpSchema.TextContent text) {
-                content = text.text();
-            }
+            String content = textOf(result);
             boolean failed = Boolean.TRUE.equals(result.isError());
             return new GatewayClient.ToolCallResult(toolName, !failed, content, failed ? content : null);
         }

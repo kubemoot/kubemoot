@@ -70,7 +70,7 @@ class McpToolResultTest {
     }
 
     @Test
-    void nonTextFirstContentGivesNoText() {
+    void textAfterAPartThatIsNotTextIsKept() {
         var image = McpSchema.ImageContent.builder("aGVsbG8=", "image/png").build();
         var result = McpSchema.CallToolResult.builder()
                 .addContent(image)
@@ -80,7 +80,29 @@ class McpToolResultTest {
         var mapped = McpClientService.toToolResult("tool", result);
 
         assertTrue(mapped.success());
-        assertNull(mapped.result());
+        assertEquals("caption", mapped.result());
+    }
+
+    @Test
+    void severalTextPartsAreJoinedByANewlineInOrder() {
+        var image = McpSchema.ImageContent.builder("aGVsbG8=", "image/png").build();
+        var result = McpSchema.CallToolResult.builder()
+                .addTextContent("line1")
+                .addContent(image)
+                .addTextContent("line2")
+                .addTextContent("")
+                .addTextContent("line3")
+                .build();
+
+        assertEquals("line1\nline2\n\nline3", McpClientService.toToolResult("tool", result).result());
+    }
+
+    @Test
+    void noTextPartGivesNoText() {
+        var image = McpSchema.ImageContent.builder("aGVsbG8=", "image/png").build();
+        var result = McpSchema.CallToolResult.builder().addContent(image).build();
+
+        assertNull(McpClientService.toToolResult("tool", result).result());
     }
 
     @Test
