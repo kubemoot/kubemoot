@@ -82,8 +82,14 @@ final class CoordinatorWire {
     static final String NO_ANSWER = "no_answer";
 
     /** True for a synthesis_done outcome whose text says there is no answer. */
+    /** No accelerator could run the models, so the answer only says why. */
+    static final String CAPACITY = "capacity";
+    /** Every agent failed for one infrastructure cause, so the answer only names it. */
+    static final String INFRASTRUCTURE = "infrastructure";
+
     static boolean isUnanswered(String outcome) {
-        return NO_ANSWER.equals(outcome) || NO_DATA.equals(outcome);
+        return NO_ANSWER.equals(outcome) || NO_DATA.equals(outcome)
+                || CAPACITY.equals(outcome) || INFRASTRUCTURE.equals(outcome);
     }
 
     // --- values of cause ---

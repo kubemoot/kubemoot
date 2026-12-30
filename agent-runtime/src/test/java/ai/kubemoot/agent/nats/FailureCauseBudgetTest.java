@@ -28,7 +28,7 @@ class FailureCauseBudgetTest {
         var cause = FailureCause.unanimous(List.of("budget_exhausted", "budget_exhausted")).orElseThrow();
 
         assertEquals(FailureCause.BUDGET_EXHAUSTED, cause);
-        assertTrue(cause.answer().contains(BudgetExhaustedException.MESSAGE));
+        assertTrue(cause.answer().contains("the budget for this window is used up"), cause.answer());
     }
 
     @Test

@@ -46,8 +46,9 @@ public class BudgetExhaustedException extends IllegalStateException {
      * no model call was made for the question.
      */
     public String answer() {
-        return "This Moot has used its " + label(dimension) + " budget for this window (" + used + " of " + limit
-                + "). The window resets at " + resetsAt + ". No model call was made for this question.";
+        return "This question could not be answered: the " + label(dimension) + " budget for this window is used up ("
+                + used + " of " + limit + "). No model call was made for this question. Ask again after the window "
+                + "resets at " + resetsAt + ".";
     }
 
     private static String label(String dimension) {

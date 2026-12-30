@@ -265,4 +265,43 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
         asked.get(20, TimeUnit.SECONDS);
     }
 
+
+    @Test
+    void aWaitAfterStandAsidesClosesAsNotAnswered() throws Exception {
+        reply = "WAIT";
+        String thread = startStandingAside();
+        settle(thread, EVALUATION_TO_REVIEW);
+        send(thread, ANALYST, "stand_aside", "", null);
+        settle(thread, REVIEW_TO_SYNTHESIS);
+
+        assertClosedAsNotAnswered(thread);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"capacity", "infrastructure", "no_data", NO_ANSWER})
+    void everyCloseThatOnlySaysWhyIsNotAnswered(String outcome) {
+        assertTrue(CoordinatorWire.isUnanswered(outcome), outcome);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"synthesized", "fallback", "ceiling", "direct"})
+    void aCloseThatCarriesAnAnswerIsNotMarked(String outcome) {
+        assertFalse(CoordinatorWire.isUnanswered(outcome), outcome);
+    }
+
+    @Test
+    void theReasonsAnAskerReadsNameNoAgentOrCrew() {
+        var texts = new java.util.ArrayList<String>();
+        texts.add(DiscussionOrchestrator.ACCELERATOR_BUSY_MESSAGE);
+        texts.add(DiscussionOrchestrator.PROMPT_TOO_LARGE_MESSAGE);
+        texts.add(new ai.kubemoot.agent.modelserver.BudgetExhaustedException("tokens", 60, 60, "2026-12-14T18:00:00Z").answer());
+        for (var cause : FailureCause.values()) {
+            texts.add(cause.answer());
+        }
+
+        for (String text : texts) {
+            assertFalse(text.toLowerCase(java.util.Locale.ROOT).matches("(?s).*\\b(agent|moot|crew|tooler)s?\\b.*"), text);
+        }
+    }
+
 }
