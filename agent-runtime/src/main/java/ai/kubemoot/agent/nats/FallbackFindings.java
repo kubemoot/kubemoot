@@ -62,7 +62,7 @@ final class FallbackFindings {
         var parts = new ArrayList<String>();
         String text = finding.strip();
         if (!ProtocolText.isNoAnswer(text)) {
-            parts.add(TextCut.truncate(text, FINDING_CHARS));
+            parts.add(SecondBrief.cutEach(text, report -> TextCut.truncate(report, FINDING_CHARS)));
         }
         int agentLeft = source.perAgent();
         for (var call : source.calls()) {

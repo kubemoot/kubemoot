@@ -4,12 +4,15 @@ import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.nats.DiscussionOrchestrator.ThreadState;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,6 +31,8 @@ final class SecondBrief {
     static final String FIELD_CLOSE = "secondBrief";
     /** The reason of the phase the second gathering enters. */
     static final String REASON = "second_brief";
+    /** Between an agent's two reports held as one text; an invisible mark, so {@link #cutEach} finds them again. */
+    static final String REPORT_BREAK = "\n\n\u2063\n\n";
 
     private static final Logger log = LoggerFactory.getLogger(SecondBrief.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -76,8 +81,8 @@ final class SecondBrief {
 
     /**
      * Carries out what the synthesis call asked through the tool it was offered; true when it asked for
-     * something, so this synthesis publishes nothing. The move from SYNTHESIZING is a state transition: a
-     * call that arrives when the thread has left that phase (the hard ceiling closed it, say) is dropped.
+     * something, so this synthesis publishes nothing. The coordinator refuses the second gathering when
+     * the thread no longer synthesizes, was stopped or is closing, and the call is then dropped.
      * The event is written before any agent is briefed.
      */
     boolean carryOut(ThreadState state, Optional<SecondBriefTool> offered, ChatService.SimpleLlmResult result) {
@@ -85,46 +90,14 @@ final class SecondBrief {
         if (asks.isEmpty()) {
             return false;
         }
-        if (!takeTransition(state)) {
-            log.warn("Thread {} - a second brief arrived while the thread was leaving synthesis; dropped",
-                    state.threadId);
-            return true;
-        }
-        try {
-            if (state.phase != DiscussionOrchestrator.Phase.SYNTHESIZING
-                    || !state.secondBrief.claim(asks, result.inputTokens(), result.outputTokens())) {
-                log.warn("Thread {} - a second brief arrived in phase {}; dropped", state.threadId, state.phase);
-                return true;
-            }
-            keepEarlierReports(state);
-            var agents = state.secondBrief.asks().stream().map(SecondBriefState.Ask::agent).toList();
-            log.info("Thread {} → EVALUATING: the coordinator briefs {} again", state.threadId, agents);
-            if (coordinator.enterSecondGathering(state, agents)) {
-                state.secondBrief.asks().forEach(ask -> publish(state, ask));
-            }
-        } finally {
-            state.transitioning.set(false);
-        }
-        return true;
-    }
-
-    /**
-     * Takes the thread's transition; false when the thread left SYNTHESIZING meanwhile. The sweep that
-     * started the synthesis may still hold it when a fast reply arrives, and releases it at once, so a
-     * held transition is waited for rather than read as a thread that moved on.
-     */
-    private static boolean takeTransition(ThreadState state) {
-        while (!state.transitioning.compareAndSet(false, true)) {
-            if (state.phase != DiscussionOrchestrator.Phase.SYNTHESIZING) {
-                return false;
-            }
-            Thread.yield();
+        if (coordinator.enterSecondGathering(state, asks, result)) {
+            state.secondBrief.asks().forEach(ask -> publish(state, ask));
         }
         return true;
     }
 
     /** The findings the asked agents hold now, so their next report does not take these out of view. */
-    private static void keepEarlierReports(ThreadState state) {
+    static void keepEarlierReports(ThreadState state) {
         findings(state).forEach((kind, held) -> state.secondBrief.asks().forEach(
                 ask -> state.secondBrief.keepEarlier(kind, ask.agent(), held.get(ask.agent()))));
     }
@@ -137,6 +110,11 @@ final class SecondBrief {
         findings(state).forEach((kind, held) -> state.secondBrief.asks().forEach(
                 ask -> held.computeIfPresent(ask.agent(),
                         (agent, now) -> state.secondBrief.withEarlier(kind, agent, now))));
+    }
+
+    /** Each report of {@code text}, which may hold two, cut on its own, so a long first one cannot push out the second. */
+    static String cutEach(String text, UnaryOperator<String> cut) {
+        return Arrays.stream(text.split(REPORT_BREAK, 2)).map(cut).collect(Collectors.joining("\n\n"));
     }
 
     private static Map<String, Map<String, String>> findings(ThreadState state) {

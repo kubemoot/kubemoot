@@ -78,7 +78,7 @@ final class SecondBriefState {
     /** {@code now} with the earlier finding ahead of it, once. */
     synchronized String withEarlier(String kind, String agent, String now) {
         var first = earlier.get(new Report(kind, agent));
-        return first == null || now.contains(first) ? now : first + "\n\n" + now;
+        return first == null || now.contains(first) ? now : first + SecondBrief.REPORT_BREAK + now;
     }
 
     /** From the log: the message that carried the finding {@code agent} held when it was asked again. */

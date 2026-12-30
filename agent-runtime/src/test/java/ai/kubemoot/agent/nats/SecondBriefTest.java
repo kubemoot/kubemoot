@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
@@ -349,33 +350,97 @@ class SecondBriefTest extends ResumeRestartHarness {
     }
 
     @Test
-    void aCallThatArrivesWhileTheThreadIsBeingClosedIsDropped() throws Exception {
-        duringSynthesis = () -> {
-            state().transitioning.set(true);
-            state().phase = DiscussionOrchestrator.Phase.CLOSED;
-        };
+    void aStopDuringTheSynthesisCallDropsTheToolCallThatFollows() throws Exception {
+        duringSynthesis = () -> orchestrator.handleStopRequest(state(), T, "human");
 
-        firstRound();
+        try (var logs = new ai.kubemoot.agent.logging.LogCapture()) {
+            firstRound();
 
-        assertTrue(briefs().isEmpty());
+            assertTrue(logs.text().contains("a second brief was dropped"), logs.text());
+        }
+        assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
         assertFalse(state().secondBrief.taken());
+        assertTrue(briefs().isEmpty());
+        assertTrue(events(CoordinatorEvent.BRIEFED_AGAIN).isEmpty());
+        assertEquals(1, idsOf(published, "synthesis").size(), "one answer");
     }
 
     @Test
-    void aTransitionStillHeldByTheSweepThatStartedTheSynthesisIsWaitedFor() throws Exception {
-        duringSynthesis = () -> {
-            var thread = state();
-            thread.transitioning.set(true);
-            Thread.ofVirtual().start(() -> {
-                java.util.concurrent.locks.LockSupport.parkNanos(50_000_000L);
-                thread.transitioning.set(false);
-            });
-        };
+    void theSweepStillHoldingItsTransitionDoesNotDelayTheSecondGathering() throws Exception {
+        duringSynthesis = () -> state().transitioning.set(true);
 
         firstRound();
 
         assertEquals(1, briefs().size());
         assertEquals(DiscussionOrchestrator.Phase.EVALUATING, state().phase);
+    }
+
+    @Test
+    void theSecondGatheringIsClaimedOnlyByAThreadThatStillSynthesizes() {
+        var stopped = synthesizing();
+        stopped.stopped = true;
+        var closing = synthesizing();
+        closing.closeWait.set(mock(OutageBackoff.Wait.class));
+        var left = synthesizing();
+        left.phase = DiscussionOrchestrator.Phase.CLOSED;
+
+        for (var thread : List.of(stopped, closing, left)) {
+            var before = thread.phase;
+            assertFalse(thread.claimSecondGathering(() -> {
+                throw new IllegalStateException("nothing is prepared for a refused claim");
+            }));
+            assertEquals(before, thread.phase);
+        }
+        var free = synthesizing();
+        assertFalse(free.claimSecondGathering(() -> false), "the bound is spent");
+        assertEquals(DiscussionOrchestrator.Phase.SYNTHESIZING, free.phase);
+        assertTrue(free.claimSecondGathering(() -> true));
+        assertEquals(DiscussionOrchestrator.Phase.EVALUATING, free.phase);
+    }
+
+    private static DiscussionOrchestrator.ThreadState synthesizing() {
+        var thread = new DiscussionOrchestrator.ThreadState("claim");
+        thread.phase = DiscussionOrchestrator.Phase.SYNTHESIZING;
+        return thread;
+    }
+
+    @Test
+    void withoutASecondBriefAFindingThatMatchesNoMessageIsReadAsItIs() {
+        var thread = synthesizing();
+        thread.messages.add(new DiscussionOrchestrator.MessageRecord(METRICS, AGREE, "zero", "general",
+                Instant.now(), false, null));
+        thread.agreeSignals.put(METRICS, FIRST_FINDING);
+
+        assertEquals(FIRST_FINDING, DiscussionOrchestrator.agreedFindings(thread).get(METRICS));
+        thread.secondBrief.claim(List.of(new SecondBriefState.Ask(METRICS, "t", "", "")), 0, 0);
+        assertEquals("zero", DiscussionOrchestrator.agreedFindings(thread).get(METRICS));
+    }
+
+    @Test
+    void aLongFirstReportLeavesRoomForTheSecondInTheReview() throws Exception {
+        start();
+        send(T, METRICS, AGREE, FIRST_FINDING + " " + "a".repeat(3000), null);
+        send(T, WORKLOADS, AGREE, "three nodes", null);
+        sweepNow();
+        send(T, METRICS, AGREE, LATER_FINDING + " " + "b".repeat(3000), null);
+        sweep(60);
+        quiesce();
+
+        assertBoth(publishedOfType("review_ready").getLast().body().path("content").asText());
+    }
+
+    @Test
+    void aLongFirstReportLeavesRoomForTheSecondInTheAnswerWithoutAModel() throws Exception {
+        secondSynthesisFails = true;
+        start();
+        send(T, METRICS, AGREE, FIRST_FINDING + " " + "a".repeat(5000), null);
+        send(T, WORKLOADS, AGREE, "three nodes", null);
+        sweepNow();
+        send(T, METRICS, AGREE, LATER_FINDING + " " + "b".repeat(5000), null);
+        sweepNow();
+
+        assertBoth(answer());
+        assertFalse(answer().contains("\u2063"), "the mark between the reports is not shown");
     }
 
     @Test
