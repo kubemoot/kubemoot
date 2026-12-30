@@ -118,7 +118,7 @@ class UnreadResultsTest {
         assertTrue(view.contains("from k8s, tool pods_list, stored results: 2, 150 bytes"), view);
         assertTrue(view.contains("from k8s, tool events, stored results: 1, 7 bytes"), view);
         assertTrue(view.contains("from gpu, tool pods_list, stored results: 1, 3 bytes"), view);
-        assertTrue(view.contains("Not read:"), view);
+        assertTrue(view.contains("Not shown:"), view);
     }
 
     @Test
@@ -128,11 +128,11 @@ class UnreadResultsTest {
                 stored("k8s", "002-pods_list", "pods_list", 7));
 
         String partly = UnreadResults.view(messages, held, Set.of(), Set.of(), Set.of("k8s/001-pods_list"));
-        assertTrue(partly.contains("Not read: from k8s, tool pods_list, stored results: 1, 7 bytes"), partly);
+        assertTrue(partly.contains("Not shown: from k8s, tool pods_list, stored results: 1, 7 bytes"), partly);
         assertTrue(partly.contains("Opened, nothing reported: from k8s, tool pods_list, stored results: 1, 100 bytes"),
                 partly);
         String all = UnreadResults.view(messages, held, Set.of(), Set.of(), Set.of("k8s/*-pods_list"));
-        assertFalse(all.contains("Not read:"), all);
+        assertFalse(all.contains("Not shown:"), all);
         assertTrue(all.contains("stored results: 2, 107 bytes"), all);
         assertEquals("", UnreadResults.view(messages, held, Set.of(), Set.of("k8s/*-pods_list"),
                 Set.of("k8s/001-pods_list")), "a reported read wins");
@@ -235,8 +235,8 @@ class UnreadResultsTest {
     @Test
     void anAnswerKeepsOrdinaryTextAndAFencedCopy() {
         var speakers = new ThreadLabels.Speakers(Set.of(), Set.of());
-        String ordinary = "Not read: the pod list, which was too large.";
-        String fenced = "The format is:\n```\nNot read: from a, tool b, stored results: 1, 2 bytes in all.\n```";
+        String ordinary = "Not shown: the pod list, which was too large.";
+        String fenced = "The format is:\n```\nNot shown: from a, tool b, stored results: 1, 2 bytes in all.\n```";
 
         assertEquals(ordinary, ManifestText.answer(ordinary, speakers));
         assertEquals(fenced, ManifestText.answer(fenced, speakers));
@@ -245,7 +245,7 @@ class UnreadResultsTest {
     @Test
     void anUnreadLineWithTextAfterItIsKeptAndTheBareLineIsNot() {
         var speakers = new ThreadLabels.Speakers(Set.of(), Set.of());
-        String line = "Not read: from a, tool b, stored results: 1, 2 bytes in all.";
+        String line = "Not shown: from a, tool b, stored results: 1, 2 bytes in all.";
         String continued = line + " The pod list is therefore unknown.";
 
         assertEquals(continued, ManifestText.answer(continued, speakers));
@@ -272,7 +272,7 @@ class UnreadResultsTest {
         String view = UnreadResults.view(List.of(message("k8s", false, "k8s/001-pods_list")),
                 source(new AtomicInteger(), stored("k8s", "001-pods_list", "pods_list", 100)), Set.of());
 
-        assertTrue(SynthesisFiles.rulesFor("a stand-aside" + view).contains("not read is not evidence"));
+        assertTrue(SynthesisFiles.rulesFor("a stand-aside" + view).contains("not shown is not evidence"));
         assertEquals("", SynthesisFiles.rulesFor("a stand-aside"));
     }
 

@@ -67,10 +67,10 @@ You have used every tool call this turn allows, and no further call will run. Re
 Responded without findings.
 
 <!-- section: unread-group -->
-Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
+Not shown: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
 
 <!-- section: unreported-group -->
 Opened, nothing reported: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.
 
 <!-- section: not-read-notice -->
-Not read: ${count} stored results, ${bytes} bytes in all, were gathered and were either not read or read without a finding, so this answer does not cover what they hold. A narrower question gathers less and can be read in full.
+Not shown: ${count} stored results, ${bytes} bytes in all, were gathered and were either not shown to the team in full or read without a finding, so this answer covers only what the team stated from them. A narrower question gathers less and can be shown in full.

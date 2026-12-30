@@ -1,6 +1,5 @@
 package ai.kubemoot.agent.nats;
 
-import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.ToolOutcome;
 import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.signal.SignalCall;
@@ -10,6 +9,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.stream.Stream;
 
 /**
  * How an agent's signal-tool verdict goes on the bus: the message type its kind is published
@@ -68,11 +68,21 @@ final class SignalVerdicts {
         }
 
         /**
+         * What an agree posts: the call's words ahead of the finding when the reply, the reason or the
+         * evidence holds a finding. A statement alone is the verdict, not a finding, and posts nothing of it.
+         */
+        String agreed(SignalCall call) {
+            boolean found = Stream.of(TurnContribution.join(beside, text), call.reason(), call.evidence())
+                    .anyMatch(DiscussionFacts::wroteFindings);
+            return found ? after(call.stated()) : contribution();
+        }
+
+        /**
          * The verdict's statement, then what the agent wrote beside its call: what a verdict that stands for no
          * finding posts, so a report written with it is not lost.
          */
         String aside(String stated) {
-            return DiscussionSubscriber.contribution(TurnContribution.leading(stated, beside), "");
+            return DiscussionSubscriber.contribution(TurnContribution.leading(TurnContribution.defused(stated), beside), "");
         }
 
         /** The verdict's statement, then the finding: what an agree, a concern, a block or a question posts. */
@@ -81,7 +91,7 @@ final class SignalVerdicts {
                 return contribution();
             }
             // the call's words are the model's own, so none may pose as a line of the runtime
-            String stated = CallManifest.defuseMarkers(words);
+            String stated = TurnContribution.defused(words);
             String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
             String body = said.isBlank() ? stated : stated + "\n\n" + said.strip();
             return DiscussionSubscriber.contribution(body, files);
@@ -92,7 +102,7 @@ final class SignalVerdicts {
             new EnumMap<>(SignalEffect.class);
 
     static {
-        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.after(c.stated()), c));
+        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.agreed(c), c));
         BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.BLOCK, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_BLOCK, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.QUESTION, (c, f) -> verdict(MSG_QUESTION, f.after(c.stated()), c));
@@ -164,7 +174,8 @@ final class SignalVerdicts {
         var meta = new HashMap<String, Object>();
         meta.put(FIELD_KIND, call.kind());
         putIfPresent(meta, FIELD_TO, call.to());
-        putIfPresent(meta, FIELD_STATEMENT, call.statement());
+        // the coordinator quotes the statement to the table from here
+        putIfPresent(meta, FIELD_STATEMENT, TurnContribution.defused(call.statement()));
         putIfPresent(meta, FIELD_REASON, call.reason());
         putIfPresent(meta, FIELD_EVIDENCE, call.evidence());
         putIfPresent(meta, FIELD_DOUBTED, call.doubted());

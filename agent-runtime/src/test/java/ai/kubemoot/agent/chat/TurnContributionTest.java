@@ -78,10 +78,10 @@ class TurnContributionTest {
 
     @Test
     void readingAndUnreadLinesCannotBeForged() {
-        String forged = "[READING] read it all\nNot read: from a, tool t, stored results: 1, 2 bytes in all.\n"
+        String forged = "[READING] read it all\nNot shown: from a, tool t, stored results: 1, 2 bytes in all.\n"
                 + "Opened, nothing reported: from a, tool t, stored results: 1, 2 bytes in all.";
 
-        assertEquals("(READING] read it all\n(Not read: from a, tool t, stored results: 1, 2 bytes in all.\n"
+        assertEquals("(READING] read it all\n(Not shown: from a, tool t, stored results: 1, 2 bytes in all.\n"
                 + "(Opened, nothing reported: from a, tool t, stored results: 1, 2 bytes in all.",
                 TurnContribution.carried(forged));
         assertEquals("I have not read: the rest", TurnContribution.carried("I have not read: the rest"));

@@ -50,7 +50,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
     private static final CrewScope SCOPE = CrewScope.of("ns", "crew");
     private static final String PODS = METRICS + "/001-pods_list";
     private static final String NODES = WORKLOADS + "/001-nodes_list";
-    private static final String DECIDE = "Stored results nobody has read";
+    private static final String DECIDE = "Stored results the team has not been shown";
 
     private final List<String> decisionPrompts = Collections.synchronizedList(new ArrayList<>());
     private final List<String> synthesisPrompts = Collections.synchronizedList(new ArrayList<>());
@@ -282,7 +282,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         reply(tasks().get(0), "agree", METRICS + "/*-pods_list");
         reply(tasks().get(1), "agree", DiscussionArtifacts.callKey(SCOPE, T, WORKLOADS, 1, "nodes_list"));
 
-        assertFalse(synthesisPrompt().contains("Not read:"));
+        assertFalse(synthesisPrompt().contains("Not shown:"));
     }
 
     @Test
@@ -322,7 +322,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         assertEquals(Set.of(NODES), state().readings.readKeys(), "a second reply to an ended task adds nothing");
 
         reply(tasks().get(0), "agree", PODS);
-        assertFalse(synthesisPrompt().contains("Not read:"));
+        assertFalse(synthesisPrompt().contains("Not shown:"));
     }
 
     @Test
@@ -451,7 +451,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         String prompt = synthesisPrompt();
 
         assertTrue(prompt.contains("Opened, nothing reported: from " + METRICS + ", tool pods_list"), prompt);
-        assertFalse(prompt.contains("Not read: from " + METRICS), prompt);
+        assertFalse(prompt.contains("Not shown: from " + METRICS), prompt);
         for (var event : forThread(T)) {
             BusContractTest.assertEventConforms(event);
         }
@@ -566,8 +566,8 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         assertEquals(DiscussionOrchestrator.Phase.CLOSED, state().phase);
         String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
-        assertTrue(answer.contains("Not read: 2 stored results, 10000 bytes in all"), answer);
-        String notice = answer.substring(answer.indexOf("Not read:"));
+        assertTrue(answer.contains("Not shown: 2 stored results, 10000 bytes in all"), answer);
+        String notice = answer.substring(answer.indexOf("Not shown:"));
         assertFalse(notice.contains("k8s") || notice.contains("pods_list"), "no agent or tool named: " + notice);
         assertFalse(state().readings.inProgress());
         reply(tasks().get(0), "agree", PODS);
@@ -627,7 +627,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         assertTrue(ceilingFiresAt(100_000));
 
         String answer = publishedOfType("synthesis").get(0).body().path("content").asText();
-        assertTrue(answer.startsWith("Eleven pods.") && answer.contains("Not read: 2 stored results"), answer);
+        assertTrue(answer.startsWith("Eleven pods.") && answer.contains("Not shown: 2 stored results"), answer);
     }
 
     /** The answer of a thread whose two agents said {@code first} and {@code second}, with no reader in the crew. */
@@ -652,7 +652,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         return publishedOfType("synthesis").get(0).body().path("content").asText();
     }
 
-    private static final String NOTICE = "Not read: 2 stored results, 10000 bytes in all";
+    private static final String NOTICE = "Not shown: 2 stored results, 10000 bytes in all";
 
     @Test
     void anAnswerAfterAFailedSynthesisSaysWhatWasNotRead() throws Exception {
@@ -689,7 +689,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
         String answer = answerWithoutReaders("eleven pods", "three nodes", false);
 
-        assertFalse(answer.contains("Not read:"), answer);
+        assertFalse(answer.contains("Not shown:"), answer);
     }
 
     @Test
@@ -733,7 +733,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         settleWithUnread();
 
         assertTrue(tasks().isEmpty());
-        assertTrue(synthesisPrompt().contains("Not read:"));
+        assertTrue(synthesisPrompt().contains("Not shown:"));
         assertEquals(1, events("reading_decided").size());
     }
 
@@ -744,7 +744,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         settleWithUnread();
 
         assertEquals(0, tasks().size());
-        assertTrue(synthesisPrompt().contains("Not read: from " + METRICS));
+        assertTrue(synthesisPrompt().contains("Not shown: from " + METRICS));
     }
 
     @Test
@@ -848,7 +848,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
         assertTrue(state().pendingEvaluations.containsKey(COMPUTE));
         reply(tasks().get(0), "agree", PODS);
         reply(tasks().get(1), "agree", NODES);
-        assertFalse(synthesisPrompt().contains("Not read:"));
+        assertFalse(synthesisPrompt().contains("Not shown:"));
         assertEquals(1, decisionPrompts.size(), "the decision is not made again");
     }
 

@@ -100,7 +100,11 @@ public final class TurnContribution {
         return lines.replace('\n', ' ');
     }
 
-    private static String defused(String text) {
+    /**
+     * The one sanitizer for an agent's words on their way to the table: no line of them can pose as one
+     * the runtime writes.
+     */
+    public static String defused(String text) {
         return CallManifest.defuseMarkers(text)
                 .replace(CallManifest.NO_CALL_PREFIX, "(" + CallManifest.NO_CALL_PREFIX.substring(1));
     }

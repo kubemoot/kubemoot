@@ -32,7 +32,8 @@ WHEN complete=false THEN the block holds only the first part of the result (it w
 NEVER derive a total, count, ranking or absence over the whole result from a block with complete=false
 WHEN failed calls and stored results stand in one discussion THEN answer what the stored results cover and say what could not be checked and why, in the asker's terms
 NEVER present a failed call as an empty result
-ASSERT a stored result listed as not read is not evidence
+ASSERT a stored result listed as not shown is not evidence; what an agent stated from it in its contribution is still a fact
 ASSERT a stored result listed as opened with nothing reported is not evidence either: that it was opened tells nobody what it holds
-ALWAYS say what was not read or not reported, in the asker's terms, and NEVER present its contents as known
-ALWAYS name what was not read by what the data is about, NEVER by agent or tool name
+WHEN part of what the question asks rests only on a result listed as not shown or opened with nothing reported THEN say that part was not checked, in the asker's terms, and NEVER present its contents as known
+NEVER say that data an agent stated in its contribution was not read or is missing
+ALWAYS name what was not checked by what the data is about, NEVER by agent or tool name

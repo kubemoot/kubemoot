@@ -42,7 +42,7 @@ call is the verdict. The joined text is cut at the same limit as any statement. 
 itself writes (`[CALL key=...]`, `[RESULT]` and the like) are opened with a parenthesis in the
 carried text, and words the runtime acts on (`NO_DATA`, `TOOL_GAP:`, `CONCERN:`,
 `NOTHING_TO_ADD`) are read from the closing reply alone. The lines that open a reading task
-(`[READING]`) or name unread results (`Not read: from ...`) are opened with a parenthesis in the
+(`[READING]`) or name unread results (`Not shown: from ...`) are opened with a parenthesis in the
 carried text and in a discussion reply. A turn with no text beside its signal
 posts its closing reply as it is. A tooler's output gathered without a workspace is posted byte for
 byte, with nothing before it.
@@ -76,7 +76,9 @@ what is missing. An `agree`, `concern`, `block` or `question` posts the
 statement, reason and evidence first and the finding after them, so what an agent put in the call reaches
 the table; text written beside the signal call that the statement already holds is not repeated. A line
 of the call's words that would pose as one of the runtime's own is made harmless, and the whole is cut
-at the same limit as any statement. A call with none of the three posts the finding alone, and a message
+at the same limit as any statement. On an `agree`, a
+statement alone is the verdict and not a finding: the words are posted when the reply, the reason or the
+evidence holds text, and otherwise the finding goes alone. A call with none of the three posts the finding alone, and a message
 published without these fields reads as it did. A kind outside the table is
 published as a `signal` message. Every verdict carries `metadata.signalKind` (the declared name),
 and when given `signalTo`, `signalStatement`, `signalReason` and `signalEvidence`.
@@ -434,7 +436,8 @@ its phases, signals and message kinds, and convening, so `[SYNTHESIZE]` and
 `[CONVENE agents=[a]] {...}` are such lines. A line that is nothing but one bracketed tag of
 uppercase words followed by one or more `key=value` pairs, the values bare, quoted, or a JSON object
 or array, is a table-protocol line too, whatever its words are (`[TOOL CALL id=1]`); free text in
-the tag or beside it (`[ERROR code=5 disk full]`) makes it an answer. A word that only reports a state (`[CLOSED]`,
+the tag or beside it (`[ERROR code=5 disk full]`) makes it an answer. The rule judges form alone, so an
+answer written as nothing but such a tag, for example `[PODS ready=38 pending=0]`, counts as no answer too. A word that only reports a state (`[CLOSED]`,
 `[WAITING]`, `[READY]`, `[DONE]`) is an answer, and so is a tag followed by a colon and free text
 (`[RESULT: 42 pods are running]`), except the label the runtime writes over another crew's answer.
 Markdown around it (a list or heading marker, emphasis marks, backticks, trailing punctuation)
