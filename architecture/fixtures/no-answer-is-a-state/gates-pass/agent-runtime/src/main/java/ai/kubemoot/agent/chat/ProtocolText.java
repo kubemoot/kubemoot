@@ -6,7 +6,11 @@ public final class ProtocolText {
     }
 
     private static int endOfProtocolLine(String text, int start) {
-        int end = endOfTag(text, start);
-        return end < 0 ? endOfPairsTag(text, start) : end;
+        int open = afterLineMarkers(text, start);
+        int end = endOfTag(text, open);
+        if (end < 0) {
+            return endOfLine(text, endOfPairsTag(text, open));
+        }
+        return endOfLine(text, skip(text, end, AFTER_TAG));
     }
 }

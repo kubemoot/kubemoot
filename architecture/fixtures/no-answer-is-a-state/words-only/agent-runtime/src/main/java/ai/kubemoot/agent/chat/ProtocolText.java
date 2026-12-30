@@ -6,7 +6,11 @@ public final class ProtocolText {
     }
 
     private static int endOfProtocolLine(String text, int start) {
-        // endOfPairsTag(text, start) is gone: a tag the vocabulary lacks is an answer whatever follows it.
-        return endOfTag(text, start);
+        int open = afterLineMarkers(text, start);
+        int end = endOfTag(text, open);
+        if (end < 0) {
+            return endOfLine(text, -1);
+        }
+        return endOfLine(text, skip(text, end, AFTER_TAG));
     }
 }

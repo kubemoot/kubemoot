@@ -60,6 +60,17 @@ words_only() {
     "${text}: endOfProtocolLine does not call endOfPairsTag"
 }
 
+# Case pairs-check-conditional: the pairs form is returned when endOfTag found no tag, under no other condition.
+# With no call at all the case is words-only.
+pairs_conditional() {
+  local body declared='( *int [A-Za-z]+ = [A-Za-z]+\([A-Za-z, ]*\);)*' tag='int ([A-Za-z]+) = endOfTag\([A-Za-z]+, [A-Za-z]+\);'
+  body="$(java "${text}" endOfProtocolLine | flat)"
+  has "${body}" 'endOfPairsTag\(' || return 0
+  need pairs-check-conditional "${body}" \
+    "^[^{]*\{${declared} *${tag} *if \(\2 < 0\) \{ return endOfLine\(text, endOfPairsTag\([A-Za-z]+, [A-Za-z]+\)\); \}" \
+    "${text}: endOfProtocolLine does not return the pairs form on a missing tag alone"
+}
+
 # Case empty-synthesis-not-recorded: the empty synthesis closes as NO_ANSWER.
 empty_not_recorded() {
   every empty-synthesis-not-recorded "$(closes "$1")" 'CoordinatorWire\.NO_ANSWER\)' \
@@ -186,6 +197,7 @@ if [ "${FAILURES}" -eq 0 ]; then
   empty="$(java "${orch}" handleEmptySynthesisResponse | flat)"
   published_unchecked
   words_only
+  pairs_conditional
   empty_not_recorded "${empty}"
   no_message "${empty}"
   second_synthesis "${empty}"
