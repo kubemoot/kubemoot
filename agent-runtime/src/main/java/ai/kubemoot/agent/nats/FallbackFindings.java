@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.ProtocolText;
 import ai.kubemoot.agent.chat.TextCut;
 import java.util.ArrayList;
 import java.util.Map;
@@ -40,10 +41,16 @@ final class FallbackFindings {
         return out.toString();
     }
 
+    /** True when some finding has words of its author, or a stored result with something in it. */
+    static boolean holdsAny(Map<String, String> findings, StoredResults.Source source) {
+        return findings.values().stream().anyMatch(DiscussionFacts::wroteFindings)
+                || source.calls().stream().anyMatch(call -> findings.containsKey(call.agent()) && call.bytes() > 0);
+    }
+
     private static String entry(String agent, String finding, StoredResults.Source source, Room total) {
         var parts = new ArrayList<String>();
         String text = finding.strip();
-        if (!text.isEmpty()) {
+        if (!ProtocolText.isNoAnswer(text)) {
             parts.add(TextCut.truncate(text, FINDING_CHARS));
         }
         int agentLeft = source.perAgent();

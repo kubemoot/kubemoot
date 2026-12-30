@@ -420,8 +420,8 @@ final class CoordinatorEventRecorder {
 
     /**
      * The answer exists and is about to be published. {@code outcome} is how it came to
-     * be: {@code synthesized}, {@code capacity}, {@code no_data}, {@code infrastructure}, {@code direct}, {@code fallback} or
-     * {@code ceiling}. The answer is in the log before it is on the bus.
+     * be: {@code synthesized}, {@code capacity}, {@code no_data}, {@code infrastructure}, {@code direct}, {@code fallback},
+     * {@code ceiling} or {@code no_answer}. The answer is in the log before it is on the bus.
      */
     boolean synthesisDone(ThreadState s, String outcome, String channel, String response) {
         return write(s, () -> {

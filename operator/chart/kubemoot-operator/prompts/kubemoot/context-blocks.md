@@ -1,6 +1,6 @@
 ---
 name: context-blocks
-description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions, what an agent that ran short left behind and the stored results nobody has read, and the note an answer written without a synthesis ends with"
+description: "The headings and notes the runtime writes around the context it gathers for a turn: skills, retrieved documentation, the thread, the signals, the clarifying questions, what an agent that ran short left behind and the stored results nobody has read, a reply without findings, and the note an answer written without a synthesis ends with"
 use: turn
 placeholders: ["name", "source", "thread", "asker", "target", "text", "signal", "tool", "error", "limit", "agent", "count", "bytes"]
 marker: []
@@ -62,6 +62,9 @@ Unfinished text from its latest reply (not a final answer):
 
 <!-- section: turn-limit -->
 You have used every tool call this turn allows, and no further call will run. Reply now with what you found so far: what the results you read showed, which stored results that came from, and what you have not established.
+
+<!-- section: without-findings -->
+Responded without findings.
 
 <!-- section: unread-group -->
 Not read: from ${agent}, tool ${tool}, stored results: ${count}, ${bytes} bytes in all.

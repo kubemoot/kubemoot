@@ -625,6 +625,7 @@
         "direct",
         "fallback",
         "infrastructure",
+        "no_answer",
         "no_data",
         "stopped",
         "synthesized"

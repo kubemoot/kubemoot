@@ -358,7 +358,7 @@
     },
     "outcome": {
       "type": "string",
-      "description": "On the synthesis and the thread_close of a turn a person stopped: stopped. The synthesis then carries the stopped text, which is not an answer."
+      "description": "stopped, on the synthesis and the thread_close of a turn a person stopped: the synthesis then carries the stopped text, which is not an answer. no_answer, on the synthesis of a turn that produced no answer: its text says what could not be answered. Absent on an answer."
     },
     "triageConfidence": {
       "type": "number",

@@ -90,6 +90,7 @@ const (
 	reasonInfrastructure    = "infrastructure"
 	reasonDirect            = "direct"
 	reasonFallback          = "fallback"
+	reasonNoAnswer          = "no_answer"
 	metricResumes           = "kubemoot_coordinator_resumes_total"
 	metricChecks            = "kubemoot_coordinator_log_checks_total"
 	metricFenced            = "kubemoot_coordinator_log_fenced_total"

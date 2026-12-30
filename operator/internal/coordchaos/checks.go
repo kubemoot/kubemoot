@@ -59,7 +59,7 @@ type Expect struct {
 // allowedReasons are the thread_closed reasons of a thread that reached its answer.
 var allowedReasons = map[string]bool{
 	reasonSynthesized: true, reasonCapacity: true, reasonNoData: true, reasonInfrastructure: true,
-	reasonDirect: true, reasonFallback: true,
+	reasonDirect: true, reasonFallback: true, reasonNoAnswer: true,
 }
 
 // singletonMessages are coordinator messages a thread publishes once.
@@ -231,7 +231,7 @@ func reasonViolations(t Thread, closed Event) []Violation {
 	if !allowedReasons[closed.Data.Reason] {
 		out = append(out, Violation{
 			Check:    "closed_reason",
-			Detail:   fmt.Sprintf("thread %s closed with reason %q, want one of synthesized, capacity, no_data, infrastructure, direct, fallback", t.ID, closed.Data.Reason),
+			Detail:   fmt.Sprintf("thread %s closed with reason %q, want one of synthesized, capacity, no_data, infrastructure, direct, fallback, no_answer", t.ID, closed.Data.Reason),
 			Evidence: t.Types(),
 		})
 	}

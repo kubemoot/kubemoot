@@ -12,6 +12,7 @@ import ai.kubemoot.agent.requester.Principal;
 import ai.kubemoot.agent.requester.Requester;
 import ai.kubemoot.agent.requester.TurnContext;
 import ai.kubemoot.agent.chat.ChatService;
+import ai.kubemoot.agent.chat.ProtocolText;
 import ai.kubemoot.agent.chat.ModelUse;
 import ai.kubemoot.agent.chat.ToolListPlaceholder;
 import ai.kubemoot.agent.config.AgentProperties;
@@ -3709,7 +3710,7 @@ public class DiscussionOrchestrator {
 
     /** The brief as the answer, cleaned; a brief with nothing left is an empty synthesis. */
     private void completeDirectAnswer(ThreadState state, String channel, String brief) {
-        String answer = ManifestText.answer(brief, state.speakers());
+        String answer = publishable(brief, state);
         if (answer.isEmpty()) {
             handleEmptySynthesisResponse(state);
             return;
@@ -3771,7 +3772,7 @@ public class DiscussionOrchestrator {
             var synthesisResult = synthesize(systemPromptFor(state), threadPrefix + threadText,
                     state.threadId);
             // Cleaned here, once: the draft, the caller, memory and the bus all get this text.
-            String response = ManifestText.answer(synthesisResult.text(), state.speakers());
+            String response = publishable(synthesisResult.text(), state);
             state.synthesisInputTokens = synthesisResult.inputTokens();
             state.synthesisOutputTokens = synthesisResult.outputTokens();
             if (state.stopped) {
@@ -3805,6 +3806,15 @@ public class DiscussionOrchestrator {
         }
     }
 
+    /**
+     * The model's text as it may be published: without the runtime's lines ({@link ManifestText#answer}),
+     * and empty when what is left is no answer, only table-protocol lines ({@link ProtocolText}).
+     */
+    private static String publishable(String text, ThreadState state) {
+        String cleaned = ManifestText.answer(text, state.speakers());
+        return ProtocolText.isNoAnswer(cleaned) ? "" : cleaned;
+    }
+
     /** One synthesis call over the discussion; the draft is the answer. */
     ChatService.SimpleLlmResult synthesize(String systemPrompt, String conversation, String threadId) {
         var result = chatService.simpleLlmCallWithTokens(systemPrompt, conversation);
@@ -3813,12 +3823,25 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * Handle empty LLM response during synthesis — publish fallback and close thread.
+     * The synthesis gave no answer (nothing, or only table-protocol lines, see ProtocolText): the thread
+     * closes as not answered, with what the agents found when they found anything. No second synthesis call.
      */
     private void handleEmptySynthesisResponse(ThreadState state) {
-        log.warn("Empty LLM response for thread {} synthesis", state.threadId);
-        closeThread(state, resolveChannel(state), buildFallbackResponse(state) + notReadNotice(state),
-                OUTCOME_FALLBACK);
+        log.warn("Thread {} - the synthesis holds no answer; closing as not answered", state.threadId);
+        closeThread(state, resolveChannel(state), unansweredResponse(state) + notReadNotice(state),
+                CoordinatorWire.NO_ANSWER);
+    }
+
+    /**
+     * What the asker reads when there is no answer: the findings or stored results of the agents that
+     * agreed, else the named reason (capacity, size, infrastructure), else what was asked and a way around.
+     */
+    // Visible for testing
+    String unansweredResponse(ThreadState state) {
+        if (!state.agreeSignals.isEmpty() && FallbackFindings.holdsAny(state.agreeSignals, storedSource(state))) {
+            return buildFallbackResponse(state);
+        }
+        return namedReason(state).orElseGet(() -> DiscussionFacts.noAnswerText(state.userQuery));
     }
 
     /**
@@ -4165,18 +4188,24 @@ public class DiscussionOrchestrator {
             fb.append("Here's what the toolers found:\n\n");
             return fb.append(FallbackFindings.render(state.agreeSignals, storedSource(state), state.speakers())).toString();
         }
+        return namedReason(state).orElseGet(DiscussionOrchestrator::noContributionText);
+    }
+
+    /** Why nobody answered when the signals name it: capacity, a prompt too large, or one infrastructure cause. */
+    private Optional<String> namedReason(ThreadState state) {
         String capacity = capacityMessage(state);
         if (capacity != null) {
-            return capacity;
+            return Optional.of(capacity);
         }
         if (state.synthesisPromptTooLarge) {
-            return PROMPT_TOO_LARGE_MESSAGE;
+            return Optional.of(PROMPT_TOO_LARGE_MESSAGE);
         }
         var cause = noContributionCause(state);
-        if (cause.isPresent()) {
-            state.failureCause = cause.get();
-            return cause.get().answer();
-        }
+        cause.ifPresent(named -> state.failureCause = named);
+        return cause.map(FailureCause::answer);
+    }
+
+    private static String noContributionText() {
         return "No agent contributed an answer and the coordinator could not "
                 + "synthesize a response. The crew's agents may not cover this "
                 + "topic, or may lack the tools to answer it. Try rephrasing, or add an "
@@ -4317,6 +4346,12 @@ public class DiscussionOrchestrator {
                         claimsWiring.reading().withoutClaims(m.content, m.evidence))).toList();
     }
 
+    /** The thread's messages with their text as sent, so a claims block counts as what its author wrote. */
+    private static List<DiscussionFacts.Message> tableMessages(ThreadState state) {
+        return state.messages.stream().filter(m -> !m.replaced())
+                .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType, m.content)).toList();
+    }
+
     /**
      * The one decision for a discussion that holds no fact although tools ran (see
      * {@link DiscussionFacts}): a synthesizer with nothing to answer from invents, so the stored
@@ -4324,10 +4359,19 @@ public class DiscussionOrchestrator {
      * to append to the discussion; when none can be shown, the thread is closed here with the
      * no-data answer for the reason the read found, without the model, and null is returned. Both
      * end with the lines for the results nobody has read ({@link UnreadResults}); when the discussion
-     * holds facts and nothing is unread, the string is empty.
+     * holds facts and nothing is unread, the string is empty. A discussion that holds contributions
+     * and no fact although no tool ran is closed here as not answered, without the model.
      */
     private String storedResultsForSynthesis(ThreadState state, Instant synthesisStart) {
         if (!DiscussionFacts.noData(discussionMessages(state))) {
+            if (DiscussionFacts.onlyWithoutFindings(tableMessages(state))) {
+                log.info("Thread {} - every contribution is without findings; closing as not answered, without the "
+                        + "synthesis call", state.threadId);
+                closeWith(state, synthesisStart,
+                        DiscussionFacts.noAnswerText(state.userQuery) + notReadNotice(state),
+                        CoordinatorWire.NO_ANSWER);
+                return null;
+            }
             return UnreadResults.view(state.messages, () -> storedSource(state), Set.of(), state.readings.readKeys(),
                     state.readings.silentKeys());
         }
@@ -4657,6 +4701,9 @@ public class DiscussionOrchestrator {
             if (!shown.isEmpty()) {
                 sb.append(shown).append("\n");
             }
+            if (DiscussionFacts.respondedWithoutFindings(msg.messageType, msg.content)) {
+                sb.append(PromptFiles.section(BLOCKS_FILE, "without-findings")).append("\n");
+            }
             sb.append("\n");
         }
 
@@ -4821,7 +4868,7 @@ public class DiscussionOrchestrator {
     // Content as published for a message type. The synthesis is the user-facing
     // terminal answer, so it is delivered WHOLE (no 5000-char bus truncation); every
     // other message type keeps the bus-hygiene cap. It arrives already cleaned
-    // (ManifestText.answer, where it is produced), so nothing is rewritten here.
+    // (publishable, where it is produced), so nothing is rewritten here.
     // See [[Measurement Integrity - Grade Inflation and Fabrication]].
     static String publishedContent(String messageType, String content) {
         return truncate(content, MSG_SYNTHESIS.equals(messageType) ? SYNTHESIS_CONTENT_CHARS : PUBLISHED_CONTENT_CHARS);
@@ -5733,10 +5780,16 @@ public class DiscussionOrchestrator {
         if (OUTCOME_STOPPED.equals(outcome)) {
             return Map.of(FIELD_OUTCOME, OUTCOME_STOPPED);
         }
+        boolean unanswered = CoordinatorWire.isUnanswered(outcome);
         // The cause the answer's text names, as decided when the text was written.
-        boolean causeAnswer = OUTCOME_INFRASTRUCTURE.equals(outcome) || OUTCOME_FALLBACK.equals(outcome);
+        boolean causeAnswer = unanswered || OUTCOME_INFRASTRUCTURE.equals(outcome) || OUTCOME_FALLBACK.equals(outcome);
         FailureCause cause = causeAnswer ? state.failureCause : null;
-        return cause != null ? Map.of(FIELD_FAILURE_CAUSE, cause.id()) : ratificationMetadata(state);
+        var metadata = new HashMap<String, Object>(cause != null
+                ? Map.of(FIELD_FAILURE_CAUSE, cause.id()) : ratificationMetadata(state));
+        if (unanswered) {
+            metadata.put(FIELD_OUTCOME, CoordinatorWire.NO_ANSWER);
+        }
+        return metadata;
     }
 
     /**
@@ -5935,7 +5988,7 @@ public class DiscussionOrchestrator {
             if (state.phase != Phase.RATIFY) {
                 return;
             }
-            String revised = ManifestText.answer(result.text(), state.speakers());
+            String revised = publishable(result.text(), state);
             if (revised.isEmpty()) {
                 throw new IllegalStateException("the revision came back empty");
             }

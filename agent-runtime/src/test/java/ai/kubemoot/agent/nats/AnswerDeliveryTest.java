@@ -155,7 +155,7 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
 
         String answer = theOneAnswer(askDirectly());
 
-        assertTrue(answer.startsWith("No agent contributed"), answer);
+        assertEquals(DiscussionFacts.noAnswerText("What is 2+2?"), answer);
     }
 
     private OrchestrateResult askDirectly() throws Exception {
