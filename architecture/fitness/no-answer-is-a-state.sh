@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: no-answer-is-a-state
-# ADL: ASSERT [no-answer-is-a-state] a published answer never consists only of table-protocol lines, which are bracket tags named with a word of the table itself: a synthesis result that is empty or holds only such lines, a discussion whose contributions all lack findings, and a failed or overrun synthesis with nothing found, close as not answered with a message that says what could not be answered and a way around it, or with the reason when the signals name a capacity or infrastructure one, without a second synthesis call, and a fitness trial that closed so passes no gate
+# ADL: ASSERT [no-answer-is-a-state] a published answer never consists only of table-protocol lines, which are bracket tags named with a word of the table itself and lines that are nothing but one bracket tag of uppercase words followed by key=value pairs: a synthesis result that is empty or holds only such lines, a discussion whose contributions all lack findings, and a failed or overrun synthesis with nothing found, close as not answered with a message that says what could not be answered and a way around it, or with the reason when the signals name a capacity or infrastructure one, without a second synthesis call, and a fitness trial that closed so passes no gate
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: awk extracts the Java and Go methods of the PATHS files and the test sources; grep judges their text.
 set -uo pipefail
@@ -13,7 +13,8 @@ orch="${nats}/DiscussionOrchestrator.java"
 wire="${nats}/CoordinatorWire.java"
 facts="${nats}/DiscussionFacts.java"
 eval_go=operator/pkg/fitnessscript/evaluate.go
-paths=(agent-runtime/src/main/java/ai/kubemoot/agent/chat/ProtocolText.java "${orch}" "${wire}" "${facts}" "${eval_go}")
+text=agent-runtime/src/main/java/ai/kubemoot/agent/chat/ProtocolText.java
+paths=("${text}" "${orch}" "${wire}" "${facts}" "${eval_go}")
 
 # code <file>: the file without comments.
 code() { sed -E 's#^[[:space:]]*(//|/\*|\*).*##; s#[[:space:]]//[^"]*$##' "$1"; }
@@ -51,6 +52,12 @@ published_unchecked() {
   done
   need published-unchecked "$(java "${orch}" publishable | flat)" 'ProtocolText\.isNoAnswer\(' \
     "${orch}: publishable does not ask ProtocolText.isNoAnswer"
+}
+
+# Case words-only: a line of a bracket tag with key=value pairs is a protocol line, whatever its words are.
+words_only() {
+  need words-only "$(java "${text}" endOfProtocolLine | flat)" 'endOfPairsTag\(' \
+    "${text}: endOfProtocolLine does not call endOfPairsTag"
 }
 
 # Case empty-synthesis-not-recorded: the empty synthesis closes as NO_ANSWER.
@@ -165,7 +172,8 @@ tests_kept() {
   for t in emptyAndProtocolOnlyTextIsNoAnswer textWithAnythingElseIsAnAnswer aProtocolOnlySynthesisIsNeverPublished \
     whenNoContributionHasAFindingThereIsNoSynthesisCall oneContributionWithFindingsRunsSynthesisWhichIsToldOfTheOther \
     aFailedSynthesisWithNothingFoundClosesAsNotAnswered theCeilingWithNothingFoundClosesAsNotAnswered \
-    aCallToAnotherCrewWithoutAnAnswerIsNoFinding TestAClosedUnansweredRunPassesNoGate; do
+    aCallToAnotherCrewWithoutAnAnswerIsNoFinding TestAClosedUnansweredRunPassesNoGate \
+    aLongUnclosedPairValueIsScannedOnce; do
     need proving-tests-kept "${sources}" "(void|func) ${t}\(" "the test ${t} is gone"
   done
 }
@@ -177,6 +185,7 @@ done
 if [ "${FAILURES}" -eq 0 ]; then
   empty="$(java "${orch}" handleEmptySynthesisResponse | flat)"
   published_unchecked
+  words_only
   empty_not_recorded "${empty}"
   no_message "${empty}"
   second_synthesis "${empty}"
