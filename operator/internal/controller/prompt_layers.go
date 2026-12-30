@@ -48,7 +48,7 @@ const (
 var requiredBaseFiles = []string{
 	"advisory.md", "claims.md", "conversation-context.md", "discussion.md", "evaluation-triage.md",
 	"memory.md", "peer-answer.md", "ratify.md", "ratify-revision.md", "reading.md", "recheck.md",
-	"recheck-answered.md", "recheck-relay.md", "reengage.md", "signal-tool.md",
+	"recheck-answered.md", "recheck-relay.md", "reengage.md", "second-brief.md", "signal-tool.md",
 	"subcommittee-selection.md", "synthesis-files.md", "tool-less.md", "tool-result-limits.md",
 	"tool-result-standin.md", "triage.md",
 	"advisory.schema.json", "claims.schema.json", "reading.schema.json", "subcommittee-selection.schema.json",

@@ -52,6 +52,10 @@ signals:
 # it doubts. 0 turns the round off: either is then recorded as a concern.
 recheck:
   maxRounds: 1
+# One second brief per question: the call that writes the answer may instead ask a gathering agent
+# once more for what stayed unverified. 0 turns it off.
+secondBrief:
+  maxRounds: 1
 # Only the analysts whose declared domains touch the question or the gathered data review. With
 # no match, the best-matching analyst reviews alone. Set convene: all to have every analyst
 # review. The analysts that declare no domain (a calculator that computes over stored results)

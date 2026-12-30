@@ -23,6 +23,7 @@ import (
 const (
 	envDiscussSignals        = "KUBEMOOT_DISCUSS_SIGNALS"
 	envRecheckMaxRounds      = "KUBEMOOT_DISCUSS_RECHECK_MAX_ROUNDS"
+	envSecondBriefMaxRounds  = "KUBEMOOT_DISCUSS_SECOND_BRIEF_MAX_ROUNDS"
 	signalFieldName          = "name"
 	signalFieldMeaning       = "meaning"
 	signalFieldTerminal      = "terminal"
@@ -86,4 +87,23 @@ func recheckEnvVars(recheck *kubemootv1alpha1.ArchetypeRecheck) []corev1.EnvVar 
 		return nil
 	}
 	return []corev1.EnvVar{{Name: envRecheckMaxRounds, Value: strconv.Itoa(int(*recheck.MaxRounds))}}
+}
+
+// coordinatorSecondBriefEnvVars tells the coordinator how many second briefs a question
+// may have, as its crew's archetype declares. Nothing is set when the archetype is
+// missing or declares no secondBrief block, and the runtime then gives none.
+func (r *AgentReconciler) coordinatorSecondBriefEnvVars(ctx context.Context, agent *kubemootv1alpha1.Agent) []corev1.EnvVar {
+	archetype := r.crewArchetype(ctx, agent)
+	if archetype == nil {
+		return nil
+	}
+	return secondBriefEnvVars(archetype.Spec.SecondBrief)
+}
+
+// secondBriefEnvVars is the coordinator environment for an archetype's secondBrief block.
+func secondBriefEnvVars(secondBrief *kubemootv1alpha1.ArchetypeSecondBrief) []corev1.EnvVar {
+	if secondBrief == nil || secondBrief.MaxRounds == nil {
+		return nil
+	}
+	return []corev1.EnvVar{{Name: envSecondBriefMaxRounds, Value: strconv.Itoa(int(*secondBrief.MaxRounds))}}
 }
