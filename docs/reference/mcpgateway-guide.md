@@ -142,7 +142,7 @@ A refusal by the caller rules in this table is one sentence that starts with `re
 
 A refused `tools/call` on the MCP endpoint is not an HTTP error: it is a tool result with `isError: true` whose text is that sentence, which reaches the agent as a tool error. A request is not retried.
 
-A calling server recognizes such a refusal by the status and the `refused: ` prefix; the rest of the sentence is for people and agents to read, not to parse. Other rejections have no such prefix or body: an MCP session opened by another caller (a plain-text 403, see [The Java gateway behind the proxy](#the-java-gateway-behind-the-proxy)) and a tool call that breaks an argument rule (a tool error with the rule's own message).
+A calling server recognizes such a refusal over HTTP by the status and the `refused: ` prefix, and on the MCP endpoint by `isError: true` and the prefix; the rest of the sentence is for people and agents to read, not to parse. Other rejections have no such prefix or body: an MCP session opened by another caller (a plain-text 403, see [The Java gateway behind the proxy](#the-java-gateway-behind-the-proxy)) and a tool call that breaks an argument rule (a tool error with the rule's own message).
 
 On upgrade, the operator re-renders agent pods so they mount the token, which rolls them. Until a pod has rolled, its requests are refused with 401. Run the operator, the gateway, the agent runtime and the sidecar images from the same release.
 

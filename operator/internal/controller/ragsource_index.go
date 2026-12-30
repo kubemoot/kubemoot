@@ -159,8 +159,8 @@ const (
 	jobSuffixSpace = 36 * 36 * 36 * 36 * 36 * 36
 )
 
-// jobSequence numbers this process's Jobs. Its random start keeps the names of a restarted
-// operator apart from those of the Jobs an earlier one left behind.
+// jobSequence numbers this process's Jobs. Its random start makes it unlikely that a restarted
+// operator repeats the name of a Job an earlier one left behind.
 var jobSequence = newJobSequence()
 
 func newJobSequence() *atomic.Uint64 {
