@@ -66,6 +66,21 @@ func TestReaderModeDescriptionNamesTheCapability(t *testing.T) {
 	}
 }
 
+// Both languages hold the same access in reader mode, so the description must offer both: a model
+// told only of bash never writes the Python a count or a join is safer in.
+func TestReaderDescriptionOffersBothLanguages(t *testing.T) {
+	got := readerDescription(nil)
+	if !strings.Contains(got, "bash or Python") {
+		t.Errorf("reader description names one language only:\n%s", got)
+	}
+	if strings.Contains(got, "A bash program may read") {
+		t.Errorf("reader description still limits reading to bash:\n%s", got)
+	}
+	if none := readerDescription([]string{"flux"}); strings.Contains(none, "bash or Python") {
+		t.Errorf("no reader tool is there, yet the description offers reading:\n%s", none)
+	}
+}
+
 func TestReaderDescriptionListsTheCommandsFound(t *testing.T) {
 	s := newServer(t)
 	s.Reader = true

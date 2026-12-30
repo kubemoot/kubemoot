@@ -24,8 +24,8 @@ type Server struct {
 	Runner *runner.Runner
 	// Inputs finds the stored results a program names in execute_code's inputs.
 	Inputs inputs.Resolver
-	// Reader selects the reader mode: execute_code says that a bash program may read the cluster with
-	// kubectl and HTTP services with ht. The Runner must hold the matching runner.Reader. False is the
+	// Reader selects the reader mode: execute_code says that a program, bash or Python, may read the
+	// cluster with kubectl and HTTP services with ht. The Runner must hold the matching runner.Reader. False is the
 	// compute mode, with the description unchanged.
 	Reader bool
 	// Commands are the commands of the reader's tools directories (runner.ReaderCommands), named in
@@ -103,6 +103,9 @@ const (
 	descHt         = "HTTP services with ht (HTTPie syntax: ht GET <url> name==value, where == adds a query parameter, " +
 		"= a field of a request body and : a header; the value needs no URL encoding); " +
 		"the Prometheus URL is in $PROMETHEUS_URL when the crew sets one"
+	// Both languages hold the same access, so the description names both: a model told only of bash
+	// never picks Python for the counting and joining it does better.
+	descReaderWho   = "A program, bash or Python (which runs the same commands with subprocess), may read "
 	descReadOnly    = "Access is read-only: a write is refused, and Secrets cannot be read. "
 	descShellTools  = "grep, sort, uniq, wc and head are there too: "
 	descReaderClose = "pipe the output through them and print only what you need, not a whole listing. " +
@@ -133,7 +136,7 @@ func readsWith(commands []string) string {
 	if len(ways) == 0 {
 		return ""
 	}
-	return "A bash program may read " + strings.Join(ways, " and ") + ". "
+	return descReaderWho + strings.Join(ways, " and ") + ". "
 }
 
 // commandList joins the command names, and counts the ones past the limit.
