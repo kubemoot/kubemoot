@@ -428,14 +428,17 @@ then optionally `from <name>` or `key=value` pairs, then the closing bracket, wi
 JSON object starting on the same line (closed or cut off). The table's words are the tag names the
 runtime writes (`CALL`, `END RESULT`, `RESPONSE`, ...) and the names of the discussion's steps:
 its phases, signals and message kinds, and convening, so `[SYNTHESIZE]` and
-`[CONVENE agents=[a]] {...}` are such lines. A word that only reports a state (`[CLOSED]`,
+`[CONVENE agents=[a]] {...}` are such lines. A line that is nothing but one bracketed tag of
+uppercase words followed by one or more `key=value` pairs, the values bare, quoted, or a JSON object
+or array, is a table-protocol line too, whatever its words are (`[TOOL CALL id=1]`); free text in
+the tag or beside it (`[ERROR code=5 disk full]`) makes it an answer. A word that only reports a state (`[CLOSED]`,
 `[WAITING]`, `[READY]`, `[DONE]`) is an answer, and so is a tag followed by a colon and free text
 (`[RESULT: 42 pods are running]`), except the label the runtime writes over another crew's answer.
 Markdown around it (a list or heading marker, emphasis marks, backticks, trailing punctuation)
 changes nothing. A text that is empty, only white space, or only such lines is not an answer; the
 lines that open and close a fenced code block count for nothing. A tag inside a sentence, a
-citation such as `[1]`, a markdown link, a bracketed word outside the table's words (`[NO]`,
-`[NOT APPLICABLE]`) and any content on a later line make an answer.
+citation such as `[1]`, a markdown link, a bracketed word outside the table's words with no
+pairs (`[NO]`, `[NOT APPLICABLE]`) and any content on a later line make an answer.
 
 | Case | What the coordinator does |
 |------|---------------------------|
