@@ -1,5 +1,5 @@
 {
-  "version": "3.2.0",
+  "version": "3.3.0",
   "surface": {
     "agent-activity.json#": {
       "type": "object"
@@ -508,6 +508,26 @@
     "coordinator-event.json#/definitions/CoordinatorEventFields/asker": {
       "type": "string"
     },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks": {
+      "type": "array"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks[]": {
+      "type": "object"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks[]/agent": {
+      "type": "string",
+      "required": true
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks[]/missing": {
+      "type": "string"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks[]/shown": {
+      "type": "string"
+    },
+    "coordinator-event.json#/definitions/CoordinatorEventFields/asks[]/task": {
+      "type": "string",
+      "required": true
+    },
     "coordinator-event.json#/definitions/CoordinatorEventFields/basis": {
       "type": "string",
       "enum": [
@@ -856,6 +876,7 @@
     "coordinator-event.json#/type": {
       "type": "string",
       "enum": [
+        "briefed_again",
         "coordinator_resumed",
         "evaluation_started",
         "failure_recorded",
@@ -977,6 +998,7 @@
         "reminder",
         "reply",
         "review_ready",
+        "second_brief",
         "signal",
         "stand_aside",
         "stop_requested",
