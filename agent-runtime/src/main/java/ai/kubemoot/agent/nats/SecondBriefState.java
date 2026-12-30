@@ -3,7 +3,9 @@ package ai.kubemoot.agent.nats;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -26,6 +28,12 @@ final class SecondBriefState {
     private static final Set<String> WITHOUT_REPORT = Set.of(CoordinatorWire.FAILURE, CoordinatorWire.STAND_ASIDE,
             DiscussionOrchestrator.MSG_DECLINE);
 
+    /** A finding an asked agent held before the second brief: its kind (agree, concern, block) and agent. */
+    private record Report(String kind, String agent) {
+    }
+
+    private final Map<Report, String> earlier = new HashMap<>();
+    private final Map<Report, String> earlierMessageIds = new HashMap<>();
     private List<Ask> asks = List.of();
     private final Set<String> reported = new TreeSet<>();
     private long tokensIn;
@@ -60,6 +68,30 @@ final class SecondBriefState {
         }
     }
 
+    /** Keeps the text of the finding {@code agent} held before it was asked again; a null or blank one is none. */
+    synchronized void keepEarlier(String kind, String agent, String text) {
+        if (text != null && !text.isBlank()) {
+            earlier.put(new Report(kind, agent), text);
+        }
+    }
+
+    /** {@code now} with the earlier finding ahead of it, once. */
+    synchronized String withEarlier(String kind, String agent, String now) {
+        var first = earlier.get(new Report(kind, agent));
+        return first == null || now.contains(first) ? now : first + "\n\n" + now;
+    }
+
+    /** From the log: the message that carried the finding {@code agent} held when it was asked again. */
+    synchronized void earlierMessage(String kind, String agent, String messageId) {
+        if (messageId != null && !messageId.isEmpty()) {
+            earlierMessageIds.put(new Report(kind, agent), messageId);
+        }
+    }
+
+    synchronized boolean isEarlierMessage(String kind, String agent, String messageId) {
+        return messageId.equals(earlierMessageIds.get(new Report(kind, agent)));
+    }
+
     synchronized boolean reported(String agent) {
         return reported.contains(agent);
     }
@@ -80,6 +112,8 @@ final class SecondBriefState {
     synchronized void reset() {
         asks = List.of();
         reported.clear();
+        earlier.clear();
+        earlierMessageIds.clear();
         tokensIn = 0;
         tokensOut = 0;
     }
@@ -88,6 +122,10 @@ final class SecondBriefState {
         synchronized (other) {
             synchronized (this) {
                 asks = other.asks;
+                earlier.clear();
+                earlier.putAll(other.earlier);
+                earlierMessageIds.clear();
+                earlierMessageIds.putAll(other.earlierMessageIds);
                 reported.clear();
                 reported.addAll(other.reported);
                 tokensIn = other.tokensIn;

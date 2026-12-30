@@ -17,6 +17,7 @@ import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.output.TokenUsage;
+import dev.langchain4j.exception.InvalidRequestException;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+
 /** A coordinator call that offers one built-in tool, against a stub model that calls it and one that does not. */
 class ChatServiceOfferedToolTest {
 
@@ -40,12 +42,19 @@ class ChatServiceOfferedToolTest {
     private final List<ChatRequest> sent = new ArrayList<>();
     private final ArrayDeque<AiMessage> replies = new ArrayDeque<>();
     private final List<ToolExecutionRequest> taken = new ArrayList<>();
+    private final ArrayDeque<RuntimeException> failures = new ArrayDeque<>();
+    private List<String> unmet = List.of();
+    private int failsAt = 1;
 
     private ChatService service() {
         var model = mock(StreamingChatModel.class);
         doAnswer(inv -> {
             sent.add(inv.getArgument(0));
             StreamingChatResponseHandler handler = inv.getArgument(1);
+            if (replies.isEmpty() || (!failures.isEmpty() && sent.size() == failsAt)) {
+                handler.onError(failures.poll());
+                return null;
+            }
             handler.onCompleteResponse(ChatResponse.builder().aiMessage(replies.poll())
                     .tokenUsage(new TokenUsage(10, 5)).build());
             return null;
@@ -55,11 +64,13 @@ class ChatServiceOfferedToolTest {
                 .thenReturn(model);
         var policy = new CandidatePolicy(new ObjectMapper(), Optional.empty(), Optional.empty(),
                 CandidatePolicy.DEFAULT_TOLERANCE, 0L, 0L);
+        var published = org.mockito.Mockito.spy(policy);
+        doReturn(unmet).when(published).mullingUnmetOf(any());
         var mcp = mock(McpClientService.class);
         when(mcp.getToolSpecifications()).thenReturn(Map.of());
         return new ChatService(mock(ChatModel.class), mock(RagClient.class), mcp, mock(DiscussionOrchestrator.class),
                 ChatServiceToolLoopTest.stubProperties(3, "tooler"), mock(AgentHeartbeatService.class),
-                new ObjectMapper(), null, pool, null, null, null, null, policy, null, null);
+                new ObjectMapper(), null, pool, null, null, null, null, published, null, null);
     }
 
     private OfferedTool tool(Optional<String> refusal) {
@@ -128,5 +139,47 @@ class ChatServiceOfferedToolTest {
 
         var specs = sent.getFirst().toolSpecifications();
         assertTrue(specs == null || specs.isEmpty());
+    }
+
+    @Test
+    void aModelPublishedAsUnableToCallToolsIsSentNone() {
+        unmet = List.of("tool-calling");
+        replies.add(new AiMessage(PROSE));
+
+        var result = service().simpleLlmCallOffering("system", "question", tool(Optional.empty()));
+
+        assertEquals(PROSE, result.text());
+        assertTrue(noTools(sent.getFirst()));
+    }
+
+    @Test
+    void aServerThatRefusesTheToolIsAskedOnceMoreWithoutIt() {
+        failures.add(new InvalidRequestException("model does not support tools"));
+        replies.add(new AiMessage(PROSE));
+
+        var result = service().simpleLlmCallOffering("system", "question", tool(Optional.empty()));
+
+        assertEquals(PROSE, result.text());
+        assertEquals(2, sent.size());
+        assertTrue(noTools(sent.get(1)));
+        assertTrue(taken.isEmpty());
+    }
+
+    @Test
+    void aFailedFollowUpAfterARefusedCallFailsTheCall() {
+        replies.add(calling());
+        replies.add(new AiMessage(PROSE));
+        failures.add(new IllegalStateException("server gone"));
+        failsAt = 2;
+        var service = service();
+        var offered = tool(Optional.of("no such agent"));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.simpleLlmCallOffering("system", "question", offered));
+        assertEquals(2, sent.size(), "no third request");
+    }
+
+    private static boolean noTools(ChatRequest request) {
+        return request.toolSpecifications() == null || request.toolSpecifications().isEmpty();
     }
 }

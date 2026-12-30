@@ -2749,7 +2749,16 @@ public class ChatService {
                 .contains(ai.kubemoot.agent.modelserver.ToolLessChatModel.TOOL_CALLING)) {
             return invokeSimpleCall(pick, messages, 0);
         }
-        var first = exchange(pick, messages, List.of(tool.spec()), 0);
+        dev.langchain4j.model.chat.response.ChatResponse first;
+        try {
+            first = exchange(pick, messages, List.of(tool.spec()), 0);
+        } catch (dev.langchain4j.exception.InvalidRequestException e) {
+            // The published capabilities name only what the crew's rule requires, so a server can still
+            // refuse tools. The call must not be lost to the offer: it is made once more as a plain call.
+            log.warn("The request with {} was refused; sending it without the tool: {}", tool.spec().name(),
+                    LogContent.reason(e));
+            return invokeSimpleCall(pick, messages, 0);
+        }
         var reply = first.aiMessage();
         if (!reply.hasToolExecutionRequests()) {
             return simpleResult(pick, reply.text(), first.tokenUsage(), null);

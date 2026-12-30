@@ -84,7 +84,7 @@ final class CoordinatorResume {
     private static final Set<String> COORDINATOR_MESSAGES = Set.of(DiscussionOrchestrator.MSG_THREAD_START,
             DiscussionOrchestrator.MSG_ADVISORY, SubcommitteeLine.MESSAGE_TYPE, DiscussionOrchestrator.MSG_ADVISORY_READY,
             DiscussionOrchestrator.MSG_REVIEW_READY, DiscussionOrchestrator.MSG_SYNTHESIS,
-            DiscussionOrchestrator.MSG_THREAD_CLOSE, ReadingRound.MSG_READING_TASK);
+            DiscussionOrchestrator.MSG_THREAD_CLOSE, ReadingRound.MSG_READING_TASK, SecondBrief.MSG_SECOND_BRIEF);
 
     private record Candidate(CoordinatorThreadState state, List<CoordinatorEvent> events, long lastSequence) {
     }
@@ -567,6 +567,7 @@ final class CoordinatorResume {
                 log.debug("A message of thread {} could not be applied: {}", state.threadId, LogContent.reason(e));
             }
         }
+        SecondBrief.sideBySide(state);
     }
 
     /**

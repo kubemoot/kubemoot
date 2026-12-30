@@ -288,6 +288,11 @@ final class CoordinatorStateReducer {
         JsonNode tokens = d.path(TOKENS);
         s.secondBrief.claim(SecondBriefState.read(d.path(ASKS)), tokens.path("in").asLong(),
                 tokens.path("out").asLong());
+        s.secondBrief.asks().forEach(ask -> {
+            s.secondBrief.earlierMessage(AGREE, ask.agent(), s.agree.get(ask.agent()));
+            s.secondBrief.earlierMessage(CONCERN, ask.agent(), s.concern.get(ask.agent()));
+            s.secondBrief.earlierMessage(BLOCK, ask.agent(), s.block.get(ask.agent()));
+        });
         s.synthesisIn = tokens.path("in").asLong();
         s.synthesisOut = tokens.path("out").asLong();
         s.synthesisStarted = false;
