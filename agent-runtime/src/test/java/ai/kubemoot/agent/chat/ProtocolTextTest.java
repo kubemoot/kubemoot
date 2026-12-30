@@ -42,7 +42,19 @@ class ProtocolTextTest {
                 "[CALL key=a/001-x tool=x args={\"k\": \"v\"} bytes=0 rows=unknown error=false]",
                 "[AGREE from k8s-workloads]",
                 CallManifest.RESULT_OPEN,
-                CallManifest.HEADER_PREFIX + "agent=a calls=1 errors=0 prefix=a/]");
+                CallManifest.HEADER_PREFIX + "agent=a calls=1 errors=0 prefix=a/]",
+                "[TOOL CALL conv=9ba55eea-68ca-4c08-8e8f-a40192f6dac1 agent=k8s-helm type=tool_call "
+                        + "id=toolu_bdrk_01U3nJc9zqY4Q4XhWmZ8pTqR args={\"action\":\"list\",\"key\":\"k8s-helm/001-helm_list\"}]",
+                "[TOOL CALL id=1]",
+                "[FOO a=1 b=\"x y\"]",
+                "[FOO a='x ] y' b=2 ]",
+                "[FOO a={\"k\":[1,2]}]",
+                "[FOO a=[\"]\", {\"b\": \"}\"}] c=d]",
+                "[FOO A=1]",
+                "**[TOOL CALL id=1]**",
+                "- `[TOOL CALL id=1]`.",
+                "```\n[TOOL CALL id=1]\n```",
+                "[FOO a=1]\n[SYNTHESIZE]");
     }
 
     static Stream<String> answers() {
@@ -76,7 +88,23 @@ class ProtocolTextTest {
                 "[CONVENE agents=[a]] {\"x\":1} and then some words",
                 "[CONVENE agents=[a]",
                 "[SYNTHESIZE",
-                "NOTHING here");
+                "NOTHING here",
+                "[FOO a=1 and more]",
+                "[FOO 38 releases a=1]",
+                "[FOO a=]",
+                "[FOO =1]",
+                "[FOO a=\"x]",
+                "[FOO a={\"k\":1]",
+                "[FOO a=1",
+                "[FOO a=\"x\"y]",
+                "[FOO a=1] and then some words",
+                "[FOO a=1] {\"x\":1}",
+                "[FOO a=1](http://x/y)",
+                "[Foo a=1]",
+                "[F a=1]",
+                "The call was [TOOL CALL id=1]",
+                "[TOOL CALL id=1]\nEleven pods.",
+                "[FOO a={\n}]");
     }
 
     @ParameterizedTest
@@ -99,6 +127,13 @@ class ProtocolTextTest {
     @Test
     void aLongUnclosedTagIsScannedOnce() {
         String text = "[CALL key=" + "[".repeat(200_000);
+
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> assertFalse(ProtocolText.isNoAnswer(text)));
+    }
+
+    @Test
+    void aLongUnclosedPairValueIsScannedOnce() {
+        String text = "[FOO a={" + "[".repeat(200_000);
 
         assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> assertFalse(ProtocolText.isNoAnswer(text)));
     }
