@@ -58,6 +58,14 @@ func TestJudge(t *testing.T) {
 		{"three turns a thread, the fourth is limited", roleTooler, []kbus.DiscussionMessage{
 			msg("1", "reply", "human", "t"), msg("2", "reply", "human", "t"), msg("3", "reply", "human", "t"),
 			msg("4", "reply", "human", "t")}, []Verdict{Run, Run, Run, Limited}},
+		{"a second brief runs the agent it names", roleTooler, []kbus.DiscussionMessage{
+			msg("1", "second_brief", "coordinator", "t", "other"), msg("2", "second_brief", "coordinator", "t", "me")},
+			[]Verdict{NotSelected, Run}},
+		{"a second brief is owed past the thread limit", roleTooler, []kbus.DiscussionMessage{
+			msg("1", "reply", "human", "t"), msg("2", "reply", "human", "t"), msg("3", "reply", "human", "t"),
+			msg("4", "second_brief", "coordinator", "t", "me")}, []Verdict{Run, Run, Run, Run}},
+		{"an analyst takes no second brief", RoleAnalyst, []kbus.DiscussionMessage{
+			msg("1", "second_brief", "coordinator", "t", "me")}, []Verdict{Ignore}},
 	}
 	for _, c := range cases {
 		a := &Admission{Agent: "me", Role: c.role}
