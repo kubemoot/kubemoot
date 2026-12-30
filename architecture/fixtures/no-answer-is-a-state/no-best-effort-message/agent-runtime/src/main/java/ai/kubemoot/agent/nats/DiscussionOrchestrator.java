@@ -18,7 +18,12 @@ final class DiscussionOrchestrator {
             handleEmptySynthesisResponse(state);
             return;
         }
-        completeSynthesisPhase(state, channel, response, synthesisStart, "synthesized");
+        try {
+            completeSynthesisPhase(state, channel, response, synthesisStart, "synthesized");
+        } catch (Exception e) {
+            String fallback = fallbackAfterSynthesisFailure(state, e);
+            closeThread(state, resolveChannel(state), fallback, answeredAs(state, OUTCOME_FALLBACK));
+        }
     }
 
     private static String publishable(String text, ThreadState state) {
@@ -27,15 +32,27 @@ final class DiscussionOrchestrator {
     }
 
     private void handleEmptySynthesisResponse(ThreadState state) {
-        closeThread(state, resolveChannel(state), unansweredResponse(state) + notReadNotice(state),
+        closeThread(state, resolveChannel(state), buildFallbackResponse(state) + notReadNotice(state),
                 CoordinatorWire.NO_ANSWER);
     }
 
-    String unansweredResponse(ThreadState state) {
+    String buildFallbackResponse(ThreadState state) {
         if (holdsFindings(state)) {
-            return buildFallbackResponse(state);
+            return DiscussionFacts.noAnswerText(state.userQuery) + findingsOf(state);
         }
         return namedReason(state).orElse("");
+    }
+
+    private String answeredAs(ThreadState state, String outcome) {
+        return state.failureCause == null && holdsFindings(state) ? outcome : CoordinatorWire.NO_ANSWER;
+    }
+
+    private void forceClose(ThreadState state) {
+        closeThread(state, resolveChannel(state), ceilingAnswer(state), ceilingOutcome(state));
+    }
+
+    private String ceilingOutcome(ThreadState state) {
+        return state.phase == Phase.RATIFY && state.ratify.active() ? OUTCOME_CEILING : answeredAs(state, OUTCOME_CEILING);
     }
 
     private void reviseDraft(ThreadState state) {

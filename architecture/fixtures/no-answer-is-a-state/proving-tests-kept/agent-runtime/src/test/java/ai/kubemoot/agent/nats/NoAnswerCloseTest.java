@@ -10,6 +10,18 @@ class NoAnswerCloseTest {
     }
 
     @Test
+    void aFailedSynthesisWithNothingFoundClosesAsNotAnswered() {
+    }
+
+    @Test
+    void theCeilingWithNothingFoundClosesAsNotAnswered() {
+    }
+
+    @Test
+    void aCallToAnotherCrewWithoutAnAnswerIsNoFinding() {
+    }
+
+    @Test
     void oneContributionWithFindingsRunsSynthesisWhichIsToldOfTheOther() {
     }
 }
