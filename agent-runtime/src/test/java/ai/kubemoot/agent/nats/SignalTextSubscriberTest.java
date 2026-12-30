@@ -63,20 +63,30 @@ class SignalTextSubscriberTest {
 
     @Test
     void anAgreePostsTheCarriedTextThenTheClosingReplyThenTheFiles() throws IOException {
-        var message = publish(result("My report above covers both.", REPORT), call("agree", "listed"));
+        var message = publish(result("My report above covers both.", REPORT), call("agree", ""));
 
         assertEquals(REPORT + "\n\nMy report above covers both.\n\n" + FILES, content(message));
     }
 
     @Test
     void anEmptyClosingReplyPostsTheCarriedText() throws IOException {
-        assertEquals(REPORT + "\n\n" + FILES, content(publish(result("", REPORT), call("agree", "listed"))));
+        assertEquals(REPORT + "\n\n" + FILES, content(publish(result("", REPORT), call("agree", ""))));
     }
 
     @Test
     void nothingBesideTheCallPostsWhatItPostedBefore() throws IOException {
         assertEquals("Two machines.\n\n" + FILES,
-                content(publish(result("Two machines.", ""), call("agree", "listed"))));
+                content(publish(result("Two machines.", ""), call("agree", ""))));
+    }
+
+    @Test
+    void anAgreesReasonIsInThePostedContribution() throws IOException {
+        var verdict = new SignalCall("agree", "", "38 releases", "accelerator-broker 0.1.0, cilium 1.20.6", "");
+
+        var message = publish(result("I will report these rows.", ""), verdict);
+
+        assertEquals("38 releases\nReason: accelerator-broker 0.1.0, cilium 1.20.6\n\nI will report these rows.\n\n"
+                + FILES, content(message));
     }
 
     @Test
@@ -162,7 +172,7 @@ class SignalTextSubscriberTest {
     void theCarriedTextIsCutByTheStatementsOneLimit() throws IOException {
         String closing = "tail";
         var message = publish(result(closing, "x".repeat(DiscussionSubscriber.STATEMENT_MAX_CHARS)),
-                call("agree", "listed"));
+                call("agree", ""));
 
         assertEquals("x".repeat(DiscussionSubscriber.STATEMENT_MAX_CHARS) + "...\n\n" + FILES, content(message));
     }

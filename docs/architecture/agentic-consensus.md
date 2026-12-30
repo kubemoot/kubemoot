@@ -366,11 +366,16 @@ the reasoning live in [Scheduler](../scheduler/#jit-per-call-server-selection).
 
 ### Stored results nobody has read
 
-A tool result too large for the agent that asked for it is stored and not read by any model. So
-before a settled phase advances, a coordinator that holds [unread results](../../concepts/workspace/#unread-results)
+A Tooler's result that is too large to post whole is stored, and the table has not read it, even when the
+Tooler's own model did. So before a settled phase advances, a coordinator that holds [unread results](../../concepts/workspace/#unread-results)
 decides what to do about them: one model call, made only when the crew has an agent that can read
 stored results, and only once for a question (a reply that reopens a closed thread is a new one). The answer is a list of reading tasks, or none. No rule
 in code decides which results matter.
+
+**What it costs.** A question that leaves at least one result unread, in a crew with a reader, pays one
+extra model call, the decision, before its answer; a result too large to post is enough, so this is the
+common case for a question whose data is more than a few lines. The call may ask for nothing, and then the
+discussion advances. Each task it does ask for adds a reading turn.
 
 An agent can read stored results when its workspace access allows reading, or its enabled tools
 name a workspace read tool, and none of those tools is disabled. An agent with neither a declared

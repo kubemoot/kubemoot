@@ -1413,8 +1413,8 @@ public class ChatService {
         boolean posted = isPosted(state, artifactKey);
         var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey, posted);
         ReadingScope.note(toolRequest.name(), toolRequest.arguments(), admitted.replaced() || isGatherErrorResult(raw));
-        // Only a tooler's replaced result is a stand-in; another agent is told to ask for less.
-        noteUnread(state, toolRequest.name(), toolerRawOutput ? admitted : null, artifactKey, raw);
+        // Only a tooler's results are kept for the crew; another agent reports what it read.
+        noteUnread(state, toolRequest.name(), toolerRawOutput, artifactKey, raw);
         state.allMessages.add(new ToolExecutionResultMessage(
                 toolRequest.id(), toolRequest.name(), admitted.text()));
         state.toolsExecuted = true;
@@ -1449,14 +1449,14 @@ public class ChatService {
     }
 
     /**
-     * Records a result as unread when a stand-in took its place ({@code standIn}, null when none could), it is
-     * stored under {@code artifactKey} and the discussion does not hold it whole. An error is not a result,
-     * and what a workspace read tool returns is a reading, not a result to read.
+     * Records a result as unread when the discussion does not hold it: a tooler's result
+     * ({@code keptForTheCrew}) stored under {@code artifactKey} and not posted whole, whether its own model
+     * saw it whole or a stand-in. An error is not a result, and what a workspace read tool returns is a
+     * reading, not a result to read.
      */
-    private static void noteUnread(ToolLoopState state, String toolName, ToolResultBudget.Admission standIn,
+    private static void noteUnread(ToolLoopState state, String toolName, boolean keptForTheCrew,
                                    String artifactKey, String raw) {
-        boolean onlyViewed = standIn != null && standIn.replaced();
-        if (!onlyViewed || !isUnpostedStore(state, artifactKey)) {
+        if (!keptForTheCrew || !isUnpostedStore(state, artifactKey)) {
             return;
         }
         if (WorkspaceTools.readsData(toolName) || isGatherErrorResult(raw)) {

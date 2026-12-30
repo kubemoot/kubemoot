@@ -1685,7 +1685,7 @@ public class DiscussionSubscriber {
     }
 
     /**
-     * The model metadata of the evaluation's calls, and the stored results no model saw whole
+     * The model metadata of the evaluation's calls, and the stored results the discussion does not hold
      * ({@link UnreadResult}) when there are any; empty when there is no result.
      */
     private static Map<String, Object> ranOn(ChatService.ChatResult result) {

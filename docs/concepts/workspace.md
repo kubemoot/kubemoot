@@ -225,12 +225,13 @@ shows or to ask the tool for less.
 
 ### Unread results
 
-A stored result is **unread** when a stand-in took its place in the context of the agent that
-called the tool and the discussion does not hold it whole, so no model has seen all of it. A
-result that was admitted whole or posted, a tool error, a result that could not be stored, and
+A stored result of a Tooler is **unread** when the discussion does not hold it whole: it was not
+posted, whether a stand-in took its place in the Tooler's context or the Tooler's own model saw all
+of it. What that model saw reaches the table only as far as it writes it, so the table has not read
+the result. A result that was posted whole, any result of an agent that is not a Tooler, a tool
+error, a result that could not be stored, and
 what a workspace read tool (`workspace_query`, `workspace_head`, `workspace_tail`,
-`workspace_grep`) returns are never unread. An agent whose window is unknown is given every
-result whole.
+`workspace_grep`) returns are never unread.
 
 The agent's signal lists them in `metadata.unreadResults`
 ([Signals and Protocol](../signals-and-protocol/#unread-results)), and the coordinator is told
