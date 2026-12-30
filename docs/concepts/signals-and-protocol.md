@@ -438,6 +438,8 @@ citation such as `[1]`, a markdown link, a bracketed word outside the table's wo
 |------|---------------------------|
 | The synthesis, or the answer the coordinator gives by itself, holds no answer | Closes with the outcome `no_answer` and makes no second synthesis call. The asker reads what was asked and a way around it ("Ask a narrower question, for example about one item or one area, or ask again."), followed by what was found, when anything was, as plain items that name no agent. With nothing found, the asker reads the reason when the signals name one (accelerator capacity, a prompt too large, one infrastructure cause). |
 | The synthesis call fails, or the thread reaches the hard ceiling, with nothing found | Closes with the outcome `no_answer` and the same text. With findings, it closes `fallback` or `ceiling`. |
+| The synthesis answers `WAIT` although agents have signalled | Closes with the outcome `no_answer` and the same text, naming no agent. |
+| The close only says why: accelerator capacity, or one infrastructure cause every agent failed for | The log keeps the outcome `capacity` or `infrastructure`; the message is marked `no_answer`. |
 | A contribution holds no text of its own beyond the list of its calls | It still counts as responded. The synthesis sees "Responded without findings." under it. |
 | No contribution holds a finding, no result is posted, and no tool ran | Closes with the outcome `no_answer`, without the synthesis call. |
 | No contribution holds a finding and tools ran | As in [No facts](#no-facts-read-the-stored-results-else-no-model): the synthesis answers from stored results when any can be shown; when none can, the thread closes with the outcome `no_data`. |

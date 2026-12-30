@@ -26,15 +26,15 @@ import java.util.Optional;
 enum FailureCause {
     /** The operator did not answer a request to make a model ready (it is not listening, or did not reply). */
     OPERATOR_UNREACHABLE("operator_unreachable",
-            "the crew's models could not be made ready (the operator did not respond)"),
+            "the models it needs could not be made ready (the operator did not respond)"),
     /** The operator answered, but the server could not make the model ready. */
-    MODEL_NOT_READY("model_not_ready", "the crew's models could not be made ready"),
+    MODEL_NOT_READY("model_not_ready", "the models it needs could not be made ready"),
     /** A model server refused the connection. */
     SERVER_UNREACHABLE("server_unreachable", "a model server could not be reached"),
     /** No ready model server offers a model, so nothing can serve the crew. */
-    NO_MODEL_AVAILABLE("no_model_available", NoModelAvailableException.MESSAGE),
+    NO_MODEL_AVAILABLE("no_model_available", "no model server can serve it right now"),
     /** The Moot's budget for the window is used: no call was made, and the window's end is when it resets. */
-    BUDGET_EXHAUSTED(WireFields.BUDGET_EXHAUSTED, BudgetExhaustedException.MESSAGE);
+    BUDGET_EXHAUSTED(WireFields.BUDGET_EXHAUSTED, "the budget for this window is used up");
 
     /** What the placement client says when the operator did not respond, from the code that builds the text. */
     private static final List<String> OPERATOR_TEXTS = List.of(
@@ -56,7 +56,7 @@ enum FailureCause {
 
     /** The answer when no agent could contribute because of this cause. */
     String answer() {
-        return "This question could not be answered: " + phrase + ".";
+        return "This question could not be answered: " + phrase + ". Ask again in a little while.";
     }
 
     /** The cause a published failureType names, or empty for any other failureType. */

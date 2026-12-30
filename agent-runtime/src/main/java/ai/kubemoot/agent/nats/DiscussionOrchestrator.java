@@ -92,7 +92,7 @@ public class DiscussionOrchestrator {
     /** The answer's metadata naming the infrastructure cause no agent could answer for (see {@link FailureCause}). */
     static final String FIELD_FAILURE_CAUSE = "failureCause";
     /** The outcome of a thread closed because every agent failed for the same infrastructure cause. */
-    static final String OUTCOME_INFRASTRUCTURE = "infrastructure";
+    static final String OUTCOME_INFRASTRUCTURE = CoordinatorWire.INFRASTRUCTURE;
     /** The outcome of a thread closed with the fallback answer, because synthesis failed or nobody contributed. */
     static final String OUTCOME_FALLBACK = "fallback";
     /** The outcome of a thread closed at the hard ceiling with a draft or findings. */
@@ -3800,7 +3800,7 @@ public class DiscussionOrchestrator {
             // be expressed as an ADL rule in a PromptModule CR instead. Hardcoded Java
             // is a safety net for LLM non-compliance, the primary fix belongs in ADL.
             // See: the crew's coordinator PromptModule
-            response = handleWaitResponse(state, response);
+            response = handleWaitResponse(state, response, synthToolerAgrees);
             if (response == null) return;
 
             String channel = resolveChannel(state);
@@ -3849,9 +3849,9 @@ public class DiscussionOrchestrator {
      * This Java guard catches LLM non-compliance — if the LLM returns WAIT
      * despite signals existing, override it rather than silently dropping the thread.
      *
-     * @return the (possibly overridden) response, or null if the thread was closed with no signals
+     * @return the response, or null when a WAIT closed the thread: with no signals, or else as not answered
      */
-    private String handleWaitResponse(ThreadState state, String response) {
+    private String handleWaitResponse(ThreadState state, String response, long toolerAgrees) {
         if (!response.trim().startsWith("WAIT")) {
             return response;
         }
@@ -3871,7 +3871,10 @@ public class DiscussionOrchestrator {
         }
         log.info("Thread {} — WAIT overridden, {} stand-asides present, running gap detection",
                 state.threadId, state.standAsideSignals.size());
-        return "No agent found information about this topic.";
+        String channel = resolveChannel(state);
+        String answer = detectAndAppendGapHint(state, buildFallbackResponse(state), toolerAgrees, channel);
+        closeThread(state, channel, answer + notReadNotice(state), CoordinatorWire.NO_ANSWER);
+        return null;
     }
 
     private static final String ONBOARD_DOC_HINT =
@@ -4247,9 +4250,8 @@ public class DiscussionOrchestrator {
             + "be answered without losing part of it. Ask a narrower question, or give the model server a larger "
             + "per-request context window.";
 
-    static final String ACCELERATOR_BUSY_MESSAGE = "The crew's agents could not get an accelerator: every accelerator was busy "
-            + "with other work, so none of them could answer in time. This is the cluster's capacity, "
-            + "not the crew's design; ask again in a moment.";
+    static final String ACCELERATOR_BUSY_MESSAGE = "This question could not be answered in time: every accelerator was busy "
+            + "with other work. This is the cluster's capacity, not a fault in the question; ask again in a moment.";
 
     /**
      * The answer when no agent contributed because of accelerator capacity: at least one
@@ -4345,7 +4347,7 @@ public class DiscussionOrchestrator {
         }
         log.info("Thread {} - no contribution and agents could not get an accelerator; answering with the capacity message",
                 state.threadId);
-        return closeWith(state, synthesisStart, capacity, "capacity");
+        return closeWith(state, synthesisStart, capacity, CoordinatorWire.CAPACITY);
     }
 
     private List<DiscussionFacts.Message> discussionMessages(ThreadState state) {
@@ -5794,7 +5796,7 @@ public class DiscussionOrchestrator {
         }
         boolean unanswered = CoordinatorWire.isUnanswered(outcome);
         // The cause the answer's text names, as decided when the text was written.
-        boolean causeAnswer = unanswered || OUTCOME_INFRASTRUCTURE.equals(outcome) || OUTCOME_FALLBACK.equals(outcome);
+        boolean causeAnswer = unanswered || OUTCOME_FALLBACK.equals(outcome);
         FailureCause cause = causeAnswer ? state.failureCause : null;
         var metadata = new HashMap<String, Object>(cause != null
                 ? Map.of(FIELD_FAILURE_CAUSE, cause.id()) : ratificationMetadata(state));

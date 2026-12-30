@@ -59,7 +59,7 @@ class FailureCauseTest {
 
     @Test
     void theAnswerNamesTheCauseInWordsAPersonUnderstands() {
-        assertEquals("This question could not be answered: the crew's models could not be made ready (the operator did not respond).",
+        assertEquals("This question could not be answered: the models it needs could not be made ready (the operator did not respond). Ask again in a little while.",
                 FailureCause.OPERATOR_UNREACHABLE.answer());
     }
 

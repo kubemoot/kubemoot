@@ -716,8 +716,8 @@ class DiscussionOrchestratorHelpersTest {
 
         assertEquals(DiscussionOrchestrator.ACCELERATOR_BUSY_MESSAGE, DiscussionOrchestrator.capacityMessage(state));
         String fallback = orchestrator.buildFallbackResponse(state);
-        assertTrue(fallback.startsWith("The crew's agents could not get an accelerator"));
-        assertTrue(fallback.contains("not the crew's design"));
+        assertTrue(fallback.startsWith("This question could not be answered in time"));
+        assertTrue(fallback.contains("not a fault in the question"));
         assertFalse(fallback.startsWith(NOT_ANSWERED));
     }
 
@@ -818,7 +818,7 @@ class DiscussionOrchestratorHelpersTest {
         failed(state, "agent-a", NO_OPERATOR_TEXT, "operator_unreachable");
         failed(state, "agent-b", NO_OPERATOR_TEXT, "operator_unreachable");
 
-        assertEquals("This question could not be answered: the crew's models could not be made ready (the operator did not respond).",
+        assertEquals("This question could not be answered: the models it needs could not be made ready (the operator did not respond). Ask again in a little while.",
                 orchestrator.buildFallbackResponse(state));
     }
 
@@ -840,7 +840,7 @@ class DiscussionOrchestratorHelpersTest {
 
         String answer = orchestrator.fallbackAfterSynthesisFailure(state, failure);
 
-        assertEquals("This question could not be answered: no model server can serve this crew right now.", answer);
+        assertEquals("This question could not be answered: no model server can serve it right now. Ask again in a little while.", answer);
         assertFalse(answer.contains("rephras"));
         assertEquals(FailureCause.NO_MODEL_AVAILABLE, state.failureCause);
     }

@@ -221,7 +221,7 @@ A cold load onto free memory needs room beside the models already resident. When
 
 The coordinator records each `waiting` signal and each `stand_aside` carrying `accelerator-busy`, `model-too-large`, or `prompt-too-large`. When the discussion settles with no `agree` and no `concern`, and at least one agent stood aside for capacity or is still waiting, the coordinator skips the synthesis call and answers:
 
-- `accelerator-busy` or still waiting: "The crew's agents could not get an accelerator: every accelerator was busy with other work, so none of them could answer in time. This is the cluster's capacity, not the crew's design; ask again in a moment."
+- `accelerator-busy` or still waiting: "This question could not be answered in time: every accelerator was busy with other work. This is the cluster's capacity, not a fault in the question; ask again in a moment."
 - `model-too-large`: "No accelerator in this cluster can hold the model `<model>` this question needs; add a smaller Model or a larger accelerator."
 - `prompt-too-large` is a distinct reason: no server gives an acceptable model a context that holds the prompt. Raise the per-request context on a server (`OLLAMA_CONTEXT_LENGTH`) or shorten what the crew sends.
 
