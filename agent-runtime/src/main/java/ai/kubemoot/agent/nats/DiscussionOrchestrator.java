@@ -4419,8 +4419,8 @@ public class DiscussionOrchestrator {
     /** The findings of the reports that stand side by side in {@code content}, or the content itself. */
     private static String reportsIn(ThreadState state, String agent, String content) {
         var parts = state.messages.stream()
-                .filter(m -> agent.equals(m.agentName) && !m.replaced() && FINDING_TYPES.contains(m.messageType)
-                        && !m.content.isBlank() && content.contains(m.content))
+                .filter(m -> agent.equals(m.agentName) && !m.replaced() && FINDING_TYPES.contains(m.messageType))
+                .filter(m -> !m.content.isBlank() && content.contains(m.content))
                 .map(MessageRecord::findingText).distinct().collect(java.util.stream.Collectors.joining("\n\n"));
         return parts.isEmpty() ? content : parts;
     }
