@@ -9,7 +9,6 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BiFunction;
-import java.util.stream.Stream;
 
 /**
  * How an agent's signal-tool verdict goes on the bus: the message type its kind is published
@@ -68,16 +67,6 @@ final class SignalVerdicts {
         }
 
         /**
-         * What an agree posts: the call's words ahead of the finding when the reply, the reason or the
-         * evidence holds a finding. A statement alone is the verdict, not a finding, and posts nothing of it.
-         */
-        String agreed(SignalCall call) {
-            boolean found = Stream.of(TurnContribution.join(beside, text), call.reason(), call.evidence())
-                    .anyMatch(DiscussionFacts::wroteFindings);
-            return found ? after(call.stated()) : contribution();
-        }
-
-        /**
          * The verdict's statement, then what the agent wrote beside its call: what a verdict that stands for no
          * finding posts, so a report written with it is not lost.
          */
@@ -102,7 +91,7 @@ final class SignalVerdicts {
             new EnumMap<>(SignalEffect.class);
 
     static {
-        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.agreed(c), c));
+        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.BLOCK, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_BLOCK, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.QUESTION, (c, f) -> verdict(MSG_QUESTION, f.after(c.stated()), c));
@@ -110,6 +99,17 @@ final class SignalVerdicts {
         BY_EFFECT.put(SignalEffect.TOOL_GAP, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.aside(c.stated()), c));
         BY_EFFECT.put(SignalEffect.NO_DATA, SignalVerdicts::noData);
         BY_EFFECT.put(SignalEffect.DECLARED, SignalVerdicts::declared);
+    }
+
+    /**
+     * The statement of an agree that carries neither reason nor evidence, read from a published message's
+     * metadata; empty otherwise. The statement is the verdict, so a contribution that holds nothing
+     * beside it has no findings.
+     */
+    static String loneStatement(String type, com.fasterxml.jackson.databind.JsonNode meta) {
+        boolean lone = DiscussionSubscriber.SIGNAL_AGREE.equals(type) && meta != null
+                && meta.path(FIELD_REASON).asText("").isEmpty() && meta.path(FIELD_EVIDENCE).asText("").isEmpty();
+        return lone ? meta.path(FIELD_STATEMENT).asText("") : "";
     }
 
     private SignalVerdicts() {

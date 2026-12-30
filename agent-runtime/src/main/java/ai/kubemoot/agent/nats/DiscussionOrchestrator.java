@@ -1088,7 +1088,8 @@ public class DiscussionOrchestrator {
             return; // a call began or a request moved: state for the coordinator, no evidence
         }
         var messageRecord = new MessageRecord(agentName, messageType, content, channel, Instant.now(), false,
-                claimsWiring.evidenceOf(msg, FIELD_METADATA), UnreadResults.received(msg, agentName));
+                claimsWiring.evidenceOf(msg, FIELD_METADATA), UnreadResults.received(msg, agentName),
+                SignalVerdicts.loneStatement(messageType, msg.path(FIELD_METADATA)));
         state.messages.add(messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
         if (DegradedNotices.MSG_NOTICE.equals(messageType) || MSG_PEER_ANSWER.equals(messageType)) {
@@ -4191,14 +4192,14 @@ public class DiscussionOrchestrator {
         if (holdsFindings(state)) {
             var fb = new StringBuilder(state.synthesisPromptTooLarge ? SYNTHESIS_TOO_LARGE_PREFIX : "");
             fb.append(DiscussionFacts.noAnswerText(state.userQuery)).append(FOUND_LEAD);
-            return fb.append(FallbackFindings.render(state.agreeSignals, storedSource(state), state.speakers())).toString();
+            return fb.append(FallbackFindings.render(agreedFindings(state), storedSource(state), state.speakers())).toString();
         }
         return namedReason(state).orElseGet(() -> DiscussionFacts.noAnswerText(state.userQuery));
     }
 
     /** True when an agreeing agent wrote something or stored a result with something in it. */
     private boolean holdsFindings(ThreadState state) {
-        return !state.agreeSignals.isEmpty() && FallbackFindings.holdsAny(state.agreeSignals, storedSource(state));
+        return !state.agreeSignals.isEmpty() && FallbackFindings.holdsAny(agreedFindings(state), storedSource(state));
     }
 
     /**
@@ -4350,10 +4351,19 @@ public class DiscussionOrchestrator {
         return closeWith(state, synthesisStart, capacity, CoordinatorWire.CAPACITY);
     }
 
+    /** The agreeing contributions by agent, each as its findings are judged ({@link MessageRecord#findingText}). */
+    private static Map<String, String> agreedFindings(ThreadState state) {
+        var findings = new java.util.LinkedHashMap<String, String>();
+        state.agreeSignals.forEach((agent, content) -> findings.put(agent, state.messages.stream()
+                .filter(m -> agent.equals(m.agentName) && content.equals(m.content))
+                .map(MessageRecord::findingText).findFirst().orElse(content)));
+        return findings;
+    }
+
     private List<DiscussionFacts.Message> discussionMessages(ThreadState state) {
         return state.messages.stream().filter(m -> !m.replaced())
                 .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType,
-                        claimsWiring.reading().withoutClaims(m.content, m.evidence))).toList();
+                        claimsWiring.reading().withoutClaims(m.findingText(), m.evidence))).toList();
     }
 
     /**
@@ -4363,7 +4373,7 @@ public class DiscussionOrchestrator {
     private static List<DiscussionFacts.Message> tableMessages(ThreadState state) {
         return state.messages.stream()
                 .filter(m -> !m.replaced() && (state.peerAnswered || !MSG_PEER_ANSWER.equals(m.messageType)))
-                .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType, m.content)).toList();
+                .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType, m.findingText())).toList();
     }
 
     /**
@@ -4715,7 +4725,7 @@ public class DiscussionOrchestrator {
             if (!shown.isEmpty()) {
                 sb.append(shown).append("\n");
             }
-            if (DiscussionFacts.respondedWithoutFindings(msg.messageType, msg.content)) {
+            if (DiscussionFacts.respondedWithoutFindings(msg.messageType, msg.findingText())) {
                 sb.append(PromptFiles.section(BLOCKS_FILE, "without-findings")).append("\n");
             }
             sb.append("\n");
@@ -6100,7 +6110,7 @@ public class DiscussionOrchestrator {
      */
     record MessageRecord(String agentName, String messageType, String content,
                                   String channel, Instant timestamp, boolean replaced, JsonNode evidence,
-                                  List<UnreadResult> unread) {
+                                  List<UnreadResult> unread, String loneStatement) {
         MessageRecord(String agentName, String messageType, String content, String channel, Instant timestamp) {
             this(agentName, messageType, content, channel, timestamp, false, null, List.of());
         }
@@ -6112,8 +6122,22 @@ public class DiscussionOrchestrator {
             this(agentName, messageType, content, channel, timestamp, replaced, evidence, List.of());
         }
 
+        /** A message whose metadata named no lone statement. */
+        @SuppressWarnings("java:S107") // the record's own fields
+        MessageRecord(String agentName, String messageType, String content, String channel, Instant timestamp,
+                      boolean replaced, JsonNode evidence, List<UnreadResult> unread) {
+            this(agentName, messageType, content, channel, timestamp, replaced, evidence, unread, "");
+        }
+
+        /** The content as findings are judged: without the statement that was only the sender's verdict. */
+        String findingText() {
+            boolean leads = !loneStatement.isEmpty() && content.startsWith(loneStatement);
+            return leads ? content.substring(loneStatement.length()).stripLeading() : content;
+        }
+
         MessageRecord asReplaced() {
-            return new MessageRecord(agentName, messageType, content, channel, timestamp, true, evidence, unread);
+            return new MessageRecord(agentName, messageType, content, channel, timestamp, true, evidence, unread,
+                    loneStatement);
         }
     }
 

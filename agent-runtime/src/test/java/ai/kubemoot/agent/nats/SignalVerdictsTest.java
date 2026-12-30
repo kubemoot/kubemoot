@@ -37,25 +37,27 @@ class SignalVerdictsTest {
                 new SignalVerdicts.Finding(reply, FILES), true).content();
     }
 
-    @Test
-    void aStatementAloneIsTheVerdictAndNoFinding() {
-        String content = agreed("", "I agree", "");
-
-        assertEquals(FILES, content);
-        assertFalse(DiscussionFacts.wroteFindings(content), content);
+    private static boolean foundIn(String reply, String statement, String reason) {
+        var v = SignalVerdicts.of(new SignalCall("agree", "", statement, reason, ""),
+                new SignalVerdicts.Finding(reply, FILES), true);
+        var meta = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(v.metadata());
+        var record = new DiscussionOrchestrator.MessageRecord("a", "agree", v.content(), "general",
+                java.time.Instant.EPOCH, false, null, List.of(),
+                SignalVerdicts.loneStatement(v.signal(), (com.fasterxml.jackson.databind.JsonNode) meta));
+        return DiscussionFacts.wroteFindings(record.findingText());
     }
 
     @Test
-    void aStatementWithAReasonIsAFinding() {
-        String content = agreed("", "I agree", "the list has 7 nodes");
-
-        assertTrue(content.startsWith("I agree\nReason: the list has 7 nodes"), content);
-        assertTrue(DiscussionFacts.wroteFindings(content), content);
+    void aStatementAloneIsPostedAndCountsAsNoFinding() {
+        assertEquals("38 releases\n\n" + FILES, agreed("", "38 releases", ""));
+        assertFalse(foundIn("", "38 releases", ""));
     }
 
     @Test
-    void aReplyAloneIsAFinding() {
-        assertTrue(DiscussionFacts.wroteFindings(agreed("7 nodes", "", "")));
+    void aStatementWithAReasonOrAReplyIsAFinding() {
+        assertTrue(foundIn("", "I agree", "the list has 7 nodes"));
+        assertTrue(foundIn("7 nodes", "I agree", ""));
+        assertTrue(foundIn("7 nodes", "", ""));
     }
 
     @Test

@@ -228,6 +228,18 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     @Test
+    void aStatementAloneReachesTheSynthesisMarkedAsWithoutFindings() throws Exception {
+        start();
+
+        send(T, METRICS, "agree", "thirty eight pods run", "{\"signalStatement\":\"thirty eight pods run\"}");
+        send(T, WORKLOADS, "agree", "three nodes", null);
+        String prompt = synthesisPrompt();
+
+        int statement = prompt.indexOf("thirty eight pods run");
+        assertTrue(statement >= 0 && prompt.indexOf("Responded without findings.", statement) > statement, prompt);
+    }
+
+    @Test
     void aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead() throws Exception {
         settleWithUnread();
 
