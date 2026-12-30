@@ -126,6 +126,7 @@
 		advisory_ready: 'Evaluate',
 		subcommittee: 'Subcommittee',
 		review_ready: 'Review',
+		second_brief: 'Second brief',
 		draft: 'Draft',
 		agree: 'Agree',
 		concern: 'Concern',
