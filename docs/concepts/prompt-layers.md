@@ -132,6 +132,7 @@ The operator chart ships them under `prompts/kubemoot/`. Helm renders each into 
 | `recheck-answered.md` | turn | The end of the message the asker answers once its question is answered |
 | `reengage.md` | turn | The end of the message a re-convened domain owner answers |
 | `recheck-relay.md` | turn | What the coordinator relays: a question, an answer, a concern |
+| `second-brief.md` | turn | The `brief_again` tool, the message an agent briefed again answers, and how the second reports are introduced to the synthesis |
 | `ratify.md` | turn | What a ratifier is told when its crew ships no `ratify-prompt` module |
 | `ratify-revision.md` | turn | The rules the coordinator follows when it revises a draft |
 | `synthesis-files.md` | turn | What the thread's file descriptions mean to the synthesizer |

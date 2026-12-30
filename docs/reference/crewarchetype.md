@@ -76,6 +76,7 @@ spec:
 | `phases` | list of phase | yes (at least one) | The phase definitions. See [Phases](#phases). |
 | `signals` | list of signal | no | The kinds of verdict an agent records with the signal tool. See [Signals](#signals). When absent, agents offer no signal tool. |
 | `recheck` | object | no | The clarifying-question round. See [Recheck](#recheck). When absent, a thread may have one question. |
+| `secondBrief` | object | no | Whether the call that writes the answer may gather once more first. See [Second brief](#second-brief). When absent, it may not. |
 | `stateMachine` | object | no | The legal phase transitions. See [State machine](#state-machine). When absent, progression is sequential in the order the phases are declared. |
 | `scheduling` | object | no | The default scheduling policy of the crews on this archetype that name no policy in `spec.schedulingPolicyRef`: the same fields as a [`CrewSchedulingPolicy`](../../architecture/scheduler/#crewschedulingpolicy---the-affinity-class-crd) spec (`rules`, `qualityBias`, `topologySpread`, `placementPolicy`, `abilityWeight`, `qualityEvidence`), and no crew field. Each `rules[].phase` is one of this archetype's phases. See [Default scheduling](#default-scheduling). |
 | `review` | object | no | Which analysts the coordinator convenes for review. See [Review](#review). When absent, every analyst reviews. |
@@ -266,6 +267,24 @@ spec:
 The `panel` archetype the operator installs declares the seven kinds in the table above and
 `recheck.maxRounds: 1`.
 
+### Second brief
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `maxRounds` | int, 0 or 1 | `0` | Second briefs a question may have. With `1`, the synthesis call is offered the `brief_again` tool once; see [the second brief](../../concepts/consensus-model/#the-second-brief). |
+
+The operator gives the value to the crew's coordinator as
+`KUBEMOOT_DISCUSS_SECOND_BRIEF_MAX_ROUNDS`. The words of the tool and of the brief are in the
+prompt file `second-brief.md`.
+
+```yaml
+spec:
+  secondBrief:
+    maxRounds: 1
+```
+
+The `panel` archetype the operator installs sets `secondBrief.maxRounds: 1`.
+
 ### Roles
 
 | Field | Type | Required | Description |
@@ -331,7 +350,7 @@ role names and validity. `kubectl kmoot archetype list` lists both archetype kin
 
 ## What it does
 
-- **The runtime reads `review`, `ratify`, `signals` and `recheck`.** The signal kinds become
+- **The runtime reads `review`, `ratify`, `signals`, `recheck` and `secondBrief`.** The signal kinds become
   each agent's signal tool, and `recheck` sets how many clarifying questions a thread may have.
 - **The operator validates state-machine edges.** `stateMachine.initial` and every
   transition `from` and `to` must name a declared phase. A violation sets
@@ -349,7 +368,7 @@ role names and validity. `kubectl kmoot archetype list` lists both archetype kin
 ## What it does not do
 
 - **The runtime does not read the phases or the state machine.** Editing them does not change
-  how a discussion runs. Editing `review`, `ratify`, `signals` or `recheck` does.
+  how a discussion runs. Editing `review`, `ratify`, `signals`, `recheck` or `secondBrief` does.
 - **The discussion's phases and transitions are fixed in code.** The runtime moves a
   discussion through its own sequence: advisory, evaluating, review, synthesis, and ratify.
   That sequence does not come from the archetype.

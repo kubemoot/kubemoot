@@ -257,6 +257,14 @@ The `thread_close` of a question that had a reading round carries `metadata.read
 `readers`, `read`, `openedNothing`, `unread` and `seconds`. `read`, `openedNothing` and `unread`
 count stored results, and `seconds` is absent when the coordinator restarted during the round.
 
+### Second briefs
+
+The coordinator sends one `second_brief` message to each agent the synthesis call asked to gather
+once more (see [the second brief](../consensus-model/#the-second-brief)). The message names that
+agent alone in `metadata.innerCircle`, and its content is the question, what to find, what was
+shown and what is still missing. The agent runs without triage, sees the thread so far, and
+answers with its usual verdict. The turn is owed, so the agent's rate limit does not refuse it.
+
 ## Stand-asides for accelerator capacity
 
 A stand-aside usually means the question was not in the agent's lane, or that what it examined
@@ -517,6 +525,7 @@ Every message is an event:
 | `question_answered` | the agent asked answers | `questionId`, `asker`, `target`, `signal` (its answer), and `deadlineAt` (the asker's) unless the answer is a `failure`, which leaves the question as the asker's concern, with `reason`; `changed: true` when the extra round changed the finding or the answer (see [Extra rounds](../consensus-model/#extra-rounds-are-counted)) |
 | `reading_decided` | unread results are about to be read, or the decision asked for nothing | `tasks`, each with `reading`, `reader`, `keys` and `find`; `tokens` of the decision call |
 | `reading_sent` | a reading task goes to its reader | `reading`, `reader`, `deadlineAt` |
+| `briefed_again` | the synthesis call asked for a second brief; written before any brief is sent | `asks`, each with `agent`, `task`, `shown` and `missing`; `roster`, `pending`, `startedAt`, `tokens` of the synthesis call |
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
 | `synthesis_started` | the synthesis call begins | the signal counts |

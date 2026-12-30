@@ -88,6 +88,7 @@ checker. They fire when the current signal state satisfies the advance condition
 | Event | From | To |
 |-------|------|----|
 | `thread_start` | `SUBMITTED` | `ADVISORY` |
+| the synthesis call calls `brief_again` (see [The second brief](#the-second-brief)) | `SYNTHESIZING` | `EVALUATING` (only the agents asked are awaited) |
 | draft complete | `SYNTHESIZING` | `RATIFY` (the draft is published as a `draft` message and its roster is woken); `CLOSED` when the archetype turns ratification off or no agent contributed, so there is nobody to ratify |
 | `thread_pause` | any state except `SYNTHESIZING`, `RATIFY` or `CLOSED` | `PAUSED` |
 | `thread_resume` | `PAUSED` | the saved prior state (settle timers resume) |
@@ -211,6 +212,38 @@ only as replaced, without its text, so a wrong value does not reach the answer.
 **Recorded.** The coordinator log records `question_asked` and `question_answered`
 ([the coordinator log](../signals-and-protocol/#the-coordinator-log)), and the dashboard and
 transcripts show the `question`, `question_asked` and `question_answered` messages.
+
+## The second brief
+
+A report can leave part of a question open: it says what it could not verify, or it does not
+answer what was asked for. When the archetype sets
+[`secondBrief.maxRounds: 1`](../../reference/crewarchetype/#second-brief), the call that writes
+the answer is offered one tool, `brief_again`. The model decides: it either answers, or calls the
+tool and names the agents to ask once more, each with what to find, what the first report showed
+and what is still missing. No code inspects the reports.
+
+- Only an agent that gathers (no `discussRole`, or `tooler`) can be asked. It need not have
+  been in the first subcommittee. A call that names nobody who can be asked is refused inside
+  the same exchange, and the model answers.
+- The thread returns to `EVALUATING` and waits for the agents asked, and only for them. The
+  usual deadlines apply, and no earlier `agree` settles the phase. The review and the reading
+  round work as in any gathering.
+- The second synthesis is offered no tool. It reads every report side by side, with why each
+  second report was asked for. An agent that failed, stood aside or missed its deadline leaves
+  that part unverified, and the answer says so.
+- A question has one second brief. A human reply that reopens the thread starts a new question.
+  A restarted coordinator reads the `briefed_again` event, sends the unanswered briefs again
+  under the same message ids, and offers no further one.
+- The thread's hard ceiling is extended by the time of one more gathering, review and synthesis.
+
+The `thread_close` of a question that had one carries `metadata.secondBrief`: `asked` and
+`reported`. A model that does not call tools, or that writes the request as text, gets no second
+brief, and its text is the answer.
+
+**Known limit.** A question whose first gathering found nothing closes `no_answer` or `no_data`
+without a synthesis call (see [No answer](../signals-and-protocol/#no-answer)), so it gets no
+second brief. The `synthesis_done` event of the coordinator log and the `synthesis` message's
+`metadata.outcome` say how often that happens.
 
 ## Re-engagement on a concern in an owner's domain
 
