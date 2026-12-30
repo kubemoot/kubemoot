@@ -307,11 +307,43 @@ class ChatServiceCallFilesTest {
     }
 
     @Test
-    void anUnknownWindowAdmitsEveryResultSoNoneIsUnread() {
+    void anUnknownWindowAdmitsTheResultAndItIsStillUnreadWhenNotPosted() {
         registerTools(r -> BIG_LIST, "pods_list");
         modelCalls(call("c1", "pods_list", "{}"));
 
-        assertEquals(List.of(), unreadAfter(true, 0));
+        assertEquals(List.of("test-agent/001-pods_list"),
+                unreadAfter(true, 0).stream().map(UnreadResult::key).toList());
+    }
+
+    /** 8 KB of YAML: within a 32768-token context, over one result's share of the discussion. */
+    private static final String RELEASES = "- name: release\n  chartVersion: 0.1.0\n".repeat(200);
+
+    @Test
+    void aToolersResultItSawWholeButDidNotPostIsUnread() {
+        registerTools(r -> RELEASES, "helm_list");
+        modelCallsThenSay("The call returned 200 releases. All rows were reported.", call("c1", "helm_list", "{}"));
+
+        var unread = unreadAfter(true, 32_768);
+
+        assertEquals(List.of(new UnreadResult("test-agent/001-helm_list", "helm_list", RELEASES.length(), -1)),
+                unread);
+    }
+
+    @Test
+    void severalResultsOfOneTurnAreUnreadWhereNotPosted() {
+        registerTools(r -> "small".equals(r.name()) ? "[{\"x\":1}]" : RELEASES, "helm_list", "small", "repos");
+        modelCalls(call("c1", "helm_list", "{}"), call("c2", "small", "{}"), call("c3", "repos", "{}"));
+
+        assertEquals(List.of("test-agent/001-helm_list", "test-agent/003-repos"),
+                unreadAfter(true, 32_768).stream().map(UnreadResult::key).toList());
+    }
+
+    @Test
+    void aNonToolerThatSawAResultWholeKeepsNothingUnread() {
+        registerTools(r -> RELEASES, "helm_list");
+        modelCalls(call("c1", "helm_list", "{}"));
+
+        assertEquals(List.of(), unreadAfter(false, 32_768));
     }
 
     @Test

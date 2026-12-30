@@ -72,9 +72,12 @@ The runtime publishes each kind it knows by a small table (see the
 whose content is the missing tool, and `no_data` as a `failure`. Its `failureType` is
 `gather_failed`, the same as a failed gather, unless the runtime's record of the agent's tool calls proves
 that its sources answered: then it is `no_usable_data`. An agent that found part of the answer signals `agree` and says
-what is missing. A `concern`, `block` or `question` posts the
-statement, reason and evidence first and the finding after them; text written beside the signal
-call that the statement already holds is not repeated. A kind outside the table is
+what is missing. An `agree`, `concern`, `block` or `question` posts the
+statement, reason and evidence first and the finding after them, so what an agent put in the call reaches
+the table; text written beside the signal call that the statement already holds is not repeated. A line
+of the call's words that would pose as one of the runtime's own is made harmless, and the whole is cut
+at the same limit as any statement. A call with none of the three posts the finding alone, and a message
+published without these fields reads as it did. A kind outside the table is
 published as a `signal` message. Every verdict carries `metadata.signalKind` (the declared name),
 and when given `signalTo`, `signalStatement`, `signalReason` and `signalEvidence`.
 
@@ -189,8 +192,8 @@ from the discussion only.
 
 ### Unread results
 
-A signal of a turn in which a [stand-in](../workspace/#unread-results) took the place of a stored
-result lists it in `metadata.unreadResults`, one entry per result:
+A signal of a Tooler's turn that left a stored result [unread](../workspace/#unread-results), not
+posted whole, lists it in `metadata.unreadResults`, one entry per result:
 
 | Field | Meaning |
 |---|---|

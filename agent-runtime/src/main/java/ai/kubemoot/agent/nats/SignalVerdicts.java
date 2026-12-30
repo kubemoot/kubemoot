@@ -1,5 +1,6 @@
 package ai.kubemoot.agent.nats;
 
+import ai.kubemoot.agent.chat.CallManifest;
 import ai.kubemoot.agent.chat.ToolOutcome;
 import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.signal.SignalCall;
@@ -14,8 +15,8 @@ import java.util.function.BiFunction;
  * How an agent's signal-tool verdict goes on the bus: the message type its kind is published
  * as, the content, and the metadata that names the call. The kind's effect comes from the
  * runtime's table ({@link SignalEffect}); each effect has one entry here. The agent's finding (what it
- * wrote beside its signal call, then its closing reply) rides along as the content, after the verdict's
- * own statement where the statement is the point (a concern, a block, a question).
+ * wrote beside its signal call, then its closing reply) rides along as the content, after the statement,
+ * reason and evidence of the call (an agree, a concern, a block, a question).
  */
 final class SignalVerdicts {
 
@@ -74,8 +75,13 @@ final class SignalVerdicts {
             return DiscussionSubscriber.contribution(TurnContribution.leading(stated, beside), "");
         }
 
-        /** The verdict's statement, then the finding: what a concern, a block or a question posts. */
-        String after(String stated) {
+        /** The verdict's statement, then the finding: what an agree, a concern, a block or a question posts. */
+        String after(String words) {
+            if (words.isEmpty()) {
+                return contribution();
+            }
+            // the call's words are the model's own, so none may pose as a line of the runtime
+            String stated = CallManifest.defuseMarkers(words);
             String said = TurnContribution.join(TurnContribution.unsaid(beside, stated), text);
             String body = said.isBlank() ? stated : stated + "\n\n" + said.strip();
             return DiscussionSubscriber.contribution(body, files);
@@ -86,7 +92,7 @@ final class SignalVerdicts {
             new EnumMap<>(SignalEffect.class);
 
     static {
-        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.contribution(), c));
+        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.BLOCK, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_BLOCK, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.QUESTION, (c, f) -> verdict(MSG_QUESTION, f.after(c.stated()), c));

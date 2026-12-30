@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A stored tool result that no model saw whole: a stand-in took its place in the context of the
- * agent that called the tool, and it was not posted in the discussion. An agent's signal lists
+ * A stored tool result that the discussion does not hold: a tooler's result that was not posted whole,
+ * whether the tooler's own model saw it whole or a stand-in. An agent's signal lists
  * them in its metadata under {@link #METADATA_KEY}; this record is the one definition of the
  * field, its names and its bounds, for the agent that writes it and the coordinator that reads it.
  *

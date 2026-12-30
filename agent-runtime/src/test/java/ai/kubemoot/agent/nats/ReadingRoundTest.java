@@ -1,5 +1,11 @@
 package ai.kubemoot.agent.nats;
 
+import org.mockito.ArgumentCaptor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ai.kubemoot.agent.signal.SignalTestKinds;
+import ai.kubemoot.agent.signal.SignalCall;
+import ai.kubemoot.agent.chat.ToolOutcome;
 import ai.kubemoot.agent.chat.CallHeaders;
 import ai.kubemoot.agent.chat.ChatService;
 import ai.kubemoot.agent.chat.UnreadResult;
@@ -19,6 +25,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.Map;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -181,6 +189,42 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
     private List<CoordinatorEvent> events(String type) {
         return forThread(T).stream().filter(e -> e.type().equals(type)).toList();
+    }
+
+    /** What a tooler posts when it agrees in two sentences and left an 8 KB result out of the discussion. */
+    private static JsonNode agreeOfAToolerWithAnUnpostedResult() throws Exception {
+        var conn = mock(Connection.class);
+        var nats = mock(NatsConnectionProvider.class);
+        when(nats.scope()).thenReturn(SCOPE);
+        when(nats.getConnection()).thenReturn(conn);
+        var subscriber = new DiscussionSubscriber(nats, mock(ChatService.class),
+                new DiscussionMetrics(new SimpleMeterRegistry()),
+                DiscussionSubscriberHelpersTest.stubProperties(METRICS, "general", null, false, SignalTestKinds.PANEL));
+        var tools = new ToolOutcome(1, List.of(), List.of(new UnreadResult(PODS, "pods_list", 8020, -1)));
+        var result = new ChatService.ChatResult("c", "The call returned 38 pods. I will report these rows.", "m", T,
+                10, 5, "s", "", List.of(), List.of(), "[WORKSPACE agent=" + METRICS + " calls=1]", tools, "");
+
+        subscriber.classifyAndPublishResult("subject", T, result, DiscussionSubscriber.SignalTiming.NONE, "static",
+                new SignalCall("agree", "", "38 pods run", "all of them are Ready", ""));
+
+        var payload = ArgumentCaptor.forClass(byte[].class);
+        verify(conn, atLeastOnce()).publish(anyString(), payload.capture());
+        return new ObjectMapper().readTree(payload.getValue());
+    }
+
+    @Test
+    void aToolersAgreeOverAnUnpostedResultGetsTheReadingRoundAsked() throws Exception {
+        var posted = agreeOfAToolerWithAnUnpostedResult();
+        assertTrue(posted.path("content").asText().contains("Reason: all of them are Ready"), posted.toString());
+        start();
+
+        send(T, METRICS, "agree", posted.path("content").asText(), posted.path("metadata").toString());
+        send(T, WORKLOADS, "agree", "three nodes", null);
+        sweepNow();
+
+        assertEquals(1, decisionPrompts.size());
+        assertTrue(decisionPrompts.get(0).contains(PODS), decisionPrompts.get(0));
+        assertEquals(COMPUTE, readerOf(tasks().get(0)));
     }
 
     @Test
