@@ -587,9 +587,15 @@ class ReadingRoundTest extends ResumeRestartHarness {
     }
 
     /** The answer of a thread whose two agents said {@code first} and {@code second}, with no reader in the crew. */
+    private boolean unreadableStore;
+
     private String answerWithoutReaders(String first, String second, boolean listUnread) throws Exception {
         readersInCrew = false;
         build(true);
+        if (unreadableStore) {
+            var store = natsProvider.getConnection().objectStore(SCOPE.workspaceBucket());
+            when(store.get(anyString(), any(OutputStream.class))).thenThrow(new java.io.IOException("unreadable"));
+        }
         start();
         send(T, METRICS, "agree", first, listUnread ? unread(PODS, "pods_list") : null);
         send(T, WORKLOADS, "agree", second, listUnread ? unread(NODES, "nodes_list") : null);
@@ -624,8 +630,7 @@ class ReadingRoundTest extends ResumeRestartHarness {
 
     @Test
     void theNoDataAnswerSaysWhatWasNotRead() throws Exception {
-        var store = natsProvider.getConnection().objectStore(SCOPE.workspaceBucket());
-        when(store.get(anyString(), any(OutputStream.class))).thenThrow(new java.io.IOException("unreadable"));
+        unreadableStore = true;
         String call = "[CALL key=k8s-metrics/001-pods_list tool=pods_list args={} bytes=5000]";
 
         String answer = answerWithoutReaders(call, call, true);

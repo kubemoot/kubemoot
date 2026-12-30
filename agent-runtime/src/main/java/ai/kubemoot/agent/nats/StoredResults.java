@@ -257,6 +257,9 @@ final class StoredResults {
     /** One result read within a room: {@code text} is null when it could not be read, {@code refused} when it holds a marker of the discussion's format. */
     record Clipped(String text, boolean cut, boolean refused) {}
 
+    /** What a stored result of a successful call that returned nothing reads as. */
+    static final String EMPTY = "(empty: the call succeeded and returned nothing)";
+
     /**
      * Reads one result and clips it to {@code room} characters, the one step both the synthesizer's
      * blocks and the answer shown when synthesis fails take. A read that fails, is interrupted or runs
@@ -266,8 +269,11 @@ final class StoredResults {
     static Clipped readClipped(Reader reader, ThreadCatalog.Entry call, int room, BooleanSupplier timeUp) {
         int maxBytes = (int) Math.min(Integer.MAX_VALUE - 8L, (long) room * MAX_BYTES_PER_CHAR);
         Fetched fetched = readOne(reader, call, maxBytes, timeUp);
-        if (fetched == null || fetched.text() == null || fetched.text().isBlank()) {
+        if (fetched == null || fetched.text() == null || (fetched.text().isBlank() && fetched.cut())) {
             return new Clipped(null, false, false);
+        }
+        if (fetched.text().isBlank()) {
+            return new Clipped(EMPTY, false, false);
         }
         String shown = TextCut.prefix(fetched.text(), room);
         boolean cut = fetched.cut() || shown.length() < fetched.text().length() || fetched.text().endsWith(TextCut.MARKER);

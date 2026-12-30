@@ -44,7 +44,7 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("starter-guide-workloads", ""), src);
 
-        assertTrue(out.startsWith("**starter-guide-workloads**: Result of pods_list_in_namespace:\nNAME READY\nweb-1 1/1"), out);
+        assertTrue(out.startsWith("- Result of pods_list_in_namespace:\n  NAME READY\n  web-1 1/1"), out);
         assertFalse(out.contains("truncated"), out);
         assertFalse(out.contains(FallbackFindings.NO_DATA), out);
     }
@@ -64,8 +64,8 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("starter-guide-workloads", ""), src);
 
-        assertTrue(out.contains("x".repeat(500) + "\n[truncated: showing the first 500 characters; the full result is "
-                + "stored in the workspace at starter-guide-workloads/001-pods_list_in_namespace]"), out);
+        assertTrue(out.contains("x".repeat(500) + "\n  [truncated: showing the first 500 characters; the full result is "
+                + "stored in the workspace as 001-pods_list_in_namespace]"), out);
         assertFalse(out.contains("x".repeat(501)), out);
     }
 
@@ -81,7 +81,7 @@ class FallbackFindingsTest {
     void aFindingWithNeitherTextNorResultSaysItReturnedNoData() {
         var src = source(List.of(), Map.of(), 1_000, 4_000, 10_000);
 
-        assertEquals("**a**: returned no data\n\n**b**: returned no data\n\n",
+        assertEquals("- " + FallbackFindings.NO_DATA + "\n\n",
                 FallbackFindings.render(findings("a", "", "b", null), src));
     }
 
@@ -91,7 +91,7 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("a", manifest), source(List.of(), Map.of(), 1_000, 4_000, 10_000));
 
-        assertEquals("**a**: returned no data\n\n", out);
+        assertEquals("- " + FallbackFindings.NO_DATA + "\n\n", out);
     }
 
     @Test
@@ -100,8 +100,8 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("starter-guide-workloads", ""), src);
 
-        assertTrue(out.contains("could not be read; the stored result is in the workspace at "
-                + "starter-guide-workloads/001-pods_list_in_namespace"), out);
+        assertTrue(out.contains("could not be read; the stored result is in the workspace as "
+                + "001-pods_list_in_namespace"), out);
     }
 
     @Test
@@ -112,9 +112,10 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("nodes", "", "starter-guide-workloads", "ok", "idle", ""), src);
 
-        assertTrue(out.contains("**nodes**: Result of nodes_list:\nnode-data"), out);
-        assertTrue(out.contains("**starter-guide-workloads**: ok\n\nResult of pods_list_in_namespace:\npod-data"), out);
-        assertTrue(out.contains("**idle**: returned no data"), out);
+        assertTrue(out.contains("- Result of nodes_list:\n  node-data"), out);
+        assertTrue(out.contains("- ok\n  \n  Result of pods_list_in_namespace:\n  pod-data"), out);
+        assertTrue(out.contains("- " + FallbackFindings.NO_DATA), out);
+        assertFalse(out.contains("idle"), out);
     }
 
     @Test
@@ -127,8 +128,8 @@ class FallbackFindingsTest {
 
         assertTrue(out.contains("p".repeat(300)), out);
         assertFalse(out.contains("n".repeat(10)), out);
-        assertTrue(out.contains("not shown, no room left in this answer; the full result is stored in the workspace at "
-                + "nodes/001-nodes_list"), out);
+        assertTrue(out.contains("not shown, no room left in this answer; the full result is stored in the workspace as "
+                + "001-nodes_list"), out);
     }
 
     @Test
@@ -160,7 +161,7 @@ class FallbackFindingsTest {
 
         assertTrue(out.contains("p".repeat(300)), out);
         assertFalse(out.contains("e".repeat(10)), out);
-        assertTrue(out.contains("stored in the workspace at starter-guide-workloads/002-events_list"), out);
+        assertTrue(out.contains("stored in the workspace as 002-events_list"), out);
     }
 
     @Test
@@ -172,11 +173,11 @@ class FallbackFindingsTest {
 
         String out = FallbackFindings.render(findings("starter-guide-workloads", "pods ok"), src);
 
-        assertTrue(out.startsWith("**starter-guide-workloads**: pods ok\n\nResult of pods_list_in_namespace:\n(could not be read"), out);
+        assertTrue(out.startsWith("- pods ok\n  \n  Result of pods_list_in_namespace:\n  (could not be read"), out);
     }
 
     @Test
     void anEmptySourceGivesNoDataEntries() {
-        assertEquals("**a**: returned no data\n\n", FallbackFindings.render(findings("a", ""), StoredResults.Source.empty()));
+        assertEquals("- " + FallbackFindings.NO_DATA + "\n\n", FallbackFindings.render(findings("a", ""), StoredResults.Source.empty()));
     }
 }

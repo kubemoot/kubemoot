@@ -160,11 +160,18 @@ class StoredResultsTest {
     @Test
     void aResultThatCannotBeReadIsUnreadableAndTheOthersStillShow() {
         assertEquals(Status.UNREADABLE, render(List.of(MEMORY), Map.of(), 1_000, 4_000).status());
-        assertEquals(Status.UNREADABLE, render(List.of(MEMORY), Map.of(MEMORY.key(), "  "), 1_000, 4_000).status());
 
         var result = render(List.of(MEMORY, PODS), Map.of(PODS.key(), "NAME\npod-a"), 1_000, 4_000);
         assertEquals(Status.READ, result.status());
         assertFalse(result.text().contains("execute_query"), result.text());
+    }
+
+    @Test
+    void aBlankStoredResultReadsAsEmptyNotAsUnreadable() {
+        var result = render(List.of(MEMORY), Map.of(MEMORY.key(), "  "), 1_000, 4_000);
+
+        assertEquals(Status.READ, result.status());
+        assertTrue(result.text().contains(StoredResults.EMPTY), result.text());
     }
 
     @Test

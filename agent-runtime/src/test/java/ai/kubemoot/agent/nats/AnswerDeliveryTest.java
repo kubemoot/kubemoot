@@ -35,7 +35,7 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
     private static final String QUESTION = "How many pods?";
     private static final String STARTED = "phase_entered";
     private static final String NOT_STARTED = "the thread did not start";
-    private static final String FALLBACK_LEAD = "Here's what the toolers found:";
+    private static final String FALLBACK_LEAD = "I could not write an answer to this question";
     private static final String QUOTED = "See [ERROR] in the log line \"[WARN] retry [3]\" and [the docs](http://x/y).";
 
     private volatile String synthesis = ANSWER;
