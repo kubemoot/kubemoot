@@ -76,9 +76,10 @@ what is missing. An `agree`, `concern`, `block` or `question` posts the
 statement, reason and evidence first and the finding after them, so what an agent put in the call reaches
 the table; text written beside the signal call that the statement already holds is not repeated. A line
 of the call's words that would pose as one of the runtime's own is made harmless, and the whole is cut
-at the same limit as any statement. On an `agree`, a
-statement alone is the verdict and not a finding: the words are posted when the reply, the reason or the
-evidence holds text, and otherwise the finding goes alone. A call with none of the three posts the finding alone, and a message
+at the same limit as any statement. A statement is
+always posted. On an `agree` with no reason, evidence or reply, the statement is the verdict and not a
+finding: the contribution counts as responded without findings, and the synthesis sees both the
+statement and that fact. A call with none of the three posts the finding alone, and a message
 published without these fields reads as it did. A kind outside the table is
 published as a `signal` message. Every verdict carries `metadata.signalKind` (the declared name),
 and when given `signalTo`, `signalStatement`, `signalReason` and `signalEvidence`.
