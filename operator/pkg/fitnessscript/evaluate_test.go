@@ -132,3 +132,43 @@ DEFER synthesis REFLECTS "the reference"`)
 		})
 	}
 }
+
+// A turn the crew closed as not answered passes no text gate, whatever its words say.
+func TestAClosedUnansweredRunPassesNoGate(t *testing.T) {
+	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
+ASSERT(HTTP 200 with conversationId)
+ASSERT(synthesis is not empty)
+ASSERT(synthesis NOT CONTAINS "everything is fine")
+DEFER synthesis REFLECTS "the reference"`)
+	said := "I could not write an answer to this question, so I have no answer to give."
+	for name, events := range map[string][]SignalEvent{
+		"on the synthesis event": {{Type: "synthesis", Content: said, Outcome: outcomeNoAnswer}, {Type: evDone}},
+		"on the done event":      {{Type: "synthesis", Content: said}, {Type: evDone, Outcome: outcomeNoAnswer}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			state := RunState{PostOK: true, Events: events, Synthesis: said}
+			for _, r := range Evaluate(ft.Assertions, state) {
+				if r.Raw == "HTTP 200 with conversationId" {
+					continue
+				}
+				if r.Passed || !strings.Contains(r.Message, "closed the turn as not answered") {
+					t.Errorf("%q: passed=%v message %q", r.Raw, r.Passed, r.Message)
+				}
+			}
+		})
+	}
+}
+
+// A stream recorded before the outcome existed, or with another outcome, is judged as before.
+func TestAnAnswerWithoutTheOutcomeIsJudged(t *testing.T) {
+	ft := ParseFitnessTest(`DEFINE CONST QUESTION AS "q"
+ASSERT(synthesis is not empty)`)
+	for _, outcome := range []string{"", "stopped"} {
+		events := []SignalEvent{{Type: "synthesis", Content: "the answer", Outcome: outcome}, {Type: evDone}}
+		for _, r := range Evaluate(ft.Assertions, RunState{PostOK: true, Events: events, Synthesis: "the answer"}) {
+			if !r.Passed {
+				t.Errorf("outcome %q: %q failed: %s", outcome, r.Raw, r.Message)
+			}
+		}
+	}
+}
