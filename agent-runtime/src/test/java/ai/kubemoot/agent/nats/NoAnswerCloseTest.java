@@ -24,6 +24,7 @@ import static org.mockito.Mockito.when;
 class NoAnswerCloseTest extends CoordinatorThreadTestBase {
 
     private static final String QUESTION = "How many pods?";
+    private static final String SYNTHESIZE_MARKER = "[SYNTHESIZE]";
     private static final String METRICS = "k8s-metrics";
     private static final String WORKLOADS = "k8s-workloads";
     private static final String ANALYST = "k8s-analyst";
@@ -56,6 +57,9 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
                 return new ChatService.SimpleLlmResult(selection, 100, 20);
             }
             synthesisInputs.add(prompt);
+            if (reply == null) {
+                throw new IllegalStateException("the model call failed");
+            }
             return new ChatService.SimpleLlmResult(reply, 100, 20);
         });
     }
@@ -87,14 +91,14 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"[SYNTHESIZE]", "[CONVENE agents=[a]] {\"x\":1}", "[SYNTHESIZE]\n[CONVENE agents=[a]]",
+    @ValueSource(strings = {SYNTHESIZE_MARKER, "[CONVENE agents=[a]] {\"x\":1}", "[SYNTHESIZE]\n[CONVENE agents=[a]]",
             "```\n[SYNTHESIZE]\n```", "  \n "})
     void aProtocolOnlySynthesisIsNeverPublished(String synthesis) throws Exception {
         reply = synthesis;
 
         var result = ask(FINDING, FINDING, FINDING);
 
-        assertFalse(result.response().contains("[SYNTHESIZE]"), result.response());
+        assertFalse(result.response().contains(SYNTHESIZE_MARKER), result.response());
         assertFalse(result.response().contains("[CONVENE"), result.response());
         assertTrue(result.response().contains(FINDING), result.response());
         assertEquals(NO_ANSWER, outcomeOnTheBus());
@@ -113,7 +117,7 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", CALL_LIST, "[SYNTHESIZE]"})
+    @ValueSource(strings = {"", CALL_LIST, SYNTHESIZE_MARKER})
     void whenNoContributionHasAFindingThereIsNoSynthesisCall(String contribution) throws Exception {
         var result = ask(contribution, contribution, contribution);
 
@@ -156,7 +160,7 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
 
     @Test
     void aDirectAnswerThatIsOnlyAMarkerIsNotPublished() throws Exception {
-        selection = "{\"selected\":[],\"brief\":\"[SYNTHESIZE]\",\"technologies\":[]}";
+        selection = "{\"selected\":[],\"brief\":\"" + SYNTHESIZE_MARKER + "\",\"technologies\":[]}";
         var asked = callers.submit(() -> orchestrator.orchestrate(QUESTION, "conv", "crew", null, 0));
         await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
         orchestrator.checkThreadTransition(orchestrator.threadForTest(eventLog.events().get(0).threadId()),
@@ -171,9 +175,94 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
     @Test
     void aMarkerAsOnlyFindingIsNeverShownWhenSynthesisGivesNothing() {
         var source = StoredResults.Source.empty();
-        var findings = java.util.Map.of(METRICS, "[SYNTHESIZE]");
+        var findings = java.util.Map.of(METRICS, SYNTHESIZE_MARKER);
 
         assertFalse(FallbackFindings.holdsAny(findings, source));
-        assertFalse(FallbackFindings.render(findings, source).contains("[SYNTHESIZE]"));
+        assertFalse(FallbackFindings.render(findings, source).contains(SYNTHESIZE_MARKER));
     }
+
+    private String startStandingAside() throws Exception {
+        selection = SELECT_TWO;
+        build(false);
+        callers.submit(() -> orchestrator.orchestrate(QUESTION, "conv", "crew", null, 0));
+        await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
+        String thread = eventLog.events().get(0).threadId();
+        advanceThroughAdvisory(thread);
+        send(thread, METRICS, "stand_aside", "", null);
+        send(thread, WORKLOADS, "stand_aside", "", null);
+        return thread;
+    }
+
+    private void assertClosedAsNotAnswered(String thread) throws Exception {
+        await(() -> !publishedOfType(SYNTHESIS).isEmpty(), "no answer: " + timeline);
+        String content = publishedOfType(SYNTHESIS).get(0).body().path("content").asText();
+        assertTrue(content.contains("Ask a narrower question"), content);
+        assertFalse(content.toLowerCase(java.util.Locale.ROOT).contains("agent"), content);
+        assertEquals(NO_ANSWER, outcomeOnTheBus());
+        assertEquals(NO_ANSWER, loggedOutcome(thread));
+    }
+
+    @Test
+    void aFailedSynthesisWithNothingFoundClosesAsNotAnswered() throws Exception {
+        reply = null;
+        String thread = startStandingAside();
+        settle(thread, EVALUATION_TO_REVIEW);
+        send(thread, ANALYST, "stand_aside", "", null);
+        settle(thread, REVIEW_TO_SYNTHESIS);
+
+        assertClosedAsNotAnswered(thread);
+    }
+
+    @Test
+    void theCeilingWithNothingFoundClosesAsNotAnswered() throws Exception {
+        String thread = startStandingAside();
+        orchestrator.forceCloseIfOverCeiling(orchestrator.threadForTest(thread),
+                java.time.Instant.now().plusSeconds(100_000));
+
+        assertClosedAsNotAnswered(thread);
+    }
+
+    @Test
+    void aCloseForNoDataSaysSoBesideTheMark() throws Exception {
+        String emptyCall = ai.kubemoot.agent.chat.CallManifest.CALL_PREFIX
+                + "a/001-x tool=x args={} type=text/plain bytes=0 rows=unknown error=false]\n"
+                + ai.kubemoot.agent.chat.CallManifest.emptyResultText();
+
+        ask(emptyCall, emptyCall, emptyCall);
+
+        assertTrue(publishedOfType(SYNTHESIS).get(0).body().path("metadata").path("noData").asBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"failed", "refused", "unavailable"})
+    void aCallToAnotherCrewWithoutAnAnswerIsNoFinding(String peerOutcome) throws Exception {
+        askWithPeerAnswer(peerOutcome);
+
+        assertTrue(synthesisInputs.isEmpty(), () -> "synthesis ran: " + synthesisInputs);
+    }
+
+    @Test
+    void anAnswerFromAnotherCrewIsAFinding() throws Exception {
+        askWithPeerAnswer("settled");
+
+        assertEquals(1, synthesisInputs.size());
+    }
+
+    private void askWithPeerAnswer(String peerOutcome) throws Exception {
+        selection = SELECT_TWO;
+        build(false);
+        var asked = callers.submit(() -> orchestrator.orchestrate(QUESTION, "conv", "crew", null, 0));
+        await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
+        String thread = eventLog.events().get(0).threadId();
+        advanceThroughAdvisory(thread);
+        send(thread, "discussion-gateway", "peer_answer", "From the other crew.",
+                "{\"requestId\":\"r1\",\"peerOutcome\":\"" + peerOutcome + "\"}");
+        send(thread, METRICS, AGREE, CALL_LIST, null);
+        send(thread, WORKLOADS, AGREE, CALL_LIST, null);
+        settle(thread, EVALUATION_TO_REVIEW);
+        send(thread, ANALYST, AGREE, CALL_LIST, null);
+        settle(thread, REVIEW_TO_SYNTHESIS);
+        asked.get(20, TimeUnit.SECONDS);
+    }
+
 }

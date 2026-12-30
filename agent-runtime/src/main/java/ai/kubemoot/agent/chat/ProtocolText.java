@@ -3,22 +3,24 @@ package ai.kubemoot.agent.chat;
 /**
  * The one definition of a table-protocol line and of text that is no answer.
  *
- * <p>A table-protocol line is nothing but a square-bracketed tag in the form the runtime itself
- * writes into the table ({@link CallManifest}, the thread labels): an uppercase tag name, of one or
- * more words, then optionally {@code from <name>} or {@code key=value} pairs (a value may hold
- * brackets, spaces and punctuation), then the closing bracket; optionally followed by a JSON object,
- * which runs to its closing brace, or to the end of the text when the model never closed it.
+ * <p>A table-protocol line is a square-bracketed tag whose uppercase name belongs to the table's own
+ * vocabulary ({@link ProtocolVocabulary}), then optionally {@code from <name>} or {@code key=value}
+ * pairs (a value may hold brackets, spaces and punctuation), then the closing bracket, optionally
+ * followed on the same line by a JSON object (which runs to its closing brace, or to the end of the
+ * text when the model never closed it). Markdown around it (a list or heading marker, emphasis
+ * marks, backticks, trailing punctuation) does not change what it is.
  *
  * <p>A text is no answer when it is empty, only white space, or holds only such lines. The lines
- * that open and close a fenced code block count for nothing, so a fence around a protocol line is
- * still no answer. A tag inside prose, a citation ({@code [1]}), a markdown link and a bracketed
- * word in lower or mixed case are all part of an answer.
+ * that open and close a fenced code block count for nothing. A tag inside prose, a citation
+ * ({@code [1]}), a markdown link and any bracketed word outside the vocabulary are part of an answer.
  *
  * <p>The scan is one pass over the text: no regular expression, so no backtracking.
  */
 public final class ProtocolText {
 
-    private static final String[] NAMED_TAILS = {" from ", " of "};
+    private static final String[] NAMED_TAILS = {" from ", " of ", ": "};
+    private static final String LINE_MARKERS = "*_`#-+> \t";
+    private static final String AFTER_TAG = "*_`.,;:!?- \t\r";
 
     private ProtocolText() {}
 
@@ -48,38 +50,55 @@ public final class ProtocolText {
 
     private static boolean isFenceLine(String line) {
         String trimmed = line.strip();
-        return trimmed.startsWith("```") || trimmed.startsWith("~~~");
+        for (String fence : new String[] {"```", "~~~"}) {
+            if (trimmed.startsWith(fence)) {
+                String info = trimmed.substring(fence.length());
+                return info.indexOf('[') < 0 && !info.contains(fence);
+            }
+        }
+        return false;
     }
 
     /** The index after the protocol line (with its JSON object) that starts at {@code start}, or -1 when none does. */
     private static int endOfProtocolLine(String text, int start) {
-        int end = endOfTag(text, start);
+        int end = endOfTag(text, afterLineMarkers(text, start));
         if (end < 0) {
             return -1;
         }
-        int afterTag = skipWhitespace(text, end);
+        int afterTag = skip(text, end, AFTER_TAG);
         if (afterTag < text.length() && text.charAt(afterTag) == '{') {
-            end = endOfJson(text, afterTag);
+            afterTag = skip(text, endOfJson(text, afterTag), AFTER_TAG);
         }
-        return restOfLineIsBlank(text, end) ? end : -1;
+        return afterTag >= text.length() || text.charAt(afterTag) == '\n' ? afterTag : -1;
     }
 
-    private static boolean restOfLineIsBlank(String text, int from) {
-        for (int i = from; i < text.length() && text.charAt(i) != '\n'; i++) {
-            if (!Character.isWhitespace(text.charAt(i))) {
-                return false;
-            }
+    /** The index after the markdown that may open a line: list, heading and emphasis marks, or a list number. */
+    private static int afterLineMarkers(String text, int start) {
+        int at = skip(text, start, LINE_MARKERS);
+        int digits = at;
+        while (digits < text.length() && isDigit(text.charAt(digits))) {
+            digits++;
         }
-        return true;
+        boolean numbered = digits > at && digits + 1 < text.length()
+                && ".)".indexOf(text.charAt(digits)) >= 0 && text.charAt(digits + 1) == ' ';
+        return numbered ? skip(text, digits + 1, LINE_MARKERS) : at;
+    }
+
+    private static int skip(String text, int from, String characters) {
+        int at = from;
+        while (at < text.length() && characters.indexOf(text.charAt(at)) >= 0) {
+            at++;
+        }
+        return at;
     }
 
     /** The index after the closing bracket of the tag that starts at {@code start}, or -1 when it is no tag. */
     private static int endOfTag(String text, int start) {
-        if (text.charAt(start) != '[') {
+        if (start >= text.length() || text.charAt(start) != '[') {
             return -1;
         }
         int at = endOfTagName(text, start + 1);
-        if (at < 0 || at >= text.length()) {
+        if (at < 0 || at >= text.length() || !ProtocolVocabulary.names(text.substring(start + 1, at))) {
             return -1;
         }
         if (text.charAt(at) == ']') {
@@ -96,7 +115,7 @@ public final class ProtocolText {
         }
         while (end + 1 < text.length() && text.charAt(end) == ' ' && isUpper(text.charAt(end + 1))) {
             int next = endOfWord(text, end + 1);
-            if (next < text.length() && text.charAt(next) != ' ' && text.charAt(next) != ']') {
+            if (next < text.length() && " ]:".indexOf(text.charAt(next)) < 0) {
                 return -1;
             }
             end = next;

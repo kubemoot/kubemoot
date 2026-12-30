@@ -95,6 +95,12 @@ public class DiscussionOrchestrator {
     static final String OUTCOME_INFRASTRUCTURE = "infrastructure";
     /** The outcome of a thread closed with the fallback answer, because synthesis failed or nobody contributed. */
     static final String OUTCOME_FALLBACK = "fallback";
+    /** The outcome of a thread closed at the hard ceiling with a draft or findings. */
+    private static final String OUTCOME_CEILING = "ceiling";
+    /** The answer's metadata saying it is no answer because no lookup gave data: the gates judge it. */
+    private static final String FIELD_NO_DATA = "noData";
+    /** Between what could not be answered and the findings shown with it. */
+    private static final String FOUND_LEAD = "\n\nWhat was found while working on it:\n\n";
 
     // Message type constants
     static final String MSG_ADVISORY = "advisory";
@@ -227,6 +233,8 @@ public class DiscussionOrchestrator {
     static final String FIELD_REQUEST_ID = "requestId";
     /** The door's message into a thread whose crew called another crew: the callee's answer, or why there is none. */
     static final String MSG_PEER_ANSWER = "peer_answer";
+    /** The peerOutcome of a call to another crew that brought an answer. */
+    private static final String PEER_SETTLED = "settled";
     /** The operator's status of a request for help: the agent that asked reads it from its tool, so the table does not. */
     private static final String MSG_RECRUIT_STATUS = "recruit_status";
     private static final String FIELD_USER_QUERY = "userQuery";
@@ -1120,7 +1128,11 @@ public class DiscussionOrchestrator {
     /** Records a call to another crew beginning or ending; true when the message is only the beginning. */
     private static boolean notePeerCall(ThreadState state, JsonNode msg) {
         JsonNode metadata = msg.path(FIELD_METADATA);
-        return state.peerCalls.apply(metadata.path(FIELD_REQUEST_ID).asText(""), metadata.path("peerOutcome").asText(""));
+        String outcome = metadata.path("peerOutcome").asText("");
+        if (PEER_SETTLED.equals(outcome)) {
+            state.peerAnswered = true;
+        }
+        return state.peerCalls.apply(metadata.path(FIELD_REQUEST_ID).asText(""), outcome);
     }
 
     /**
@@ -2243,7 +2255,7 @@ public class DiscussionOrchestrator {
             // Funnel through the one terminal-close path so a ceiling-terminated thread
             // gets the same synthesis + thread_close + threadCompleted metric + future
             // completion as a normal close - it must not be a divergent copy.
-            closeThread(state, resolveChannel(state), ceilingAnswer(state), "ceiling");
+            closeThread(state, resolveChannel(state), ceilingAnswer(state), ceilingOutcome(state));
         } finally {
             state.transitioning.set(false);
         }
@@ -3801,8 +3813,8 @@ public class DiscussionOrchestrator {
 
         } catch (Exception e) {
             log.warn("Synthesis failed for thread {}: {}", state.threadId, LogContent.reason(e));
-            closeThread(state, resolveChannel(state), fallbackAfterSynthesisFailure(state, e) + notReadNotice(state),
-                    OUTCOME_FALLBACK);
+            String fallback = fallbackAfterSynthesisFailure(state, e) + notReadNotice(state);
+            closeThread(state, resolveChannel(state), fallback, answeredAs(state, OUTCOME_FALLBACK));
         }
     }
 
@@ -3828,20 +3840,8 @@ public class DiscussionOrchestrator {
      */
     private void handleEmptySynthesisResponse(ThreadState state) {
         log.warn("Thread {} - the synthesis holds no answer; closing as not answered", state.threadId);
-        closeThread(state, resolveChannel(state), unansweredResponse(state) + notReadNotice(state),
+        closeThread(state, resolveChannel(state), buildFallbackResponse(state) + notReadNotice(state),
                 CoordinatorWire.NO_ANSWER);
-    }
-
-    /**
-     * What the asker reads when there is no answer: the findings or stored results of the agents that
-     * agreed, else the named reason (capacity, size, infrastructure), else what was asked and a way around.
-     */
-    // Visible for testing
-    String unansweredResponse(ThreadState state) {
-        if (!state.agreeSignals.isEmpty() && FallbackFindings.holdsAny(state.agreeSignals, storedSource(state))) {
-            return buildFallbackResponse(state);
-        }
-        return namedReason(state).orElseGet(() -> DiscussionFacts.noAnswerText(state.userQuery));
     }
 
     /**
@@ -4179,16 +4179,31 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * Build a fallback response from tooler agrees, or a generic error message.
+     * What the asker reads when no answer was written: what was asked and a way around, then what was
+     * found, naming no agent; with nothing found, the named reason (capacity, size, infrastructure)
+     * when the signals give one.
      */
     // Visible for testing
     String buildFallbackResponse(ThreadState state) {
-        if (!state.agreeSignals.isEmpty()) {
+        if (holdsFindings(state)) {
             var fb = new StringBuilder(state.synthesisPromptTooLarge ? SYNTHESIS_TOO_LARGE_PREFIX : "");
-            fb.append("Here's what the toolers found:\n\n");
+            fb.append(DiscussionFacts.noAnswerText(state.userQuery)).append(FOUND_LEAD);
             return fb.append(FallbackFindings.render(state.agreeSignals, storedSource(state), state.speakers())).toString();
         }
-        return namedReason(state).orElseGet(DiscussionOrchestrator::noContributionText);
+        return namedReason(state).orElseGet(() -> DiscussionFacts.noAnswerText(state.userQuery));
+    }
+
+    /** True when an agreeing agent wrote something or stored a result with something in it. */
+    private boolean holdsFindings(ThreadState state) {
+        return !state.agreeSignals.isEmpty() && FallbackFindings.holdsAny(state.agreeSignals, storedSource(state));
+    }
+
+    /**
+     * The outcome of a close written in code: {@code outcome} when the text carries findings, else not
+     * answered, as it is when it only names why nobody could answer.
+     */
+    private String answeredAs(ThreadState state, String outcome) {
+        return state.failureCause == null && holdsFindings(state) ? outcome : CoordinatorWire.NO_ANSWER;
     }
 
     /** Why nobody answered when the signals name it: capacity, a prompt too large, or one infrastructure cause. */
@@ -4205,13 +4220,6 @@ public class DiscussionOrchestrator {
         return cause.map(FailureCause::answer);
     }
 
-    private static String noContributionText() {
-        return "No agent contributed an answer and the coordinator could not "
-                + "synthesize a response. The crew's agents may not cover this "
-                + "topic, or may lack the tools to answer it. Try rephrasing, or add an "
-                + "agent or tool for this area.";
-    }
-
     /** The stored results of the thread to show beside the findings; none when they cannot be read. */
     StoredResults.Source storedSource(ThreadState state) {
         try {
@@ -4225,7 +4233,7 @@ public class DiscussionOrchestrator {
 
     /** Leads the toolers' raw findings when the synthesis prompt fit no accelerator's context window. */
     static final String SYNTHESIS_TOO_LARGE_PREFIX = "The findings below are too large together for the "
-            + "context window any accelerator in this cluster gives the coordinator's model, so they are shown "
+            + "context window any accelerator in this cluster gives the model that combines them, so they are shown "
             + "without a combined answer.\n\n";
 
     /** True when {@code e} is a refusal because the prompt fits no server's context window. */
@@ -4235,8 +4243,8 @@ public class DiscussionOrchestrator {
     }
 
     static final String PROMPT_TOO_LARGE_MESSAGE = "The question and the evidence gathered for it are larger "
-            + "than the context window any accelerator in this cluster gives the agents' models, so they could not "
-            + "answer without losing part of it. Ask a narrower question, or give the model server a larger "
+            + "than the context window any accelerator in this cluster gives the models, so it could not "
+            + "be answered without losing part of it. Ask a narrower question, or give the model server a larger "
             + "per-request context window.";
 
     static final String ACCELERATOR_BUSY_MESSAGE = "The crew's agents could not get an accelerator: every accelerator was busy "
@@ -4270,7 +4278,7 @@ public class DiscussionOrchestrator {
 
     private static String tooLargeMessage(Set<String> models) {
         String named = models.isEmpty() ? "the model" : "the model " + String.join(", ", new java.util.TreeSet<>(models));
-        return "No accelerator in this cluster can hold " + named + " the agents need; add a smaller Model or a larger accelerator.";
+        return "No accelerator in this cluster can hold " + named + " this question needs; add a smaller Model or a larger accelerator.";
     }
 
     /**
@@ -4346,9 +4354,13 @@ public class DiscussionOrchestrator {
                         claimsWiring.reading().withoutClaims(m.content, m.evidence))).toList();
     }
 
-    /** The thread's messages with their text as sent, so a claims block counts as what its author wrote. */
+    /**
+     * The thread's messages with their text as sent, so a claims block counts as what its author wrote.
+     * The answers of other crews count only when one of them settled with an answer.
+     */
     private static List<DiscussionFacts.Message> tableMessages(ThreadState state) {
-        return state.messages.stream().filter(m -> !m.replaced())
+        return state.messages.stream()
+                .filter(m -> !m.replaced() && (state.peerAnswered || !MSG_PEER_ANSWER.equals(m.messageType)))
                 .map(m -> new DiscussionFacts.Message(m.agentName, m.messageType, m.content)).toList();
     }
 
@@ -5789,6 +5801,9 @@ public class DiscussionOrchestrator {
         if (unanswered) {
             metadata.put(FIELD_OUTCOME, CoordinatorWire.NO_ANSWER);
         }
+        if (CoordinatorWire.NO_DATA.equals(outcome)) {
+            metadata.put(FIELD_NO_DATA, true);
+        }
         return metadata;
     }
 
@@ -6020,6 +6035,11 @@ public class DiscussionOrchestrator {
         log.info("Thread {} - RATIFY -> CLOSED ({}, round {})", state.threadId, reason, state.ratify.round());
         completeSynthesisPhase(state, resolveChannel(state), state.ratify.releaseText(),
                 state.ratify.startedAt(), "synthesized");
+    }
+
+    /** A ratified draft or findings close at the ceiling; anything else closes as not answered. */
+    private String ceilingOutcome(ThreadState state) {
+        return state.phase == Phase.RATIFY && state.ratify.active() ? OUTCOME_CEILING : answeredAs(state, OUTCOME_CEILING);
     }
 
     /** The answer of a thread that overran the hard ceiling: the draft with its objections while in RATIFY. */
@@ -6423,6 +6443,8 @@ public class DiscussionOrchestrator {
             return recheck.inProgress() || readings.inProgress();
         }
 
+        /** True once a call to another crew brought an answer. */
+        boolean peerAnswered;
         /** The calls this thread made to other crews that have no outcome yet; they hold the thread open. */
         final PeerCallHold peerCalls = new PeerCallHold();
         /** Declared kinds outside the runtime's table that agents signalled: agent to "kind: content". */

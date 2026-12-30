@@ -45,7 +45,7 @@ class CoordinatorInfrastructureFailureTest extends CoordinatorThreadTestBase {
         awaitAnswer(t);
 
         var answer = publishedOfType("synthesis").get(0).body();
-        assertEquals("No agent could answer: the crew's models could not be made ready (the operator did not respond).",
+        assertEquals("This question could not be answered: the crew's models could not be made ready (the operator did not respond).",
                 answer.path("content").asText());
         assertEquals("operator_unreachable", answer.path("metadata").path("failureCause").asText());
         assertTrue(publishedOfType("review_ready").isEmpty(), "no review round for a crew that cannot run a model");
@@ -76,7 +76,7 @@ class CoordinatorInfrastructureFailureTest extends CoordinatorThreadTestBase {
         await(() -> !publishedOfType("review_ready").isEmpty(), "the review did not start, got " + timeline);
 
         assertTrue(publishedOfType("synthesis").isEmpty() || !publishedOfType("synthesis").get(0).body()
-                .path("content").asText().startsWith("No agent could answer"));
+                .path("content").asText().startsWith("This question could not be answered"));
     }
 
     @Test

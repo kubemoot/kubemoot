@@ -503,7 +503,7 @@ next.
 | `stand_aside` with reason `model-too-large` | No accelerator in the cluster can hold the model. | Add a smaller `Model` that satisfies the rule, or an accelerator with more memory. |
 | `stand_aside` with reason `prompt-too-large` | The prompt is larger than the per-request context every suitable server gives the model. | Raise `OLLAMA_CONTEXT_LENGTH` on a server (trading against `OLLAMA_NUM_PARALLEL`), or use a model with a larger context. |
 | `stand_aside` with no reason | The agent had nothing to add. | Normal crew behavior. |
-| Answer "No agent could answer: no model server can serve this crew right now." | No ready model server offers any model, so no call could run. | Check the `ModelServer` objects: a server that is `Ready` and serves a model (see [No model name is built in](#no-model-name-is-built-in)). |
+| Answer "This question could not be answered: no model server can serve this crew right now." | No ready model server offers any model, so no call could run. | Check the `ModelServer` objects: a server that is `Ready` and serves a model (see [No model name is built in](#no-model-name-is-built-in)). |
 
 When no agent contributed and at least one of them could not get an accelerator, the crew's
 answer says so instead of suggesting the crew lacks coverage:
@@ -513,7 +513,7 @@ answer says so instead of suggesting the crew lacks coverage:
 > again in a moment.
 
 For `model-too-large` the answer names the model: "No accelerator in this cluster can hold the
-model `<model>` the agents need; add a smaller Model or a larger accelerator." Either answer is
+model `<model>` this question needs; add a smaller Model or a larger accelerator." Either answer is
 about cluster capacity. It does not mean the crew's agents, prompts, or tools are wrong.
 
 ## Several crews at once

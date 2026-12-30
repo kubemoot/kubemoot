@@ -27,6 +27,9 @@ class DiscussionOrchestratorHelpersTest {
 
     private DiscussionOrchestrator orchestrator;
 
+    private static final String NOT_ANSWERED = "I could not write an answer to this question";
+    private static final String FOUND = "What was found while working on it:";
+
     @BeforeEach
     void setUp() {
         orchestrator = createOrchestrator("kubernetes,helm,proxmox");
@@ -236,9 +239,9 @@ class DiscussionOrchestratorHelpersTest {
         state.agreeSignals.put("helm-agent", "Found 2 releases");
 
         String fallback = orchestrator.buildFallbackResponse(state);
-        assertTrue(fallback.contains("k8s-agent"));
+        assertFalse(fallback.contains("k8s-agent"), "no agent is named");
         assertTrue(fallback.contains("Found 3 namespaces"));
-        assertTrue(fallback.contains("helm-agent"));
+        assertFalse(fallback.contains("helm-agent"), "no agent is named");
         assertTrue(fallback.contains("Found 2 releases"));
     }
 
@@ -248,7 +251,7 @@ class DiscussionOrchestratorHelpersTest {
         String fallback = orchestrator.buildFallbackResponse(state);
         // Accurately describes the no-contribution / empty-synthesis case, and must
         // not blame a "resource constraint" (the old wording was misleading).
-        assertTrue(fallback.contains("No agent contributed"));
+        assertTrue(fallback.startsWith(NOT_ANSWERED), fallback);
         assertFalse(fallback.contains("resource constraint"));
     }
 
@@ -329,7 +332,7 @@ class DiscussionOrchestratorHelpersTest {
 
         String fb = orchestrator.buildFallbackResponse(state);
 
-        assertEquals("Here's what the toolers found:\n\n**starter-guide-workloads**: returned no data\n\n", fb);
+        assertEquals(DiscussionFacts.noAnswerText(null), fb, "nothing found is never shown as an empty entry");
     }
 
     @Test
@@ -343,7 +346,7 @@ class DiscussionOrchestratorHelpersTest {
     void ordinarySynthesisFailure_keepsThePlainFallback() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         orchestrator.handleAgentSignal(state, "k8s-nodes", "agree", "3 nodes Ready", signal(null, null));
-        assertTrue(orchestrator.buildFallbackResponse(state).startsWith("Here's what the toolers found"));
+        assertTrue(orchestrator.buildFallbackResponse(state).contains(FOUND));
     }
 
     @Test
@@ -356,7 +359,7 @@ class DiscussionOrchestratorHelpersTest {
         assertTrue(tooLarge.startsWith(DiscussionOrchestrator.SYNTHESIS_TOO_LARGE_PREFIX), tooLarge);
 
         String ordinary = orchestrator.fallbackAfterSynthesisFailure(state, new IllegalStateException("timeout"));
-        assertTrue(ordinary.startsWith("Here's what the toolers found"), ordinary);
+        assertTrue(ordinary.contains(FOUND), ordinary);
         assertFalse(state.synthesisPromptTooLarge);
     }
 
@@ -715,7 +718,7 @@ class DiscussionOrchestratorHelpersTest {
         String fallback = orchestrator.buildFallbackResponse(state);
         assertTrue(fallback.startsWith("The crew's agents could not get an accelerator"));
         assertTrue(fallback.contains("not the crew's design"));
-        assertFalse(fallback.contains("No agent contributed"));
+        assertFalse(fallback.startsWith(NOT_ANSWERED));
     }
 
     @Test
@@ -723,7 +726,7 @@ class DiscussionOrchestratorHelpersTest {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         orchestrator.handleAgentSignal(state, "big-agent", "stand_aside", "", signal("model-too-large", "qwen3:235b"));
 
-        assertEquals("No accelerator in this cluster can hold the model qwen3:235b the agents need; "
+        assertEquals("No accelerator in this cluster can hold the model qwen3:235b this question needs; "
                 + "add a smaller Model or a larger accelerator.", DiscussionOrchestrator.capacityMessage(state));
     }
 
@@ -796,7 +799,7 @@ class DiscussionOrchestratorHelpersTest {
 
         assertNull(DiscussionOrchestrator.capacityMessage(state));
         assertTrue(state.capacityStandAsides.isEmpty());
-        assertTrue(orchestrator.buildFallbackResponse(state).startsWith("No agent contributed an answer"));
+        assertTrue(orchestrator.buildFallbackResponse(state).startsWith(NOT_ANSWERED));
     }
 
     /** A failure signal as an agent publishes it: its text and the failureType it classified the text as. */
@@ -815,7 +818,7 @@ class DiscussionOrchestratorHelpersTest {
         failed(state, "agent-a", NO_OPERATOR_TEXT, "operator_unreachable");
         failed(state, "agent-b", NO_OPERATOR_TEXT, "operator_unreachable");
 
-        assertEquals("No agent could answer: the crew's models could not be made ready (the operator did not respond).",
+        assertEquals("This question could not be answered: the crew's models could not be made ready (the operator did not respond).",
                 orchestrator.buildFallbackResponse(state));
     }
 
@@ -837,7 +840,7 @@ class DiscussionOrchestratorHelpersTest {
 
         String answer = orchestrator.fallbackAfterSynthesisFailure(state, failure);
 
-        assertEquals("No agent could answer: no model server can serve this crew right now.", answer);
+        assertEquals("This question could not be answered: no model server can serve this crew right now.", answer);
         assertFalse(answer.contains("rephras"));
         assertEquals(FailureCause.NO_MODEL_AVAILABLE, state.failureCause);
     }
@@ -846,8 +849,7 @@ class DiscussionOrchestratorHelpersTest {
     void aSynthesisFailureForAnotherReason_keepsTheGenericText() {
         var state = new DiscussionOrchestrator.ThreadState("t1");
 
-        assertTrue(orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("boom"))
-                .startsWith("No agent contributed an answer"));
+        assertTrue(orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("boom")).startsWith(NOT_ANSWERED));
     }
 
     @Test
@@ -862,7 +864,7 @@ class DiscussionOrchestratorHelpersTest {
         var state = new DiscussionOrchestrator.ThreadState("t1");
         failed(state, "a", "Mulling failed: the tool returned an error", "model_timeout");
 
-        assertTrue(orchestrator.buildFallbackResponse(state).startsWith("No agent contributed an answer"));
+        assertTrue(orchestrator.buildFallbackResponse(state).startsWith(NOT_ANSWERED));
     }
 
     @Test
@@ -881,7 +883,7 @@ class DiscussionOrchestratorHelpersTest {
         state.failureSignals.put("a", "");
         state.failureSignals.put("b", "");
 
-        assertTrue(orchestrator.buildFallbackResponse(state).startsWith("No agent contributed an answer"));
+        assertTrue(orchestrator.buildFallbackResponse(state).startsWith(NOT_ANSWERED));
         assertNull(state.failureCause);
         assertTrue(DiscussionOrchestrator.unanimousCause(state).isEmpty(), "an unreadable failure never ends a moot early");
     }
@@ -960,7 +962,7 @@ class DiscussionOrchestratorHelpersTest {
 
         assertEquals(java.util.Map.of("c", "model-too-large"), java.util.Map.copyOf(state.capacityStandAsides));
         assertTrue(state.tooLargeModels.isEmpty());
-        assertEquals("No accelerator in this cluster can hold the model the agents need; add a smaller Model or a larger accelerator.",
+        assertEquals("No accelerator in this cluster can hold the model this question needs; add a smaller Model or a larger accelerator.",
                 DiscussionOrchestrator.capacityMessage(state));
     }
 
@@ -1035,7 +1037,7 @@ class DiscussionOrchestratorHelpersTest {
         String answer = orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("synthesis", refusal));
 
         assertTrue(answer.contains("60 of 60") && answer.contains("2026-12-14T19:00:00Z"), answer);
-        assertFalse(answer.contains("toolers found"), answer);
+        assertFalse(answer.contains(FOUND), answer);
         assertEquals(FailureCause.BUDGET_EXHAUSTED, state.failureCause);
     }
 
@@ -1046,6 +1048,6 @@ class DiscussionOrchestratorHelpersTest {
 
         String answer = orchestrator.fallbackAfterSynthesisFailure(state, new RuntimeException("timeout"));
 
-        assertTrue(answer.contains("toolers found"), answer);
+        assertTrue(answer.contains(FOUND), answer);
     }
 }

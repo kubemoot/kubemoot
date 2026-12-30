@@ -56,7 +56,7 @@ enum FailureCause {
 
     /** The answer when no agent could contribute because of this cause. */
     String answer() {
-        return "No agent could answer: " + phrase + ".";
+        return "This question could not be answered: " + phrase + ".";
     }
 
     /** The cause a published failureType names, or empty for any other failureType. */
