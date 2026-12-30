@@ -18,7 +18,9 @@ package ai.kubemoot.agent.chat;
  */
 public final class ProtocolText {
 
-    private static final String[] NAMED_TAILS = {" from ", " of ", ": "};
+    private static final String[] NAMED_TAILS = {" from ", " of "};
+    /** The one tag the runtime writes with free text after a colon: the label of another crew's answer. */
+    private static final String PEER_ANSWER_TAG = "ANSWER FROM ANOTHER CREW";
     private static final String LINE_MARKERS = "*_`#-+> \t";
     private static final String AFTER_TAG = "*_`.,;:!?- \t\r";
 
@@ -104,7 +106,8 @@ public final class ProtocolText {
         if (text.charAt(at) == ']') {
             return at + 1;
         }
-        return opensTail(text, at) ? endOfBrackets(text, at) : -1;
+        boolean peerLabel = text.startsWith(": ", at) && PEER_ANSWER_TAG.equals(text.substring(start + 1, at));
+        return peerLabel || opensTail(text, at) ? endOfBrackets(text, at) : -1;
     }
 
     /** The index after the uppercase words of a tag name, or -1 when the first word is not one. */

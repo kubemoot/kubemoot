@@ -426,8 +426,11 @@ A turn can end without an answer. That is a state of the close, not a reason to 
 again. A **table-protocol line** is a square-bracketed tag named with a word of the table itself,
 then optionally `from <name>` or `key=value` pairs, then the closing bracket, with or without a
 JSON object starting on the same line (closed or cut off). The table's words are the tag names the
-runtime writes (`CALL`, `END RESULT`, `RESPONSE`, ...) and the names of the discussion's phases,
-signals and message kinds, so `[SYNTHESIZE]` and `[CONVENE agents=[a]] {...}` are such lines.
+runtime writes (`CALL`, `END RESULT`, `RESPONSE`, ...) and the names of the discussion's steps:
+its phases, signals and message kinds, and convening, so `[SYNTHESIZE]` and
+`[CONVENE agents=[a]] {...}` are such lines. A word that only reports a state (`[CLOSED]`,
+`[WAITING]`, `[READY]`, `[DONE]`) is an answer, and so is a tag followed by a colon and free text
+(`[RESULT: 42 pods are running]`), except the label the runtime writes over another crew's answer.
 Markdown around it (a list or heading marker, emphasis marks, backticks, trailing punctuation)
 changes nothing. A text that is empty, only white space, or only such lines is not an answer; the
 lines that open and close a fenced code block count for nothing. A tag inside a sentence, a

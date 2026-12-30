@@ -48,6 +48,9 @@ class ProtocolTextTest {
     static Stream<String> answers() {
         return Stream.of(
                 "Eleven pods.",
+                "[OPEN]", "[CLOSED]", "[DONE]", "[SENT]", "[APPLIED]", "[OPENED]", "[READY]", "[BLOCKED]",
+                "[PAUSED]", "[WAITING]",
+                "[RESULT: 42 pods are running]", "[RESPONSE: Yes, the node is ready]",
                 "[NONE]", "[NO]", "[YES]", "[TRUE]", "[US]", "[NAMESPACE]", "[NOT APPLICABLE]", "[NO PODS FOUND]",
                 "[ERROR code=5 disk full]", "[NOT FOUND from the registry]", "[END OF LIST]",
                 "[CONVENE agents=[a]]\n{\"x\": 1}",
