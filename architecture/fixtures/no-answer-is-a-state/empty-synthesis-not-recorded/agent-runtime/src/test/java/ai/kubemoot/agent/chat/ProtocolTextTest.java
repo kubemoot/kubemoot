@@ -8,4 +8,8 @@ class ProtocolTextTest {
     @ParameterizedTest
     void textWithAnythingElseIsAnAnswer(String text) {
     }
+
+    @Test
+    void aLongUnclosedPairValueIsScannedOnce() {
+    }
 }
