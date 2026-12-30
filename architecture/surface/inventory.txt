@@ -1049,6 +1049,8 @@ crd-field	CrewArchetype.spec.scheduling.topologySpread
 crd-field	CrewArchetype.spec.scheduling.topologySpread.phaseKeys
 crd-field	CrewArchetype.spec.scheduling.topologySpread.topologyKey
 crd-field	CrewArchetype.spec.scheduling.topologySpread.whenUnsatisfiable
+crd-field	CrewArchetype.spec.secondBrief
+crd-field	CrewArchetype.spec.secondBrief.maxRounds
 crd-field	CrewArchetype.spec.signals
 crd-field	CrewArchetype.spec.signals.addressed
 crd-field	CrewArchetype.spec.signals.meaning
