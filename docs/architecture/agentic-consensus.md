@@ -351,6 +351,11 @@ fast path in REVIEW) are documented once, in
 [The Moot - Discussion phase lifecycle](../../concepts/consensus-model/#discussion-phase-lifecycle).
 This page does not repeat it.
 
+One edge leads back: the call that writes the answer may ask agents to gather once more, which
+takes the thread from `SYNTHESIZING` to `EVALUATING`. The model decides, the archetype bounds it to
+one per question, and the second synthesis is offered no further one. See
+[the second brief](../../concepts/consensus-model/#the-second-brief).
+
 One behavior worth calling out here because it surprises people reading a discussion
 timeline: a **dropped straggler's vote still counts**. When the coordinator settles
 EVALUATING on sufficient consensus, it stops *waiting* on agents still evaluating - it
