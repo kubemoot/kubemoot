@@ -367,7 +367,8 @@ func CountAgreeSignals(events []SignalEvent) int {
 }
 
 // failureReply is the shape of the crew's answer when nothing could be answered: "This question could
-// not be answered: <cause>." and nothing else; a crew of an earlier release says "No agent could answer". The runtime writes it (FailureCause.answer).
+// not be answered: <cause>." and nothing else; a crew of an earlier release says "No agent could
+// answer". The runtime writes it (FailureCause.answer).
 var failureReply = regexp.MustCompile(`^(?:This question could not be answered|No agent could answer): [^\n]+\.$`)
 
 // outcomeNoAnswer marks the synthesis of a turn that closed without an answer.
