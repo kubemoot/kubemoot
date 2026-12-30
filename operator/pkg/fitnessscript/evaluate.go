@@ -35,6 +35,10 @@ type SignalEvent struct {
 	ThreadID    string `json:"threadId,omitempty"`
 	StoodAside  bool   `json:"stood_aside,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// Outcome is what a synthesis or done event says of the turn: "no_answer" when
+	// the content says what could not be answered and is not an answer, "stopped"
+	// when a person stopped the turn; empty on an answer.
+	Outcome string `json:"outcome,omitempty"`
 	// FailureType is the kind of failure on a failure finding, as the agent published it (for
 	// example no_model_available); empty on any other event.
 	FailureType string `json:"failureType,omitempty"`
@@ -364,9 +368,22 @@ func CountAgreeSignals(events []SignalEvent) int {
 // answer: <cause>." and nothing else. The runtime writes it (FailureCause.answer).
 var failureReply = regexp.MustCompile(`^No agent could answer: [^\n]+\.$`)
 
+// outcomeNoAnswer marks the synthesis of a turn that closed without an answer.
+const outcomeNoAnswer = "no_answer"
+
+// closedUnanswered reports whether the crew closed the turn as not answered.
+func closedUnanswered(events []SignalEvent) bool {
+	for _, ev := range events {
+		if (ev.Type == "synthesis" || ev.Type == "done") && ev.Outcome == outcomeNoAnswer {
+			return true
+		}
+	}
+	return false
+}
+
 // noAnswer says why a run gave no answer, or is empty when it did. No answer is a failed trial, not
-// a quiet pass: no conversation was created, no synthesis came back, or the synthesis is exactly the
-// crew's failure reply. Such a run passes no gate, whatever the gate checks (a deferred gate would
+// a quiet pass: no conversation was created, no synthesis came back, the crew closed the turn as
+// not answered, or the synthesis is exactly the crew's failure reply. Such a run passes no gate, whatever the gate checks (a deferred gate would
 // otherwise pass, waiting for a judge that has nothing to judge). A synthesis with real text is an
 // answer, whatever the findings were: the gates judge it.
 func noAnswer(s RunState) string {
@@ -376,6 +393,10 @@ func noAnswer(s RunState) string {
 	synthesis := strings.TrimSpace(s.Synthesis)
 	if synthesis == "" {
 		return "no answer: no synthesis came back"
+	}
+	if closedUnanswered(s.Events) {
+		return "no answer: the crew closed the turn as not answered" + failureCauseOf(s.Events) +
+			": " + synthesis
 	}
 	if failureReply.MatchString(synthesis) {
 		return "no answer: a synthesis came back, but it only reports the failure" + failureCauseOf(s.Events) +
