@@ -190,3 +190,32 @@ func TestArchetypeSignal_StartsRecheckDecodesAndEarlierFormsKeepOff(t *testing.T
 		t.Fatalf("want only concern to start a recheck, got %+v", spec.Signals)
 	}
 }
+
+func TestSecondBriefEnvVars(t *testing.T) {
+	for name, block := range map[string]*kubemootv1alpha1.ArchetypeSecondBrief{
+		"no block": nil, "no maxRounds": {},
+	} {
+		if got := secondBriefEnvVars(block); len(got) != 0 {
+			t.Fatalf("%s: want no variable, got %v", name, got)
+		}
+	}
+	for rounds, want := range map[int32]string{0: "0", 1: "1"} {
+		got := secondBriefEnvVars(&kubemootv1alpha1.ArchetypeSecondBrief{MaxRounds: ptr.To(rounds)})
+		if v, ok := envValue(got, envSecondBriefMaxRounds); !ok || v != want {
+			t.Fatalf("maxRounds %d: want %s=%s, got %v", rounds, envSecondBriefMaxRounds, want, got)
+		}
+	}
+}
+
+func TestCoordinatorSecondBriefEnvVars_FollowsTheCrewsArchetype(t *testing.T) {
+	coordinator := reviewTestCoordinatorOf(testCrewName)
+	if got := reviewTestReconciler(t).coordinatorSecondBriefEnvVars(context.Background(), coordinator); len(got) != 0 {
+		t.Fatalf("no archetype installed: want no variable, got %v", got)
+	}
+	archetype := signalTestArchetype(fallbackCrewArchetype, nil, nil)
+	archetype.Spec.SecondBrief = &kubemootv1alpha1.ArchetypeSecondBrief{MaxRounds: ptr.To(int32(1))}
+	got := reviewTestReconciler(t, archetype).coordinatorSecondBriefEnvVars(context.Background(), coordinator)
+	if v, ok := envValue(got, envSecondBriefMaxRounds); !ok || v != "1" {
+		t.Fatalf("want %s=1, got %v", envSecondBriefMaxRounds, got)
+	}
+}

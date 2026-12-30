@@ -67,6 +67,11 @@ type CrewArchetypeSpec struct {
 	// +optional
 	Recheck *ArchetypeRecheck `json:"recheck,omitempty"`
 
+	// SecondBrief lets the coordinator gather once more before it answers. Optional;
+	// absent means it never does.
+	// +optional
+	SecondBrief *ArchetypeSecondBrief `json:"secondBrief,omitempty"`
+
 	// Review declares which analysts the coordinator convenes for the review
 	// phase. Optional; absent means every analyst reviews.
 	// +optional
@@ -188,6 +193,17 @@ type ArchetypeRecheck struct {
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=5
 	// +kubebuilder:default=1
+	// +optional
+	MaxRounds *int32 `json:"maxRounds,omitempty"`
+}
+
+// ArchetypeSecondBrief declares the coordinator's second brief.
+type ArchetypeSecondBrief struct {
+	// MaxRounds is the second briefs a question may have: the call that writes the
+	// answer may instead ask gathering agents once more. 0, the default, turns it off.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	// +kubebuilder:default=0
 	// +optional
 	MaxRounds *int32 `json:"maxRounds,omitempty"`
 }

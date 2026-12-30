@@ -590,6 +590,21 @@ spec:
                 required:
                 - rules
                 type: object
+              secondBrief:
+                description: |-
+                  SecondBrief lets the coordinator gather once more before it answers. Optional;
+                  absent means it never does.
+                properties:
+                  maxRounds:
+                    default: 0
+                    description: |-
+                      MaxRounds is the second briefs a question may have: the call that writes the
+                      answer may instead ask gathering agents once more. 0, the default, turns it off.
+                    format: int32
+                    maximum: 1
+                    minimum: 0
+                    type: integer
+                type: object
               signals:
                 description: |-
                   Signals are the kinds of verdict an agent may record in a discussion, each with
