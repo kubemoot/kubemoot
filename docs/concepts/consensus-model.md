@@ -220,11 +220,16 @@ answer what was asked for. When the archetype sets
 [`secondBrief.maxRounds: 1`](../../reference/crewarchetype/#second-brief), the call that writes
 the answer is offered one tool, `brief_again`. The model decides: it either answers, or calls the
 tool and names the agents to ask once more, each with what to find, what the first report showed
-and what is still missing. No code inspects the reports.
+and what is still missing. No code inspects the reports. The words that tell the model when to use
+the tool travel with the tool, so a call that is not offered it reads none of them.
 
 - Only an agent that gathers (no `discussRole`, or `tooler`) can be asked. It need not have
   been in the first subcommittee. A call that names nobody who can be asked is refused inside
   the same exchange, and the model answers.
+- A call that arrives after the thread left `SYNTHESIZING` (the hard ceiling closed it, say) is
+  dropped, and the thread answers once.
+- A model published as unable to call tools is sent none. When a server refuses the request that
+  carries the tool, the call is made once more without it.
 - The thread returns to `EVALUATING` and waits for the agents asked, and only for them. The
   usual deadlines apply, and no earlier `agree` settles the phase. The review and the reading
   round work as in any gathering.
