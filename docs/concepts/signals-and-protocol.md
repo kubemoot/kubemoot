@@ -393,8 +393,8 @@ nothing (it would invent). What it does depends on whether a call succeeded:
   or could not be shown. The text names no agent, tool, key, signal or number of calls, and it
   never reports a failed lookup as zero items.
 
-Either way it is a normal synthesized answer: it is published as the `synthesis` message, the
-thread closes, and the asker and the fitness judge read it like any other.
+Either way it is published as the `synthesis` message and the thread closes. The answer the
+coordinator writes without the model is no answer, and says so: see [No answer](#no-answer).
 
 **The shortcut applies only when tools ran**: at least one contribution describes files (a
 `[CALL ...]` or `[NOT STORED ...]` line). A discussion where every agent stood aside, or only
@@ -414,11 +414,37 @@ from stored results ends `synthesized`.
 - its own text, which is whatever is left after taking out the `[WORKSPACE ...]` header, the
   `[CALL ...]` and `[NOT STORED ...]` lines, the closing "stored under these keys" line, the
   `[N more calls under the prefix]` line, the `[FAILED RESULT]` and `[EMPTY RESULT]` blocks, and the words
-  `NOTHING_TO_ADD` and `NO_DATA`.
+  `NOTHING_TO_ADD` and `NO_DATA`. Text that holds only [table-protocol lines](#no-answer) is no text.
 
 An empty `agree`, a `stand_aside`, a `decline`, a `failure`, the coordinator's own messages (the
 advisory, the review list) and the user's question hold no facts. A `concern` counts, because its
 text is usually a `TOOL_GAP:` that the model path turns into a hint about the missing tool.
+
+### No answer
+
+A turn can end without an answer. That is a state of the close, not a reason to ask the model
+again. A **table-protocol line** is a line that is nothing but a square-bracketed tag in the form
+Kubemoot writes into the table: an uppercase tag name, then optionally `from <name>` or
+`key=value` pairs, then the closing bracket, with or without a trailing JSON object (closed or
+cut off). `[SYNTHESIZE]` and `[CONVENE agents=[a]] {...}` are such lines. A text that is empty, only
+white space, or only such lines is not an answer; the lines that open and close a fenced code
+block count for nothing. A tag inside a sentence, a citation such as `[1]`, a markdown link and
+any text beside the line make an answer.
+
+| Case | What the coordinator does |
+|------|---------------------------|
+| The synthesis, or the answer the coordinator gives by itself, holds no answer | Closes with the outcome `no_answer` and makes no second synthesis call. The asker gets what the agreeing agents found when they found anything, otherwise the reason when the signals name one (accelerator capacity, a prompt too large, one infrastructure cause), otherwise what was asked and a way around it: "Ask a narrower question, for example about one item or one area, or ask again." |
+| A contribution holds no text of its own beyond the list of its calls | It still counts as responded. The synthesis sees "Responded without findings." under it. |
+| No contribution holds a finding, no result is posted, and no tool ran | Closes with the outcome `no_answer`, without the synthesis call. |
+| No contribution holds a finding and tools ran | As in [No facts](#no-facts-read-the-stored-results-else-no-model): the synthesis answers from stored results when any can be shown; when none can, the thread closes with the outcome `no_data`. |
+
+A declared verdict and the answer of another crew are findings whatever their text. A discussion
+with no contribution at all, where every agent stood aside or failed, still goes to the model.
+
+The `synthesis` message of a turn without an answer (outcome `no_answer` or `no_data`) carries
+`metadata.outcome: no_answer`, and the gateway's `synthesis` event carries `outcome: no_answer`.
+An answer carries no outcome. A tool result of 0 bytes is marked on its call line (`bytes=0`,
+and the `[EMPTY RESULT]` block for a call that succeeded).
 
 ### How a gap is decided
 
@@ -472,7 +498,7 @@ Every message is an event:
 | `failure_recorded` | an agent reports `failure`, or its deadline passes and the coordinator records one | `agent`, `cause` (`reported` or `evaluation_timeout`), `synthesized`, `failedSources` |
 | `settled` | a phase ends | `phase`, `basis` (`roster_signalled`, `fast_path`, `quiet` or `no_pending`), `counts` |
 | `synthesis_started` | the synthesis call begins | the signal counts |
-| `synthesis_done` | the answer exists, before it is published | `outcome` (`synthesized`, `capacity`, `no_data`, `infrastructure`, `direct`, `fallback` or `ceiling`), `response`, `tokens`, `promptTooLarge`, and for a ratified answer `ratification` (the same object as on the `synthesis` message). A log written by an earlier release may also carry `rounds`, `filledBytes` and `delivery`; they are ignored on replay |
+| `synthesis_done` | the answer exists, before it is published | `outcome` (`synthesized`, `capacity`, `no_data`, `infrastructure`, `direct`, `fallback`, `ceiling` or `no_answer`), `response`, `tokens`, `promptTooLarge`, and for a ratified answer `ratification` (the same object as on the `synthesis` message). A log written by an earlier release may also carry `rounds`, `filledBytes` and `delivery`; they are ignored on replay |
 | `thread_reopened` | a human reply reopens a closed thread | `phaseStartedAt` |
 | `thread_closed` | the thread ends | `reason` (an outcome of `synthesis_done`, `zombie`, `no_signals`, `unlogged`, or `expired`), `channel`, `extraRounds`, `extraRoundsChanged` |
 | `coordinator_resumed` | a restarted coordinator takes the thread over | `fromSeq` (the last event it read), `resumedAt` |

@@ -65,7 +65,7 @@ stuck agents; the normal path never hits them.
 | `REVIEW` | Analysts are reasoning over the Toolers' gathered data and contributing interpretive findings before synthesis. An Analyst that doubts a finding asks the agent that made it to recheck. |
 | `SYNTHESIZING` | The coordinator is composing a draft answer from all contributions. |
 | `RATIFY` | The draft is on the table. The agents that contributed check it against what they found and publish `agree`, `concern` or `block`; the coordinator revises once on their objections and puts the revision to the table again. See [Ratification](#ratification). |
-| `CLOSED` | The answer has been delivered and the thread is clean. |
+| `CLOSED` | The answer has been delivered, or the asker has been told there is none, and the thread is clean. A synthesis that holds no answer, and a discussion whose contributions all lack findings, close as [not answered](../signals-and-protocol/#no-answer). |
 | `PAUSED` | The discussion is suspended; settle timers are frozen until it resumes. |
 
 ### Transitions
