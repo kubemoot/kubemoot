@@ -85,8 +85,8 @@ final class SecondBrief {
         if (asks.isEmpty()) {
             return false;
         }
-        if (!state.transitioning.compareAndSet(false, true)) {
-            log.warn("Thread {} - a second brief arrived while the thread was changing phase; dropped",
+        if (!takeTransition(state)) {
+            log.warn("Thread {} - a second brief arrived while the thread was leaving synthesis; dropped",
                     state.threadId);
             return true;
         }
@@ -104,6 +104,21 @@ final class SecondBrief {
             }
         } finally {
             state.transitioning.set(false);
+        }
+        return true;
+    }
+
+    /**
+     * Takes the thread's transition; false when the thread left SYNTHESIZING meanwhile. The sweep that
+     * started the synthesis may still hold it when a fast reply arrives, and releases it at once, so a
+     * held transition is waited for rather than read as a thread that moved on.
+     */
+    private static boolean takeTransition(ThreadState state) {
+        while (!state.transitioning.compareAndSet(false, true)) {
+            if (state.phase != DiscussionOrchestrator.Phase.SYNTHESIZING) {
+                return false;
+            }
+            Thread.yield();
         }
         return true;
     }
