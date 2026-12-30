@@ -38,6 +38,9 @@
 		<p class="status">No answer yet. The crew is still working on it.</p>
 	{:else if answer.kind === 'stopped'}
 		<p class="status">No answer. This conversation was stopped.</p>
+	{:else if answer.kind === 'unanswered'}
+		<p class="status failed">No answer.</p>
+		<div class="answer-body markdown"><Markdown bare breaks source={answer.text} /></div>
 	{:else}
 		<p class="status failed">No answer. It failed: {answer.reason}</p>
 	{/if}

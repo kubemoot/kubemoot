@@ -22,6 +22,11 @@ describe('AnswerPanel', () => {
 		render(AnswerPanel, { state: { kind: 'failed', reason: 'model timed out' } });
 		expect(screen.getByText(/failed: model timed out/)).toBeTruthy();
 	});
+	it('says there is no answer and shows what the asker was told', () => {
+		render(AnswerPanel, { state: { kind: 'unanswered', text: 'Ask a narrower question.' } });
+		expect(screen.getByText('No answer.')).toBeTruthy();
+		expect(screen.getByText('Ask a narrower question.')).toBeTruthy();
+	});
 	it('draws an answer that carries a script tag as text', () => {
 		const { container } = render(AnswerPanel, { state: { kind: 'answered', text: 'ok <script>alert(1)</script> [x](javascript:alert(1))', messageId: 'a' } });
 		expect(container.querySelector('.answer-body script, .answer-body a')).toBeNull();

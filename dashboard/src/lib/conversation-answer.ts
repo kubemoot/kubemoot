@@ -1,11 +1,12 @@
 // What the discussion view shows as the conversation's answer: the answer itself, or a
-// plain statement of why there is none yet (still working, failed, stopped).
+// plain statement of why there is none (still working, failed, stopped, not answered).
 import type { DiscussionMessage } from '#lib/types/kubemoot.js';
 
 export type AnswerState =
 	| { kind: 'answered'; text: string; note?: string; messageId: string }
 	| { kind: 'failed'; reason: string }
 	| { kind: 'stopped' }
+	| { kind: 'unanswered'; text: string }
 	| { kind: 'working' };
 
 const SOURCES_NOTE = 'Some sources could not be reached';
@@ -29,6 +30,8 @@ export function answerState(messages: DiscussionMessage[], status: 'open' | 'syn
 	const lastHuman = messages.findLastIndex((m) => m.agentName === 'human' && m.messageType !== 'thread_start');
 	const lastAnswer = messages.findLastIndex((m) => m.messageType === 'synthesis' && !!m.content);
 	if (lastAnswer >= 0 && lastAnswer > lastHuman && messages[lastAnswer].metadata?.outcome === 'stopped') return { kind: 'stopped' };
+	if (lastAnswer >= 0 && lastAnswer > lastHuman && messages[lastAnswer].metadata?.outcome === 'no_answer')
+		return { kind: 'unanswered', text: (messages[lastAnswer].content ?? '').trim() };
 	if (lastAnswer >= 0 && lastAnswer > lastHuman) {
 		const { text, note } = splitSourcesNote(messages[lastAnswer].content ?? '');
 		return { kind: 'answered', text, note, messageId: messages[lastAnswer].messageId };
