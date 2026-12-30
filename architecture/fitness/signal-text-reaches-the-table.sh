@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: signal-text-reaches-the-table
-# ADL: ASSERT [signal-text-reaches-the-table] what an agent writes in the reply that calls its signal is part of its contribution: it is kept for the turn, made harmless, and posted ahead of the closing reply through the contribution's one cap, and a turn that wrote nothing there posts exactly what it posted before
+# ADL: ASSERT [signal-text-reaches-the-table] what an agent writes in the reply that calls its signal is part of its contribution: it is kept for the turn, made harmless, and posted ahead of the closing reply through the contribution's one cap, the words of an agreeing call lead it as they lead a concern's, and the carried text changes nothing for a turn that wrote nothing there
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: the production-code reader, awk over the method bodies of the four Java sources (comments dropped, forward data flow), and grep over the test sources for the proving tests.
 set -uo pipefail
@@ -202,6 +202,55 @@ function no_contribution(    st, n, i, t, b) {
     flow(st[i], BESIDE, t)
     if (st[i] ~ /\.response\(\)/ && !holds(st[i], BESIDE, t))
       report("closing-reply-alone", "hasNoContributionToPublish judges the response without beside: " st[i])
+  }
+}
+
+# --- agree-words-dropped
+function agree_words() { agree_entry(); after_defuses() }
+function agree_entry(    c, m, j, a, k) {
+  m = calls(CODE["ver"], "put *\\( *(SignalEffect\\.)?AGREE *,", c)
+  if (!m) report("agree-words-dropped", "SignalVerdicts has no AGREE entry")
+  for (j = 1; j <= m; j++) {
+    k = args(c[j], index(c[j], "("), a)
+    entry_content(a[k])
+  }
+}
+# The entry is a lambda or a method reference; every verdict it builds takes after(stated) as its content.
+function entry_content(entry,    name, st, n, i, t, c, m, j, a, built, seed) {
+  if (match(entry, /::[A-Za-z0-9_]+$/)) { name = substr(entry, RSTART + 2); entry = body("ver", name) }
+  else sub(/^[^>]*-> */, "", entry)
+  seed = "\\.after *\\( *[A-Za-z0-9_]+\\.stated\\(\\) *\\)"
+  n = statements(entry, st)
+  for (i = 1; i <= n; i++) {
+    flow(st[i], seed, t)
+    m = calls(st[i], "(^|[^A-Za-z0-9_.])(verdict|new +Verdict) *\\(", c)
+    for (j = 1; j <= m; j++) {
+      args(c[j], index(c[j], "("), a); built = 1
+      if (!holds(a[2], seed, t) || a[2] ~ /\?/)
+        report("agree-words-dropped", "the AGREE entry builds its content without after(stated): " a[2])
+    }
+  }
+  if (!built) report("agree-words-dropped", "the AGREE entry builds no verdict with after(stated)")
+}
+# Every return of after holds the defused words, unless there are no words; none holds them as given.
+function after_defuses(    n, p, w, st, i, s, t, raw, safe, seed, none, clean_now) {
+  n = methods("ver", "after")
+  if (!n) { report("agree-words-dropped", "SignalVerdicts.Finding has no after"); return }
+  split(PARAMS[1], p, ","); w = last_word(p[1])
+  seed = "CallManifest\\.defuseMarkers *\\( *" w " *\\)"
+  none = "^if *\\( *" w "\\.(isEmpty|isBlank)\\(\\) *\\)"
+  n = statements(BODY[1], st)
+  for (i = 1; i <= n; i++) {
+    flow(st[i], seed, safe)
+    if (st[i] ~ "^" w " *= *" seed "$") { clean_now = 1; safe[w] = 1 }
+    s = without(st[i], "CallManifest\\.defuseMarkers *\\(")
+    gsub(w "\\.(isEmpty|isBlank|length)\\(\\)", "X", s)
+    if (!clean_now) flow(s, "(^|[^A-Za-z0-9_.])" w "([^A-Za-z0-9_(]|$)", raw)
+    if (st[i] !~ /(^|[ )])return /) continue
+    if (!clean_now && holds(s, "(^|[^A-Za-z0-9_.])" w "([^A-Za-z0-9_(]|$)", raw))
+      report("agree-words-dropped", "after returns the words without CallManifest.defuseMarkers: " st[i])
+    else if (!holds(st[i], seed, safe) && st[i - 1] !~ none && st[i] !~ none)
+      report("agree-words-dropped", "after returns without the stated words: " st[i])
   }
 }
 
@@ -418,6 +467,7 @@ END {
   JOIN = "TurnContribution\\.join *\\("
   ADDS = "signalTexts\\.(add|addAll|addFirst|addLast|set) *\\("
   reply_alone(); finding_keeps(); verdict_finding(); no_contribution()
+  agree_words()
   text_kept()
   other_tools()
   cap()
@@ -428,7 +478,7 @@ END {
 AWK
 )"
 
-# --- closing-reply-alone, text-not-kept, other-tools-text, cap-bypassed, not-neutralized,
+# --- closing-reply-alone, agree-words-dropped, text-not-kept, other-tools-text, cap-bypassed, not-neutralized,
 # --- markers-read-from-carried-text, nothing-beside-unchanged (judged together by the program above).
 if ! code="$(arch_read_production_code)"; then
   arch_fail nothing-read "no production code to read"
@@ -449,7 +499,7 @@ for t in theTextBesideTheSignalIsKeptApartFromTheClosingReply textBesideAnotherT
   anAgreePostsTheCarriedTextThenTheClosingReplyThenTheFiles nothingBesideTheCallPostsWhatItPostedBefore \
   theCarriedTextIsCutByTheStatementsOneLimit carriedTextCannotPoseAsALineTheRuntimeWrites \
   carriedTextCannotForgeTheOpeningWords anEmptyClosingReplyIsNotRetriedWhenTheFindingWasWritten \
-  aClosingReplyThatHoldsTheWholeCarriedTextIsPostedAlone; do
+  aClosingReplyThatHoldsTheWholeCarriedTextIsPostedAlone anAgreesReasonIsInThePostedContribution; do
   grep -qE "void[[:space:]]+${t}[[:space:]]*\(" <<<"${tests}" || arch_fail proving-tests-kept "the test ${t} is gone"
 done
 

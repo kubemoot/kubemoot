@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rule: stored-results-are-read
-# ADL: ASSERT [stored-results-are-read] a stored tool result that no model read is never taken as evidence without the table knowing: before a settled phase goes on to the answer the coordinator decides, once per question and by its own model call, which unread results get a reader and who reads each; a result counts as read only after a successful read call on it; and what stays unread, or was read in a reading that gave no finding, is stated to the coordinator so the answer says what it does not know
+# ADL: ASSERT [stored-results-are-read] a stored tool result that the table was not shown and no reader read is never taken as evidence without the table knowing: before a settled phase goes on to the answer the coordinator decides, once per question and by its own model call, which unread results get a reader and who reads each; a result counts as read only after a successful read call on it; and what stays unread, or was read in a reading that gave no finding, is stated to the coordinator so the answer says what it does not know
 # Generated from adl/ by prompts/generate-fitness.md. Regenerate; never hand-edit.
 # Engine: the production-code reader, with awk and grep over Java method bodies; reading.md and the test sources are read directly, having no reader.
 set -uo pipefail
@@ -94,6 +94,139 @@ tainted() {
       if (hit) { t[name] = 1; printf "%s|", name }
     }' | sed 's/|$//'
 }
+
+# stored-results-are-read/unposted-tooler-result-taken-as-read
+# The condition under which noteUnread records is reduced to five facts: K kept for the crew, S stored,
+# P posted whole, R read by a workspace tool, E an error. Any other word in it is something else deciding.
+unposted="unposted-tooler-result-taken-as-read"
+
+# recording <body>: the condition under which the body reaches unread.add; exit 1 on any other statement.
+recording() {
+  awk '
+    function trim(s) { gsub(/^ +| +$/, "", s); return s }
+    function close_of(s, o,    i, c, d, open, shut) {
+      open = substr(s, o, 1); shut = open == "(" ? ")" : "}"
+      for (i = o; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == open) d++
+        else if (c == shut && --d == 0) return i
+      }
+      return length(s)
+    }
+    function walk(s, under,    cond, o, c, inner) {
+      for (s = trim(s); s != ""; s = trim(s)) {
+        if (match(s, /^if *\(/)) {
+          o = RLENGTH; c = close_of(s, o); cond = "(" substr(s, o + 1, c - o - 1) ")"
+          s = trim(substr(s, c + 1))
+          if (substr(s, 1, 1) == "{") { c = close_of(s, 1); inner = substr(s, 2, c - 2) }
+          else { c = index(s, ";"); inner = substr(s, 1, c) }
+          s = substr(s, c + 1)
+          if (trim(inner) == "return;") left = left " && !" cond
+          else walk(inner, under " && " cond)
+        } else if (match(s, /^(final )?(boolean|var) [A-Za-z0-9_]+ = [^;]*;/)) {
+          inner = substr(s, 1, RLENGTH - 1); s = substr(s, RLENGTH + 1)
+          sub(/^(final )?(boolean|var) /, "", inner); o = index(inner, " = ")
+          print "alias\t" substr(inner, 1, o - 1) "\t" substr(inner, o + 3)
+        } else if (match(s, /^[A-Za-z0-9_]+\.unread\.add\(/)) {
+          c = close_of(s, RLENGTH); s = trim(substr(s, c + 1)); sub(/^;/, "", s)
+          added = added " || (1" left under ")"
+        } else { bad = 1; return }
+      }
+    }
+    {
+      o = index($0, "{"); s = trim(substr($0, o + 1)); sub(/[}]$/, "", s)
+      walk(s, "")
+      if (bad || added == "") exit 1
+      print "when\t0" added
+    }' <<<"$1"
+}
+
+# inlined <expression>: each call of a ChatService method that is one return statement, replaced by what it
+# returns. isGatherErrorResult is one of the facts and stays.
+inlined() {
+  local expr="$1" call name args body params i arg
+  for _ in 1 2 3 4; do
+    call="$(grep -oE '(^|[^.A-Za-z0-9_])is[A-Z][A-Za-z0-9_]*\([^()]*\)' <<<"${expr}" | grep -v 'isGatherErrorResult(' | head -1 | sed -E 's/^[^i]*//')"
+    [ -n "${call}" ] || break
+    name="${call%%(*}"
+    body="$(flat "${chat}" "${name}")"
+    params="$(sed -E 's/^[^(]*\(([^)]*)\).*/\1/; s/[^,]* ([A-Za-z0-9_]+)/\1/g; s/,/ /g' <<<"${body}")"
+    body="$(sed -nE 's/^[^{]*\{ return ([^;]*); *\} *$/\1/p' <<<"${body}")"
+    [ -n "${body}" ] || break
+    args="${call#*(}"; args="${args%)}"
+    i=1
+    for arg in ${params}; do
+      body="$(sed -E "s/\b${arg}\b/@${i}@/g" <<<"${body}")"; i=$((i + 1))
+    done
+    i=1
+    while IFS= read -r arg; do
+      body="${body//@${i}@/${arg}}"; i=$((i + 1))
+    done <<<"$(tr ',' '\n' <<<"${args}" | sed -E 's/^ +| +$//g')"
+    expr="${expr%%"${call}"*}(${body})${expr#*"${call}"}"
+  done
+  printf '%s' "${expr}"
+}
+
+# param_for <value>: the noteUnread parameter that the call in executeToolCall gives that value.
+param_for() {
+  local at
+  at="$(tr ',' '\n' <<<"${given}" | sed -E 's/^ +| +$//g' | grep -nxF -- "$1" | head -1 | cut -d: -f1)"
+  [ -n "${at}" ] && tr ',' '\n' <<<"${declared}" | sed -n "${at}p" | grep -oE '[A-Za-z0-9_]+ *$' | tr -d ' '
+}
+
+check_call() {
+  local before opens shuts from arg
+  if ! has 'noteUnread\(' "${BODY}"; then
+    arch_fail "${unposted}" "${chat}: executeToolCall does not call noteUnread"; return 1
+  fi
+  before="${BODY%%noteUnread(*}"
+  opens="${before//[^\{]/}"; shuts="${before//[^\}]/}"
+  if [ $((${#opens} - ${#shuts})) -ne 1 ] || ! has '[;{}] *$' "${before}" || has '(^|[^A-Za-z0-9_])return[ ;]' "${before}"; then
+    arch_fail "${unposted}" "${chat}: executeToolCall does not call noteUnread for every result"
+  fi
+  given="$(sed -nE 's/.*noteUnread\(([^;]*)\);.*/\1/p' <<<"${BODY}")"
+  from="$(tainted "${BODY}" 'admit\(|replaced\(\)')"
+  while IFS= read -r arg; do
+    if ! has '^ *[A-Za-z_][A-Za-z0-9_.]*(\(\))? *$' "${arg}" || has "^ *(${from:-NONE}) *$" "${arg}"; then
+      arch_fail "${unposted}" "${chat}: executeToolCall gives noteUnread a value that depends on something else: ${arg}"
+    fi
+  done <<<"$(tr ',' '\n' <<<"${given}")"
+  has 'toolerRawOutput = ' "${BODY}" && arch_fail "${unposted}" "${chat}: executeToolCall changes toolerRawOutput"
+  return 0
+}
+
+check_recording() {
+  local state tool kept key raw parsed expr kind name value escaped
+  # one tooler result, stored, not posted, not a reading, not an error: it must be recorded
+  state="$(param_for state)"; tool="$(param_for 'toolRequest.name()')"; kept="$(param_for toolerRawOutput)"
+  key="$(param_for artifactKey)"; raw="$(param_for raw)"
+  if [ -z "${state}" ] || [ -z "${tool}" ] || [ -z "${kept}" ] || [ -z "${key}" ] || [ -z "${raw}" ]; then
+    arch_fail "${unposted}" "${chat}: executeToolCall does not give noteUnread its toolerRawOutput, key, tool name and result"; return
+  fi
+  if ! parsed="$(recording "${BODY}")"; then
+    arch_fail "${unposted}" "${chat}: noteUnread does something besides recording an unread result"; return
+  fi
+  expr="$(awk -F'\t' '$1 == "when" { print $2 }' <<<"${parsed}")"
+  while IFS=$'\t' read -r kind name value; do
+    [ "${kind}" = alias ] || continue
+    escaped="${value//&/"\&"}"
+    expr="$(sed -E "s/\b${name}\b/(${escaped})/g" <<<"${expr}")"
+  done <<<"$(grep '^alias' <<<"${parsed}" | tac)"
+  expr="$(inlined "${expr}")"
+  expr="$(sed -E "s/${state}\.ledger\.posted\(${key}\)/P/g; s/WorkspaceTools\.readsData\(${tool}\)/R/g;
+    s/isGatherErrorResult\(${raw}\)/E/g; s/\b${key} != null/S/g; s/\b${key} == null/!S/g; s/\b${kept}\b/K/g" <<<"${expr}")"
+  if ! has '^[01KSPRE!&|() ]+$' "${expr}"; then
+    arch_fail "${unposted}" "${chat}: noteUnread decides by something else: ${expr}"
+  elif [ $(($(sed 's/[KS]/1/g; s/[PRE]/0/g' <<<"${expr}"))) -ne 1 ]; then
+    arch_fail "${unposted}" "${chat}: noteUnread leaves out a tooler's stored result that was not posted"
+  fi
+}
+
+given="" declared=""
+if need "${unposted}" "${chat}" executeToolCall && check_call && need "${unposted}" "${chat}" noteUnread; then
+  declared="$(sed -E 's/^[^(]*\(([^)]*)\).*/\1/' <<<"${BODY}")"
+  check_recording
+fi
 
 # stored-results-are-read/settle-skips-reading
 # stored-results-are-read/nothing-to-read-proceeds: allowed, settle calls advance at once when begin answers false.
@@ -416,7 +549,8 @@ for t in aReaderIsAskedTheSettlementWaitsAndWhatItReadIsNoLongerNotRead \
   aDiscussionThatEndsWhileTheModelAnswersRunsNoneOfItsToolCalls \
   theThreadsEndReachesTheLoopThroughTheDiscussionCall aTurnWhoseThreadWasStoppedPublishesNoSignal \
   threeTasksRunAtOnceAndTheFourthStartsWhenOneEnds \
-  eachTurnHasItsOwnConversationItsOwnReadsAndItsOwnAllowance; do
+  eachTurnHasItsOwnConversationItsOwnReadsAndItsOwnAllowance \
+  aToolersResultItSawWholeButDidNotPostIsUnread aToolersAgreeOverAnUnpostedResultGetsTheReadingRoundAsked; do
   decls="$(grep -rhE "^[[:space:]]*(@[A-Za-z0-9_.]+(\([^()]*\))?[[:space:]]*)*([][A-Za-z0-9_<>.]+[[:space:]]+)+${t}\(" agent-runtime/src/test --include='*.java' 2>/dev/null |
     grep -cvE '^[[:space:]]*(return|new|else|throw) ' || true)"
   [ "${decls}" -gt 0 ] || arch_fail proving-tests-kept "the test ${t} is gone"

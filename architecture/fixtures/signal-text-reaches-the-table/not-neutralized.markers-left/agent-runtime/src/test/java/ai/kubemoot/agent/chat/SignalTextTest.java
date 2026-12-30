@@ -17,4 +17,6 @@ class SignalTextTest {
     void anEmptyClosingReplyIsNotRetriedWhenTheFindingWasWritten() {}
     @Test
     void aClosingReplyThatHoldsTheWholeCarriedTextIsPostedAlone() {}
+    @Test
+    void anAgreesReasonIsInThePostedContribution() {}
 }

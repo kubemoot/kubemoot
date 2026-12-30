@@ -29,8 +29,34 @@ public class ChatService {
         String raw = executor == null
                 ? ToolResultBudget.errorJson("Unknown tool: " + toolRequest.name())
                 : tracedToolCall(executor, toolRequest);
-        var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput);
+        String artifactKey = storeCall(state, toolRequest, raw);
+        boolean posted = isPosted(state, artifactKey);
+        var admitted = budget.admit(toolRequest.name(), raw, toolerRawOutput, artifactKey, posted);
         ReadingScope.note(toolRequest.name(), toolRequest.arguments(), admitted.replaced() || isGatherErrorResult(raw));
+        // Only a tooler's results are kept for the crew; another agent reports what it read.
+        noteUnread(state, toolRequest.name(), toolerRawOutput, artifactKey, raw);
+    }
+
+    /** True when the discussion holds the result stored under {@code artifactKey} whole. */
+    private static boolean isPosted(ToolLoopState state, String artifactKey) {
+        return artifactKey != null && state.ledger.posted(artifactKey);
+    }
+
+    /** True when the result is stored under {@code artifactKey} and only there. */
+    private static boolean isUnpostedStore(ToolLoopState state, String artifactKey) {
+        return artifactKey != null && !isPosted(state, artifactKey);
+    }
+
+    private static void noteUnread(ToolLoopState state, String toolName, boolean keptForTheCrew,
+                                   String artifactKey, String raw) {
+        if (!keptForTheCrew || !isUnpostedStore(state, artifactKey)) {
+            return;
+        }
+        if (WorkspaceTools.readsData(toolName) || isGatherErrorResult(raw)) {
+            return;
+        }
+        state.unread.add(new UnreadResult(state.ledger.shortKey(artifactKey), toolName,
+                raw.getBytes(StandardCharsets.UTF_8).length, ToolResultShape.of(raw).rows()));
     }
 
     private ToolExecutor findExecutor(String toolName) {
