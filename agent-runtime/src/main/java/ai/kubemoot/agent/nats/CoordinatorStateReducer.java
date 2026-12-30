@@ -20,7 +20,6 @@ import static ai.kubemoot.agent.nats.CoordinatorWire.*;
  */
 final class CoordinatorStateReducer {
 
-    private static final String TOKENS = "tokens";
 
     private static final Map<String, BiConsumer<CoordinatorThreadState, CoordinatorEvent>> HANDLERS = Map.ofEntries(
             Map.entry(THREAD_OPENED, CoordinatorStateReducer::opened),
@@ -39,7 +38,8 @@ final class CoordinatorStateReducer {
             Map.entry(QUESTION_ASKED, CoordinatorStateReducer::questionAsked),
             Map.entry(QUESTION_ANSWERED, CoordinatorStateReducer::questionAnswered),
             Map.entry(READING_DECIDED, CoordinatorStateReducer::readingDecided),
-            Map.entry(READING_SENT, CoordinatorStateReducer::readingSent));
+            Map.entry(READING_SENT, CoordinatorStateReducer::readingSent),
+            Map.entry(BRIEFED_AGAIN, CoordinatorStateReducer::briefedAgain));
 
     private static final Map<String, BiConsumer<CoordinatorThreadState, CoordinatorEvent>> SIGNALS = Map.ofEntries(
             Map.entry(TRIAGING, CoordinatorStateReducer::triaging),
@@ -144,7 +144,7 @@ final class CoordinatorStateReducer {
     private static void evaluationStarted(CoordinatorThreadState s, CoordinatorEvent e) {
         s.clearSignals();
         s.lastSignalAt = null;
-        s.phaseStartedAt = instant(e.data(), "startedAt");
+        s.phaseStartedAt = instant(e.data(), STARTED_AT);
         s.advisoryPending = false;
         s.reviewRosterWritten = false;
         newRoster(s, e.data().path(ROSTER));
@@ -281,6 +281,25 @@ final class CoordinatorStateReducer {
         s.recordTerminal(agent(e));
     }
 
+    /** The thread gathers again for the agents briefed; the signals of the turn so far stand. */
+    private static void briefedAgain(CoordinatorThreadState s, CoordinatorEvent e) {
+        JsonNode d = e.data();
+        s.readings.clearSettled();
+        JsonNode tokens = d.path(TOKENS);
+        s.secondBrief.claim(SecondBriefState.read(d.path(ASKS)), tokens.path("in").asLong(),
+                tokens.path("out").asLong());
+        s.synthesisIn = tokens.path("in").asLong();
+        s.synthesisOut = tokens.path("out").asLong();
+        s.synthesisStarted = false;
+        s.phase = "EVALUATING";
+        s.phaseStartedAt = instant(d, STARTED_AT);
+        s.advisoryPending = false;
+        s.reviewRosterWritten = false;
+        newRoster(s, d.path(ROSTER));
+        s.pending.clear();
+        d.path(PENDING).fields().forEachRemaining(entry -> s.pending.put(entry.getKey(), entry.getValue().asLong()));
+    }
+
     private static void settled(CoordinatorThreadState s, CoordinatorEvent e) {
         s.lastSettledPhase = text(e.data(), PHASE);
         s.lastSettleBasis = text(e.data(), "basis");
@@ -302,6 +321,7 @@ final class CoordinatorStateReducer {
     private static void threadReopened(CoordinatorThreadState s, CoordinatorEvent e) {
         s.round = e.round();
         s.readings.newQuestion();
+        s.secondBrief.reset();
         s.phase = "EVALUATING";
         s.phaseStartedAt = instant(e.data(), PHASE_STARTED_AT);
         s.reviewRosterWritten = false;
@@ -348,6 +368,7 @@ final class CoordinatorStateReducer {
         }
         endPending(s, agent(e));
         s.waiting.remove(agent(e));
+        s.secondBrief.signalled(agent(e), text(e.data(), SIGNAL));
         s.lastSignalAt = instant(e.data(), LAST_SIGNAL_AT);
         s.recordTerminal(agent(e));
         // An asker that signals after its question was answered is done with the question.

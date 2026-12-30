@@ -235,7 +235,8 @@ public class DiscussionSubscriber {
     // question is answered (each scoped by the message's inner circle to the one agent).
     private static final Set<String> TOOLER_TRIGGERS = Set.of(
             MSG_ADVISORY_READY, "follow_up", MSG_REPLY, RatifyText.MSG_DRAFT,
-            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED, ReadingRound.MSG_READING_TASK
+            RecheckText.MSG_QUESTION_ASKED, RecheckText.MSG_QUESTION_ANSWERED, ReadingRound.MSG_READING_TASK,
+            SecondBrief.MSG_SECOND_BRIEF
     );
     // Analyst agents act in the REVIEW phase only. review_ready is re-enabled as a
     // trigger SCOPED to this role — only analysts wake on it, so the old storm
@@ -624,6 +625,8 @@ public class DiscussionSubscriber {
                 recheckAndRespond(subject, evaluation);
             } else if (isReadingTask(evaluation.trigger())) {
                 readAndRespond(subject, evaluation);
+            } else if (isSecondBrief(evaluation.trigger())) {
+                gatherAgain(subject, evaluation);
             } else {
                 evaluateAndRespond(subject, evaluation.threadId(), evaluation.conversation(), evaluation.selected());
             }
@@ -677,8 +680,9 @@ public class DiscussionSubscriber {
         }
 
         int ratifyRound = msg.path(FIELD_METADATA).path(RatifyText.FIELD_RATIFIES).asInt(0);
-        // A reading task is for one agent's turn alone, so it stays out of the thread the agents reason over.
-        if (ratifyRound == 0 && !isReadingTask(messageType)) {
+        // A reading task and a second brief are for one agent's turn alone, so they stay out of the thread
+        // the agents reason over.
+        if (ratifyRound == 0 && !isDirectedBrief(messageType)) {
             // Replies to a draft are verdicts, not findings: they stay out of the thread the agents reason over.
             trackThreadState(threadId, agentName, messageType, ownAdvisory(msg, messageType, content),
                     claimsWiring.evidenceOf(msg, FIELD_METADATA));
@@ -712,8 +716,12 @@ public class DiscussionSubscriber {
             return new PendingEvaluation(threadId, content, isExplicitlySelected(data), messageType, round, draftId,
                     recheck, msg.path(FIELD_METADATA).path(ReadingRound.FIELD_READING).asText(""));
         }
-        return new PendingEvaluation(threadId, formatThreadForTurn(threadContext.get(threadId), threadId),
-                isExplicitlySelected(data), messageType, round, draftId, recheck);
+        // A second brief is not tracked, so it may be the first this agent hears of the thread.
+        var thread = isSecondBrief(messageType)
+                ? formatThreadForTurn(threadContext.getOrDefault(threadId, List.of()), threadId) + "\n\n" + content
+                : formatThreadForTurn(threadContext.get(threadId), threadId);
+        return new PendingEvaluation(threadId, thread, isExplicitlySelected(data), messageType, round, draftId,
+                recheck);
     }
 
     /**
@@ -768,7 +776,16 @@ public class DiscussionSubscriber {
 
     private static boolean isOwedTurn(String messageType) {
         return RatifyText.MSG_DRAFT.equals(messageType) || isRecheckTrigger(messageType)
-                || isReadingTask(messageType);
+                || isDirectedBrief(messageType);
+    }
+
+    /** A message that briefs this agent alone: a reading task, or a second brief. */
+    private static boolean isDirectedBrief(String messageType) {
+        return isReadingTask(messageType) || isSecondBrief(messageType);
+    }
+
+    private static boolean isSecondBrief(String messageType) {
+        return SecondBrief.MSG_SECOND_BRIEF.equals(messageType);
     }
 
     private static boolean isReadingTask(String messageType) {
@@ -1280,6 +1297,24 @@ public class DiscussionSubscriber {
                     e -> publishExceptionAsFailure(subject, threadId, e, "Recheck", 0L, startMs, NOT_PLACED));
         } finally {
             answering.remove();
+        }
+    }
+
+    /**
+     * A second brief: the agent gathers again with its tools, its memory of the thread and the results its
+     * earlier calls stored. It does not triage: the coordinator addressed it by name.
+     */
+    // Visible for testing
+    void gatherAgain(String subject, PendingEvaluation evaluation) {
+        String threadId = evaluation.threadId();
+        if (closedThreads.contains(threadId)) {
+            return;
+        }
+        Stopwatch startMs = Stopwatch.start();
+        try (var ignored = RecheckScope.bind()) {
+            runTurn(threadId, "Second brief",
+                    () -> runMullingPhase(subject, threadId, evaluation.conversation(), 0L, startMs),
+                    e -> publishExceptionAsFailure(subject, threadId, e, "Second brief", 0L, startMs, NOT_PLACED));
         }
     }
 

@@ -510,6 +510,7 @@ final class CoordinatorResume {
             orchestrator.rearmDeadlines(state, logged.pending, logged.lastEventAt.toEpochMilli(), clock.getAsLong());
             applyMissed(state, logged, messages);
             orchestrator.resumeReadings(state);
+            orchestrator.resumeSecondBrief(state);
             carryOn(state, logged, candidate.lastSequence());
         } finally {
             state.transitioning.set(false);

@@ -28,7 +28,7 @@ final class ProtocolVocabulary {
             "thread_opened", "phase_entered", "subcommittee_convened", "evaluation_started", "review_started",
             "signal_applied", "failure_recorded", "settled", "synthesis_started", "synthesis_done",
             "thread_reopened", "thread_closed", "coordinator_resumed", "question_asked", "question_answered",
-            "reading_decided", "reading_sent");
+            "reading_decided", "reading_sent", "briefed_again");
 
     /** The message kinds, the signals and the phases. */
     static final Set<String> STEP_NAMES = Set.of(
@@ -36,7 +36,7 @@ final class ProtocolVocabulary {
             "gap_detected", "synthesis", "thread_close", "waking", "ready", "triaging", "evaluating", "waiting",
             "heartbeat", "agree", "concern", "block", "stand_aside", "failure", "proposal", "reply", "reminder",
             "notice", "thread_pause", "thread_resume", "stop_requested", "question", "question_asked",
-            "question_answered", "reading_task", "signal", "peer_answer", "tool_gap", "no_data",
+            "question_answered", "reading_task", "second_brief", "signal", "peer_answer", "tool_gap", "no_data",
             "submitted", "review", "paused", "synthesizing", "ratify", "closed");
 
     private static final int MIN_STEM = 4;

@@ -2588,6 +2588,27 @@ public class ChatService {
      */
     public SimpleLlmResult simpleLlmCallFor(String pickSystem, String pickUser,
                                             java.util.function.Function<PromptWindow, SimplePrompt> promptFor) {
+        return placedSimpleCall(pickSystem, pickUser, (pick, window) -> {
+            var prompt = promptFor.apply(window);
+            return invokeSimpleCall(pick, buildSimpleMessages(prompt.system(), prompt.user()),
+                    prompt.maxOutputTokens());
+        });
+    }
+
+    /**
+     * {@link #simpleLlmCallWithTokens} with one built-in tool offered. The model decides whether to call
+     * it. A call the tool takes ends the exchange with an empty text; a call it refuses is answered with
+     * the refusal, and the model writes its reply with no tool offered. A model without tool calling is
+     * sent no tool. This is one exchange on one placement, not a tool loop.
+     */
+    public SimpleLlmResult simpleLlmCallOffering(String systemPrompt, String userPrompt, OfferedTool tool) {
+        return placedSimpleCall(systemPrompt, userPrompt,
+                (pick, window) -> invokeOffering(pick, buildSimpleMessages(systemPrompt, userPrompt), tool));
+    }
+
+    /** Places a coordinator call, runs {@code send} on the pick and records the outcome. */
+    private SimpleLlmResult placedSimpleCall(String pickSystem, String pickUser,
+            java.util.function.BiFunction<MullingPick, PromptWindow, SimpleLlmResult> send) {
         // Place this call through the JIT scheduler, same as the tool-loop path -
         // the scheduler must be the ONLY thing that picks a GPU. This is a
         // no-tools call (coordinator advisory/synthesis), so it does not use
@@ -2610,9 +2631,7 @@ public class ChatService {
         boolean callFailed = true;
         var usage = CallUsage.NONE;
         try {
-            var prompt = promptFor.apply(windowOf(pick));
-            var result = invokeSimpleCall(pick, buildSimpleMessages(prompt.system(), prompt.user()),
-                    prompt.maxOutputTokens());
+            var result = send.apply(pick, windowOf(pick));
             callFailed = false;
             usage = reportedUsage(result.inputTokens(), result.outputTokens());
             return result;
@@ -2721,6 +2740,43 @@ public class ChatService {
 
     /** Send a no-tool chat request as a timed stream, record it, and return text + token counts. */
     private SimpleLlmResult invokeSimpleCall(MullingPick pick, List<ChatMessage> messages, int maxOutputTokens) {
+        var response = exchange(pick, messages, List.of(), maxOutputTokens);
+        return simpleResult(pick, response.aiMessage().text(), response.tokenUsage(), null);
+    }
+
+    private SimpleLlmResult invokeOffering(MullingPick pick, List<ChatMessage> messages, OfferedTool tool) {
+        if (unmetCapabilitiesOf(pick.modelName())
+                .contains(ai.kubemoot.agent.modelserver.ToolLessChatModel.TOOL_CALLING)) {
+            return invokeSimpleCall(pick, messages, 0);
+        }
+        var first = exchange(pick, messages, List.of(tool.spec()), 0);
+        var reply = first.aiMessage();
+        if (!reply.hasToolExecutionRequests()) {
+            return simpleResult(pick, reply.text(), first.tokenUsage(), null);
+        }
+        var refusal = tool.take(reply.toolExecutionRequests());
+        if (refusal.isEmpty()) {
+            return simpleResult(pick, "", first.tokenUsage(), null);
+        }
+        var answered = new ArrayList<ChatMessage>(messages);
+        answered.add(reply);
+        reply.toolExecutionRequests().forEach(
+                call -> answered.add(ToolExecutionResultMessage.from(call, refusal.get())));
+        var second = exchange(pick, answered, List.of(), 0);
+        return simpleResult(pick, second.aiMessage().text(), second.tokenUsage(), first.tokenUsage());
+    }
+
+    /** The reply's result; {@code earlier} are the tokens of a first request of the same call. */
+    private static SimpleLlmResult simpleResult(MullingPick pick, String text,
+            dev.langchain4j.model.output.TokenUsage usage, dev.langchain4j.model.output.TokenUsage earlier) {
+        return new SimpleLlmResult(text, inputTokens(usage) + inputTokens(earlier),
+                outputTokens(usage) + outputTokens(earlier),
+                new ModelUse(pick.modelName(), pick.serverName(), pick.call()));
+    }
+
+    /** One timed request of a coordinator call, offering {@code tools} when there are any. */
+    private dev.langchain4j.model.chat.response.ChatResponse exchange(MullingPick pick, List<ChatMessage> messages,
+            List<ToolSpecification> tools, int maxOutputTokens) {
         int maxTokens = maxOutputTokens > 0 ? Math.min(maxOutputTokens, properties.model().maxTokens())
                 : properties.model().maxTokens();
         var model = chatModelPool.streamingForEndpoint(engineFor(pick.serverName()), pick.endpoint(),
@@ -2729,24 +2785,28 @@ public class ChatService {
         var context = callContextTaggingWork(pick.serverName(), pick.modelName(),
                 CallObservation.KIND_SIMPLE, pick.coldLoad(), pick.call());
         lastSimpleCall.set(LastSimpleCall.NONE);
-        var timed = sendTimed(model, messages, SIMPLE_CALL_TIMEOUT, context);
+        var timed = sendTimed(model, messages, tools, SIMPLE_CALL_TIMEOUT, context);
         lastSimpleCall.set(new LastSimpleCall(timed.firstTokenMs(), pick.coldLoad()));
         var usage = timed.response().tokenUsage();
         contextMeter.promptTokens(pick.modelName(), usage == null ? null : usage.inputTokenCount());
-        return new SimpleLlmResult(timed.response().aiMessage().text(), inputTokens(usage), outputTokens(usage),
-                new ModelUse(pick.modelName(), pick.serverName(), pick.call()));
+        return timed.response();
     }
 
     /**
      * Sends {@code messages} as one timed stream and records it in the performance
      * history when {@code context} is set, whether it succeeds or fails.
      */
-    private StreamedChat.Timed sendTimed(StreamingChatModel model, List<ChatMessage> messages, Duration timeout,
+    private StreamedChat.Timed sendTimed(StreamingChatModel model, List<ChatMessage> messages,
+                                         List<ToolSpecification> tools, Duration timeout,
                                          ai.kubemoot.agent.modelserver.CallContext context) {
         var start = Stopwatch.start();
         StreamedChat.Timed timed = null;
         try {
-            timed = StreamedChat.send(model, dev.langchain4j.model.chat.request.ChatRequest.builder().messages(messages).build(), timeout);
+            var request = dev.langchain4j.model.chat.request.ChatRequest.builder().messages(messages);
+            if (!tools.isEmpty()) {
+                request.toolSpecifications(tools);
+            }
+            timed = StreamedChat.send(model, request.build(), timeout);
             return timed;
         } finally {
             if (context != null) {
@@ -2945,7 +3005,7 @@ public class ChatService {
         boolean ok = false;
         var reported = CallUsage.NONE;
         try {
-            var timed = sendTimed(model, messages, timeout, observedCall);
+            var timed = sendTimed(model, messages, List.of(), timeout, observedCall);
             var usage = timed.response().tokenUsage();
             ok = true;
             reported = reportedUsage(inputTokens(usage), outputTokens(usage));

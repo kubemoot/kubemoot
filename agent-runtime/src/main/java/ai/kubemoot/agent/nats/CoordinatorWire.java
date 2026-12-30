@@ -23,6 +23,9 @@ final class CoordinatorWire {
     static final String ADVISORY_PENDING = "advisoryPending";
     static final String ROSTER = "roster";
     static final String PENDING = "pending";
+    static final String ASKS = "asks";
+    static final String STARTED_AT = "startedAt";
+    static final String TOKENS = "tokens";
     static final String DEADLINE_AT = "deadlineAt";
     static final String RESEARCHER = "researcher";
     static final String CAPACITY_REASON = "capacityReason";

@@ -53,6 +53,11 @@ final class ThreadRebuilder {
         state.answer = log.answer;
         state.recheck.copyFrom(log.recheck);
         state.readings.copyFrom(log.readings);
+        state.secondBrief.copyFrom(log.secondBrief);
+        if (state.secondBrief.taken()) {
+            state.synthesisInputTokens = state.secondBrief.tokensIn();
+            state.synthesisOutputTokens = state.secondBrief.tokensOut();
+        }
         // A concern a question left has its text in the log, not on the bus.
         state.concernSignals.putAll(log.questionConcerns);
         return state;

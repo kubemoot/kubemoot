@@ -82,7 +82,8 @@ final class ResumeContinuation {
         if (log.advisoryPending) {
             return advisoryUnfinished(orchestrator, state, log);
         }
-        if (noSignalsYet(log)) {
+        // The agents briefed again have their briefs already; no advisory goes out a second time.
+        if (!state.secondBrief.taken() && noSignalsYet(log)) {
             orchestrator.publishAdvisoryReady(state, log.technologies, wisdom(log));
             return REPUBLISH_ADVISORY_READY;
         }

@@ -220,7 +220,7 @@ final class CoordinatorEventRecorder {
         return write(s, () -> {
             ObjectNode d = mapper.createObjectNode();
             d.set(ROSTER, strings(s.phaseRoster.get().members()));
-            d.put("startedAt", s.phaseStarted.toString());
+            d.put(STARTED_AT, s.phaseStarted.toString());
             return emit(s, EVALUATION_STARTED, keyed(s, "evaluation/" + s.trace.enter(EVALUATION_STARTED)), d);
         });
     }
@@ -372,6 +372,26 @@ final class CoordinatorEventRecorder {
             d.putObject("tokens").put("triageIn", s.triageInputTokens).put("triageOut", s.triageOutputTokens);
             return emit(s, READING_DECIDED, keyed(s, "reading-decided"), d);
         });
+    }
+
+    /** The thread gathers again: what was asked of whom, and who is awaited until when. */
+    boolean briefedAgain(ThreadState s) {
+        return write(s, () -> {
+            ObjectNode d = mapper.createObjectNode();
+            s.secondBrief.writeTo(d.putArray(ASKS));
+            d.set(ROSTER, strings(s.phaseRoster.get().members()));
+            ObjectNode pending = d.putObject(PENDING);
+            new TreeMap<>(s.pendingEvaluations).forEach(pending::put);
+            putTime(d, STARTED_AT, s.phaseStarted);
+            d.putObject(TOKENS).put("in", s.secondBrief.tokensIn()).put("out", s.secondBrief.tokensOut());
+            return emit(s, BRIEFED_AGAIN, keyed(s, "briefed-again"), d);
+        });
+    }
+
+    /** The id of the message that briefs {@code agent} again: the same after a restart, or null without a log. */
+    String secondBriefMessageId(ThreadState s, String agent, String messageType) {
+        boolean logged = enabled && s.trace.opened() && !s.trace.unlogged();
+        return logged ? keyed(s, "second-brief/" + agent) + MESSAGE_SUFFIX + messageType : null;
     }
 
     /** A reading task goes to its reader, pending until {@code deadlineAt}. */

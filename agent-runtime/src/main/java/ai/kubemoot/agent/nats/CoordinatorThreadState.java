@@ -63,6 +63,8 @@ final class CoordinatorThreadState {
     final RecheckState recheck = new RecheckState();
     /** The thread's reading round: its one decision, the open tasks and the keys read. */
     final ReadState readings = new ReadState();
+    /** The turn's second brief, and which of the agents asked reported. */
+    final SecondBriefState secondBrief = new SecondBriefState();
     /** The concerns questions left, by asker: the text, as the live coordinator writes it. */
     final Map<String, String> questionConcerns = new TreeMap<>();
 
