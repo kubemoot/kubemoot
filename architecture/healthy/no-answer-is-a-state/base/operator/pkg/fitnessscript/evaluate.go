@@ -7,6 +7,15 @@ func EvaluateRunAssertion(a Assertion, s RunState) AssertionResult {
 	return EvaluateAssertion(a, s)
 }
 
+func closedUnanswered(events []SignalEvent) bool {
+	for _, ev := range events {
+		if ev.Outcome == outcomeNoAnswer && !ev.NoData {
+			return true
+		}
+	}
+	return false
+}
+
 func noAnswer(s RunState) string {
 	if closedUnanswered(s.Events) {
 		return "no answer: the crew closed the turn as not answered"
