@@ -15,16 +15,6 @@ final class SignalVerdicts {
         }
 
         /**
-         * What an agree posts: the call's words ahead of the finding when the reply, the reason or the
-         * evidence holds a finding. A statement alone is the verdict, not a finding, and posts nothing of it.
-         */
-        String agreed(SignalCall call) {
-            boolean found = Stream.of(TurnContribution.join(beside, text), call.reason(), call.evidence())
-                    .anyMatch(DiscussionFacts::wroteFindings);
-            return found ? after(call.stated()) : contribution();
-        }
-
-        /**
          * The verdict's statement, then what the agent wrote beside its call: what a verdict that stands for no
          * finding posts, so a report written with it is not lost.
          */
@@ -46,7 +36,7 @@ final class SignalVerdicts {
     }
 
     static {
-        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.agreed(c), c));
+        BY_EFFECT.put(SignalEffect.AGREE, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_AGREE, f.after(c.stated()), c));
         BY_EFFECT.put(SignalEffect.CONCERN, (c, f) -> verdict(DiscussionSubscriber.SIGNAL_CONCERN, f.after(c.stated()), c));
     }
 }
