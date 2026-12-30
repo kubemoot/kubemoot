@@ -180,6 +180,10 @@ public class DoorCrewAsker implements CrewAsker {
         }
     }
 
+    /** Marks the synthesis of a turn the crew closed without an answer. */
+    private static final String OUTCOME_NO_ANSWER = "no_answer";
+    private static final String NOT_ANSWERED = "the crew closed the turn as not answered";
+
     private record StreamReading(String answer, boolean done, String failure, String lastId) { }
 
     /** One question's reading of its conversation: ends at the deadline or when cancelled. */
@@ -288,7 +292,9 @@ public class DoorCrewAsker implements CrewAsker {
                 } else if (line.startsWith("data:")) {
                     JsonNode event = parse(line.substring("data:".length()).trim());
                     String type = event.path(FIELD_TYPE).asText("");
-                    if ("synthesis".equals(type)) {
+                    if ("synthesis".equals(type) && OUTCOME_NO_ANSWER.equals(event.path("outcome").asText(""))) {
+                        return new StreamReading(answer, false, NOT_ANSWERED, lastId);
+                    } else if ("synthesis".equals(type)) {
                         answer = event.path("content").asText("");
                     } else {
                         StreamReading ended = ending(type, event, answer, lastId);

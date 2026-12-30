@@ -651,7 +651,7 @@ func translateAndEmit(data bus.DiscussionMessage, emit func(SSEEvent)) {
 		return
 	case msgSynthesis:
 		emit(sseEvent(bus.StreamEventBase{Type: msgSynthesis, Content: data.Content,
-			Outcome: metaString(data, metaOutcome)}))
+			Outcome: metaString(data, metaOutcome), NoData: metaString(data, metaNoData) == "true"}))
 	case msgThreadClose:
 		emit(sseEvent(doneEvent(data)))
 	case msgAdvisoryReady, msgTriageResult:

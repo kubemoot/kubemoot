@@ -1535,6 +1535,9 @@
     "discussion-metadata.json#/modelsUsed[]": {
       "type": "string"
     },
+    "discussion-metadata.json#/noData": {
+      "type": "boolean"
+    },
     "discussion-metadata.json#/noticeAbout": {
       "type": "string"
     },
@@ -2959,6 +2962,9 @@
     },
     "stream-event-base.json#/model": {
       "type": "string"
+    },
+    "stream-event-base.json#/noData": {
+      "type": "boolean"
     },
     "stream-event-base.json#/outcome": {
       "type": "string"

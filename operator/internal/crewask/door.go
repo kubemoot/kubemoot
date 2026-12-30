@@ -187,7 +187,11 @@ type streamEvent struct {
 	Type    string `json:"type"`
 	Content string `json:"content"`
 	Error   string `json:"error"`
+	Outcome string `json:"outcome"`
 }
+
+// outcomeNoAnswer marks the synthesis of a turn the crew closed without an answer.
+const outcomeNoAnswer = "no_answer"
 
 // outcome is what one reading of the stream found.
 type outcome struct {
@@ -283,6 +287,10 @@ func (o *outcome) apply(e streamEvent) bool {
 	switch e.Type {
 	case eventSynthesis:
 		o.answer = e.Content
+		if e.Outcome == outcomeNoAnswer {
+			o.failed = "the crew closed the turn as not answered"
+			return true
+		}
 	case eventDone:
 		o.done = true
 		return true

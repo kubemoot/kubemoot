@@ -39,6 +39,8 @@ type SignalEvent struct {
 	// the content says what could not be answered and is not an answer, "stopped"
 	// when a person stopped the turn; empty on an answer.
 	Outcome string `json:"outcome,omitempty"`
+	// NoData marks a turn closed because no lookup gave data: its text is judged by the gates.
+	NoData bool `json:"noData,omitempty"`
 	// FailureType is the kind of failure on a failure finding, as the agent published it (for
 	// example no_model_available); empty on any other event.
 	FailureType string `json:"failureType,omitempty"`
@@ -364,9 +366,9 @@ func CountAgreeSignals(events []SignalEvent) int {
 	return count
 }
 
-// failureReply is the shape of the crew's answer when no agent could contribute: "No agent could
-// answer: <cause>." and nothing else. The runtime writes it (FailureCause.answer).
-var failureReply = regexp.MustCompile(`^No agent could answer: [^\n]+\.$`)
+// failureReply is the shape of the crew's answer when nothing could be answered: "This question could
+// not be answered: <cause>." and nothing else; a crew of an earlier release says "No agent could answer". The runtime writes it (FailureCause.answer).
+var failureReply = regexp.MustCompile(`^(?:This question could not be answered|No agent could answer): [^\n]+\.$`)
 
 // outcomeNoAnswer marks the synthesis of a turn that closed without an answer.
 const outcomeNoAnswer = "no_answer"
@@ -374,7 +376,7 @@ const outcomeNoAnswer = "no_answer"
 // closedUnanswered reports whether the crew closed the turn as not answered.
 func closedUnanswered(events []SignalEvent) bool {
 	for _, ev := range events {
-		if (ev.Type == "synthesis" || ev.Type == "done") && ev.Outcome == outcomeNoAnswer {
+		if (ev.Type == "synthesis" || ev.Type == "done") && ev.Outcome == outcomeNoAnswer && !ev.NoData {
 			return true
 		}
 	}

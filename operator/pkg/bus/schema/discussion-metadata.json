@@ -356,6 +356,7 @@
       "$ref": "#/definitions/Ratification",
       "description": "On the synthesis of a draft that was ratified: how the table answered it."
     },
+    "noData": { "type": "boolean", "description": "On the synthesis of a turn that closed because no lookup gave data: true, beside outcome no_answer." },
     "outcome": {
       "type": "string",
       "description": "stopped, on the synthesis and the thread_close of a turn a person stopped: the synthesis then carries the stopped text, which is not an answer. no_answer, on the synthesis of a turn that produced no answer: its text says what could not be answered. Absent on an answer."

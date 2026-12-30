@@ -27,6 +27,30 @@
       }
     },
     {
+      "name": "closed as not answered",
+      "post": {
+        "status": 200,
+        "body": {
+          "conversationId": "c-1",
+          "requestedAt": "2026-12-18T10:00:00Z"
+        }
+      },
+      "streams": [
+        {
+          "status": 200,
+          "events": [
+            "{\"type\":\"synthesis\",\"content\":\"I have no answer to give.\",\"outcome\":\"no_answer\"}",
+            "{\"type\":\"done\",\"outcome\":\"no_answer\"}"
+          ]
+        }
+      ],
+      "state": "finished",
+      "want": {
+        "reason": "NoAnswer",
+        "answer": ""
+      }
+    },
+    {
       "name": "unauthorized",
       "post": {
         "status": 401,
