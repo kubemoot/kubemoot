@@ -86,6 +86,17 @@ class DoorCrewAskerTest {
     }
 
     @Test
+    void aTurnClosedAsNotAnsweredIsNoAnswer() throws Exception {
+        String notAnswered = "data: {\"type\":\"synthesis\",\"content\":\"none\",\"outcome\":\"no_answer\"}\n\n";
+        var future = asker(200, notAnswered + DONE, "finished").ask("q");
+
+        var failure = assertThrows(Exception.class, future::get);
+
+        assertEquals(CrewAsker.Reason.NO_ANSWER, reasonOf(failure.getCause()));
+        assertTrue(failure.getCause().getMessage().contains("not answered"), failure.getCause().getMessage());
+    }
+
+    @Test
     void aRefusalAtTheDoorIsRefused() throws Exception {
         for (int status : new int[] {401, 403}) {
             DoorCrewAsker asker = asker(status, DONE, "finished");

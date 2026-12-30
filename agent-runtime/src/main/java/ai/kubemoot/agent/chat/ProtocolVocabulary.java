@@ -44,10 +44,13 @@ final class ProtocolVocabulary {
     private static final Set<String> NAMES = Stream.of(TABLE_TAGS, STEP_NAMES, LOG_KINDS)
             .flatMap(Set::stream).map(ProtocolVocabulary::asTag).collect(Collectors.toUnmodifiableSet());
 
-    /** The stems of the one-word names and of what the log says happened, such as CONVEN and SYNTHESIZ. */
+    /** The log kind that names the one step no message kind, signal or phase is named after: convening. */
+    private static final String CONVENING = "subcommittee_convened";
+
+    /** The stems of the one-word names and of convening, such as SYNTHESIZ and CONVEN. */
     private static final Set<String> STEMS = Stream.concat(
                     NAMES.stream().filter(name -> name.indexOf(' ') < 0),
-                    LOG_KINDS.stream().map(kind -> asTag(kind.substring(kind.lastIndexOf('_') + 1))))
+                    Stream.of(asTag(CONVENING.substring(CONVENING.indexOf('_') + 1))))
             .map(ProtocolVocabulary::stem).collect(Collectors.toUnmodifiableSet());
 
     private ProtocolVocabulary() {}
@@ -55,7 +58,18 @@ final class ProtocolVocabulary {
     /** True when {@code tag}, the uppercase name of a bracket tag, is one of the table's own. */
     static boolean names(String tag) {
         String name = asTag(tag);
-        return NAMES.contains(name) || (name.indexOf(' ') < 0 && STEMS.contains(stem(name)));
+        if (name.indexOf(' ') >= 0 || TABLE_TAGS.contains(name)) {
+            return NAMES.contains(name);
+        }
+        return !saysAState(name) && (NAMES.contains(name) || STEMS.contains(stem(name)));
+    }
+
+    /**
+     * True for a word that reports how something stands, such as CLOSED, WAITING or READY: alone in
+     * brackets it is what somebody answered, not a step somebody is asked to take.
+     */
+    private static boolean saysAState(String word) {
+        return word.endsWith("ED") || word.endsWith("ING") || "READY".equals(word);
     }
 
     private static String asTag(String name) {
