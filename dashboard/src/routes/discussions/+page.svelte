@@ -172,7 +172,7 @@
 		const m = selectedThread?.messages.find((x) => x.messageId === selectedAnswer.messageId);
 		return (m && formatElapsed(selectedStats.get(m)?.elapsedMs)) || '';
 	});
-	const selectedStatus = $derived(statusIcon(selectedAnswer.kind, selectedThread ?? undefined));
+	const selectedStatus = $derived(statusIcon(selectedAnswer.kind === 'unanswered' ? 'failed' : selectedAnswer.kind, selectedThread ?? undefined));
 	const afterAnswer = $derived(afterAnswerMessages(selectedThread?.messages ?? []));
 
 	/** An agent's name as the timeline shows it. */

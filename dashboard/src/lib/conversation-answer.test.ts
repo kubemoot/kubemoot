@@ -51,3 +51,20 @@ describe('answerState for a stopped turn', () => {
 		expect(s).toEqual({ kind: 'stopped' });
 	});
 });
+
+describe('answerState for a turn closed as not answered', () => {
+	const said = 'I could not write an answer to this question.';
+	const start = msg('human', 'thread_start', 'q');
+	it('is not shown as an answer', () => {
+		const s = answerState([start, msg('coordinator', 'synthesis', said, { outcome: 'no_answer' })], 'closed');
+		expect(s).toEqual({ kind: 'unanswered', text: said });
+	});
+	it('reads a record without the outcome as an answer, as before', () => {
+		const s = answerState([start, msg('coordinator', 'synthesis', said, {})], 'closed');
+		expect(s.kind).toBe('answered');
+	});
+	it('is working again after a new question follows it', () => {
+		const s = answerState([start, msg('coordinator', 'synthesis', said, { outcome: 'no_answer' }), msg('human', 'reply', 'again')], 'open');
+		expect(s.kind).toBe('working');
+	});
+});
