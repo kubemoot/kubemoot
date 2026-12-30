@@ -383,9 +383,10 @@ func closedUnanswered(events []SignalEvent) bool {
 
 // noAnswer says why a run gave no answer, or is empty when it did. No answer is a failed trial, not
 // a quiet pass: no conversation was created, no synthesis came back, the crew closed the turn as
-// not answered, or the synthesis is exactly the crew's failure reply. Such a run passes no gate, whatever the gate checks (a deferred gate would
-// otherwise pass, waiting for a judge that has nothing to judge). A synthesis with real text is an
-// answer, whatever the findings were: the gates judge it.
+// not answered, or the synthesis is exactly the crew's failure reply. Such a run passes no gate,
+// whatever the gate checks (a deferred gate would otherwise pass, waiting for a judge that has
+// nothing to judge). A synthesis with real text is an answer, whatever the findings were: the gates
+// judge it.
 func noAnswer(s RunState) string {
 	if !s.PostOK {
 		return "no answer: no conversation was created (the discussion POST did not return 200)"
