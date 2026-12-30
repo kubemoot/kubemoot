@@ -15,6 +15,9 @@ public final class TurnContribution {
     static final Pattern THINK_BLOCK = Pattern.compile("(?is)<think>.*?</think>");
 
     private static final String THINK_OPEN = "<think>";
+    /** Line terminators a multiline pattern honors and a split on newlines does not. */
+    private static final Pattern OTHER_LINE_ENDS = Pattern.compile("[\\u0085\\u2028\\u2029]");
+
     private static final Pattern SPACE_RUNS = Pattern.compile("\\s++");
 
     private TurnContribution() {}
@@ -105,7 +108,7 @@ public final class TurnContribution {
      * the runtime writes.
      */
     public static String defused(String text) {
-        return CallManifest.defuseMarkers(text)
+        return CallManifest.defuseMarkers(OTHER_LINE_ENDS.matcher(text).replaceAll("\n"))
                 .replace(CallManifest.NO_CALL_PREFIX, "(" + CallManifest.NO_CALL_PREFIX.substring(1));
     }
 }

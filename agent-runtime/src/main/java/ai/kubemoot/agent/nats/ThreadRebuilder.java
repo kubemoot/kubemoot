@@ -106,6 +106,7 @@ final class ThreadRebuilder {
         if (agent.isEmpty() || messageId.isEmpty()) {
             return;
         }
+        keepEarlier(state, log, JsonFields.text(msg, "messageType"), agent, messageId, content);
         switch (JsonFields.text(msg, "messageType")) {
             case CoordinatorWire.AGREE, "contribution" -> putIf(state.agreeSignals, log.agree, agent, messageId, content);
             case CoordinatorWire.CONCERN -> putIf(state.concernSignals, log.concern, agent, messageId, content);
@@ -114,6 +115,15 @@ final class ThreadRebuilder {
             default -> {
                 // Other messages carry no signal text.
             }
+        }
+    }
+
+    /** The text of a finding an asked agent held before its second brief; see {@link SecondBrief#sideBySide}. */
+    private static void keepEarlier(ThreadState state, CoordinatorThreadState log, String type, String agent,
+                                    String messageId, String content) {
+        String kind = "contribution".equals(type) ? CoordinatorWire.AGREE : type;
+        if (log.secondBrief.isEarlierMessage(kind, agent, messageId)) {
+            state.secondBrief.keepEarlier(kind, agent, content);
         }
     }
 

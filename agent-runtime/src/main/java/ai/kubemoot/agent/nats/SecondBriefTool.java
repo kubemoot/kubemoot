@@ -2,6 +2,7 @@ package ai.kubemoot.agent.nats;
 
 import ai.kubemoot.agent.chat.OfferedTool;
 import ai.kubemoot.agent.chat.TextCut;
+import ai.kubemoot.agent.chat.TurnContribution;
 import ai.kubemoot.agent.logging.LogContent;
 import ai.kubemoot.agent.prompt.PromptFiles;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -109,7 +110,7 @@ final class SecondBriefTool implements OfferedTool {
     }
 
     private static String oneLine(String text) {
-        return text == null ? "" : text.replaceAll("\\s++", " ").strip();
+        return text == null ? "" : TurnContribution.defused(text).replaceAll("\\s++", " ").strip();
     }
 
     private static String words(String section, Map<String, String> values) {

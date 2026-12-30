@@ -75,20 +75,63 @@ final class SecondBrief {
     }
 
     /**
-     * Carries out what the synthesis call asked through the tool it was offered; true when it asked for something, so
-     * the thread no longer synthesizes. The event is written before any agent is briefed.
+     * Carries out what the synthesis call asked through the tool it was offered; true when it asked for
+     * something, so this synthesis publishes nothing. The move from SYNTHESIZING is a state transition: a
+     * call that arrives when the thread has left that phase (the hard ceiling closed it, say) is dropped.
+     * The event is written before any agent is briefed.
      */
     boolean carryOut(ThreadState state, Optional<SecondBriefTool> offered, ChatService.SimpleLlmResult result) {
         var asks = offered.map(SecondBriefTool::asks).orElse(List.of());
-        if (!state.secondBrief.claim(asks, result.inputTokens(), result.outputTokens())) {
+        if (asks.isEmpty()) {
             return false;
         }
-        var agents = state.secondBrief.asks().stream().map(SecondBriefState.Ask::agent).toList();
-        log.info("Thread {} → EVALUATING: the coordinator briefs {} again", state.threadId, agents);
-        if (coordinator.enterSecondGathering(state, agents)) {
-            state.secondBrief.asks().forEach(ask -> publish(state, ask));
+        if (!state.transitioning.compareAndSet(false, true)) {
+            log.warn("Thread {} - a second brief arrived while the thread was changing phase; dropped",
+                    state.threadId);
+            return true;
+        }
+        try {
+            if (state.phase != DiscussionOrchestrator.Phase.SYNTHESIZING
+                    || !state.secondBrief.claim(asks, result.inputTokens(), result.outputTokens())) {
+                log.warn("Thread {} - a second brief arrived in phase {}; dropped", state.threadId, state.phase);
+                return true;
+            }
+            keepEarlierReports(state);
+            var agents = state.secondBrief.asks().stream().map(SecondBriefState.Ask::agent).toList();
+            log.info("Thread {} → EVALUATING: the coordinator briefs {} again", state.threadId, agents);
+            if (coordinator.enterSecondGathering(state, agents)) {
+                state.secondBrief.asks().forEach(ask -> publish(state, ask));
+            }
+        } finally {
+            state.transitioning.set(false);
         }
         return true;
+    }
+
+    /** The findings the asked agents hold now, so their next report does not take these out of view. */
+    private static void keepEarlierReports(ThreadState state) {
+        findings(state).forEach((kind, held) -> state.secondBrief.asks().forEach(
+                ask -> state.secondBrief.keepEarlier(kind, ask.agent(), held.get(ask.agent()))));
+    }
+
+    /**
+     * Puts each asked agent's earlier finding ahead of its later one of the same kind, so whatever reads
+     * the thread's findings (the review, the synthesis, the answer without a model) reads both reports.
+     */
+    static void sideBySide(ThreadState state) {
+        findings(state).forEach((kind, held) -> state.secondBrief.asks().forEach(
+                ask -> held.computeIfPresent(ask.agent(),
+                        (agent, now) -> state.secondBrief.withEarlier(kind, agent, now))));
+    }
+
+    private static Map<String, Map<String, String>> findings(ThreadState state) {
+        return Map.of(CoordinatorWire.AGREE, state.agreeSignals, CoordinatorWire.CONCERN, state.concernSignals,
+                CoordinatorWire.BLOCK, state.blockSignals);
+    }
+
+    /** True when the phase may settle on enough agrees: not in a second gathering, whose earlier agrees stand. */
+    boolean fastPath(boolean configured, ThreadState state) {
+        return configured && !state.secondBrief.taken();
     }
 
     /** A restarted coordinator sends again the briefs of the agents still awaited, under the same message ids. */

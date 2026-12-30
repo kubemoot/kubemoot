@@ -1371,6 +1371,7 @@ public class DiscussionOrchestrator {
         events.get().signalApplied(state, agentName, applied, answering ? msg : withoutAnswers(msg));
         if (endsTurn) {
             state.secondBrief.signalled(agentName, applied);
+            SecondBrief.sideBySide(state);
             followRecheck(state, agentName, applied, content, answering ? answers : "", new VerdictMove(earlier, now));
             reading.signalled(state, agentName, applied, msg, awaitedUntil);
         } else {
@@ -2410,7 +2411,7 @@ public class DiscussionOrchestrator {
         // Fast settle: enough substantive agrees + quiet, without waiting out a
         // slow straggler's deadline. See [[Coordinator Sufficient-Agrees Settle]].
         // Not in a second gathering: the earlier agrees would settle it before the agents asked again answer.
-        if (cfg.fastPath() && !state.secondBrief.taken() && hasSufficientConsensus(state, now)) {
+        if (secondBrief.fastPath(cfg.fastPath(), state) && hasSufficientConsensus(state, now)) {
             log.info("Thread {} sufficient consensus ({} agrees), settling - {} pending dropped",
                     state.threadId, toolerAgreeCount(state), state.pendingEvaluations.size());
             settle(state, cfg, "fast_path");
@@ -4411,8 +4412,17 @@ public class DiscussionOrchestrator {
         var findings = new java.util.LinkedHashMap<String, String>();
         state.agreeSignals.forEach((agent, content) -> findings.put(agent, state.messages.stream()
                 .filter(m -> agent.equals(m.agentName) && content.equals(m.content))
-                .map(MessageRecord::findingText).findFirst().orElse(content)));
+                .map(MessageRecord::findingText).findFirst().orElseGet(() -> reportsIn(state, agent, content))));
         return findings;
+    }
+
+    /** The findings of the reports that stand side by side in {@code content}, or the content itself. */
+    private static String reportsIn(ThreadState state, String agent, String content) {
+        var parts = state.messages.stream()
+                .filter(m -> agent.equals(m.agentName) && !m.replaced() && FINDING_TYPES.contains(m.messageType)
+                        && !m.content.isBlank() && content.contains(m.content))
+                .map(MessageRecord::findingText).distinct().collect(java.util.stream.Collectors.joining("\n\n"));
+        return parts.isEmpty() ? content : parts;
     }
 
     private List<DiscussionFacts.Message> discussionMessages(ThreadState state) {

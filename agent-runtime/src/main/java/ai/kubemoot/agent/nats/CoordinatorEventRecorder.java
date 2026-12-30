@@ -390,8 +390,7 @@ final class CoordinatorEventRecorder {
 
     /** The id of the message that briefs {@code agent} again: the same after a restart, or null without a log. */
     String secondBriefMessageId(ThreadState s, String agent, String messageType) {
-        boolean logged = enabled && s.trace.opened() && !s.trace.unlogged();
-        return logged ? keyed(s, "second-brief/" + agent) + MESSAGE_SUFFIX + messageType : null;
+        return ownMessageId(s, "second-brief/" + agent, messageType);
     }
 
     /** A reading task goes to its reader, pending until {@code deadlineAt}. */
@@ -407,8 +406,12 @@ final class CoordinatorEventRecorder {
 
     /** The id of the message that carries {@code taskId}: the same after a restart, or null without a log. */
     String taskMessageId(ThreadState s, String taskId, String messageType) {
+        return ownMessageId(s, "reading/" + taskId, messageType);
+    }
+
+    private String ownMessageId(ThreadState s, String key, String messageType) {
         boolean logged = enabled && s.trace.opened() && !s.trace.unlogged();
-        return logged ? keyed(s, "reading/" + taskId) + MESSAGE_SUFFIX + messageType : null;
+        return logged ? keyed(s, key) + MESSAGE_SUFFIX + messageType : null;
     }
 
     /** A phase ended because its participants settled; {@code basis} says why. */
