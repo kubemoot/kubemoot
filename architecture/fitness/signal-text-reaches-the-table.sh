@@ -206,7 +206,7 @@ function no_contribution(    st, n, i, t, b) {
 }
 
 # --- agree-words-dropped
-function agree_words() { agree_entry(); agreed_gate(); after_defuses() }
+function agree_words() { agree_entry(); after_defuses() }
 function agree_entry(    c, m, j, a, k) {
   m = calls(CODE["ver"], "put *\\( *(SignalEffect\\.)?AGREE *,", c)
   if (!m) report("agree-words-dropped", "SignalVerdicts has no AGREE entry")
@@ -215,46 +215,33 @@ function agree_entry(    c, m, j, a, k) {
     entry_content(a[k])
   }
 }
-# The entry is a lambda or a method reference; every verdict it builds takes agreed(call) as its content.
-function entry_content(entry,    name, st, n, i, t, c, m, j, a, built, seed) {
+# The entry is a lambda or a method reference; every verdict it builds takes after(the stated words) as its content.
+function entry_content(entry,    name, st, n, i, t, words, seed, built) {
   if (match(entry, /::[A-Za-z0-9_]+$/)) { name = substr(entry, RSTART + 2); entry = body("ver", name) }
   else sub(/^[^>]*-> */, "", entry)
-  seed = "\\.agreed *\\( *[A-Za-z0-9_]+ *\\)"
   n = statements(entry, st)
   for (i = 1; i <= n; i++) {
+    flow(st[i], STATED, words)
+    seed = after_stated(words)
     flow(st[i], seed, t)
-    m = calls(st[i], "(^|[^A-Za-z0-9_.])(verdict|new +Verdict) *\\(", c)
-    for (j = 1; j <= m; j++) {
-      args(c[j], index(c[j], "("), a); built = 1
-      if (!holds(a[2], seed, t) || a[2] ~ /\?/)
-        report("agree-words-dropped", "the AGREE entry builds its content without agreed(call): " a[2])
-    }
+    built += entry_verdicts(st[i], seed, t)
   }
-  if (!built) report("agree-words-dropped", "the AGREE entry builds no verdict with agreed(call)")
+  if (!built) report("agree-words-dropped", "the AGREE entry builds no verdict with after and the stated words")
 }
-# agreed gives after the stated words exactly when the finding, the reason or the evidence holds a finding.
-function agreed_gate(    n, p, call, st, i, k, flag, sets, gate, rets) {
-  n = methods("ver", "agreed")
-  if (n != 1) { report("agree-words-dropped", "SignalVerdicts.Finding has no single agreed"); return }
-  split(PARAMS[1], p, ","); call = last_word(p[1])
-  k = statements(BODY[1], st)
-  for (i = 1; i <= k; i++) {
-    if (match(st[i], /^boolean [A-Za-z0-9_]+ =/)) { flag = st[i]; sub(/^boolean /, "", flag); sub(/ =.*/, "", flag); gate = st[i] }
-    if (flag != "" && st[i] ~ "(^|[^A-Za-z0-9_.])" flag " *[|&^]?=[^=]") sets++
-    if (st[i] ~ /(^|[ )])return /) { rets++; if (st[i] != "return " flag " ? after(" call ".stated()) : contribution()") rets++ }
+# A call of after on the stated words, or on a local that holds them.
+function after_stated(words,    v, re) {
+  re = "\\.after *\\( *[A-Za-z0-9_]+" STATED " *\\)"
+  for (v in words) re = re "|\\.after *\\( *" v " *\\)"
+  return re
+}
+function entry_verdicts(st, seed, t,    c, m, j, a) {
+  m = calls(st, "(^|[^A-Za-z0-9_.])(verdict|new +Verdict) *\\(", c)
+  for (j = 1; j <= m; j++) {
+    args(c[j], index(c[j], "("), a)
+    if (!holds(a[2], seed, t) || a[2] ~ /\?/)
+      report("agree-words-dropped", "the AGREE entry builds its content without after and the stated words: " a[2])
   }
-  if (flag == "" || sets != 1 || rets != 1)
-    report("agree-words-dropped", "agreed does not return after(" call ".stated()) on its finding test alone")
-  else if (!finding_test(gate, call))
-    report("agree-words-dropped", "agreed does not ask wroteFindings of the reply with the carried text, the reason and the evidence: " gate)
-}
-function finding_test(gate, call,    at, a, k, i, seen) {
-  if (!match(gate, /= Stream\.of *\(/)) return 0
-  at = RSTART + RLENGTH - 1
-  if (substr(gate, close_of(gate, at) + 1) != ".anyMatch(DiscussionFacts::wroteFindings)") return 0
-  k = args(gate, at, a)
-  for (i = 1; i <= k; i++) seen[a[i]] = 1
-  return ("TurnContribution.join(beside, text)" in seen) && ((call ".reason()") in seen) && ((call ".evidence()") in seen)
+  return m
 }
 # Every return of after holds the defused words, unless there are no words; none holds them as given.
 function after_defuses(    n, p, w, st, i, s, t, raw, safe, seed, none, clean_now) {
@@ -489,6 +476,7 @@ END {
   BARE = "(^|[^A-Za-z0-9_.])beside([^A-Za-z0-9_(]|$)"
   BESIDE = "\\.beside\\(\\)"
   JOIN = "TurnContribution\\.join *\\("
+  STATED = "\\.stated *\\( *\\)"
   ADDS = "signalTexts\\.(add|addAll|addFirst|addLast|set) *\\("
   reply_alone(); finding_keeps(); verdict_finding(); no_contribution()
   agree_words()
