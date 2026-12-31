@@ -61,6 +61,7 @@ import (
 	kubemootscheduler "github.com/kubemoot/kubemoot/operator/internal/scheduler"
 	"github.com/kubemoot/kubemoot/operator/internal/vectorstore"
 	kubemootwebhook "github.com/kubemoot/kubemoot/operator/internal/webhook"
+	"github.com/kubemoot/kubemoot/operator/pkg/generalquestions"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
 	"github.com/kubemoot/kubemoot/operator/pkg/mootstore"
 	// +kubebuilder:scaffold:imports
@@ -726,6 +727,7 @@ func runOperator() {
 		{"CrewFitnessSuite", (&controller.CrewFitnessSuiteReconciler{
 			Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), NATS: natsPool,
 			OperatorVersion: buildVersion(), ConfigCache: configCache, MemoryStore: mootStore[controller.MemoryPurger](),
+			GeneralQuestions: generalquestions.Scenarios(),
 		}).SetupWithManager},
 		{"NotificationSink", (&controller.NotificationSinkReconciler{
 			Client: mgr.GetClient(), Scheme: mgr.GetScheme(),

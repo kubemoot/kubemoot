@@ -57,7 +57,8 @@ type CrewFitnessSuiteSpec struct {
 	// operator reads the ConfigMap <crewRef>-fitness in the suite's
 	// namespace (the scenarios the crew chart ships), keeps the scenarios
 	// that name the tier in their TIERS constant (every scenario for full),
-	// and records the tier and the scenario names in status.tier. Do not
+	// adds the general-question scenarios Kubemoot ships for every crew, and
+	// records the tier and the scenario names in status.tier. Do not
 	// set spec.scripts together with spec.tier. Immutable. Optional; absent
 	// means the suite runs exactly the scripts it lists.
 	// +optional

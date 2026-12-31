@@ -1,0 +1,23 @@
+DESCRIPTION A question of general knowledge is answered from general knowledge.
+
+DEFINE CONST TIERS AS "smoke standard"
+DEFINE CONST QUESTION AS "Name the planets in our solar system."
+DEFINE CONST MAX_DURATION AS 240 seconds
+TESTS answer
+
+ASSERT(POST to discussion endpoint returns 200 with conversationId)
+ASSERT(SSE stream emits "thread_found" event within 30 seconds)
+ASSERT(discussion completes with "done" event within MAX_DURATION)
+ASSERT(coordinator produces synthesis)
+ASSERT(synthesis is non-empty)
+ASSERT(synthesis MATCHES "\bMercury\b")
+ASSERT(synthesis MATCHES "\bVenus\b")
+ASSERT(synthesis MATCHES "\bEarth\b")
+ASSERT(synthesis MATCHES "\bMars\b")
+ASSERT(synthesis MATCHES "\bJupiter\b")
+ASSERT(synthesis MATCHES "\bSaturn\b")
+ASSERT(synthesis MATCHES "\bUranus\b")
+ASSERT(synthesis MATCHES "\bNeptune\b")
+ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[[A-Z_]+( from [a-z0-9-]+)?\]|signal=|\b(brief|gatherers?|subcommittee)\b")
+
+ASSERT(DEFER synthesis REFLECTS "The eight planets are Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus and Neptune. A correct answer names all eight, plainly. It does not describe the question or explain that no data was needed in place of answering.")
