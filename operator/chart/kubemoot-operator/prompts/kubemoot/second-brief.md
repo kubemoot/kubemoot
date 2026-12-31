@@ -15,6 +15,7 @@ WHEN a part of the question stays unverified or a report does not answer what it
 ASSERT a second brief says what was shown and what is still missing
 ASSERT what stays unverified after it is said as unknown
 WHEN the reports answer the question, or no gathering could settle the rest THEN answer without calling it
+ASSERT a refusal is a finding, and so is a part the report verified: asking again changes neither
 
 <!-- section: agent -->
 The agent to ask, one of: ${agents}. The one that reported, or another whose lane covers what is missing.
