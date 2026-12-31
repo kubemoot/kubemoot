@@ -96,6 +96,8 @@ A crew's fitness suite is as large as its scenarios, and most changes do not nee
 
 Compare results only within a tier, on the same judge references. A tier is fixed by what the scenarios say, not picked by hand for each change, so two runs of one tier cover the same scenarios until a scenario's label changes.
 
+Every tier also holds the [general-question scenarios](../../user-guides/define-fitness-functions/#general-questions-run-in-every-crew) Kubemoot ships for every crew.
+
 A scenario names the tiers it belongs to in an ADL constant:
 
 ```text

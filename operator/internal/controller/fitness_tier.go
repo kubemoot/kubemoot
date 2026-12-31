@@ -13,6 +13,8 @@ You may obtain a copy of the License at
 // (<name>.adl). A scenario names the tiers it belongs to with an ADL constant,
 // DEFINE CONST TIERS AS "smoke standard", so the tier travels with the scenario
 // and is reviewed in the same change. Full is every scenario and needs no label.
+// The scenarios Kubemoot ships for every crew (pkg/generalquestions) are selected
+// with the crew's own, by the same labels.
 package controller
 
 import (
@@ -87,6 +89,27 @@ func isLabelledTier(name string) bool {
 type tierSelection struct {
 	scripts   []kubemootv1alpha1.SuiteScript
 	available int
+}
+
+// withShared returns the crew's scenarios and the shared ones together. A crew
+// scenario with the name of a shared one is an error: one of the two would otherwise
+// be left out without a word.
+func withShared(crew, shared map[string]string) (map[string]string, error) {
+	taken := map[string]bool{}
+	out := make(map[string]string, len(crew)+len(shared))
+	for key, content := range shared {
+		if ref, ok := scenarioTestRef(key); ok {
+			taken[ref] = true
+			out[key] = content
+		}
+	}
+	for key, content := range crew {
+		if ref, ok := scenarioTestRef(key); ok && taken[ref] {
+			return nil, fmt.Errorf("scenario %q has the name of a scenario Kubemoot ships for every crew: rename it", ref)
+		}
+		out[key] = content
+	}
+	return out, nil
 }
 
 // selectTier picks the scenarios of the ConfigMap data that belong to tier, in name
@@ -184,7 +207,11 @@ func (r *CrewFitnessSuiteReconciler) resolveSuiteTier(ctx context.Context, suite
 			"spec.tier %s needs the crew's scenarios: ConfigMap %s not found in namespace %s", suite.Spec.Tier, source, suite.Namespace))
 		return res, true, err
 	}
-	sel, serr := selectTier(suite.Spec.Tier, cm.Data)
+	var sel tierSelection
+	scenarios, serr := withShared(cm.Data, r.GeneralQuestions)
+	if serr == nil {
+		sel, serr = selectTier(suite.Spec.Tier, scenarios)
+	}
 	if serr != nil {
 		res, err = r.setSuiteError(ctx, suite, fmt.Sprintf("spec.tier %s from ConfigMap %s: %v", suite.Spec.Tier, source, serr))
 		return res, true, err

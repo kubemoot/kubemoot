@@ -207,6 +207,26 @@ A smoke run reports which call paths it exercised and which it missed in
 one tier. See [Tiers](../../reference/crewfitnesssuite/#tiers) and
 [Path coverage](../../reference/crewfitnesssuite/#path-coverage).
 
+### General questions run in every crew
+
+Every crew answers a general question that needs none of its specialists. Kubemoot ships the
+scenarios that check it, and a run started with a tier (`smoke`, `standard` or `full`) includes
+them beside the crew's own, so a crew does not copy them:
+
+| Scenario | Question | The answer must hold |
+|----------|----------|----------------------|
+| `general-greeting` | Hello | a greeting |
+| `general-planets` | Name the planets in our solar system. | all eight names |
+| `general-sort-letters` | Sort the letters in the word foobar. | a, b, f, o, o, r in that order |
+| `general-product` | What is 17 times 23? | 391 |
+
+Each also fails when the answer describes the question instead of answering it, or carries the
+crew's internal markers. A failure shows under the scenario's name in the suite status, like any
+other. A crew adds its own general questions as ordinary scenarios with a `TIERS` constant; a
+crew scenario may not take the name of a shipped one, and the suite ends in `Error` if it does.
+A crew still ships its `<crew>-fitness` ConfigMap to run a tier. Each scenario asks one question
+at the start of a conversation.
+
 When you change a scenario's reference, earlier scores were taken against the old text.
 A suite with `spec.rejudge` scores an earlier run's saved answers against the current
 scenarios without asking the crew again, so old and new runs compare on the same footing.

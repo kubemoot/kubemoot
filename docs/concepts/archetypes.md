@@ -87,6 +87,8 @@ To change one behavior for one crew, ship a file of the same name in the crew's 
 
 Who takes a turn is one behavior a crew sets without replacing a file. The panel's `opening.md` chooses specialists from their résumés and expects most turns to need one, unless the crew's own role says who takes every turn: a crew that wants two independent readings of each question says so in its coordinator's role, and both are briefed.
 
+Every crew answers general questions, and a crew does not need to declare it. The panel's coordinator files say that at any turn, also after turns about the crew's own subject, a question that needs none of the specialists (a greeting, general knowledge, a small computation, a question about the conversation) is answered by the coordinator, best-effort, in the `answer` member of its selection. A question outside the crew's domain is answered too, as general knowledge and not as something read from a system. Kubemoot's [general-question scenarios](../../user-guides/define-fitness-functions/#general-questions-run-in-every-crew) check it in every crew. A crew that turns [`answerDirectly`](../consensus-model/#the-choice-in-advisory) off has its coordinator write such an answer through the synthesis.
+
 ## Roles
 
 A CrewArchetype declares roles. Each agent names its role in `spec.discussRole`, and takes the archetype's role-less files and then the files under `roles/<role>/`. The `panel` archetype declares `coordinator`, `tooler`, `analyst` and `researcher`; its coordinator files are `opening.md`, `decision.md` and `synthesis.md`. An agent whose `discussRole` the archetype does not declare takes only the role-less files, and its Agent carries the condition `ArchetypeRole` `False` ([Agent](../../reference/agent/#specdiscussrole)).

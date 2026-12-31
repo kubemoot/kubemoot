@@ -67,8 +67,10 @@ type CrewFitnessSuiteReconciler struct {
 	// informer cache. The pause and cancel decisions use it so a child created
 	// on the previous tick is never missed. Nil falls back to Client.
 	APIReader client.Reader
-	Scheme    *runtime.Scheme
-	NATS      *kubemootnats.Pool
+	// GeneralQuestions are the scenarios every crew's tiers include, beside its own.
+	GeneralQuestions map[string]string
+	Scheme           *runtime.Scheme
+	NATS             *kubemootnats.Pool
 	// artifacts replaces the suite's crew bucket as the artifact object store in tests.
 	artifacts objectStore
 	// judgeClient replaces the default judge dispatch client in tests, so a
