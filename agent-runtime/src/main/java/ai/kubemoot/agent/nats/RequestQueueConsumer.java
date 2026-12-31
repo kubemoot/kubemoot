@@ -353,7 +353,7 @@ public class RequestQueueConsumer {
         }
     }
 
-    // A person's question takes the overload without a request id; a call from another crew carries one.
+    // A request from a door that predates request ids takes the overload without one.
     private DiscussionOrchestrator.OrchestrateResult orchestrate(RequestMessage request, Message msg) {
         if (request.requestId() == null || request.requestId().isBlank()) {
             return orchestrator.orchestrate(request.message(), request.conversationId(), request.crew(),

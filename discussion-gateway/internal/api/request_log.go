@@ -1,22 +1,32 @@
 package api
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
 
-// clockSkew allows for the gateway's clock and the NATS server's disagreeing slightly
-// when a thread's start is compared with the time its request was queued.
+// clockSkew allows for the gateway's clock and the NATS server's disagreeing slightly.
+// A request is matched to its thread by request ID; time only bounds where a stream starts
+// reading, and stands in for the match where no ID exists: a request queued by an older
+// gateway, or a thread started by an older runtime, during an upgrade.
 const clockSkew = 2 * time.Second
 
-// requestLog remembers when this gateway last queued a request for each conversation,
-// so a stream opened for that turn follows the thread the request started rather than
-// an earlier turn's thread that is still inside the stream's look-back window.
+// requestLog remembers the requests this gateway queued for each conversation, so a stream
+// opened without a request ID still finds the one its turn is about.
 type requestLog struct {
 	mu     sync.Mutex
 	queued map[string]time.Time
-	ttl    time.Duration
-	now    func() time.Time
+	// ids are the conversation's requests, oldest first.
+	ids map[string][]loggedRequest
+	ttl time.Duration
+	now func() time.Time
+}
+
+// loggedRequest names one queued request and when it was queued.
+type loggedRequest struct {
+	id string
+	at time.Time
 }
 
 func newRequestLog(ttl time.Duration) *requestLog {
@@ -32,6 +42,7 @@ func (l *requestLog) record(conversationID string) time.Time {
 	for id, t := range l.queued {
 		if now.Sub(t) > l.ttl {
 			delete(l.queued, id)
+			delete(l.ids, id)
 		}
 	}
 	l.queued[conversationID] = now
@@ -55,4 +66,29 @@ func (l *requestLog) forget(conversationID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.queued, conversationID)
+	delete(l.ids, conversationID)
+}
+
+// identify notes the ID of the request queued at at, dropping the conversation's IDs older
+// than the log's time to live.
+func (l *requestLog) identify(conversationID, requestID string, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept := slices.DeleteFunc(l.ids[conversationID], func(q loggedRequest) bool { return at.Sub(q.at) > l.ttl })
+	if l.ids == nil {
+		l.ids = map[string][]loggedRequest{}
+	}
+	l.ids[conversationID] = append(kept, loggedRequest{id: requestID, at: at})
+}
+
+// find is the conversation's newest request that matches, and false when this gateway holds none.
+func (l *requestLog) find(conversationID string, matches func(loggedRequest) bool) (loggedRequest, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, q := range slices.Backward(l.ids[conversationID]) {
+		if matches(q) {
+			return q, true
+		}
+	}
+	return loggedRequest{}, false
 }

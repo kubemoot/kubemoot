@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/kubemoot/kubemoot/operator/pkg/bus"
@@ -102,10 +103,11 @@ func readQueuedMessages(
 
 // unstarted are the conversation's questions whose discussion has not begun. A question no
 // coordinator has taken has no thread. The one question a coordinator has taken (it takes one at a
-// time) has begun once a thread of the conversation records, in the coordinator's log, that it
-// answers the request at that stream sequence. When the log holds none of the conversation's
-// threads (it is off, or expired), the question has begun once a thread of the conversation started
-// at or after the time it was queued.
+// time) has begun once a thread of the conversation carries its request ID, or records, in the
+// coordinator's log, that it answers the request at that stream sequence. When neither says so and
+// the log holds none of the conversation's threads (it is off, or expired), a question has begun
+// once a thread without a request ID started at or after the time it was queued: a request of an
+// older gateway, or a thread of an older runtime.
 func unstarted(
 	queue []pendingQuestion, conversation string, threads []conversationThread, logs map[string]threadLog,
 ) []pendingQuestion {
@@ -120,8 +122,13 @@ func unstarted(
 
 // begun reports whether a thread answers the taken question q.
 func begun(q pendingQuestion, threads []conversationThread, logs map[string]threadLog) bool {
+	if q.req.RequestID != "" && slices.ContainsFunc(threads, func(t conversationThread) bool {
+		return t.requestID == q.req.RequestID
+	}) {
+		return true
+	}
 	if len(logs) == 0 {
-		return startedSince(threads, q.requestedAt())
+		return startedSince(threads, q)
 	}
 	for _, l := range logs {
 		if l.requestSeq == q.seq {
@@ -131,10 +138,12 @@ func begun(q pendingQuestion, threads []conversationThread, logs map[string]thre
 	return false
 }
 
-// startedSince reports whether any thread started at or after at.
-func startedSince(threads []conversationThread, at time.Time) bool {
+// startedSince reports whether a thread that started at or after q was queued can answer it: one
+// that carries a request ID answers another request, unless q has none to compare.
+func startedSince(threads []conversationThread, q pendingQuestion) bool {
+	at := q.requestedAt()
 	for _, t := range threads {
-		if !t.startedAt.Before(at) {
+		if (t.requestID == "" || q.req.RequestID == "") && !t.startedAt.Before(at) {
 			return true
 		}
 	}

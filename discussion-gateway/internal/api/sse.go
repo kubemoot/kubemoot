@@ -87,9 +87,14 @@ func sseEvent(base bus.StreamEventBase) SSEEvent {
 // starts reading.
 type streamRequest struct {
 	conversationID string
-	// notBefore is the earliest a thread for this turn can have started; earlier threads
-	// of the same conversation are earlier turns. Zero when unknown.
+	// requestID names the request of this turn; the thread that carries it answers it.
+	// Empty when unknown.
+	requestID string
+	// notBefore bounds where the stream starts reading, and is the earliest a thread
+	// without a request ID can have started for this turn. Zero when unknown.
 	notBefore time.Time
+	// untimed is true when the request's ID is known and when it was queued is not.
+	untimed bool
 	// resume, when set, continues a stream the client already read up to a point.
 	resume *resumePoint
 }
@@ -363,16 +368,24 @@ func consumerConfig(scope crewscope.Scope, req streamRequest, now time.Time) jet
 		cfg.OptStartSeq = req.resume.afterSeq + 1
 		return cfg
 	}
-	start := now.Add(-startTimeOffset)
-	if !req.notBefore.IsZero() {
-		start = req.notBefore
-		if earliest := now.Add(-maxLookBack); start.Before(earliest) {
-			start = earliest
-		}
-	}
+	start := readFrom(req, now)
 	cfg.DeliverPolicy = jetstream.DeliverByStartTimePolicy
 	cfg.OptStartTime = &start
 	return cfg
+}
+
+// readFrom is the time a new stream starts reading the discussion stream at.
+func readFrom(req streamRequest, now time.Time) time.Time {
+	earliest := now.Add(-maxLookBack)
+	switch {
+	case req.untimed:
+		return earliest
+	case req.notBefore.IsZero():
+		return now.Add(-startTimeOffset)
+	case req.notBefore.Before(earliest):
+		return earliest
+	}
+	return req.notBefore
 }
 
 // createDiscussConsumer verifies the NATS stream exists and creates an ephemeral
@@ -430,20 +443,24 @@ type discussMsg struct {
 }
 
 // threadFinder follows the thread that answers this turn. It buffers messages until a
-// thread_start for the conversation arrives, then replays that thread's buffered
-// messages. A thread_start published before notBefore belongs to an earlier turn and is
-// skipped. A later thread_start for the same turn supersedes the followed thread: that
+// thread_start of its request arrives, then replays that thread's buffered messages. A
+// thread_start with another request ID belongs to another turn and is skipped. Where
+// either ID is missing (an upgrade, or a thread no request started), one published before
+// notBefore is skipped. A later thread_start for the same turn supersedes the followed thread: that
 // is the coordinator starting the request again, for example after it restarted, and
 // the abandoned thread will never close.
 type threadFinder struct {
 	conversationID string
+	requestID      string
 	notBefore      time.Time
 	threadID       string
-	buf            []discussMsg
+	// matched is true once the followed thread carries the turn's request ID.
+	matched bool
+	buf     []discussMsg
 }
 
 func newThreadFinder(req streamRequest) *threadFinder {
-	tf := &threadFinder{conversationID: req.conversationID, notBefore: req.notBefore}
+	tf := &threadFinder{conversationID: req.conversationID, requestID: req.requestID, notBefore: req.notBefore}
 	if req.resume != nil {
 		tf.threadID = req.resume.threadID
 	}
@@ -473,7 +490,7 @@ func (tf *threadFinder) startsThreadForTurn(m discussMsg) bool {
 	if m.data.MessageType != msgThreadStart || m.data.ThreadID == tf.threadID {
 		return false
 	}
-	return conversationOf(m.data) == tf.conversationID && tf.isThisTurn(m.published)
+	return conversationOf(m.data) == tf.conversationID && tf.answersTurn(m)
 }
 
 // follow switches to m's thread, announces it, and replays its buffered messages.
@@ -483,6 +500,7 @@ func (tf *threadFinder) follow(m discussMsg, emit func(SSEEvent)) {
 			"conversationId", tf.conversationID, "abandoned", tf.threadID, "threadId", m.data.ThreadID)
 	}
 	tf.threadID = m.data.ThreadID
+	tf.matched = tf.requestID != "" && metaString(m.data, metaRequestID) == tf.requestID
 	found := bus.StreamEventBase{Type: eventThreadFound, ThreadID: tf.threadID, Timestamp: m.timestamp()}
 	events := []SSEEvent{sseEvent(found)}
 	collect := func(e SSEEvent) { events = append(events, e) }
@@ -537,6 +555,17 @@ func (d *messageDeduper) firstSight(id string) bool {
 	}
 	d.seen[id] = struct{}{}
 	return true
+}
+
+// answersTurn reports whether the thread_start m is of the turn being streamed: by request
+// ID when both carry one. A thread without one is judged by its start time, and never
+// replaces a thread already matched by ID.
+func (tf *threadFinder) answersTurn(m discussMsg) bool {
+	started := metaString(m.data, metaRequestID)
+	if tf.requestID != "" && started != "" {
+		return started == tf.requestID
+	}
+	return !tf.matched && tf.isThisTurn(m.published)
 }
 
 // isThisTurn reports whether a thread that started at published can belong to the turn
