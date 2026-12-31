@@ -20,6 +20,8 @@ export class AskRefused extends Error {
 export interface AskResult {
 	conversationId: string;
 	requestedAt?: string;
+	/** Names the question's request, so its stream follows that request's thread. */
+	requestId?: string;
 }
 
 const askPath = (s: CrewScope) => resolve('/api/gateway/[namespace]/[crew]/ask', { namespace: s.namespace, crew: s.crew });
@@ -76,7 +78,7 @@ export async function askCrew(
 	if (!res.ok) throw await refusalOf(res);
 	const body = (await res.json()) as Partial<AskResult>;
 	if (!body.conversationId) throw new AskRefused(502, 'The crew accepted the question but gave no conversation id.');
-	return { conversationId: body.conversationId, requestedAt: body.requestedAt };
+	return { conversationId: body.conversationId, requestedAt: body.requestedAt, requestId: body.requestId };
 }
 
 /** The conversation ids the signed-in person started with a crew, listed by the gateway. */
@@ -170,6 +172,14 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
 	return { events, rest };
 }
 
+/** The stream's query naming the turn: when its question was queued, and its request. */
+function turnQuery(requestedAt?: string, requestId?: string): string {
+	const query = new URLSearchParams();
+	if (requestedAt) query.set('since', requestedAt);
+	if (requestId) query.set('requestId', requestId);
+	return query.size ? `?${query}` : '';
+}
+
 /**
  * Follows the answer to a question through the gateway as the signed-in person, calling
  * onState with each change until the crew is done, says it failed, or the stream ends.
@@ -181,10 +191,10 @@ export async function followAnswer(
 	conversationId: string,
 	requestedAt: string | undefined,
 	onState: (state: AnswerState) => void,
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	requestId?: string
 ): Promise<void> {
-	const since = requestedAt ? `?since=${encodeURIComponent(requestedAt)}` : '';
-	const res = await fetchFn(streamPath(scope, conversationId) + since, { signal });
+	const res = await fetchFn(streamPath(scope, conversationId) + turnQuery(requestedAt, requestId), { signal });
 	if (!res.ok || !res.body) throw await refusalOf(res);
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder();

@@ -538,7 +538,7 @@ The SvelteKit server exposes the JSON and event-stream endpoints the pages use. 
 | Endpoint | Method | Purpose |
 |----------|--------|---------|
 | `/signin`, `/signout` | POST | Sign in with a pasted token (form field `token`); sign out. Same-origin only |
-| `/api/gateway/<namespace>/<crew>/ask` | POST | Ask the crew as the signed-in person: `{message, conversationId?, timeZone?, localDateTime?}`; answers `{conversationId, requestedAt}` or the gateway's refusal with its status |
+| `/api/gateway/<namespace>/<crew>/ask` | POST | Ask the crew as the signed-in person: `{message, conversationId?, timeZone?, localDateTime?}`; answers `{conversationId, requestedAt, requestId}` or the gateway's refusal with its status |
 | `/api/gateway/<namespace>/<crew>/conversations` | GET | The conversations the door lists for the signed-in person, each with its first question (the same list `kubectl kmoot conversation list` shows). With `all=true` and a `Kubemoot-Access-Reason` header, every caller's, each with its owner's id: the door allows it only to a person who holds `list` on `crews/conversations`, and records the reason |
 | `/api/gateway/<namespace>/<crew>/<conversationId>/turns` | GET | The turns of one conversation, each with its question and, once ended, its answer, read through the door as the signed-in person (the turn's state, then its stream). Passes a `Kubemoot-Access-Reason` header on for another caller's conversation |
 | `/api/gateway/<namespace>/<crew>/<conversationId>/stream` | GET | The answer as server-sent events, relayed from the gateway; refused for a conversation that is not theirs |
