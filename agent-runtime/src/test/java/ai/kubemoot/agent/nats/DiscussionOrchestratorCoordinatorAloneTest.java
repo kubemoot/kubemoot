@@ -38,7 +38,7 @@ class DiscussionOrchestratorCoordinatorAloneTest {
     private static final String NO_AGENTS = "[]";
     private static final String ONLY_SKILLS = "[{\"kind\":\"skill\",\"name\":\"gpu-sop\",\"description\":\"runbook\"}]";
     private static final String ONE_AGENT = "[{\"name\":\"k8s-nodes\",\"description\":\"nodes\",\"role\":\"tooler\"}]";
-    private static final String ANSWER = "{\"selected\": [], \"brief\": \"Paris.\", \"technologies\": []}";
+    private static final String ANSWER = "{\"selected\": [], \"brief\": \"A geography question.\", \"answer\": \"Paris.\", \"technologies\": []}";
     private static final String SELECTS_NODES = "{\"selected\": [\"k8s-nodes\"], \"brief\": \"Check the nodes.\", \"technologies\": []}";
 
     private DiscussionOrchestrator orchestrator;

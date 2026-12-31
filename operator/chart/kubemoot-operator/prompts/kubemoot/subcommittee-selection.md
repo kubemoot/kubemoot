@@ -17,10 +17,10 @@ Follow your instructions and respond with one JSON object, no markdown fences:
 ${shape}
 
 <!-- section: shape -->
-{"selected": [agent names], "brief": "...", "memberTasks": {agent name: its task}, "technologies": [...]}
+{"selected": [agent names], "answer": "the reply to the person, only when selected is empty", "brief": "...", "memberTasks": {agent name: its task}, "technologies": [...]}
 
 <!-- section: shape-skills -->
-{"selected": [agent names], "brief": "...", "memberTasks": {agent name: its task}, "technologies": [...], "skills": [skill names or empty]}
+{"selected": [agent names], "answer": "the reply to the person, only when selected is empty", "brief": "...", "memberTasks": {agent name: its task}, "technologies": [...], "skills": [skill names or empty]}
 
 <!-- section: no-other-agents -->
 (none: you are the only member of this crew)

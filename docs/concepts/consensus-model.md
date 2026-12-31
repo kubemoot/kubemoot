@@ -155,7 +155,7 @@ Two fallbacks keep a thread moving when the reasoning call fails or selects nobo
 1. The similarity matches from resume search become the inner circle, and the classic advisory call writes the brief.
 2. Without similarity matches, a triage call over the resumes selects the subcommittee, on the triage model when the crew has one.
 
-When no resumes can be read at all, no inner circle is set and every agent takes part. When the reasoning call succeeds but selects nobody and the crew allows it, the coordinator answers the question itself. A crew with a single specialist turns that off, so the coordinator always delegates.
+When no resumes can be read at all, no inner circle is set and every agent takes part. When the reasoning call succeeds but selects nobody, writes its `answer` member and the crew allows it, the coordinator answers the question itself with that text. The brief is never the answer: a selection of nobody with no `answer` takes the fallbacks above. A crew with a single specialist turns that off, so the coordinator always delegates.
 
 ### Growth during the thread
 

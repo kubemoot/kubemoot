@@ -144,14 +144,14 @@ class AnswerDeliveryTest extends CoordinatorThreadTestBase {
 
     @Test
     void aDirectAnswerIsCleanedTheSameWay() throws Exception {
-        selection = "{\"selected\":[],\"brief\":\"[SYNTHESIS]\\nFour.\",\"technologies\":[]}";
+        selection = "{\"selected\":[],\"answer\":\"[SYNTHESIS]\\nFour.\",\"technologies\":[]}";
 
         assertEquals("Four.", theOneAnswer(askDirectly()));
     }
 
     @Test
     void aDirectAnswerWithNothingLeftTakesTheEmptySynthesisPath() throws Exception {
-        selection = "{\"selected\":[],\"brief\":\"[SYNTHESIS]\",\"technologies\":[]}";
+        selection = "{\"selected\":[],\"answer\":\"[SYNTHESIS]\",\"technologies\":[]}";
 
         String answer = theOneAnswer(askDirectly());
 

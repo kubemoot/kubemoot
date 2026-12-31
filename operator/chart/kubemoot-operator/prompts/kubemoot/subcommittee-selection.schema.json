@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "subcommittee-selection",
-  "description": "The coordinator's selection of the subcommittee and its brief. skills is offered only when the crew has skills.",
+  "description": "The coordinator's selection of the subcommittee and its brief, or its answer when it selects no one. skills is offered only when the crew has skills.",
   "type": "object",
   "required": [
     "selected",
@@ -17,6 +17,9 @@
       }
     },
     "brief": {
+      "type": "string"
+    },
+    "answer": {
       "type": "string"
     },
     "memberTasks": {

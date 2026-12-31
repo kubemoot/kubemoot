@@ -89,7 +89,7 @@ abstract class CoordinatorThreadTestBase {
                     + "\"technologies\":[\"kubernetes\"],\"skills\":[]}";
     protected static final String SELECT_TWO =
             "{\"selected\":[\"k8s-metrics\",\"k8s-workloads\"],\"brief\":\"Check pods.\",\"technologies\":[]}";
-    protected static final String SELECT_NONE = "{\"selected\":[],\"brief\":\"Four.\",\"technologies\":[]}";
+    protected static final String SELECT_NONE = "{\"selected\":[],\"brief\":\"\",\"answer\":\"Four.\",\"technologies\":[]}";
 
     protected DiscussionOrchestrator orchestrator;
     protected ChatService chatService;

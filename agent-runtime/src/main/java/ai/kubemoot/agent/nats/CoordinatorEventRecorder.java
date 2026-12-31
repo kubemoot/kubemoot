@@ -212,7 +212,7 @@ final class CoordinatorEventRecorder {
 
     /** The coordinator chose no toolers and answered from its own reasoning. */
     boolean answeredDirectly(ThreadState s, DiscussionOrchestrator.ReasoningResult reasoning) {
-        return write(s, () -> subcommittee(s, "direct", reasoning.brief(), reasoning.technologies(), false));
+        return write(s, () -> subcommittee(s, "direct", reasoning.answer(), reasoning.technologies(), false));
     }
 
     /** The advisory step ended and the evaluation clock reset: signals cleared, roster set. */

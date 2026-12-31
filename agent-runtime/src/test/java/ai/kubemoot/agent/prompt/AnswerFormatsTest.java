@@ -69,6 +69,10 @@ class AnswerFormatsTest {
                 "{\"selected\":[\"a\"],\"brief\":\"b\",\"memberTasks\":{\"a\":\"t\"},\"technologies\":[]}"));
         assertTrue(valid("subcommittee-selection",
                 "{\"selected\":[],\"brief\":\"b\",\"memberTasks\":{},\"technologies\":[],\"skills\":[\"s\"],\"extra\":1}"));
+        assertTrue(valid("subcommittee-selection",
+                "{\"selected\":[],\"answer\":\"a\",\"brief\":\"\",\"memberTasks\":{},\"technologies\":[]}"));
+        assertFalse(valid("subcommittee-selection",
+                "{\"selected\":[],\"answer\":1,\"brief\":\"\",\"memberTasks\":{},\"technologies\":[]}"));
         assertFalse(valid("subcommittee-selection", "{\"selected\":[\"a\"],\"brief\":\"b\"}"));
         assertTrue(valid("triage", "{\"agents\":[{\"name\":\"a\",\"confidence\":0.9,\"reason\":\"r\"}],\"overallConfidence\":0.8}"));
         assertFalse(valid("triage", "{\"agents\":[{\"confidence\":0.9}]}"));

@@ -22,7 +22,8 @@ class DiscussionOrchestratorPromptOrderTest {
     private static final String CATALOG = "[{\"name\":\"k8s-metrics\"},{\"name\":\"proxmox-agent\"}]";
     private static final String QUESTION_A = "Is it safe to restart the busiest namespace?";
     private static final String QUESTION_B = "How many nodes are in the cluster?";
-    private static final String SHAPE = "{\"selected\": [agent names], \"brief\": \"...\", "
+    private static final String SHAPE = "{\"selected\": [agent names], "
+            + "\"answer\": \"the reply to the person, only when selected is empty\", \"brief\": \"...\", "
             + "\"memberTasks\": {agent name: its task}, \"technologies\": [...]}";
 
     private DiscussionOrchestrator orchestrator;
