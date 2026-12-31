@@ -14,6 +14,7 @@ vi.mock('#lib/server/scope.js', () => ({ guardNamespace: async () => null }));
 import { POST as control } from './[namespace]/[crew]/[conversationId]/[control]/+server';
 import { DELETE as remove } from './[namespace]/[crew]/[conversationId]/+server';
 import { GET as readState } from './[namespace]/[crew]/[conversationId]/state/+server';
+import { GET as readStream } from './[namespace]/[crew]/[conversationId]/stream/+server';
 
 const asCaller = <T>(fn: () => T) =>
 	runWithIdentity({ kind: 'caller', username: 'u', token: new BearerToken('callers-token'), ended: new AbortController().signal }, fn);
@@ -170,5 +171,21 @@ describe('reading a conversation\'s state', () => {
 		fetchMock.mockClear();
 		expect((await callState({ 'Kubemoot-Access-Reason': ' ' })).status).toBe(400);
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('following an answer', () => {
+	const follow = (query: string) =>
+		asCaller(() =>
+			readStream({ params, request: new Request('https://d/'), url: new URL(`https://d/x${query}`) } as never)
+		) as Promise<Response>;
+
+	it.each([
+		['?since=2026-11-21T00%3A00%3A00Z&requestId=r-1', '/stream?since=2026-11-21T00%3A00%3A00Z&requestId=r-1'],
+		['?requestId=r-1', '/stream?requestId=r-1'],
+		['', '/stream']
+	])('passes the turn named by %j to the door', async (query, forwarded) => {
+		await follow(query);
+		expect(String(fetchMock.mock.calls[0][0]).endsWith(`/c-1${forwarded}`)).toBe(true);
 	});
 });

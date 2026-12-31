@@ -248,3 +248,19 @@ func TestResumedStreamIsNotTakenOverByAThreadWithoutARequestID(t *testing.T) {
 		t.Fatalf("threadID = %q, want own", tf.threadID)
 	}
 }
+
+// A replica that did not queue the question matches by the request ID the client sends.
+func TestStreamOnAReplicaThatDidNotQueueTheQuestionFollowsItsThread(t *testing.T) {
+	nc, js := jetStreamServer(t)
+	queued, other := gatewayServer(t, nc), gatewayServer(t, nc)
+	first := askTurn(t, queued)
+	publishTurn(t, js, "prev", first.RequestID, oldAnswer)
+	second := askTurn(t, queued)
+	publishTurn(t, js, "own", second.RequestID, ownAnswer)
+
+	for name, path := range streamPaths(second) {
+		if name != "since" {
+			requireOwnAnswer(t, other, path, ownAnswer, oldAnswer)
+		}
+	}
+}
