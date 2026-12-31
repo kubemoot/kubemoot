@@ -155,6 +155,30 @@ const (
 	resumeRetryMax   = 5 * time.Second
 )
 
+// ownResume drops a resume point whose thread is not one of the stream's conversation, so the
+// stream starts from the conversation's own threads. The thread ID comes from the client, and
+// the caller was authorized only for the conversation: a thread with no thread_start of it in
+// the discussion stream is not followed.
+func ownResume(
+	ctx context.Context, js jetstream.JetStream, scope crewscope.Scope, req streamRequest,
+) (streamRequest, error) {
+	if req.resume == nil {
+		return req, nil
+	}
+	thread := req.resume.threadID
+	if threadToken(thread) {
+		r := newThreadReducer(req.conversationID)
+		if err := readSubject(ctx, js, scope, scope.DiscussSubject("*", thread), r.observe); err != nil {
+			return req, err
+		}
+		if r.byID[thread] != nil {
+			return req, nil
+		}
+	}
+	req.resume = nil
+	return req, nil
+}
+
 // streamDiscussion subscribes to NATS JetStream and writes SSE events to the
 // provided emit function. It blocks until the thread closes, the subscription cannot be
 // recovered, or ctx is cancelled. The thread is found via thread_start metadata. When

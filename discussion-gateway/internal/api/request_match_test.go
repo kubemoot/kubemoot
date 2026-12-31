@@ -264,3 +264,22 @@ func TestStreamOnAReplicaThatDidNotQueueTheQuestionFollowsItsThread(t *testing.T
 		}
 	}
 }
+
+// The resume point's thread ID comes from the client: one of another conversation, or one that
+// would widen the subject read, is not followed.
+func TestAResumeCannotReadAThreadOfAnotherConversation(t *testing.T) {
+	nc, js := jetStreamServer(t)
+	srv := gatewayServer(t, nc)
+	ask := askTurn(t, srv)
+	foreign := startOf("theirs")
+	foreign["metadata"] = map[string]string{metaConversationID: "conv-of-another"}
+	seq := publishDiscuss(t, js, foreign)
+	publishDiscuss(t, js, msgOf("theirs", "theirs-s", msgSynthesis, oldAnswer))
+	publishDiscuss(t, js, msgOf("theirs", "theirs-c", msgThreadClose, ""))
+	publishTurn(t, js, "own", ask.RequestID, ownAnswer)
+
+	for _, thread := range []string{"theirs", ">", "*", "never-started"} {
+		path := streamPaths(ask)["requestId and since"] + "&lastEventId=" + url.QueryEscape(eventID(thread, seq))
+		requireOwnAnswer(t, srv, path, ownAnswer, oldAnswer, "theirs")
+	}
+}
