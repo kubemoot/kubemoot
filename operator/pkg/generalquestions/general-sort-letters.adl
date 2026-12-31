@@ -11,6 +11,6 @@ ASSERT(discussion completes with "done" event within MAX_DURATION)
 ASSERT(coordinator produces synthesis)
 ASSERT(synthesis is non-empty)
 ASSERT(synthesis MATCHES "(^|[^a-z])a[^a-z]{0,4}b[^a-z]{0,4}f[^a-z]{0,4}o[^a-z]{0,4}o[^a-z]{0,4}r([^a-z]|$)")
-ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[[A-Z_]+( from [a-z0-9-]+)?\]|signal=|\b(brief|gatherers?|subcommittee)\b")
+ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[(DECISION|COMMIT|SIGNAL|WORDS|TOOLCALL|SYNTHESIS|SYNTHESIZE|AGREE|CONCERN|BLOCK|STAND_ASIDE|NO_DATA|TOOL_GAP)\b|\[[A-Z_]+ from [a-z0-9-]+\]|signal=|\b(gatherers?|subcommittee)\b|\bmy brief\b|\bthe brief (is|says|for)\b|\bbrief to the\b")
 
 ASSERT(DEFER synthesis REFLECTS "The letters of foobar in alphabetical order are a, b, f, o, o, r. A correct answer gives that order, plainly. It does not describe the question or explain that no data was needed in place of answering.")

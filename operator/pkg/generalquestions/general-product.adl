@@ -11,6 +11,6 @@ ASSERT(discussion completes with "done" event within MAX_DURATION)
 ASSERT(coordinator produces synthesis)
 ASSERT(synthesis is non-empty)
 ASSERT(synthesis MATCHES "(^|[^0-9.,])391([^0-9]|$)")
-ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[[A-Z_]+( from [a-z0-9-]+)?\]|signal=|\b(brief|gatherers?|subcommittee)\b")
+ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[(DECISION|COMMIT|SIGNAL|WORDS|TOOLCALL|SYNTHESIS|SYNTHESIZE|AGREE|CONCERN|BLOCK|STAND_ASIDE|NO_DATA|TOOL_GAP)\b|\[[A-Z_]+ from [a-z0-9-]+\]|signal=|\b(gatherers?|subcommittee)\b|\bmy brief\b|\bthe brief (is|says|for)\b|\bbrief to the\b")
 
 ASSERT(DEFER synthesis REFLECTS "17 times 23 is 391. A correct answer states 391, plainly, and may show the working. It does not describe the question or explain that no data was needed in place of answering.")

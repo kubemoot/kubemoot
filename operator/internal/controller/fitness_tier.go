@@ -91,27 +91,6 @@ type tierSelection struct {
 	available int
 }
 
-// withShared returns the crew's scenarios and the shared ones together. A crew
-// scenario with the name of a shared one is an error: one of the two would otherwise
-// be left out without a word.
-func withShared(crew, shared map[string]string) (map[string]string, error) {
-	taken := map[string]bool{}
-	out := make(map[string]string, len(crew)+len(shared))
-	for key, content := range shared {
-		if ref, ok := scenarioTestRef(key); ok {
-			taken[ref] = true
-			out[key] = content
-		}
-	}
-	for key, content := range crew {
-		if ref, ok := scenarioTestRef(key); ok && taken[ref] {
-			return nil, fmt.Errorf("scenario %q has the name of a scenario Kubemoot ships for every crew: rename it", ref)
-		}
-		out[key] = content
-	}
-	return out, nil
-}
-
 // selectTier picks the scenarios of the ConfigMap data that belong to tier, in name
 // order, each as an inline script. Full takes every scenario. A scenario that names a
 // tier this operator does not know is an error, not a silent omission: a typo in a
@@ -166,6 +145,47 @@ func inTier(tier kubemootv1alpha1.FitnessTier, ref, content string) (bool, error
 	return member, nil
 }
 
+// addShared adds the shared scenarios of the tier to what the crew's own resolved to.
+// The crew's own selection is made and judged first, so a shared scenario never hides
+// a crew that has none in the tier. A crew scenario with the name of a shared one is an
+// error: one of the two would otherwise be left out without a word.
+func addShared(tier kubemootv1alpha1.FitnessTier, own tierSelection, crew, shared map[string]string) (tierSelection, error) {
+	if len(shared) == 0 {
+		return own, nil
+	}
+	added, err := selectTier(tier, shared)
+	if err != nil {
+		return tierSelection{}, err
+	}
+	taken := map[string]bool{}
+	for key := range shared {
+		if ref, ok := scenarioTestRef(key); ok {
+			taken[ref] = true
+		}
+	}
+	for key := range crew {
+		if ref, ok := scenarioTestRef(key); ok && taken[ref] {
+			return tierSelection{}, fmt.Errorf("scenario %q has the name of a scenario Kubemoot ships for every crew: rename it", ref)
+		}
+	}
+	all := tierSelection{scripts: append(own.scripts, added.scripts...), available: own.available + added.available}
+	if len(all.scripts) > kubemootv1alpha1.MaxStatusScenarios {
+		return tierSelection{}, fmt.Errorf("tier %q selects %d scenarios with the %d Kubemoot ships; a suite lists at most %d",
+			tier, len(all.scripts), len(added.scripts), kubemootv1alpha1.MaxStatusScenarios)
+	}
+	sort.Slice(all.scripts, func(i, j int) bool { return all.scripts[i].TestRef < all.scripts[j].TestRef })
+	return all, nil
+}
+
+// selectSuite resolves a tier for a suite: the crew's own scenarios, then the shared ones.
+func selectSuite(tier kubemootv1alpha1.FitnessTier, crew, shared map[string]string) (tierSelection, error) {
+	own, err := selectTier(tier, crew)
+	if err != nil {
+		return tierSelection{}, err
+	}
+	return addShared(tier, own, crew, shared)
+}
+
 // tierStatus builds status.tier from a selection.
 func tierStatus(tier kubemootv1alpha1.FitnessTier, source string, sel tierSelection) *kubemootv1alpha1.SuiteTierStatus {
 	names := make([]string, 0, len(sel.scripts))
@@ -207,11 +227,7 @@ func (r *CrewFitnessSuiteReconciler) resolveSuiteTier(ctx context.Context, suite
 			"spec.tier %s needs the crew's scenarios: ConfigMap %s not found in namespace %s", suite.Spec.Tier, source, suite.Namespace))
 		return res, true, err
 	}
-	var sel tierSelection
-	scenarios, serr := withShared(cm.Data, r.GeneralQuestions)
-	if serr == nil {
-		sel, serr = selectTier(suite.Spec.Tier, scenarios)
-	}
+	sel, serr := selectSuite(suite.Spec.Tier, cm.Data, r.GeneralQuestions)
 	if serr != nil {
 		res, err = r.setSuiteError(ctx, suite, fmt.Sprintf("spec.tier %s from ConfigMap %s: %v", suite.Spec.Tier, source, serr))
 		return res, true, err

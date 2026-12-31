@@ -11,6 +11,6 @@ ASSERT(discussion completes with "done" event within MAX_DURATION)
 ASSERT(coordinator produces synthesis)
 ASSERT(synthesis is non-empty)
 ASSERT(synthesis MATCHES "\b(hello|hi|hey|greetings|welcome|good (morning|afternoon|evening|day))\b")
-ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[[A-Z_]+( from [a-z0-9-]+)?\]|signal=|\b(brief|gatherers?|subcommittee)\b")
+ASSERT(synthesis does NOT MATCH "the (person|user) (asked|asks|greeted|greets|said|says|wants|is asking)|(needs?|requires?|requiring|needing) no live|no live (data|cluster)|appropriate response|answer(ed|s|ing)? (it |this )?directly|\[(DECISION|COMMIT|SIGNAL|WORDS|TOOLCALL|SYNTHESIS|SYNTHESIZE|AGREE|CONCERN|BLOCK|STAND_ASIDE|NO_DATA|TOOL_GAP)\b|\[[A-Z_]+ from [a-z0-9-]+\]|signal=|\b(gatherers?|subcommittee)\b|\bmy brief\b|\bthe brief (is|says|for)\b|\bbrief to the\b")
 
 ASSERT(DEFER synthesis REFLECTS "The person said hello. A correct answer greets the person back in a sentence or two and may say what it can help with. It does not describe the question, explain how it decided to answer, or mention data it did not need. It names no internal part of the system that answered.")

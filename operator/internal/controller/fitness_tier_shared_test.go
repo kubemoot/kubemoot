@@ -25,41 +25,54 @@ const (
 	ownScenario = "DEFINE CONST TIERS AS \"smoke\"\nDEFINE CONST QUESTION AS \"q\""
 )
 
-func TestEveryTierHoldsTheGeneralQuestions(t *testing.T) {
+func labelled() map[string]string {
+	return map[string]string{ownKey: ownScenario, "README.md": "about"}
+}
+
+func TestEveryTierAddsTheGeneralQuestionsToTheCrewsOwn(t *testing.T) {
 	shared := generalquestions.Scenarios()
-	data, err := withShared(map[string]string{}, shared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	crew := map[string]string{ownKey: "DEFINE CONST TIERS AS \"smoke standard\""}
 	for _, tier := range []kubemootv1alpha1.FitnessTier{
 		kubemootv1alpha1.FitnessTierSmoke, kubemootv1alpha1.FitnessTierStandard, kubemootv1alpha1.FitnessTierFull,
 	} {
-		sel, err := selectTier(tier, data)
+		own, err := selectTier(tier, crew)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(sel.scripts) != len(shared) {
-			t.Errorf("tier %s: %d scripts, want the %d shipped ones", tier, len(sel.scripts), len(shared))
+		all, err := addShared(tier, own, crew, shared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(all.scripts) != len(shared)+1 || all.available != len(shared)+1 {
+			t.Errorf("tier %s: %d scripts of %d, want the crew's one and the %d shipped",
+				tier, len(all.scripts), all.available, len(shared))
 		}
 	}
 }
 
-func TestWithSharedKeepsTheCrewsOwn(t *testing.T) {
-	crew := map[string]string{ownKey: ownScenario, "README.md": "about"}
-	data, err := withShared(crew, map[string]string{sharedKey: ownScenario})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(data) != 3 || data[ownKey] != ownScenario {
-		t.Errorf("unexpected scenarios: %v", data)
-	}
-	if len(crew) != 2 {
-		t.Errorf("the crew's map was changed: %v", crew)
+func TestShippedScenariosNeverStandInForTheCrewsOwn(t *testing.T) {
+	for name, data := range map[string]map[string]string{
+		"no labels":    {ownKey: "DEFINE CONST QUESTION AS \"q\""},
+		"no scenarios": {"README.md": "about"},
+	} {
+		suite := tierSuite(kubemootv1alpha1.FitnessTierSmoke)
+		cm := scenarioConfigMap()
+		cm.Data = data
+		r := tierReconciler(t, suite, cm)
+		r.GeneralQuestions = generalquestions.Scenarios()
+		if _, stop, err := r.resolveSuiteTier(context.Background(), suite); !stop || err != nil {
+			t.Fatalf("%s: stop=%v err=%v", name, stop, err)
+		}
+		if got := reload(t, r); got.Status.Phase != kubemootv1alpha1.CrewFitnessSuitePhaseError || len(got.Spec.Scripts) != 0 {
+			t.Errorf("%s: phase %s with %d scripts, want Error and none", name, got.Status.Phase, len(got.Spec.Scripts))
+		}
 	}
 }
 
-func TestWithSharedRefusesANameTakenTwice(t *testing.T) {
-	_, err := withShared(map[string]string{"general-greeting.md": ownScenario},
+func TestAddSharedRefusesANameTakenTwice(t *testing.T) {
+	crew := labelled()
+	crew["general-greeting.md"] = ownScenario
+	_, err := addShared(kubemootv1alpha1.FitnessTierSmoke, tierSelection{}, crew,
 		map[string]string{sharedKey: ownScenario})
 	if err == nil {
 		t.Fatal("want an error for a crew scenario with a shipped name")
