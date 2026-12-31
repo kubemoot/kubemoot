@@ -5,6 +5,9 @@
 #
 # Usage: scripts/verify.sh [all | PROJECT]...     (make verify, make verify-<project>)
 #   no argument  the projects changed since origin/main (and the working tree)
+#   --push       first argument: lint and compile only, no tests (what the pre-push hook runs).
+#                The tests of the touched code are run while developing, and CI runs every
+#                project's full short gate before a merge, so the push does not run them a third time.
 #   all          every project
 #
 # Projects and what each runs (the matching CI workflow is .github/workflows/ci-<project>.yaml):
@@ -184,7 +187,7 @@ verify_release_scripts() {
   scripts/dev-load.test.sh
   # Every Go module of the tree is tidy (the check itself runs with the operator).
   scripts/check-go-tidy.test.sh
-  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/check-go-tidy.sh scripts/check-go-tidy.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
+  lint_shell_scripts
   bash .github/scripts/check-release-paths.sh
   # Every hosted arm64 job holds no secret, and every image workflow has its arm64 half and index.
   bash .github/scripts/check-arm64-jobs.sh
@@ -195,13 +198,56 @@ verify_release_scripts() {
   bash "$(dirname "${RELEASE_LIB}")/check-branch-pins.sh"
   # Every workflow and composite action is linted with actionlint (.github/actionlint.yaml names
   # the self-hosted runner label), at a pinned version.
-  go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-  "$(go env GOPATH)/bin/actionlint"
+  lint_workflows
   # The short shell tests are found, not listed (run-shell-tests.sh); the medium and long tests
   # run in the Staging workflow.
   bash .github/scripts/run-shell-tests.sh short
   bash .github/scripts/test-osv-ignores.sh --self
   bash .github/scripts/test-osv-ignores.sh
+}
+
+# The shell lint and the workflow lint, shared by the full gate and the push gate.
+lint_shell_scripts() {
+  shellcheck -x .github/scripts/*.sh harness-shim/*.sh scripts/check-neutral-names.sh scripts/check-neutral-names.test.sh scripts/check-go-tidy.sh scripts/check-go-tidy.test.sh scripts/dev-load.sh scripts/dev-load.test.sh scripts/verify.sh k8s/tests/job/*.sh k8s/tests/lib.test.sh k8s/tests/lib-modelserver.sh k8s/tests/lib-ask.sh k8s/tests/lib-timescale.sh k8s/tests/ask.test.sh k8s/tests/timescale.test.sh
+}
+
+lint_workflows() {
+  go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+  "$(go env GOPATH)/bin/actionlint"
+}
+
+# run CMD...: prints the command, and runs it unless VERIFY_DRY_RUN is set (the test reads the plan).
+run() {
+  echo "+ $*"
+  if [ -z "${VERIFY_DRY_RUN:-}" ]; then "$@"; fi
+}
+
+# push_project PROJECT: lint and compile only. No test runs here.
+push_project() {
+  local p="$1" m
+  for m in "${GO_MODULES[@]}"; do
+    if [ "${m}" = "${p}" ]; then
+      (cd "${p}" && run go vet ./... && run ../.github/scripts/golangci-lint.sh)
+      return
+    fi
+  done
+  for m in "${GRADLE_PROJECTS[@]}"; do
+    if [ "${m}" = "${p}" ]; then
+      (cd "${p}" && run ./gradlew checkstyleMain checkstyleTest compileTestJava)
+      return
+    fi
+  done
+  case "${p}" in
+    operator) run make -C operator lint ;;
+    dashboard) (cd dashboard && { [ -d node_modules ] || run npm ci; } && run npm run check && run npm run lint) ;;
+    query-service) (cd query-service && PATH="$(dirname "$(query_service_python)"):${PATH}" run ruff check .) ;;
+    chart)
+      run helm dependency build operator/chart/kubemoot-operator
+      run helm lint operator/chart/kubemoot-operator
+      run helm lint operator/chart/kubemoot-operator -f quickstart/operator-values.yaml ;;
+    release-scripts) run lint_shell_scripts && run lint_workflows ;;
+    *) echo "verify: unknown project '${p}' (${PROJECTS[*]}, all)" >&2; return 2 ;;
+  esac
 }
 
 run_project() {
@@ -222,6 +268,8 @@ run_project() {
   esac
 }
 
+mode=run_project
+if [ "${1:-}" = --push ]; then mode=push_project; shift; fi
 targets=("$@")
 if [ "${#targets[@]}" -eq 0 ]; then
   mapfile -t targets < <(changed_files | projects_for)
@@ -232,6 +280,6 @@ fi
 
 for t in "${targets[@]}"; do
   echo "==> verify ${t}"
-  (run_project "${t}")
+  ("${mode}" "${t}")
 done
 echo "verify: ${targets[*]} passed"
