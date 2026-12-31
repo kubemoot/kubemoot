@@ -410,6 +410,10 @@ nothing (it would invent). What it does depends on whether a call succeeded:
 Either way it is published as the `synthesis` message and the thread closes. The answer the
 coordinator writes without the model is no answer, and says so: see [No answer](#no-answer).
 
+A model's text is published without the table-protocol lines it opens with, including an opening
+`[WORDS from <name>]` label that names a participant of the thread and a `key=value` line directly
+under a bracketed one. The same lines further down stay.
+
 **The shortcut applies only when tools ran**: at least one contribution describes files (a
 `[CALL ...]` or `[NOT STORED ...]` line). A discussion where every agent stood aside, or only
 failed without storing a call, still goes to the model, which answers a general question from its

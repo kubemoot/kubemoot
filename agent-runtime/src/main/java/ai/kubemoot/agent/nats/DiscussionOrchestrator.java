@@ -3889,18 +3889,32 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * The model's text as it may be published: without the runtime's lines ({@link ManifestText#answer}),
+     * The model's text as it may be published: without the runtime's lines ({@link ManifestText#answer})
+     * and the table-protocol lines it opens with ({@link ProtocolText#endOfLeadingProtocol}),
      * and empty when what is left is no answer, only table-protocol lines or tool-call markup
      * ({@link ProtocolText}).
      */
-    private static String publishable(String text, ThreadState state) {
-        String cleaned = ManifestText.answer(text, state.speakers());
+    private String publishable(String text, ThreadState state) {
+        String cleaned = withoutLeadingProtocol(ManifestText.answer(text, state.speakers()), text, state);
         if (ProtocolText.isOnlyToolCallMarkup(cleaned)) {
             log.warn("Thread {} - the model text held only tool-call markup ({})", state.threadId,
                     LogContent.size(text));
             LogContent.debug(log, "Thread {} model text: {}", state.threadId, text);
         }
         return ProtocolText.isNoAnswer(cleaned) ? "" : cleaned;
+    }
+
+    /** {@code cleaned} without the table-protocol lines it opens with; {@code written} is the model's own text. */
+    private String withoutLeadingProtocol(String cleaned, String written, ThreadState state) {
+        var speakers = state.speakers().and(List.of(properties.agentName()));
+        int end = ProtocolText.endOfLeadingProtocol(cleaned, speakers.agents());
+        if (end == 0) {
+            return cleaned;
+        }
+        log.warn("Thread {} - removed {} leading table-protocol lines from the model text", state.threadId,
+                cleaned.substring(0, end).lines().filter(line -> !line.isBlank()).count());
+        LogContent.debug(log, "Thread {} model text: {}", state.threadId, written);
+        return cleaned.substring(end);
     }
 
     /** One synthesis call over the discussion; the draft is the answer. */

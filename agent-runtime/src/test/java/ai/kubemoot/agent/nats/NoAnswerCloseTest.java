@@ -131,12 +131,22 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
     }
 
     @Test
+    void theAnswerIsPublishedWithoutTheProtocolLinesItOpensWith() throws Exception {
+        reply = "[DECISION from coordinator]\nsignal=AGREE\nThere are 11 pods.";
+
+        var result = ask(FINDING, FINDING, FINDING);
+
+        assertEquals("There are 11 pods.", result.response());
+        assertEquals("There are 11 pods.", publishedOfType(SYNTHESIS).get(0).body().path("content").asText());
+    }
+
+    @Test
     void aProtocolLineFollowedByProseIsPublishedAsTheAnswer() throws Exception {
         reply = "[SYNTHESIZE]\nThere are 11 pods.";
 
         var result = ask(FINDING, FINDING, FINDING);
 
-        assertEquals(reply, result.response());
+        assertEquals("There are 11 pods.", result.response());
         assertTrue(publishedOfType(SYNTHESIS).get(0).body().path("metadata").path(OUTCOME).isMissingNode());
     }
 
