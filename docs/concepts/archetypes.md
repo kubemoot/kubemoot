@@ -85,6 +85,8 @@ A later layer wins: the same file name replaces the file below it, and a new nam
 
 To change one behavior for one crew, ship a file of the same name in the crew's layer. A fitness judge, for example, never stands aside and answers only in its JSON format, so its crew replaces `participation.md` with its own. Inspect the result with `kubectl kmoot prompt show AGENT --layers`.
 
+Who takes a turn is one behavior a crew sets without replacing a file. The panel's `opening.md` chooses specialists from their résumés and expects most turns to need one, unless the crew's own role says who takes every turn: a crew that wants two independent readings of each question says so in its coordinator's role, and both are briefed.
+
 ## Roles
 
 A CrewArchetype declares roles. Each agent names its role in `spec.discussRole`, and takes the archetype's role-less files and then the files under `roles/<role>/`. The `panel` archetype declares `coordinator`, `tooler`, `analyst` and `researcher`; its coordinator files are `opening.md`, `decision.md` and `synthesis.md`. An agent whose `discussRole` the archetype does not declare takes only the role-less files, and its Agent carries the condition `ArchetypeRole` `False` ([Agent](../../reference/agent/#specdiscussrole)).
