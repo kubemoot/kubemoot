@@ -3,7 +3,7 @@
 	import { tooltip } from '#lib/tooltip.js';
 	import { ACTIONS } from '#lib/action-definitions.js';
 	import type { CrewScope } from '#lib/crewScope.js';
-	import { AskRefused, WORKING, askCrew, followAnswer, type AnswerState } from '#lib/ask-client.js';
+	import { AskRefused, WORKING, askCrew, followAnswer, type AnswerState, type AskResult } from '#lib/ask-client.js';
 
 	/** The question just sent and its answer as it streams, for the page to show. */
 	export interface Live {
@@ -79,7 +79,7 @@
 			text = '';
 			live = { question, answer: WORKING, askedOf };
 			onAsked?.(result.conversationId, question, result.requestedAt);
-			follow(askedOf, result.conversationId, result.requestedAt, question);
+			follow(askedOf, result, question);
 		} catch (err) {
 			refuse(err);
 		} finally {
@@ -87,9 +87,9 @@
 		}
 	}
 
-	function follow(crew: CrewScope, id: string, requestedAt: string | undefined, question: string) {
+	function follow(crew: CrewScope, asked: AskResult, question: string) {
 		stream = new AbortController();
-		followAnswer(call(), crew, id, requestedAt, (answer) => (live = { question, answer, askedOf: crew }), stream.signal).catch(
+		followAnswer(call(), crew, asked.conversationId, asked.requestedAt, (answer) => (live = { question, answer, askedOf: crew }), stream.signal, asked.requestId).catch(
 			(err: unknown) => {
 				if (stream?.signal.aborted) return;
 				refuse(err);

@@ -85,6 +85,14 @@ describe('the answer stream', () => {
 		expect(states.at(-1)).toEqual({ phase: 'done', answer: 'Hi', agents: [] });
 	});
 
+	it('names the turn\'s request to the stream', async () => {
+		const fetchFn = vi.fn(async () => new Response(new ReadableStream({ start: (c) => c.close() })));
+		await followAnswer(fetchFn, scope, 'c-1', '2026-11-21T00:00:00Z', () => undefined, undefined, 'r-1');
+		expect((fetchFn.mock.calls as unknown as string[][])[0][0]).toBe(
+			'/api/gateway/team-a/pilot/c-1/stream?since=2026-11-21T00%3A00%3A00Z&requestId=r-1'
+		);
+	});
+
 	it('reports a stream that ends early, and throws a refusal', async () => {
 		const states: AnswerState[] = [];
 		await followAnswer((async () => new Response(new ReadableStream({ start: (c) => c.close() }))), scope, 'c', undefined, (s) => states.push(s));
