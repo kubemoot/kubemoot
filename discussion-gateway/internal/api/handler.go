@@ -21,6 +21,7 @@ import (
 	opscope "github.com/kubemoot/kubemoot/operator/pkg/crewscope"
 	"github.com/kubemoot/kubemoot/operator/pkg/httporigin"
 	"github.com/kubemoot/kubemoot/operator/pkg/identity"
+	"github.com/nats-io/nats.go/jetstream"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -338,13 +339,7 @@ func (h *Handler) streamDiscussion(w http.ResponseWriter, r *http.Request) {
 	if !h.mayRead(w, r, scope, conversationID, opStream) {
 		return
 	}
-	req, err := h.parseStreamRequest(r, conversationID)
-	if err != nil {
-		httpError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	js, ok := h.jetStreamFor(w)
+	req, js, ok := h.streamedTurn(w, r, scope, conversationID)
 	if !ok {
 		return
 	}
@@ -365,6 +360,29 @@ func (h *Handler) streamDiscussion(w http.ResponseWriter, r *http.Request) {
 		handlerLog.Info("Stream ended before the thread closed",
 			"crew", scope.Crew, "conversationId", conversationID, keyError, err.Error())
 	}
+}
+
+// streamedTurn is the turn a stream follows and the JetStream it reads, or false after answering
+// why there is none.
+func (h *Handler) streamedTurn(
+	w http.ResponseWriter, r *http.Request, scope crewscope.Scope, conversationID string,
+) (streamRequest, jetstream.JetStream, bool) {
+	req, err := h.parseStreamRequest(r, conversationID)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return req, nil, false
+	}
+	js, ok := h.jetStreamFor(w)
+	if !ok {
+		return req, nil, false
+	}
+	req, err = ownResume(r.Context(), js, scope, req)
+	if err != nil {
+		handlerLog.Error(err, "Could not check the thread a stream resumes", "crew", scope.Crew)
+		httpError(w, http.StatusServiceUnavailable, errReadStream)
+		return req, nil, false
+	}
+	return req, js, true
 }
 
 // sseHeaders sets the SSE response headers and returns the flusher, or false after
