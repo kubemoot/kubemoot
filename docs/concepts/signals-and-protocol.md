@@ -455,6 +455,10 @@ lines that open and close a fenced code block count for nothing. A tag inside a 
 citation such as `[1]`, a markdown link, a bracketed word outside the table's words with no
 pairs (`[NO]`, `[NOT APPLICABLE]`) and any content on a later line make an answer.
 
+A text that holds only tool calls written out as text is not an answer either: one or more JSON
+objects with a string `name` and an `arguments` or `parameters` member, alone or inside wrappers such
+as `<tool_call>` or `[TOOLCALL 3]`. Prose that quotes such a call is an answer.
+
 | Case | What the coordinator does |
 |------|---------------------------|
 | The synthesis, or the answer the coordinator gives by itself, holds no answer | Closes with the outcome `no_answer` and makes no second synthesis call. The asker reads what was asked and a way around it ("Ask a narrower question, for example about one item or one area, or ask again."), followed by what was found, when anything was, as plain items that name no agent. With nothing found, the asker reads the reason when the signals name one (accelerator capacity, a prompt too large, one infrastructure cause). |

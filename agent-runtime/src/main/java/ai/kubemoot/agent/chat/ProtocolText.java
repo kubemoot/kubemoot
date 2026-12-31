@@ -1,5 +1,10 @@
 package ai.kubemoot.agent.chat;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.StringReader;
+
 /**
  * The one definition of a table-protocol line and of text that is no answer.
  *
@@ -13,12 +18,18 @@ package ai.kubemoot.agent.chat;
  * Markdown around either form (a list or heading marker, emphasis marks, backticks, trailing
  * punctuation) does not change what it is.
  *
- * <p>A text is no answer when it is empty, only white space, or holds only such lines. The lines
+ * <p>A tool-call rendering is a JSON object with a string {@code name} and an {@code arguments} or
+ * {@code parameters} member: a tool call a model wrote as text. Tool-call wrappers
+ * ({@code <tool_call>}, {@code [TOOLCALL 3]}, {@code <|...|>} tokens) may stand around it.
+ *
+ * <p>A text is no answer when it is empty, only white space, holds only table-protocol lines, or holds
+ * only tool-call renderings (with their wrappers and any such lines). The lines
  * that open and close a fenced code block count for nothing. A tag inside prose, a citation
  * ({@code [1]}), a markdown link and a bracketed word outside the vocabulary that is not followed by
  * pairs alone ({@code [DONE]}, {@code [ERROR code=5 disk full]}) are part of an answer.
  *
- * <p>The scan is one pass over the text: no regular expression, so no backtracking.
+ * <p>The scan is one pass over the text: no regular expression, so no backtracking. JSON objects are
+ * read by the JSON parser.
  */
 public final class ProtocolText {
 
@@ -30,10 +41,15 @@ public final class ProtocolText {
     private static final String QUOTES = "\"'";
     private static final String OPENERS = "{[";
     private static final String CLOSERS = "}]";
+    private static final String[] CALL_TAGS = {"<tool_call>", "</tool_call>"};
+    private static final String CALL_LABEL = "[TOOLCALL";
+    private static final String TOKEN_OPEN = "<|";
+    private static final String TOKEN_CLOSE = "|>";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private ProtocolText() {}
 
-    /** True when {@code text} is null, blank, or holds only table-protocol lines. */
+    /** True when {@code text} is null, blank, or holds only table-protocol lines or tool-call markup. */
     public static boolean isNoAnswer(String text) {
         if (text == null) {
             return true;
@@ -43,11 +59,94 @@ public final class ProtocolText {
         while (at < body.length()) {
             int next = endOfProtocolLine(body, at);
             if (next < 0) {
-                return false;
+                return isOnlyToolCallMarkup(text);
             }
             at = skipWhitespace(body, next);
         }
         return true;
+    }
+
+    /**
+     * True when {@code text} holds at least one tool-call rendering and nothing beside renderings,
+     * their wrappers and table-protocol lines.
+     */
+    public static boolean isOnlyToolCallMarkup(String text) {
+        if (text == null) {
+            return false;
+        }
+        String body = withoutFenceLines(text);
+        int at = skipWhitespace(body, 0);
+        boolean rendered = false;
+        while (at < body.length()) {
+            int next = endOfRendering(body, at);
+            rendered |= next >= 0;
+            if (next < 0) {
+                next = endOfWrapper(body, at);
+            }
+            if (next < 0) {
+                next = endOfProtocolLine(body, at);
+            }
+            if (next < 0) {
+                return false;
+            }
+            at = skipWhitespace(body, next);
+        }
+        return rendered;
+    }
+
+    /** The index after the tool-call rendering that starts at {@code start}, or -1 when none does. */
+    private static int endOfRendering(String text, int start) {
+        if (!isAt(text, start, '{')) {
+            return -1;
+        }
+        var reader = new StringReader(text);
+        try {
+            reader.skip(start);
+            try (var parser = MAPPER.createParser(reader)) {
+                JsonNode node = parser.readValueAsTree();
+                return isToolCall(node) ? start + (int) parser.currentLocation().getCharOffset() : -1;
+            }
+        } catch (IOException e) {
+            return -1; // not JSON, so no rendering
+        }
+    }
+
+    private static boolean isToolCall(JsonNode node) {
+        return node.path("name").isTextual() && (node.has("arguments") || node.has("parameters"));
+    }
+
+    /** The index after the tag, label or special token that starts at {@code start}, or -1 when none does. */
+    private static int endOfWrapper(String text, int start) {
+        for (String tag : CALL_TAGS) {
+            if (text.startsWith(tag, start)) {
+                return start + tag.length();
+            }
+        }
+        return text.startsWith(CALL_LABEL, start) ? endOfCallLabel(text, start) : endOfToken(text, start);
+    }
+
+    /** The index after {@code [TOOLCALL]} or {@code [TOOLCALL 14]}, or -1. */
+    private static int endOfCallLabel(String text, int start) {
+        int at = skip(text, start + CALL_LABEL.length(), " ");
+        while (at < text.length() && isDigit(text.charAt(at))) {
+            at++;
+        }
+        return isAt(text, at, ']') ? at + 1 : -1;
+    }
+
+    /** The index after a {@code <|name|>} token with no white space in it, or -1. */
+    private static int endOfToken(String text, int start) {
+        if (!text.startsWith(TOKEN_OPEN, start)) {
+            return -1;
+        }
+        int at = start + TOKEN_OPEN.length();
+        while (at < text.length() && !Character.isWhitespace(text.charAt(at))) {
+            if (text.startsWith(TOKEN_CLOSE, at)) {
+                return at + TOKEN_CLOSE.length();
+            }
+            at++;
+        }
+        return -1;
     }
 
     /** The text without the lines that open or close a fenced code block. */
