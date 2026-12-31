@@ -56,6 +56,8 @@ func TestAnswerGates(t *testing.T) {
 		{greeting, false, "The person greeted the crew with a single word; the appropriate response is to greet them back."},
 		{greeting, false, "[DECISION from shell-coordinator]\nsignal=AGREE\nHello, how can I help?"},
 		{greeting, false, "This needs no live cluster data."},
+		{greeting, true, "Hello! I can give a brief overview of what I do."},
+		{planets, true, "Mercury, Venus, Earth, [Mars](https://example.org), Jupiter, Saturn, Uranus and Neptune."},
 		{planets, true, "Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus and Neptune."},
 		{planets, true, "- Neptune\n- Uranus\n- Saturn\n- Jupiter\n- Mars\n- Earth\n- Venus\n- Mercury"},
 		{planets, false, "Mercury, Venus, Earth, Mars, Jupiter, Saturn and Uranus."},
