@@ -341,3 +341,48 @@ value when there is one. Call with (list $ <explicit value>). Renders "true" or 
 - recruitments
 - skills
 {{- end }}
+
+{{/*
+The parts every dashboard Deployment needs, so the main and workshop instances cannot drift.
+The root filesystem is read-only, so the server gets a writable /tmp.
+*/}}
+{{- define "kubemoot-dashboard.tmpMount" -}}
+# The root filesystem is read-only, so /tmp is a small writable emptyDir.
+- name: tmp
+  mountPath: /tmp
+{{- end }}
+
+{{- define "kubemoot-dashboard.tmpVolume" -}}
+- name: tmp
+  emptyDir:
+    sizeLimit: 64Mi
+{{- end }}
+
+{{/* The install CA's variable, mount and volume; each renders nothing without an install CA. */}}
+{{- define "kubemoot-dashboard.installCAEnv" -}}
+{{- if include "kubemoot-dashboard.installCAConfigMap" . -}}
+# The install CA's public certificates. The dashboard calls the operator's report service
+# over https and refuses a certificate this CA did not sign.
+- name: KUBEMOOT_DASHBOARD_CA_FILE
+  value: /etc/kubemoot/ca/ca.crt
+{{- end -}}
+{{- end }}
+
+{{- define "kubemoot-dashboard.installCAMount" -}}
+{{- if include "kubemoot-dashboard.installCAConfigMap" . -}}
+- name: install-ca
+  mountPath: /etc/kubemoot/ca
+  readOnly: true
+{{- end -}}
+{{- end }}
+
+{{- define "kubemoot-dashboard.installCAVolume" -}}
+{{- if include "kubemoot-dashboard.installCAConfigMap" . -}}
+# Published by the operator. Optional so a dashboard still starts before the operator has
+# published it; a call over https with no CA yet fails instead of going unverified.
+- name: install-ca
+  configMap:
+    name: {{ include "kubemoot-dashboard.installCAConfigMap" . }}
+    optional: true
+{{- end -}}
+{{- end }}
