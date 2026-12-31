@@ -52,6 +52,7 @@ final class ResumeContinuation {
     static final String FINISH_CLOSE = "finish_close";
 
     private static final String BROADCAST_PATH = "broadcast";
+    /** On this path the logged brief holds the coordinator's answer. */
     private static final String DIRECT_PATH = "direct";
     private static final String ADVISORY_FAILED = "Advisory generation failed";
 

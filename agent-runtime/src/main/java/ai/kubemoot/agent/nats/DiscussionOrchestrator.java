@@ -224,6 +224,7 @@ public class DiscussionOrchestrator {
     // JSON field names for the new combined select+brief LLM output
     private static final String FIELD_SELECTED = "selected";
     private static final String FIELD_BRIEF = "brief";
+    private static final String FIELD_ANSWER = "answer";
 
     // Additional field name constants (NATS message metadata keys)
     private static final String FIELD_CREW = "crew";
@@ -2640,7 +2641,7 @@ public class DiscussionOrchestrator {
      * The coordinator's own answer, for a crew whose only member is the coordinator: there is no one to
      * triage, evaluate or wait for, so the thread leaves ADVISORY for SYNTHESIZING at once and never
      * enters EVALUATING. The edge is the crew's state, never a clock. With answer-directly on, the existing
-     * reasoning call over an empty crew answers (it selects no one, so its brief is the answer); with it
+     * reasoning call over an empty crew answers (it selects no one and writes its answer); with it
      * off, or when that call fails or says nothing, the synthesis over the empty discussion writes the
      * answer. Neither path waits.
      */
@@ -2659,8 +2660,8 @@ public class DiscussionOrchestrator {
 
     /**
      * The one "answer from the reasoning, or fall back" decision, shared by the advisory step and the lone
-     * coordinator: when the reasoning succeeded, selected no one and wrote a brief, and the crew's
-     * answer-directly flag is on, the brief is the answer and the thread closes (true); otherwise nothing
+     * coordinator: when the reasoning succeeded, selected no one and wrote an answer, and the crew's
+     * answer-directly flag is on, that answer is published and the thread closes (true); otherwise nothing
      * changes (false) and the caller falls back.
      */
     private boolean answerDirectlyIfChosen(ThreadState state, ReasoningResult reasoning) {
@@ -2710,7 +2711,7 @@ public class DiscussionOrchestrator {
                 outcome = applyReasoningSelection(state, reasoning);
             } else if (answerDirectlyIfChosen(state, reasoning)) {
                 // Reasoning SUCCEEDED but deliberately selected NO toolers: the coordinator
-                // can answer this itself (general knowledge) and its brief IS that answer.
+                // can answer this itself (general knowledge) and wrote that answer.
                 // Distinct from a reasoning FAILURE (null), which falls back below. Gated by
                 // kubemoot.discuss.answer-directly: a single-specialist crew (the fitness
                 // judge) disables it so the coordinator always delegates to its specialist
@@ -2959,23 +2960,31 @@ public class DiscussionOrchestrator {
             long inferenceMs,
             long inputTokens,
             long outputTokens,
-            MemberTasks memberTasks
+            MemberTasks memberTasks,
+            String answer
     ) {
         ReasoningResult(List<String> selected, String brief, List<String> technologies, long inferenceMs,
+                        long inputTokens, long outputTokens, MemberTasks memberTasks) {
+            this(selected, brief, technologies, inferenceMs, inputTokens, outputTokens, memberTasks, "");
+        }
+
+        /** A selection with a brief and no answer to the person. */
+        ReasoningResult(List<String> selected, String brief, List<String> technologies, long inferenceMs,
                         long inputTokens, long outputTokens) {
-            this(selected, brief, technologies, inferenceMs, inputTokens, outputTokens, MemberTasks.NONE);
+            this(selected, brief, technologies, inferenceMs, inputTokens, outputTokens, MemberTasks.NONE, "");
         }
     }
 
     /**
      * True when the coordinator's reasoning SUCCEEDED but deliberately selected no
-     * toolers AND produced an answer in its brief - the "answer directly" decision
-     * (general knowledge / coordinator-answerable). Distinct from a reasoning
-     * FAILURE (null) or an empty/unusable result, both of which fall back to
-     * broadcast. See [[Coordinator Empty Selection Treated As Failure]].
+     * toolers AND wrote an answer in its {@code answer} member - the "answer directly"
+     * decision (general knowledge / coordinator-answerable). The brief frames the question
+     * for the crew and is never the answer. Distinct from a reasoning
+     * FAILURE (null) or an empty/unusable result (a brief alone included), both of which fall
+     * back to broadcast. See [[Coordinator Empty Selection Treated As Failure]].
      */
     static boolean shouldAnswerDirectly(ReasoningResult reasoning) {
-        return reasoning != null && reasoning.selected().isEmpty() && !reasoning.brief().isBlank();
+        return reasoning != null && reasoning.selected().isEmpty() && !reasoning.answer().isBlank();
     }
 
     /**
@@ -2991,7 +3000,8 @@ public class DiscussionOrchestrator {
      * Run the primary coordinator reasoning call: ONE LLM call that selects the
      * subcommittee AND produces a framing brief grounded in the crew capability catalog.
      *
-     * Output contract: {"selected": ["agent-a","agent-b",...], "brief": "...", "technologies": [...]}
+     * Output contract: {"selected": ["agent-a","agent-b",...], "brief": "...", "technologies": [...]},
+     * with "answer": "..." when nobody is selected.
      * Parsed with readTree() only - never records or readValue (GraalVM native fails silently on those).
      *
      * @return ReasoningResult on success, or null if the call failed or produced unusable output
@@ -3032,6 +3042,7 @@ public class DiscussionOrchestrator {
             // answer: its brief was written for that agent, so it is dropped and the caller falls back.
             boolean delegatedToNoOne = validSelected.isEmpty() && namesSomeone(jsonNode.path(FIELD_SELECTED));
             String brief = delegatedToNoOne || !jsonNode.has(FIELD_BRIEF) ? "" : jsonNode.get(FIELD_BRIEF).asText("");
+            String answer = delegatedToNoOne ? "" : jsonNode.path(FIELD_ANSWER).asText("");
 
             // Parse "technologies" - optional, for channel classification
             var technologies = texts(jsonNode, FIELD_TECHNOLOGIES);
@@ -3039,8 +3050,8 @@ public class DiscussionOrchestrator {
             // Parse "skills" - optional array of skill names selected by the coordinator
             recordSelectedSkills(state, parseAndValidateSkills(jsonNode));
 
-            log.info("Thread {} - reasoning select+brief parsed: selected={}, technologies={}, brief {}",
-                    state.threadId, validSelected, technologies, LogContent.size(brief));
+            log.info("Thread {} - reasoning select+brief parsed: selected={}, technologies={}, brief {}, answer {}",
+                    state.threadId, validSelected, technologies, LogContent.size(brief), LogContent.size(answer));
             LogContent.debug(log, "Thread {} brief: {}", state.threadId, truncate(brief, LOG_PREVIEW_CHARS));
 
             var memberTasks = MemberTasks.parse(jsonNode, validSelected, brief);
@@ -3048,7 +3059,7 @@ public class DiscussionOrchestrator {
                 log.warn("Thread {} - dropped tasks for non-members {}", state.threadId, memberTasks.ignored());
             }
             return new ReasoningResult(validSelected, brief, technologies, inferenceMs,
-                    result.inputTokens(), result.outputTokens(), memberTasks);
+                    result.inputTokens(), result.outputTokens(), memberTasks, answer);
 
         } catch (Exception e) {
             log.warn("Thread {} - reasoning select+brief call failed: {}", state.threadId, LogContent.reason(e));
@@ -3751,7 +3762,7 @@ public class DiscussionOrchestrator {
     void answerDirectly(ThreadState state, ReasoningResult reasoning) {
         String channel = classifyChannelFromAdvisory(reasoning.technologies());
         state.primaryChannel = channel;
-        state.advisoryContent = reasoning.brief();
+        state.advisoryContent = reasoning.answer();
         state.phase = Phase.SYNTHESIZING;
         boolean logged = events.get().answeredDirectly(state, reasoning);
         enterPhase(state, PHASE_DIRECT);
@@ -3766,30 +3777,30 @@ public class DiscussionOrchestrator {
         // not an anomaly.
         if (logged) {
             publishAdvisory(state.threadId, reasoning.technologies(), List.of(),
-                    reasoning.brief(), reasoning.inferenceMs(), state.advisoryModelUse.get());
+                    reasoning.answer(), reasoning.inferenceMs(), state.advisoryModelUse.get());
         }
-        completeDirectAnswer(state, channel, reasoning.brief());
+        completeDirectAnswer(state, channel, reasoning.answer());
     }
 
     /**
      * Carries out a direct answer whose convening is in the log: the thread goes to
      * SYNTHESIZING if it has not, the advisory (the coordinator's reasoning) is published
-     * again, and the brief is the answer. A restarted coordinator calls this; the messages
+     * again, and the logged answer is published. A restarted coordinator calls this; the messages
      * have ids made from the logged events, so a repeat is dropped.
      */
-    void finishDirectAnswer(ThreadState state, String brief, List<String> technologies) {
+    void finishDirectAnswer(ThreadState state, String logged, List<String> technologies) {
         if (state.phase != Phase.SYNTHESIZING) {
             state.advisoryPending.set(false);
             state.phase = Phase.SYNTHESIZING;
             enterPhase(state, PHASE_DIRECT);
         }
-        publishAdvisory(state.threadId, technologies, List.of(), brief, 0, state.advisoryModelUse.get());
-        completeDirectAnswer(state, resolveChannel(state), brief);
+        publishAdvisory(state.threadId, technologies, List.of(), logged, 0, state.advisoryModelUse.get());
+        completeDirectAnswer(state, resolveChannel(state), logged);
     }
 
-    /** The brief as the answer, cleaned; a brief with nothing left is an empty synthesis. */
-    private void completeDirectAnswer(ThreadState state, String channel, String brief) {
-        String answer = publishable(brief, state);
+    /** The coordinator's answer, cleaned; one with nothing left is an empty synthesis. */
+    private void completeDirectAnswer(ThreadState state, String channel, String written) {
+        String answer = publishable(written, state);
         if (answer.isEmpty()) {
             handleEmptySynthesisResponse(state);
             return;

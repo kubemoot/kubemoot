@@ -194,7 +194,7 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
 
     @Test
     void aDirectAnswerThatIsOnlyAMarkerIsNotPublished() throws Exception {
-        selection = "{\"selected\":[],\"brief\":\"" + SYNTHESIZE_MARKER + "\",\"technologies\":[]}";
+        selection = "{\"selected\":[],\"answer\":\"" + SYNTHESIZE_MARKER + "\",\"technologies\":[]}";
         var asked = callers.submit(() -> orchestrator.orchestrate(QUESTION, "conv", "crew", null, 0));
         await(() -> eventLog.types().contains("phase_entered"), "the thread did not start");
         orchestrator.checkThreadTransition(orchestrator.threadForTest(eventLog.events().get(0).threadId()),

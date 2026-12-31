@@ -527,7 +527,7 @@ Every message is an event:
 |---|---|---|
 | `thread_opened` | the coordinator takes the thread up | `userQuery`, `conversationId`, `crew`, `source` (`request` or `external`), `openedAt` |
 | `phase_entered` | the thread enters ADVISORY, EVALUATING, REVIEW, SYNTHESIZING, RATIFY or PAUSED, or resumes | `phase`, `phaseStartedAt`, `phaseBeforePause`, `advisoryPending`, `reason` (`thread_start`, `advisory`, `settled`, `skip_review`, `infrastructure_failure` when every agent failed for the same infrastructure cause so review is skipped, `stop`, `pause`, `resume` or `direct`) |
-| `subcommittee_convened` | the advisory step ends | `path` (`reasoning`, `fallback`, `broadcast` or `direct`), `members`, `brief` (one text for display), `sharedBrief`, `memberTasks`, `taskFallbacks`, `ignoredTasks` (see [one task per member](../../user-guides/compose-a-crew/#one-task-per-member)), `skills`, `confidence`, `tokens` |
+| `subcommittee_convened` | the advisory step ends | `path` (`reasoning`, `fallback`, `broadcast` or `direct`), `members`, `brief` (one text for display; on the `direct` path, the coordinator's answer), `sharedBrief`, `memberTasks`, `taskFallbacks`, `ignoredTasks` (see [one task per member](../../user-guides/compose-a-crew/#one-task-per-member)), `skills`, `confidence`, `tokens` |
 | `evaluation_started` | the evaluation clock resets after `advisory_ready` | `roster` (who EVALUATING waits for) |
 | `review_started` | `review_ready` is sent | `roster` (the analysts woken), `pending` (each with its deadline) |
 | `signal_applied` | a signal changes the thread: `triaging`, `evaluating`, `waiting`, `waking`, `ready`, `agree`, `concern`, `block`, `stand_aside` | `agent`, `signal`, `messageId`, `deadlineAt`, for a stand-aside for want of an accelerator `capacityReason`, and `revises: true` when the signal answers a clarifying question and replaces the agent's earlier verdict |
@@ -717,7 +717,7 @@ messages carry [ids made from the event](#write-ahead):
 | PAUSED | Stays paused. A `thread_resume` message resumes it |
 | SYNTHESIZING, no answer logged | Runs the synthesis again |
 | RATIFY entered, no answer logged | Runs the synthesis again: the draft, the replies and the round are not logged, only the answer is, when the phase closes |
-| SYNTHESIZING by a direct answer, answer not logged | Writes the answer again from the logged brief |
+| SYNTHESIZING by a direct answer, answer not logged | Writes the answer again from the logged `brief`, which on the `direct` path holds the coordinator's answer |
 | Answer logged (`synthesis_done`), no close | Publishes the answer and `thread_close`, then writes `thread_closed` |
 | Closed | Nothing |
 

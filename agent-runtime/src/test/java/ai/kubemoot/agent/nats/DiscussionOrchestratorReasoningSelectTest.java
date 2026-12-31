@@ -338,7 +338,7 @@ class DiscussionOrchestratorReasoningSelectTest {
     @ParameterizedTest
     @ValueSource(strings = {"[]", "null", "\"\""})
     void runReasoningSelectBrief_noNamesAtAll_isStillADirectAnswer(String selected) {
-        var result = selectBrief("{\"selected\": " + selected + ", \"brief\": \"The capital of France is Paris.\"}");
+        var result = selectBrief("{\"selected\": " + selected + ", \"answer\": \"The capital of France is Paris.\"}");
 
         assertTrue(DiscussionOrchestrator.shouldAnswerDirectly(result, true),
                 "selecting no one is the coordinator's choice to answer");
@@ -480,13 +480,42 @@ class DiscussionOrchestratorReasoningSelectTest {
     // --- Answer-directly: empty selection is honored, not treated as failure ---
     // (Coordinator Empty Selection Treated As Failure)
 
+    private static DiscussionOrchestrator.ReasoningResult answering(String brief, String answer) {
+        return new DiscussionOrchestrator.ReasoningResult(
+                List.of(), brief, List.of(), 10, 1, 1, MemberTasks.NONE, answer);
+    }
+
+    @Test
+    void aBriefWithNoOneSelectedIsNoDirectAnswer() {
+        var result = selectBrief("{\"selected\": [], \"brief\": \"Gather the replica count.\"}");
+
+        assertEquals("Gather the replica count.", result.brief());
+        assertFalse(DiscussionOrchestrator.shouldAnswerDirectly(result, true));
+    }
+
+    @Test
+    void theAnswerIsReadFromItsOwnMember() {
+        var result = selectBrief("{\"selected\": [], \"brief\": \"A greeting.\", \"answer\": \"Hello.\"}");
+
+        assertEquals("Hello.", result.answer());
+        assertTrue(DiscussionOrchestrator.shouldAnswerDirectly(result, true));
+        assertFalse(DiscussionOrchestrator.shouldAnswerDirectly(result, false));
+    }
+
+    @Test
+    void anAnswerBesideSelectedAgentsIsNoDirectAnswer() {
+        var result = selectBrief(
+                "{\"selected\": [\"k8s-metrics\"], \"brief\": \"Count.\", \"answer\": \"Eleven.\"}");
+
+        assertFalse(DiscussionOrchestrator.shouldAnswerDirectly(result, true));
+    }
+
     @Test
     void shouldAnswerDirectly_emptySelectionWithBrief_isTrue() {
-        // The coordinator deliberately selected no toolers and answered in its brief.
-        var r = new DiscussionOrchestrator.ReasoningResult(
-                List.of(), "The capital of France is Paris.", List.of(), 10, 1, 1);
+        // The coordinator deliberately selected no toolers and wrote an answer beside its brief.
+        var r = answering("A geography question.", "The capital of France is Paris.");
         assertTrue(DiscussionOrchestrator.shouldAnswerDirectly(r),
-                "empty selection + a real brief = answer directly, no toolers woken");
+                "empty selection + an answer = answer directly, no toolers woken");
     }
 
     @Test
@@ -503,9 +532,8 @@ class DiscussionOrchestratorReasoningSelectTest {
 
     @Test
     void shouldAnswerDirectly_gated_offForSingleSpecialistCrews() {
-        // Would answer directly on its own (empty selection + brief)...
-        var r = new DiscussionOrchestrator.ReasoningResult(
-                List.of(), "The capital of France is Paris.", List.of(), 10, 1, 1);
+        // Would answer directly on its own (empty selection + answer)...
+        var r = answering("", "The capital of France is Paris.");
         assertTrue(DiscussionOrchestrator.shouldAnswerDirectly(r, true),
                 "enabled (pilot crews): honor answer-directly");
         // ...but with the flag OFF (fitness judge) it NEVER answers directly - it must
@@ -528,21 +556,21 @@ class DiscussionOrchestratorReasoningSelectTest {
         state.userQuery = "What is the capital of France?";
         var future = orchestrator.registerPendingForTest(state.threadId);
 
-        var reasoning = new DiscussionOrchestrator.ReasoningResult(
-                List.of(), "The capital of France is Paris.", List.of("kubernetes"), 42, 5, 3);
+        var reasoning = new DiscussionOrchestrator.ReasoningResult(List.of(), "A geography question.",
+                List.of("kubernetes"), 42, 5, 3, MemberTasks.NONE, "The capital of France is Paris.");
 
         orchestrator.answerDirectly(state, reasoning);
 
         assertEquals(DiscussionOrchestrator.Phase.CLOSED, state.phase,
                 "answer-directly must close the thread, not leave it evaluating");
         assertEquals("The capital of France is Paris.", state.advisoryContent,
-                "the coordinator's brief is preserved as the advisory content");
+                "the coordinator's answer is preserved as the advisory content");
         assertEquals("kubernetes", state.primaryChannel,
                 "channel is classified from the reasoning technologies");
         assertNull(state.innerCircle, "no subcommittee is formed - no toolers are woken");
         assertTrue(future.isDone(), "the user's pending result must be completed");
         assertEquals("The capital of France is Paris.", future.getNow(null),
-                "the brief is returned to the user verbatim as the synthesis");
+                "the answer is returned to the user verbatim as the synthesis");
     }
 
     // --- Analyst subcommittee scoping (Coordinator Domain-Scoped Analyst Subcommittee) ---
