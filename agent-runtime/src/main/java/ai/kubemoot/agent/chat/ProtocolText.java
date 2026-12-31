@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Set;
 
 /**
  * The one definition of a table-protocol line and of text that is no answer.
@@ -18,8 +19,9 @@ import java.io.StringReader;
  * Markdown around either form (a list or heading marker, emphasis marks, backticks, trailing
  * punctuation) does not change what it is.
  *
- * <p>A tool-call rendering is a JSON object with a string {@code name} and an {@code arguments} or
- * {@code parameters} member: a tool call a model wrote as text. Tool-call wrappers
+ * <p>A tool-call rendering is a JSON object with a string {@code name}, an {@code arguments} or
+ * {@code parameters} member, and no member beside those, {@code id} and {@code type}: a tool call a
+ * model wrote as text. A tool definition, which describes itself, is not one. Tool-call wrappers
  * ({@code <tool_call>}, {@code [TOOLCALL 3]}, {@code <|...|>} tokens) may stand around it.
  *
  * <p>A text is no answer when it is empty, only white space, holds only table-protocol lines, or holds
@@ -45,6 +47,7 @@ public final class ProtocolText {
     private static final String CALL_LABEL = "[TOOLCALL";
     private static final String TOKEN_OPEN = "<|";
     private static final String TOKEN_CLOSE = "|>";
+    private static final Set<String> CALL_MEMBERS = Set.of("name", "arguments", "parameters", "id", "type");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private ProtocolText() {}
@@ -112,7 +115,17 @@ public final class ProtocolText {
     }
 
     private static boolean isToolCall(JsonNode node) {
-        return node.path("name").isTextual() && (node.has("arguments") || node.has("parameters"));
+        return node.path("name").isTextual() && (node.has("arguments") || node.has("parameters"))
+                && holdsOnlyCallMembers(node);
+    }
+
+    private static boolean holdsOnlyCallMembers(JsonNode node) {
+        for (var names = node.fieldNames(); names.hasNext(); ) {
+            if (!CALL_MEMBERS.contains(names.next())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The index after the tag, label or special token that starts at {@code start}, or -1 when none does. */

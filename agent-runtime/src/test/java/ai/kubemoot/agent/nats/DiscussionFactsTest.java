@@ -278,6 +278,16 @@ class DiscussionFactsTest {
     }
 
     @Test
+    void onlyAStatementOfToolCallMarkupIsNotedAsSuch() {
+        String markup = "<tool_call>\n{\"name\": \"lookup\", \"arguments\": {}}\n</tool_call>";
+
+        assertTrue(DiscussionFacts.heldOnlyToolCallMarkup("agree", markup));
+        assertFalse(DiscussionFacts.heldOnlyToolCallMarkup("agree", "3 CronJobs"));
+        assertFalse(DiscussionFacts.heldOnlyToolCallMarkup("agree", null));
+        assertFalse(DiscussionFacts.heldOnlyToolCallMarkup("stand_aside", markup));
+    }
+
+    @Test
     void onlyAContributionRespondsWithoutFindings() {
         assertTrue(DiscussionFacts.respondedWithoutFindings("concern", DESCRIPTIONS));
         assertFalse(DiscussionFacts.respondedWithoutFindings("agree", "3 CronJobs\n" + DESCRIPTIONS));
