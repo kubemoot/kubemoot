@@ -222,6 +222,13 @@ run() {
   if [ -z "${VERIFY_DRY_RUN:-}" ]; then "$@"; fi
 }
 
+# The lint of query-service, with ruff from PATH or from the cached environment.
+push_query_service() {
+  local ruff
+  ruff="$(command -v ruff || echo "$(dirname "$(query_service_python)")/ruff")"
+  (cd query-service && run "${ruff}" check .)
+}
+
 # push_project PROJECT: lint and compile only. No test runs here.
 push_project() {
   local p="$1" m
@@ -240,7 +247,7 @@ push_project() {
   case "${p}" in
     operator) run make -C operator lint ;;
     dashboard) (cd dashboard && { [ -d node_modules ] || run npm ci; } && run npm run check && run npm run lint) ;;
-    query-service) (cd query-service && PATH="$(dirname "$(query_service_python)"):${PATH}" run ruff check .) ;;
+    query-service) push_query_service ;;
     chart)
       run helm dependency build operator/chart/kubemoot-operator
       run helm lint operator/chart/kubemoot-operator
