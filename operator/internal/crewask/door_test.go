@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -301,3 +302,26 @@ func TestFileTokenReadsEachTime(t *testing.T) {
 }
 
 func writeFile(path, content string) error { return os.WriteFile(path, []byte(content), 0o600) }
+
+func TestAskNamesItsRequestToTheStream(t *testing.T) {
+	for name, want := range map[string]string{"a door that names requests": "r-1", "an older door": ""} {
+		t.Run(name, func(t *testing.T) {
+			var got url.Values
+			f := &fakeDoor{
+				post: func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprintf(w, `{"conversationId":%q,"requestedAt":"2026-12-18T10:00:00Z","requestId":%q}`, testConv, want)
+				},
+				streams: []http.HandlerFunc{func(w http.ResponseWriter, r *http.Request) {
+					got = r.URL.Query()
+					events(evSynthesis, evDone)(w, r)
+				}},
+			}
+			if _, err := ask(t, f); err != nil {
+				t.Fatal(err)
+			}
+			if got.Get("requestId") != want || got.Has("requestId") != (want != "") {
+				t.Errorf("stream query = %v, want requestId %q", got, want)
+			}
+		})
+	}
+}
