@@ -35,7 +35,8 @@ import java.util.Set;
  */
 public final class ProtocolText {
 
-    private static final String[] NAMED_TAILS = {" from ", " of "};
+    private static final String FROM = " from ";
+    private static final String[] NAMED_TAILS = {FROM, " of "};
     /** The one tag the runtime writes with free text after a colon: the label of another crew's answer. */
     private static final String PEER_ANSWER_TAG = "ANSWER FROM ANOTHER CREW";
     private static final String LINE_MARKERS = "*_`#-+> \t";
@@ -67,6 +68,58 @@ public final class ProtocolText {
             at = skipWhitespace(body, next);
         }
         return true;
+    }
+
+    /**
+     * The index in {@code text} where what somebody wrote begins, after the run of whole
+     * table-protocol lines that opens it; 0 when it opens with none. Blank lines may stand between
+     * them. A line that is one {@code key=value} pair belongs to the run when it directly follows a
+     * bracketed one. A tag with a word of its own is protocol too when it reads as the label the
+     * runtime writes over a message, {@code [WORDS from <speaker>]}, and names one of
+     * {@code speakers}.
+     */
+    public static int endOfLeadingProtocol(String text, Set<String> speakers) {
+        int end = 0;
+        int at = skipWhitespace(text, 0);
+        while (at < text.length()) {
+            int next = endOfLeadingLine(text, at, speakers);
+            if (next < 0) {
+                // the start of this line, so the blank lines before it go and its indent stays
+                return end == 0 ? 0 : text.lastIndexOf('\n', at) + 1;
+            }
+            end = afterLineBreak(text, endOfPairLine(text, afterLineBreak(text, next), next));
+            at = skipWhitespace(text, end);
+        }
+        return end == 0 ? 0 : text.length();
+    }
+
+    /** The index after the protocol line or speaker's label that starts at {@code start}, or -1. */
+    private static int endOfLeadingLine(String text, int start, Set<String> speakers) {
+        int end = endOfProtocolLine(text, start);
+        return end >= 0 ? end : endOfLine(text, endOfSpeakerLabel(text, afterLineMarkers(text, start), speakers));
+    }
+
+    /** The index after {@code [WORDS from <speaker>]} at {@code start}, or -1. */
+    private static int endOfSpeakerLabel(String text, int start, Set<String> speakers) {
+        if (!isAt(text, start, '[')) {
+            return -1;
+        }
+        int name = endOfTagName(text, start + 1);
+        if (name < 0 || !text.startsWith(FROM, name)) {
+            return -1;
+        }
+        int close = text.indexOf(']', name);
+        return close >= 0 && speakers.contains(text.substring(name + FROM.length(), close)) ? close + 1 : -1;
+    }
+
+    /** The index after the line at {@code start} when it is one {@code key=value} pair, else {@code otherwise}. */
+    private static int endOfPairLine(String text, int start, int otherwise) {
+        int end = endOfLine(text, endOfPair(text, start));
+        return end >= 0 ? end : otherwise;
+    }
+
+    private static int afterLineBreak(String text, int at) {
+        return isAt(text, at, '\n') ? at + 1 : at;
     }
 
     /**

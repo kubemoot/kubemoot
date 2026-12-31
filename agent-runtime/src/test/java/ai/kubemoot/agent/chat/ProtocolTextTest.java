@@ -1,10 +1,13 @@
 package ai.kubemoot.agent.chat;
 
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -190,6 +193,60 @@ class ProtocolTextTest {
     @Test
     void noTextIsNotToolCallMarkup() {
         assertFalse(ProtocolText.isOnlyToolCallMarkup(null));
+    }
+
+    private static final String PROSE = "250 of the cluster's 251 pods have volumes declared in their spec.";
+    private static final Set<String> SPEAKERS = Set.of("shell-coordinator");
+
+    private static String afterLeadingProtocol(String text) {
+        return text.substring(ProtocolText.endOfLeadingProtocol(text, SPEAKERS));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "[DECISION from shell-coordinator]\nsignal=AGREE\n",
+        "[SYNTHESIZE]\n",
+        "\n\n[SYNTHESIZE]\n\n[RESPONSE from a]\n\n",
+        "[FOO a=1]\nsignal=AGREE\n",
+        "**[DECISION from shell-coordinator]**\nsignal=AGREE\n",
+    })
+    void leadingProtocolLinesAreCutAway(String lead) {
+        assertEquals(PROSE, afterLeadingProtocol(lead + PROSE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        PROSE,
+        "# Volumes\n" + PROSE,
+        "  indented\n" + PROSE,
+        "[1] " + PROSE,
+        "[link](http://example.test)\n" + PROSE,
+        "```\n[RESULT]\n```\n" + PROSE,
+        "[DONE]\n" + PROSE,
+        "[COMMIT]\n" + PROSE,
+        "signal=AGREE\n" + PROSE,
+        "[DECISION from somebody else]\n" + PROSE,
+        "[DECISION from shell-coordinator] we agree\n" + PROSE,
+        "[DECISION from shell-coordinator",
+        PROSE + "\n[SYNTHESIZE]\nsignal=AGREE\n" + PROSE,
+    })
+    void textThatDoesNotOpenWithProtocolIsUntouched(String text) {
+        assertEquals(text, afterLeadingProtocol(text));
+    }
+
+    @Test
+    void aPairLineIsCutOnlyWhenItDirectlyFollowsABracketedLine() {
+        String later = "signal=AGREE\n" + PROSE;
+
+        assertEquals(later, afterLeadingProtocol("[SYNTHESIZE]\n\n" + later));
+        assertEquals("confidence=high\n" + PROSE,
+                afterLeadingProtocol("[SYNTHESIZE]\nsignal=AGREE\nconfidence=high\n" + PROSE));
+        assertEquals("x=5 pods run\n", afterLeadingProtocol("[SYNTHESIZE]\nx=5 pods run\n"));
+    }
+
+    @Test
+    void protocolLinesAloneLeaveNothing() {
+        assertEquals("", afterLeadingProtocol("[SYNTHESIZE]\nsignal=AGREE"));
     }
 
     @Test
