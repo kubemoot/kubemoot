@@ -73,10 +73,12 @@ final class DiscussionFacts {
         return content != null && !ProtocolText.isNoAnswer(ownText(content));
     }
 
-    /** True for a contribution whose author's own words are only tool calls written out as text. */
+    /**
+     * True for a contribution that holds only tool calls written out as text, judged as it was
+     * received: it reads no prompt file, so it can run where a message arrives.
+     */
     static boolean heldOnlyToolCallMarkup(String type, String content) {
-        return STATEMENT_TYPES.contains(type) && content != null
-                && ProtocolText.isOnlyToolCallMarkup(ownText(content));
+        return STATEMENT_TYPES.contains(type) && ProtocolText.isOnlyToolCallMarkup(content);
     }
 
     /** True for a contribution whose author wrote nothing of their own. */
