@@ -45,7 +45,8 @@ public final class ProtocolText {
     private static final String OPENERS = "{[";
     private static final String CLOSERS = "}]";
     private static final String[] CALL_TAGS = {"<tool_call>", "</tool_call>"};
-    private static final String CALL_LABEL = "[TOOLCALL";
+    /** The word of the bracketed label some models put before a call; the table writes no such tag. */
+    private static final String CALL_LABEL = "TOOLCALL";
     private static final String TOKEN_OPEN = "<|";
     private static final String TOKEN_CLOSE = "|>";
     private static final Set<String> CALL_MEMBERS = Set.of("name", "arguments", "parameters", "id", "type");
@@ -188,12 +189,13 @@ public final class ProtocolText {
                 return start + tag.length();
             }
         }
-        return text.startsWith(CALL_LABEL, start) ? endOfCallLabel(text, start) : endOfToken(text, start);
+        return isAt(text, start, '[') && text.startsWith(CALL_LABEL, start + 1)
+                ? endOfCallLabel(text, start) : endOfToken(text, start);
     }
 
     /** The index after {@code [TOOLCALL]} or {@code [TOOLCALL 14]}, or -1. */
     private static int endOfCallLabel(String text, int start) {
-        int at = skip(text, start + CALL_LABEL.length(), " ");
+        int at = skip(text, start + 1 + CALL_LABEL.length(), " ");
         while (at < text.length() && isDigit(text.charAt(at))) {
             at++;
         }
