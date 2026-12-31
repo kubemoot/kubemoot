@@ -435,7 +435,8 @@ channels:
     description: |
       Server-sent events that follow the turn of a conversation, from the
       discussion gateway. Each event's data is a StreamEvent. Query parameters:
-      since, the requestedAt of the POST that asked the question; lastEventId, the
+      requestId and since, the requestId and requestedAt of the POST that asked
+      the question; lastEventId, the
       same as the Last-Event-ID header, to resume after a dropped connection.
       POST /api/v1/discussions/{crew} (PostDiscussionRequest, answered with
       PostDiscussionResponse) asks the question; GET /api/v1/discussions/{crew}

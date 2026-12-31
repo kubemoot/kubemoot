@@ -9,6 +9,10 @@
     "requestedAt": {
       "type": "string",
       "description": "When the gateway queued the question, RFC 3339 in UTC. Send it as the stream's since parameter."
+    },
+    "requestId": {
+      "type": "string",
+      "description": "Names this question's request. Send it as the stream's requestId parameter: the stream follows the thread whose thread_start carries it. Absent from a door that predates the field."
     }
   }
 }

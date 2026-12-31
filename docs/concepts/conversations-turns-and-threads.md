@@ -113,9 +113,12 @@ the request and response bodies of these endpoints, are defined in the
 `PostDiscussionRequest`, `PostDiscussionResponse`, `ConversationList`,
 `ConversationEvent`, `ConversationControl`, `ConversationState`, `ConversationErasure` and `ErrorResponse`.
 
-The stream survives restarts. The POST reply also carries `requestedAt`; pass it as
-`?since=` on the stream so any gateway replica can tell this turn's thread from an
-earlier turn's. Each thread event carries an SSE `id`; a client whose connection drops
+The stream survives restarts. The POST reply also carries `requestId` and `requestedAt`;
+pass them as `?requestId=` and `?since=` on the stream. The request travels with that ID to
+the coordinator, which records it on the thread it starts, so any gateway replica follows
+exactly that turn's thread. A client that sends only `since` is matched by ID on the replica
+that queued the question. Start times stand in for the ID where there is none: a request
+queued by a gateway, or a thread started by a runtime, that predates the field. Each thread event carries an SSE `id`; a client whose connection drops
 reconnects with that id as the `Last-Event-ID` header (or the `lastEventId` query
 parameter) and receives only what it missed. If NATS restarts while a stream is open, the
 gateway waits for NATS and continues the stream after the last message it handled, so an

@@ -432,7 +432,7 @@
     },
     "requestId": {
       "type": "string",
-      "description": "On thread_start, the requestId of the request the thread answers, when the door made that request for a crew that another crew called. The door joins the thread to its lineage record by it. Absent on a thread a person's question started."
+      "description": "On thread_start, the requestId of the request the thread answers, when the request carried one. The door's stream follows a question's thread by it, and joins the thread of a call from another crew to its lineage record. Absent on a thread no request started, and on one whose request came from a door that predates the field."
     },
     "peerCrew": {
       "type": "string",

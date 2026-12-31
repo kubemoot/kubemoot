@@ -2468,6 +2468,9 @@
       "type": "string",
       "required": true
     },
+    "post-discussion-response.json#/requestId": {
+      "type": "string"
+    },
     "post-discussion-response.json#/requestedAt": {
       "type": "string",
       "required": true

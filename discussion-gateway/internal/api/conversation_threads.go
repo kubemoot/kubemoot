@@ -28,6 +28,8 @@ type conversationThread struct {
 	id       string
 	channel  string
 	question string
+	// requestID names the request the thread answers; "" when its thread_start names none.
+	requestID string
 	// startedAt and endedAt are when the stream got the thread_start and the thread_close.
 	startedAt time.Time
 	endedAt   time.Time
@@ -107,7 +109,7 @@ func (r *threadReducer) observe(m discussMsg) {
 		return
 	}
 	r.byID[thread] = &conversationThread{id: thread, channel: channelOf(m.data), question: questionOf(m.data),
-		startedAt: m.published}
+		startedAt: m.published, requestID: metaString(m.data, metaRequestID)}
 	r.order = append(r.order, thread)
 }
 

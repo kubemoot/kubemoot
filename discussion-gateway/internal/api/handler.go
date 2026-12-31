@@ -281,7 +281,9 @@ func (h *Handler) queueDiscussion(
 	crew := scope.Crew
 	// Publish to KUBEMOOT_REQUEST stream; the coordinator pulls and processes FIFO
 	subject := scope.RequestSubject()
+	requestID := uuid.NewString()
 	reqBody, _ := json.Marshal(bus.DiscussionRequest{
+		RequestID:      requestID,
 		Message:        req.Message,
 		ConversationID: conversationID,
 		Namespace:      scope.Namespace,
@@ -307,12 +309,15 @@ func (h *Handler) queueDiscussion(
 	}
 
 	requestedAt := h.requests.record(conversationID)
-	handlerLog.Info("Queued discussion request", "crew", crew, "conversationId", conversationID, "subject", subject)
+	h.requests.identify(conversationID, requestID, requestedAt)
+	handlerLog.Info("Queued discussion request",
+		"crew", crew, "conversationId", conversationID, "requestId", requestID, "subject", subject)
 
 	// Return immediately; the client opens the SSE stream to follow progress.
 	writeJSON(w, http.StatusOK, bus.PostDiscussionResponse{
 		ConversationID: conversationID,
 		RequestedAt:    requestedAt.UTC().Format(time.RFC3339Nano),
+		RequestID:      requestID,
 	})
 }
 
@@ -430,10 +435,10 @@ func writeSSEData(w io.Writer, id string, v any) error {
 
 // parseStreamRequest reads which turn a stream follows. The resume point is the
 // standard Last-Event-ID header, or the lastEventId query parameter for clients that
-// cannot set headers. The turn's request time is the since parameter the POST returned,
-// or, without it, the time this gateway queued the conversation's latest request.
+// cannot set headers. The turn is named by the requestId the POST returned; see
+// identifyTurn for a client that sends only since, or neither.
 func (h *Handler) parseStreamRequest(r *http.Request, conversationID string) (streamRequest, error) {
-	req := streamRequest{conversationID: conversationID}
+	req := streamRequest{conversationID: conversationID, requestID: r.URL.Query().Get("requestId")}
 	lastEventID := r.Header.Get("Last-Event-ID")
 	if lastEventID == "" {
 		lastEventID = r.URL.Query().Get("lastEventId")
@@ -445,15 +450,45 @@ func (h *Handler) parseStreamRequest(r *http.Request, conversationID string) (st
 	req.resume = resume
 	since := r.URL.Query().Get("since")
 	if since == "" {
-		req.notBefore = h.requests.notBefore(conversationID)
+		h.identifyLatestTurn(&req)
 		return req, nil
 	}
 	t, err := time.Parse(time.RFC3339Nano, since)
 	if err != nil {
 		return req, fmt.Errorf("since %q is not an RFC 3339 time", since)
 	}
-	req.notBefore = t.Add(-clockSkew)
+	h.identifyTurn(&req, t)
 	return req, nil
+}
+
+// identifyTurn sets the turn of a stream that names when its request was queued: without a
+// requestId, the request this gateway queued at exactly that time names it.
+func (h *Handler) identifyTurn(req *streamRequest, since time.Time) {
+	req.notBefore = since.Add(-clockSkew)
+	if req.requestID != "" {
+		return
+	}
+	if q, ok := h.requests.find(req.conversationID, func(q loggedRequest) bool { return q.at.Equal(since) }); ok {
+		req.requestID = q.id
+	}
+}
+
+// identifyLatestTurn sets the turn of a stream that names no time: the request its requestId
+// names, else the latest this gateway queued for the conversation. A requestId this gateway
+// did not queue has an unknown time, so the stream reads as far back as it may, and takes a
+// thread without an ID only from the short look-back of a new stream.
+func (h *Handler) identifyLatestTurn(req *streamRequest) {
+	q, ok := h.requests.find(req.conversationID, func(q loggedRequest) bool {
+		return req.requestID == "" || q.id == req.requestID
+	})
+	switch {
+	case ok:
+		req.requestID, req.notBefore = q.id, q.at.Add(-clockSkew)
+	case req.requestID != "":
+		req.untimed, req.notBefore = true, time.Now().Add(-startTimeOffset)
+	default:
+		req.notBefore = h.requests.notBefore(req.conversationID)
+	}
 }
 
 // publishCoordinatorError publishes synthetic thread_start + thread_close messages
