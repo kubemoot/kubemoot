@@ -127,6 +127,15 @@ ws_env() { yq -N "select(.kind == \"Deployment\" and .metadata.name == \"kubemoo
 [ "$(ws_env KUBEMOOT_DASHBOARD_NAMESPACE_SELECTOR)" = "team=on" ] || fail "workshop selector not set"
 [ "$(ws_env KUBEMOOT_DASHBOARD_INFRA_NAMESPACE)" = "moot" ] || fail "workshop infra namespace not set"
 main_sel="$(yq -N 'select(.kind == "Service" and .metadata.name == "kubemoot-operator-dashboard") | .spec.selector["app.kubernetes.io/name"]' <<<"$out")"
+# A read-only root filesystem needs a writable /tmp: the image's start-up writes there, and a
+# workshop pod without it crash-loops. Both Deployments mount one.
+for d in kubemoot-operator-dashboard kubemoot-operator-dashboard-workshop; do
+  ro="$(yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$d\") | .spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem" <<<"$out")"
+  tmp_mount="$(yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$d\") | .spec.template.spec.containers[0].volumeMounts[] | select(.mountPath == \"/tmp\") | .name" <<<"$out")"
+  [ -n "$tmp_mount" ] || fail "$d mounts nothing at /tmp (readOnlyRootFilesystem: $ro)"
+  tmp_vol="$(yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$d\") | .spec.template.spec.volumes[] | select(.name == \"$tmp_mount\") | .emptyDir | has(\"sizeLimit\")" <<<"$out")"
+  [ "$tmp_vol" = "true" ] || fail "$d has no size-limited emptyDir behind /tmp"
+done
 ws_sel="$(yq -N 'select(.kind == "Service" and .metadata.name == "kubemoot-operator-dashboard-workshop") | .spec.selector["app.kubernetes.io/name"]' <<<"$out")"
 [ "$main_sel" != "$ws_sel" ] || fail "workshop and dashboard Services select the same pods"
 verbs="$(yq -N 'select(.kind == "ClusterRole" and .metadata.name == "kubemoot-operator-dashboard-workshop-reader") | .rules[].verbs[]' <<<"$out" | sort -u | tr '\n' ' ')"

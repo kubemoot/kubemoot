@@ -179,6 +179,15 @@ spec:
             {{- toYaml (default .Values.resources .Values.workshop.resources) | nindent 12 }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            # The root filesystem is read-only, so /tmp is a small writable emptyDir; the image's
+            # start-up writes there, and without it the container cannot start.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
