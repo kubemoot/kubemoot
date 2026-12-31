@@ -34,6 +34,9 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
     private static final String SYNTHESIS = "synthesis";
     private static final String OUTCOME = "outcome";
     private static final String NO_ANSWER = "no_answer";
+    private static final String TOOL_CALL_AS_TEXT = "[TOOLCALL 14]\n"
+            + "{\"name\": \"signal\", \"arguments\": {\"tag\": \"panel-participation\", \"value\": \"NOTED\"}}\n"
+            + "</tool_call>";
 
     private volatile String reply = "Eleven pods.";
     private final List<String> synthesisInputs = new CopyOnWriteArrayList<>();
@@ -104,6 +107,27 @@ class NoAnswerCloseTest extends CoordinatorThreadTestBase {
         assertEquals(NO_ANSWER, outcomeOnTheBus());
         assertEquals(NO_ANSWER, loggedOutcome(result.threadId()));
         assertEquals(1, synthesisInputs.size(), "no second synthesis call");
+    }
+
+    @Test
+    void aSynthesisThatIsOnlyToolCallMarkupIsNeverPublished() throws Exception {
+        reply = TOOL_CALL_AS_TEXT;
+
+        var result = ask(FINDING, FINDING, FINDING);
+
+        assertTrue(result.response().startsWith(DiscussionFacts.noAnswerText(QUESTION)), result.response());
+        assertFalse(result.response().contains("tool_call"), result.response());
+        assertEquals(NO_ANSWER, outcomeOnTheBus());
+        assertEquals(NO_ANSWER, loggedOutcome(result.threadId()));
+        assertEquals(1, synthesisInputs.size(), "no second synthesis call");
+    }
+
+    @Test
+    void contributionsThatAreOnlyToolCallMarkupAreNoFindings() throws Exception {
+        var result = ask(TOOL_CALL_AS_TEXT, TOOL_CALL_AS_TEXT, TOOL_CALL_AS_TEXT);
+
+        assertTrue(synthesisInputs.isEmpty(), () -> "synthesis ran: " + synthesisInputs);
+        assertEquals(DiscussionFacts.noAnswerText(QUESTION), result.response());
     }
 
     @Test

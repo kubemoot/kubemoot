@@ -3881,10 +3881,15 @@ public class DiscussionOrchestrator {
 
     /**
      * The model's text as it may be published: without the runtime's lines ({@link ManifestText#answer}),
-     * and empty when what is left is no answer, only table-protocol lines ({@link ProtocolText}).
+     * and empty when what is left is no answer, only table-protocol lines or tool-call markup
+     * ({@link ProtocolText}).
      */
     private static String publishable(String text, ThreadState state) {
         String cleaned = ManifestText.answer(text, state.speakers());
+        if (ProtocolText.isOnlyToolCallMarkup(cleaned)) {
+            log.warn("Thread {} - the synthesis held only tool-call markup", state.threadId);
+            LogContent.debug(log, "Thread {} synthesis text: {}", state.threadId, text);
+        }
         return ProtocolText.isNoAnswer(cleaned) ? "" : cleaned;
     }
 
@@ -3907,7 +3912,7 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * The synthesis gave no answer (nothing, or only table-protocol lines, see ProtocolText): the thread
+     * The synthesis gave no answer (nothing, only table-protocol lines or tool-call markup, see ProtocolText): the thread
      * closes as not answered, with what the agents found when they found anything. No second synthesis call.
      */
     private void handleEmptySynthesisResponse(ThreadState state) {

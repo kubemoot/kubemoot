@@ -119,6 +119,64 @@ class ProtocolTextTest {
         assertFalse(ProtocolText.isNoAnswer(text), text);
     }
 
+    private static final String CALL = "{\"name\": \"signal\", \"arguments\": "
+            + "{\"tag\": \"panel-participation\", \"value\": \"NOTED\"}}";
+
+    static Stream<String> toolCallMarkup() {
+        return Stream.of(
+                "[TOOLCALL 14]\n" + CALL + "\n</tool_call>",
+                CALL,
+                "  \n" + CALL + "\n  ",
+                "<tool_call>\n" + CALL + "\n</tool_call>",
+                "<tool_call>" + CALL + "</tool_call>",
+                "[TOOLCALL] " + CALL,
+                "<|tool_call|>" + CALL + "<|/tool_call|>",
+                "```json\n" + CALL + "\n```",
+                CALL + "\n" + CALL,
+                "<tool_call>\n" + CALL + "\n</tool_call>\n<tool_call>\n" + CALL + "\n</tool_call>",
+                "{\"name\": \"lookup\", \"parameters\": {}}",
+                "{\"id\": \"1\", \"name\": \"lookup\", \"arguments\": \"{}\"}",
+                "[SYNTHESIZE]\n" + CALL);
+    }
+
+    static Stream<String> notToolCallMarkup() {
+        return Stream.of(
+                "",
+                "   ",
+                "I would call " + CALL,
+                CALL + "\nThere are 11 pods.",
+                "Send this:\n```json\n" + CALL + "\n```\nThen wait.",
+                "A tool call is written between <tool_call> and </tool_call> tags.",
+                "{\"name\": \"web\", \"replicas\": 3}",
+                "{\"arguments\": {}}",
+                "{\"name\": 3, \"arguments\": {}}",
+                "[" + CALL + "]",
+                "{\"name\": \"signal\", \"arguments\": {",
+                "<tool_call>\n</tool_call>",
+                "[SYNTHESIZE]",
+                "[TOOLCALL x]\n" + CALL,
+                "<|not a token|>" + CALL,
+                "<|" + CALL);
+    }
+
+    @ParameterizedTest
+    @MethodSource("toolCallMarkup")
+    void onlyToolCallMarkupIsNoAnswer(String text) {
+        assertTrue(ProtocolText.isOnlyToolCallMarkup(text), text);
+        assertTrue(ProtocolText.isNoAnswer(text), text);
+    }
+
+    @ParameterizedTest
+    @MethodSource("notToolCallMarkup")
+    void textThatIsNotOnlyRenderingsIsNotToolCallMarkup(String text) {
+        assertFalse(ProtocolText.isOnlyToolCallMarkup(text), text);
+    }
+
+    @Test
+    void noTextIsNotToolCallMarkup() {
+        assertFalse(ProtocolText.isOnlyToolCallMarkup(null));
+    }
+
     @Test
     void noTextIsNoAnswer() {
         assertTrue(ProtocolText.isNoAnswer(null));
