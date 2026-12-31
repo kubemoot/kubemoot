@@ -122,13 +122,16 @@ func unstarted(
 
 // begun reports whether a thread answers the taken question q.
 func begun(q pendingQuestion, threads []conversationThread, logs map[string]threadLog) bool {
-	if q.req.RequestID != "" && slices.ContainsFunc(threads, func(t conversationThread) bool {
-		return t.requestID == q.req.RequestID
+	// With the coordinator's log at hand a start time is no evidence: only a shared request ID
+	// or the log's sequence says the question has begun.
+	logged := len(logs) > 0
+	if slices.ContainsFunc(threads, func(t conversationThread) bool {
+		if logged && (t.requestID == "" || q.req.RequestID == "") {
+			return false
+		}
+		return answersRequest(q.req.RequestID, t.requestID, t.startedAt, q.requestedAt())
 	}) {
 		return true
-	}
-	if len(logs) == 0 {
-		return startedSince(threads, q)
 	}
 	for _, l := range logs {
 		if l.requestSeq == q.seq {
@@ -138,14 +141,13 @@ func begun(q pendingQuestion, threads []conversationThread, logs map[string]thre
 	return false
 }
 
-// startedSince reports whether a thread that started at or after q was queued can answer it: one
-// that carries a request ID answers another request, unless q has none to compare.
-func startedSince(threads []conversationThread, q pendingQuestion) bool {
-	at := q.requestedAt()
-	for _, t := range threads {
-		if (t.requestID == "" || q.req.RequestID == "") && !t.startedAt.Before(at) {
-			return true
-		}
+// answersRequest reports whether a thread answers a request: by request ID when both carry one,
+// else by whether it started at or after notBefore. A zero notBefore or start time is unknown
+// and accepted. The caller chooses notBefore: a stream allows for clock skew; the state read
+// uses the queued time, which the gateway's timestamp already truncates to the second.
+func answersRequest(requestID, threadRequestID string, startedAt, notBefore time.Time) bool {
+	if requestID != "" && threadRequestID != "" {
+		return requestID == threadRequestID
 	}
-	return false
+	return notBefore.IsZero() || startedAt.IsZero() || !startedAt.Before(notBefore)
 }
