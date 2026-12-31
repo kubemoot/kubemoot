@@ -72,11 +72,8 @@ spec:
             - name: KUBEMOOT_DASHBOARD_DOOR_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- if include "kubemoot-dashboard.installCAConfigMap" . }}
-            # The install CA's public certificates. The dashboard calls the operator's report service
-            # over https and refuses a certificate this CA did not sign.
-            - name: KUBEMOOT_DASHBOARD_CA_FILE
-              value: /etc/kubemoot/ca/ca.crt
+            {{- with include "kubemoot-dashboard.installCAEnv" . }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- if .Values.verify.image }}
             - name: VERIFY_IMAGE
@@ -95,32 +92,21 @@ spec:
             {{- toYaml .Values.securityContext | nindent 12 }}
           {{- $mounts := include "kubemoot-dashboard.natsMounts" . | trim }}
           volumeMounts:
-            # The root filesystem is read-only, so /tmp is a small writable emptyDir.
-            - name: tmp
-              mountPath: /tmp
+            {{- include "kubemoot-dashboard.tmpMount" . | nindent 12 }}
             {{- with $mounts }}
             {{- . | nindent 12 }}
             {{- end }}
-            {{- if (include "kubemoot-dashboard.installCAConfigMap" .) }}
-            - name: install-ca
-              mountPath: /etc/kubemoot/ca
-              readOnly: true
+            {{- with include "kubemoot-dashboard.installCAMount" . }}
+            {{- . | nindent 12 }}
             {{- end }}
       {{- $volumes := include "kubemoot-dashboard.natsVolumes" . | trim }}
       volumes:
-        - name: tmp
-          emptyDir:
-            sizeLimit: 64Mi
+        {{- include "kubemoot-dashboard.tmpVolume" . | nindent 8 }}
         {{- with $volumes }}
         {{- . | nindent 8 }}
         {{- end }}
-        {{- if (include "kubemoot-dashboard.installCAConfigMap" .) }}
-        # Published by the operator. Optional so a dashboard still starts before the operator has
-        # published it; a call over https with no CA yet fails instead of going unverified.
-        - name: install-ca
-          configMap:
-            name: {{ include "kubemoot-dashboard.installCAConfigMap" . }}
-            optional: true
+        {{- with include "kubemoot-dashboard.installCAVolume" . }}
+        {{- . | nindent 8 }}
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:

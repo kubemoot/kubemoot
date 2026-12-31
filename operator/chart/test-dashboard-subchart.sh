@@ -136,6 +136,26 @@ for d in kubemoot-operator-dashboard kubemoot-operator-dashboard-workshop; do
   tmp_vol="$(yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$d\") | .spec.template.spec.volumes[] | select(.name == \"$tmp_mount\") | .emptyDir | has(\"sizeLimit\")" <<<"$out")"
   [ "$tmp_vol" = "true" ] || fail "$d has no size-limited emptyDir behind /tmp"
 done
+# Both Deployments take the install CA (the workshop instance offers sign-in for asking, which
+# makes the same verified calls): with one configured both carry the variable, mount and volume,
+# and without it neither does.
+ca_parts() {
+  local dep
+  dep="$(yq -N "select(.kind == \"Deployment\" and .metadata.name == \"$2\")" <<<"$1")"
+  yq -N '.spec.template.spec | [
+    (.containers[0].env[] | select(.name == "KUBEMOOT_DASHBOARD_CA_FILE") | .value),
+    (.containers[0].volumeMounts[] | select(.name == "install-ca") | .mountPath),
+    (.volumes[] | select(.name == "install-ca") | .configMap.name)] | join(" ")' <<<"$dep"
+}
+with_ca="$(render kubemoot-operator --set dashboard.enabled=true --set dashboard.workshop.enabled=true --set global.installCA.configMap=test-ca)"
+without_ca="$(render kubemoot-operator --set dashboard.enabled=true --set dashboard.workshop.enabled=true \
+  --set global.installCA.configMap= --set dashboard.installCA.configMap=)"
+for d in kubemoot-operator-dashboard kubemoot-operator-dashboard-workshop; do
+  have="$(ca_parts "$with_ca" "$d")"
+  [ "$have" = "/etc/kubemoot/ca/ca.crt /etc/kubemoot/ca test-ca" ] || fail "$d install CA env, mount and volume are '$have'"
+  have="$(ca_parts "$without_ca" "$d")"
+  [ -z "$have" ] || fail "$d carries install CA parts with none configured: '$have'"
+done
 ws_sel="$(yq -N 'select(.kind == "Service" and .metadata.name == "kubemoot-operator-dashboard-workshop") | .spec.selector["app.kubernetes.io/name"]' <<<"$out")"
 [ "$main_sel" != "$ws_sel" ] || fail "workshop and dashboard Services select the same pods"
 verbs="$(yq -N 'select(.kind == "ClusterRole" and .metadata.name == "kubemoot-operator-dashboard-workshop-reader") | .rules[].verbs[]' <<<"$out" | sort -u | tr '\n' ' ')"

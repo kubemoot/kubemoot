@@ -171,6 +171,9 @@ spec:
               value: {{ required "workshop.namespaceSelector must be a label selector" .Values.workshop.namespaceSelector | quote }}
             - name: KUBEMOOT_DASHBOARD_INFRA_NAMESPACE
               value: {{ default .Release.Namespace .Values.workshop.infraNamespace | quote }}
+            {{- with include "kubemoot-dashboard.installCAEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
           livenessProbe:
             {{- toYaml .Values.livenessProbe | nindent 12 }}
           readinessProbe:
@@ -180,14 +183,15 @@ spec:
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           volumeMounts:
-            # The root filesystem is read-only, so /tmp is a small writable emptyDir; the image's
-            # start-up writes there, and without it the container cannot start.
-            - name: tmp
-              mountPath: /tmp
+            {{- include "kubemoot-dashboard.tmpMount" . | nindent 12 }}
+            {{- with include "kubemoot-dashboard.installCAMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
       volumes:
-        - name: tmp
-          emptyDir:
-            sizeLimit: 64Mi
+        {{- include "kubemoot-dashboard.tmpVolume" . | nindent 8 }}
+        {{- with include "kubemoot-dashboard.installCAVolume" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
