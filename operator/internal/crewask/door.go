@@ -126,6 +126,8 @@ type doorCall struct {
 type posted struct {
 	ConversationID string `json:"conversationId"`
 	RequestedAt    string `json:"requestedAt"`
+	// RequestID names the question's request; empty from a door that predates it.
+	RequestID string `json:"requestId"`
 }
 
 func (d *doorCall) request(ctx context.Context, method, target string, body []byte) (*http.Response, error) {
@@ -245,6 +247,9 @@ func answered(answer string) (string, error) {
 // readStream reads one connection to the conversation's stream.
 func (d *doorCall) readStream(ctx context.Context, p posted, lastID string) (outcome, error) {
 	q := url.Values{"since": {p.RequestedAt}}
+	if p.RequestID != "" {
+		q.Set("requestId", p.RequestID)
+	}
 	if lastID != "" {
 		q.Set("lastEventId", lastID)
 	}

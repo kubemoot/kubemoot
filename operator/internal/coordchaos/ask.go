@@ -50,11 +50,16 @@ func (g GatewayAsker) Ask(ctx context.Context, question string) (Asked, error) {
 	var resp struct {
 		ConversationID string `json:"conversationId"`
 		RequestedAt    string `json:"requestedAt"`
+		RequestID      string `json:"requestId"`
 	}
 	if err := json.Unmarshal(raw, &resp); err != nil || resp.ConversationID == "" {
 		return nil, fmt.Errorf("the gateway answered %q, not a conversation", strings.TrimSpace(string(raw)))
 	}
-	path := fmt.Sprintf("%s/%s/stream?since=%s", g.proxy(), resp.ConversationID, url.QueryEscape(resp.RequestedAt))
+	query := url.Values{"since": {resp.RequestedAt}}
+	if resp.RequestID != "" {
+		query.Set("requestId", resp.RequestID)
+	}
+	path := fmt.Sprintf("%s/%s/stream?%s", g.proxy(), resp.ConversationID, query.Encode())
 	return startStream(ctx, g.K, resp.ConversationID, path)
 }
 

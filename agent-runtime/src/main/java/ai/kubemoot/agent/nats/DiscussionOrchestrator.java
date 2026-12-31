@@ -676,9 +676,8 @@ public class DiscussionOrchestrator {
     }
 
     /**
-     * {@link #orchestrate(String, String, String, Requester, Principal, long)} for a request the door made
-     * because another crew called this one: {@code requestId} is copied onto the thread's thread_start. null
-     * for a person's question.
+     * {@link #orchestrate(String, String, String, Requester, Principal, long)} for a request the door named:
+     * {@code requestId} is copied onto the thread's thread_start. null from a door that predates request ids.
      */
     public OrchestrateResult orchestrate(String userQuery, String conversationId, String crew,
                                          Requester requester, Principal principal, String requestId,
@@ -764,8 +763,8 @@ public class DiscussionOrchestrator {
 
     /**
      * Who asked: the client's time and the principal the gateway verified; either may be null. The
-     * requestId is set only when the door made the request because another crew called this one; it is
-     * copied onto the thread_start so the door can join the thread to its record of the call.
+     * requestId names the request; it is copied onto the thread_start so the door can follow the thread
+     * that answers it, and join the thread of a call from another crew to its record.
      */
     record Asker(Requester requester, Principal principal, String requestId) {
         static final Asker NONE = new Asker(null, null, null);

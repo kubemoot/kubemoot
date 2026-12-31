@@ -15,6 +15,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -272,5 +274,26 @@ func TestAskPostsThroughTheGatewayProxy(t *testing.T) {
 	bad := &recorded{out: map[string]string{"create --raw": `{"error":"no"}`}}
 	if _, err := (GatewayAsker{K: Kubectl{Context: "c", Exec: bad.exec}, Namespace: "n", Crew: "c"}).Ask(context.Background(), "q"); err == nil {
 		t.Fatal("a reply without a conversation was accepted")
+	}
+}
+
+func TestAskStreamsTheRequestItPosted(t *testing.T) {
+	dir := t.TempDir()
+	bin, args := filepath.Join(dir, "kubectl"), filepath.Join(dir, "args")
+	script := "#!/bin/sh\necho \"$@\" > " + args + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := &recorded{out: map[string]string{"create --raw": `{"conversationId":"c1","requestedAt":"2026-11-01T10:00:00Z","requestId":"r-1"}`}}
+	k := Kubectl{Context: tContext, Exec: r.exec, Bin: bin}
+	a, err := (GatewayAsker{K: k, Namespace: tHello, Crew: "hello"}).Ask(context.Background(), "q?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-a.Done()
+	a.Close()
+	got, err := os.ReadFile(args)
+	if err != nil || !strings.Contains(string(got), "/c1/stream?requestId=r-1&since=2026-11-01T10%3A00%3A00Z") {
+		t.Fatalf("stream command: %q, %v", got, err)
 	}
 }
