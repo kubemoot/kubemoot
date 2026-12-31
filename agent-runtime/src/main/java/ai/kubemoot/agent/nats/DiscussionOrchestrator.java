@@ -1095,6 +1095,7 @@ public class DiscussionOrchestrator {
                 claimsWiring.evidenceOf(msg, FIELD_METADATA), UnreadResults.received(msg, agentName),
                 SignalVerdicts.loneStatement(messageType, msg.path(FIELD_METADATA)));
         state.messages.add(messageRecord);
+        noteMarkupOnly(state, messageRecord);
         observeForReceipt(state, agentName, messageType, msg, messageRecord.timestamp());
         if (DegradedNotices.MSG_NOTICE.equals(messageType) || MSG_PEER_ANSWER.equals(messageType)) {
             return; // a statement for the table: read by the synthesis and the reviewers, never a signal
@@ -1116,6 +1117,14 @@ public class DiscussionOrchestrator {
 
         // Handle human reply on closed thread: reopen to EVALUATING
         handleThreadReopen(state, state.threadId, messageType, agentName);
+    }
+
+    /** Says once, as it arrives, that a contribution held no words of its own, only tool-call markup. */
+    private static void noteMarkupOnly(ThreadState state, MessageRecord received) {
+        if (DiscussionFacts.heldOnlyToolCallMarkup(received.messageType(), received.findingText())) {
+            log.warn("Thread {} - a contribution held only tool-call markup ({}); it counts as no findings",
+                    state.threadId, LogContent.size(received.content()));
+        }
     }
 
     /**
@@ -3887,8 +3896,9 @@ public class DiscussionOrchestrator {
     private static String publishable(String text, ThreadState state) {
         String cleaned = ManifestText.answer(text, state.speakers());
         if (ProtocolText.isOnlyToolCallMarkup(cleaned)) {
-            log.warn("Thread {} - the synthesis held only tool-call markup", state.threadId);
-            LogContent.debug(log, "Thread {} synthesis text: {}", state.threadId, text);
+            log.warn("Thread {} - the model text held only tool-call markup ({})", state.threadId,
+                    LogContent.size(text));
+            LogContent.debug(log, "Thread {} model text: {}", state.threadId, text);
         }
         return ProtocolText.isNoAnswer(cleaned) ? "" : cleaned;
     }

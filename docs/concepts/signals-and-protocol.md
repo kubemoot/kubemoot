@@ -456,8 +456,11 @@ citation such as `[1]`, a markdown link, a bracketed word outside the table's wo
 pairs (`[NO]`, `[NOT APPLICABLE]`) and any content on a later line make an answer.
 
 A text that holds only tool calls written out as text is not an answer either: one or more JSON
-objects with a string `name` and an `arguments` or `parameters` member, alone or inside wrappers such
-as `<tool_call>` or `[TOOLCALL 3]`. Prose that quotes such a call is an answer.
+objects that have a string `name` and an `arguments` or `parameters` member and no member other than
+`name`, `arguments`, `parameters`, `id` and `type`, alone or inside wrappers such as `<tool_call>`,
+`[TOOLCALL 3]` or a code fence. An object of that shape counts, bare or fenced, even when the person
+asked for it. A tool definition, which carries a `description`, is an answer, and so is prose that
+quotes a call.
 
 | Case | What the coordinator does |
 |------|---------------------------|

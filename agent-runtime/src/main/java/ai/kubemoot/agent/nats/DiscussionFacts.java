@@ -73,6 +73,12 @@ final class DiscussionFacts {
         return content != null && !ProtocolText.isNoAnswer(ownText(content));
     }
 
+    /** True for a contribution whose author's own words are only tool calls written out as text. */
+    static boolean heldOnlyToolCallMarkup(String type, String content) {
+        return STATEMENT_TYPES.contains(type) && content != null
+                && ProtocolText.isOnlyToolCallMarkup(ownText(content));
+    }
+
     /** True for a contribution whose author wrote nothing of their own. */
     static boolean respondedWithoutFindings(String type, String content) {
         return STATEMENT_TYPES.contains(type) && !wroteFindings(content);

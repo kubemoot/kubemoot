@@ -136,6 +136,7 @@ class ProtocolTextTest {
                 "<tool_call>\n" + CALL + "\n</tool_call>\n<tool_call>\n" + CALL + "\n</tool_call>",
                 "{\"name\": \"lookup\", \"parameters\": {}}",
                 "{\"id\": \"1\", \"name\": \"lookup\", \"arguments\": \"{}\"}",
+                "{\"type\": \"function\", \"name\": \"lookup\", \"arguments\": {}}",
                 "[SYNTHESIZE]\n" + CALL);
     }
 
@@ -170,6 +171,20 @@ class ProtocolTextTest {
     @MethodSource("notToolCallMarkup")
     void textThatIsNotOnlyRenderingsIsNotToolCallMarkup(String text) {
         assertFalse(ProtocolText.isOnlyToolCallMarkup(text), text);
+    }
+
+    private static final String DEFINITION = "{\"name\": \"get_weather\", "
+            + "\"description\": \"The weather of a city\", \"parameters\": {\"type\": \"object\"}}";
+
+    static Stream<String> toolDefinitions() {
+        return Stream.of(DEFINITION, "```json\n" + DEFINITION + "\n```", CALL + "\n" + DEFINITION);
+    }
+
+    @ParameterizedTest
+    @MethodSource("toolDefinitions")
+    void aToolDefinitionStaysAnAnswer(String text) {
+        assertFalse(ProtocolText.isOnlyToolCallMarkup(text), text);
+        assertFalse(ProtocolText.isNoAnswer(text), text);
     }
 
     @Test
