@@ -55,8 +55,10 @@ Every change ships with tests. Run the suite for the component you touched.
 `origin/main`: lint, the short tests, formatting and generated-file checks. `make
 verify-<project>` runs one (`verify-operator`, `verify-dashboard`, `verify-indexer`, and so on;
 the list is in `scripts/verify.sh`) and `make verify-all` runs every project. Each CI job calls
-the same command, so local and CI cannot drift. A pre-push hook runs `make verify` for you;
-enable it once per clone with `pre-commit install --hook-type pre-push` (install
+the same command, so local and CI cannot drift. A pre-push hook runs `make verify-push` for you:
+lint and compile only, no tests, so a push takes a minute or two. Run `make verify` yourself for
+the code you touched before you push; CI runs it for every project before a merge.
+Enable the hook once per clone with `pre-commit install --hook-type pre-push` (install
 [pre-commit](https://pre-commit.com) with `pipx install pre-commit`). CI stays the authority.
 
 The operator's verify also runs `scripts/check-go-tidy.sh`, which runs `go mod tidy -diff` in every
