@@ -463,6 +463,8 @@ func newThreadFinder(req streamRequest) *threadFinder {
 	tf := &threadFinder{conversationID: req.conversationID, requestID: req.requestID, notBefore: req.notBefore}
 	if req.resume != nil {
 		tf.threadID = req.resume.threadID
+		// The resumed thread is the turn's: one without a request ID never replaces it.
+		tf.matched = req.requestID != ""
 	}
 	return tf
 }
@@ -557,21 +559,14 @@ func (d *messageDeduper) firstSight(id string) bool {
 	return true
 }
 
-// answersTurn reports whether the thread_start m is of the turn being streamed: by request
-// ID when both carry one. A thread without one is judged by its start time, and never
-// replaces a thread already matched by ID.
+// answersTurn reports whether the thread_start m is of the turn being streamed. A thread
+// without a request ID never replaces a thread already matched by one.
 func (tf *threadFinder) answersTurn(m discussMsg) bool {
 	started := metaString(m.data, metaRequestID)
-	if tf.requestID != "" && started != "" {
-		return started == tf.requestID
+	if tf.matched && started == "" {
+		return false
 	}
-	return !tf.matched && tf.isThisTurn(m.published)
-}
-
-// isThisTurn reports whether a thread that started at published can belong to the turn
-// being streamed. Unknown times are accepted.
-func (tf *threadFinder) isThisTurn(published time.Time) bool {
-	return tf.notBefore.IsZero() || published.IsZero() || !published.Before(tf.notBefore)
+	return answersRequest(tf.requestID, started, m.published, tf.notBefore)
 }
 
 // toDiscussMsg decodes a JetStream message, reporting false for one that is not JSON.

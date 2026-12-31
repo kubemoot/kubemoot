@@ -208,7 +208,7 @@ func TestRequestLogFindsRequestsAndForgetsThem(t *testing.T) {
 	now = now.Add(30 * time.Minute)
 	queue("new")
 	if named("old") || !named("mid") || !named("new") {
-		t.Fatalf("want old pruned and the others kept: %+v", l.ids[testConv])
+		t.Fatalf("want old pruned and the others kept: %+v", l.conversations[testConv])
 	}
 	if q, ok := l.find(testConv, func(loggedRequest) bool { return true }); !ok || q.id != "new" {
 		t.Fatalf("latest = %+v, %v", q, ok)
@@ -237,5 +237,14 @@ func TestBegunMatchesTheThreadByRequestID(t *testing.T) {
 		if got := begun(q, c.threads, nil); got != c.want {
 			t.Errorf("%s: begun = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// A resumed stream of a known request keeps its thread when a thread without an ID starts.
+func TestResumedStreamIsNotTakenOverByAThreadWithoutARequestID(t *testing.T) {
+	tf := newThreadFinder(streamRequest{conversationID: testConv, requestID: "r1", resume: &resumePoint{threadID: "own", afterSeq: 1}})
+	tf.process(threadStart("scheduled", time.Now(), 2), func(SSEEvent) {})
+	if tf.threadID != "own" {
+		t.Fatalf("threadID = %q, want own", tf.threadID)
 	}
 }

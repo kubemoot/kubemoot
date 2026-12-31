@@ -15,12 +15,18 @@ const clockSkew = 2 * time.Second
 // requestLog remembers the requests this gateway queued for each conversation, so a stream
 // opened without a request ID still finds the one its turn is about.
 type requestLog struct {
-	mu     sync.Mutex
-	queued map[string]time.Time
-	// ids are the conversation's requests, oldest first.
-	ids map[string][]loggedRequest
-	ttl time.Duration
-	now func() time.Time
+	mu            sync.Mutex
+	conversations map[string]conversationRequests
+	ttl           time.Duration
+	now           func() time.Time
+}
+
+// conversationRequests is what the log holds of one conversation.
+type conversationRequests struct {
+	// latest is when the latest request was queued.
+	latest time.Time
+	// requests are the identified requests, oldest first.
+	requests []loggedRequest
 }
 
 // loggedRequest names one queued request and when it was queued.
@@ -30,7 +36,7 @@ type loggedRequest struct {
 }
 
 func newRequestLog(ttl time.Duration) *requestLog {
-	return &requestLog{queued: map[string]time.Time{}, ttl: ttl, now: time.Now}
+	return &requestLog{conversations: map[string]conversationRequests{}, ttl: ttl, now: time.Now}
 }
 
 // record notes that a request for the conversation was queued now, returns that time,
@@ -39,13 +45,14 @@ func (l *requestLog) record(conversationID string) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	for id, t := range l.queued {
-		if now.Sub(t) > l.ttl {
-			delete(l.queued, id)
-			delete(l.ids, id)
+	for id, c := range l.conversations {
+		if now.Sub(c.latest) > l.ttl {
+			delete(l.conversations, id)
 		}
 	}
-	l.queued[conversationID] = now
+	c := l.conversations[conversationID]
+	c.latest = now
+	l.conversations[conversationID] = c
 	return now
 }
 
@@ -54,19 +61,18 @@ func (l *requestLog) record(conversationID string) time.Time {
 func (l *requestLog) notBefore(conversationID string) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	t, ok := l.queued[conversationID]
+	c, ok := l.conversations[conversationID]
 	if !ok {
 		return time.Time{}
 	}
-	return t.Add(-clockSkew)
+	return c.latest.Add(-clockSkew)
 }
 
 // forget drops what the log noted of a conversation, such as one that was deleted.
 func (l *requestLog) forget(conversationID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.queued, conversationID)
-	delete(l.ids, conversationID)
+	delete(l.conversations, conversationID)
 }
 
 // identify notes the ID of the request queued at at, dropping the conversation's IDs older
@@ -74,18 +80,17 @@ func (l *requestLog) forget(conversationID string) {
 func (l *requestLog) identify(conversationID, requestID string, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	kept := slices.DeleteFunc(l.ids[conversationID], func(q loggedRequest) bool { return at.Sub(q.at) > l.ttl })
-	if l.ids == nil {
-		l.ids = map[string][]loggedRequest{}
-	}
-	l.ids[conversationID] = append(kept, loggedRequest{id: requestID, at: at})
+	c := l.conversations[conversationID]
+	kept := slices.DeleteFunc(c.requests, func(q loggedRequest) bool { return at.Sub(q.at) > l.ttl })
+	c.requests = append(kept, loggedRequest{id: requestID, at: at})
+	l.conversations[conversationID] = c
 }
 
 // find is the conversation's newest request that matches, and false when this gateway holds none.
 func (l *requestLog) find(conversationID string, matches func(loggedRequest) bool) (loggedRequest, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, q := range slices.Backward(l.ids[conversationID]) {
+	for _, q := range slices.Backward(l.conversations[conversationID].requests) {
 		if matches(q) {
 			return q, true
 		}
