@@ -170,4 +170,40 @@ class ChatServiceDeclaredToolsTest {
 
         assertNotNull(result.response());
     }
+
+    @Test
+    void aMissingDeclaredToolIsReadAgainBeforeTheTurnFails() {
+        var service = service("tooler", List.of(SEARCH), List.of());
+        when(mcpClient.reloadGatewayTools()).thenAnswer(call -> {
+            offer(SEARCH);
+            return true;
+        });
+
+        var result = service.directChat(question(), true);
+
+        assertNotNull(result.response());
+        verify(chatModel, atLeastOnce()).chat(any(ChatRequest.class));
+    }
+
+    @Test
+    void aReloadThatStillLacksTheToolFails() {
+        var service = service("tooler", List.of(SEARCH), List.of());
+        when(mcpClient.reloadGatewayTools()).thenAnswer(call -> {
+            offer("other_tool");
+            return true;
+        });
+
+        var failure = assertThrows(ToolCallFailure.class, () -> service.directChat(question(), true));
+
+        assertEquals(SEARCH, failure.toolName());
+        verify(chatModel, never()).chat(any(ChatRequest.class));
+    }
+
+    @Test
+    void presentDeclaredToolsAreNotReadAgain() {
+        offer(SEARCH);
+        service("tooler", List.of(SEARCH), List.of()).directChat(question(), true);
+
+        verify(mcpClient, never()).reloadGatewayTools();
+    }
 }

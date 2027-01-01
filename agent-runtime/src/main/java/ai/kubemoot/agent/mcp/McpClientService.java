@@ -166,7 +166,21 @@ public class McpClientService {
     }
 
     boolean refreshGatewayToolsIfStale(Instant now) {
-        if (!canReadGateway() || !isGatewayToolListStale(now)) {
+        return isGatewayToolListStale(now) && readGatewayTools(now);
+    }
+
+    /**
+     * Re-read the gateway's tool list now, whatever its age: for a caller that knows the list it holds
+     * is not enough, such as a turn whose declared tools are not on it because the gateway could not
+     * answer, or had not yet got them, when the list was read. Returns as
+     * {@link #refreshGatewayToolsIfStale()} does.
+     */
+    public boolean reloadGatewayTools() {
+        return readGatewayTools(Stopwatch.monotonicNow());
+    }
+
+    private boolean readGatewayTools(Instant now) {
+        if (!canReadGateway()) {
             return false;
         }
         List<GatewayClient.ToolInfo> fresh;

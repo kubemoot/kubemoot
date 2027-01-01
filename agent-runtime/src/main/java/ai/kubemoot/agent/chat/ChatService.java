@@ -402,9 +402,7 @@ public class ChatService {
         if (enabled.isEmpty()) {
             return;
         }
-        refreshTools();
-        var availability = ToolAvailability.of(enabled, properties.disabledTools().orElse(List.of()),
-                availableDeclarations());
+        var availability = currentAvailability(enabled, tooler);
         if (!availability.unmet(tooler)) {
             if (availability.anyMissing()) {
                 log.warn("Agent {} continues without declared tools {}", properties.agentName(),
@@ -422,6 +420,24 @@ public class ChatService {
                         + String.join(", ", availability.missing()) + " but the MCP tool source does not offer "
                         + (availability.missing().size() == 1 ? "it" : "them") + "."
                         + ambiguityNote(availability.missing()) + " The model was not called.");
+    }
+
+    /**
+     * The declared tools against the list the agent holds. A list that does not meet them is read once
+     * more first, whatever its age, so a gateway that could not answer an earlier read is asked again.
+     */
+    private ToolAvailability currentAvailability(List<String> enabled, boolean tooler) {
+        refreshTools();
+        var availability = availabilityOf(enabled);
+        if (availability.unmet(tooler) && mcpClient != null && mcpClient.reloadGatewayTools()) {
+            adoptGatewayTools();
+            return availabilityOf(enabled);
+        }
+        return availability;
+    }
+
+    private ToolAvailability availabilityOf(List<String> enabled) {
+        return ToolAvailability.of(enabled, properties.disabledTools().orElse(List.of()), availableDeclarations());
     }
 
     /**
@@ -3271,9 +3287,13 @@ public class ChatService {
      * server registered after the agent started is used without restarting the pod.
      */
     void refreshTools() {
-        if (mcpClient == null || !mcpClient.refreshGatewayToolsIfStale()) {
-            return;
+        if (mcpClient != null && mcpClient.refreshGatewayToolsIfStale()) {
+            adoptGatewayTools();
         }
+    }
+
+    /** Takes the gateway's changed tool list as the agent's tools. */
+    private void adoptGatewayTools() {
         var refreshed = ToolSet.of(mcpClient.getToolSpecifications());
         toolSet.set(refreshed);
         contextMeter.toolsOffered(refreshed.specs());
