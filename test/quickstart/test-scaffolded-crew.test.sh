@@ -47,15 +47,17 @@ PHASE=WaitingForCapacity CAPACITY=False; check "WaitingForCapacity is not ready"
 PHASE=Pending CAPACITY=;    check "Pending is not ready" false "$(crew_state)"
 PHASE=Ready CAPACITY=;      check "Ready before the capacity condition exists is not ready" false "$(crew_state)"
 
-SERVERS="k8s-mcp=pods_list" GATEWAYS="true:1"
+SERVERS="k8s-mcp=pods_list" GATEWAYS="true:k8s-mcp,"
 check "a Ready gateway with the tools recorded serves" true "$(gateway_state)"
-GATEWAYS="false:1";  check "a gateway that is not Ready does not serve" false "$(gateway_state)"
-GATEWAYS="true:";    check "a gateway with no server registered does not serve" false "$(gateway_state)"
-GATEWAYS="";         check "no gateway does not serve" false "$(gateway_state)"
-GATEWAYS="true:1" SERVERS="k8s-mcp="; check "a server with no tools recorded is waited on" false "$(gateway_state)"
-SERVERS="";          check "no tool server does not serve" false "$(gateway_state)"
-SERVERS=$'a=x\nb=y' GATEWAYS="true:1"; check "every server must be registered" false "$(gateway_state)"
-GATEWAYS="true:2";   check "every server registered and listed serves" true "$(gateway_state)"
+GATEWAYS="false:k8s-mcp,"; check "a gateway that is not Ready does not serve" false "$(gateway_state)"
+GATEWAYS="true:";          check "a gateway with no server registered does not serve" false "$(gateway_state)"
+GATEWAYS="true:core-mcp,"; check "a core server does not stand in for the namespace's server" false "$(gateway_state)"
+GATEWAYS="true:k8s-mcp-2,"; check "a longer name is not the server's name" false "$(gateway_state)"
+GATEWAYS="";               check "no gateway does not serve" false "$(gateway_state)"
+GATEWAYS="true:k8s-mcp," SERVERS="k8s-mcp="; check "a server with no tools recorded is waited on" false "$(gateway_state)"
+SERVERS="";                check "no tool server does not serve" false "$(gateway_state)"
+SERVERS=$'a=x\nb=y' GATEWAYS="true:a,core,"; check "every server must be registered" false "$(gateway_state)"
+GATEWAYS="true:core,b,a,"; check "every server registered serves, beside a core server" true "$(gateway_state)"
 
 status() { if "$@" >/dev/null 2>&1; then echo pass; else echo fail; fi; }
 DEPLOYS="moot-door starter-guide-coordinator" STUCK=none
@@ -99,6 +101,11 @@ answer "Running: starter-guide-query-6679ffc554-9j5zc."
 check "a real pod named without its crew- prefix is not named by its full name" fail "$(status check_answer "$ANSWER" "$NSLIST")"
 : > "$work/none.txt"; answer "starter-guide-coordinator-5d8f7c9b6-x2k4p"
 check "no ground truth fails, never passes vacuously" fail "$(status check_answer "$ANSWER" "$work/none.txt")"
+
+never() { echo false; }
+late="$(READY_TIMEOUT=-1; wait_until never "the thing did not happen" 2>&1 >/dev/null || true)"
+check "a wait past its deadline says what did not happen" \
+  "scaffolded-crew: the thing did not happen after -1s" "$(head -n 1 <<<"$late")"
 
 # The work directory outlives main: exiting after main returns succeeds under set -u and
 # removes the directory.
