@@ -157,4 +157,47 @@ class McpClientServiceRefreshTest {
         var later = Stopwatch.monotonicNow().plus(McpClientService.TOOL_LIST_TTL).plusSeconds(1);
         assertFalse(service.refreshGatewayToolsIfStale(later), "an equal schema read again is not a change");
     }
+
+    @Test
+    void aReloadReadsAListThatFailedMomentsAgo() {
+        when(gateway.listTools()).thenReturn(List.of());
+        when(gateway.lastListError()).thenReturn(Optional.of("gateway answered HTTP 503"));
+        service.initialize();
+
+        when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
+        assertFalse(service.refreshGatewayToolsIfStale(Stopwatch.monotonicNow()), "the age rule alone would wait");
+        assertTrue(service.reloadGatewayTools());
+        assertEquals(List.of("fetch"), names(service));
+    }
+
+    @Test
+    void aReloadCompletesAFreshListThatCameBackShort() {
+        when(gateway.listTools()).thenReturn(List.of(tool("fetch")));
+        service.initialize();
+
+        when(gateway.listTools()).thenReturn(List.of(tool("fetch"), tool("pods_list")));
+        assertTrue(service.reloadGatewayTools());
+        assertEquals(List.of("fetch", "pods_list"), names(service));
+    }
+
+    @Test
+    void aReloadFromAGatewayThatIsNeverReadyChangesNothing() {
+        when(gateway.listTools()).thenReturn(List.of());
+        service.initialize();
+
+        assertFalse(service.reloadGatewayTools());
+        when(gateway.listTools()).thenThrow(new IllegalStateException("gateway down"));
+        assertFalse(service.reloadGatewayTools());
+        assertEquals(List.of(), names(service));
+    }
+
+    @Test
+    void aReloadReadsNothingWithoutAConfiguredGateway() {
+        when(gateway.listTools()).thenReturn(List.of());
+        service.initialize();
+        when(gateway.isConfigured()).thenReturn(false);
+
+        assertFalse(service.reloadGatewayTools());
+        verify(gateway, times(1)).listTools();
+    }
 }
