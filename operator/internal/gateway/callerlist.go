@@ -12,6 +12,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 )
 
@@ -46,7 +47,11 @@ func CallerListJSON(in Input) ([]byte, error) {
 		})
 		list.Callers[c.Subject()] = tools
 		if len(c.Folders) > 0 {
-			list.Folders[c.Subject()] = c.Folders
+			// Sorted, because the operator compares the digest of these bytes with the one the
+			// gateway holds, and the folders arrive in the order a cached list happened to give.
+			folders := slices.Clone(c.Folders)
+			slices.Sort(folders)
+			list.Folders[c.Subject()] = folders
 		}
 		if c.MetaTools != nil {
 			list.MetaTools[c.Subject()] = c.MetaTools
