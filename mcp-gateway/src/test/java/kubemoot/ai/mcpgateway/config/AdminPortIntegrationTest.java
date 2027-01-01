@@ -91,6 +91,15 @@ class AdminPortIntegrationTest {
     }
 
     @Test
+    void theCallersRevisionIsAnAdminRoute() throws Exception {
+        String path = "/admin/callers/revision";
+        assertEquals(200, call("GET", ADMIN_PORT, path, TOKEN, null));
+        assertEquals(401, call("GET", ADMIN_PORT, path, null, null));
+        assertEquals(401, call("GET", ADMIN_PORT, path, "wrong", null));
+        assertEquals(404, call("GET", toolPort, path, TOKEN, null));
+    }
+
+    @Test
     void adminPortServesNothingElse() throws Exception {
         assertEquals(404, call("GET", ADMIN_PORT, "/actuator/health", TOKEN, null));
     }

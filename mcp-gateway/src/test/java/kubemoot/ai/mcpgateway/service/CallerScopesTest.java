@@ -171,4 +171,37 @@ class CallerScopesTest {
 
         assertEquals(403, statusOf(scopes, bearer(ONE)));
     }
+
+    /** The operator's tests hold the same bytes and digest: both sides must hash alike. */
+    private static final String REVISION_FIXTURE =
+        "{\"callers\":{\"system:serviceaccount:crew-a:agent-one\":[]}}";
+    private static final String REVISION_FIXTURE_DIGEST =
+        "1aaab4ac32dea78c048824efa7a8e51c8c87cc5cbe604f76a3d3bd4c67ad56b3";
+
+    @Test
+    void theHeldRevisionIsTheDigestOfTheMountedBytes() throws IOException {
+        assertEquals(REVISION_FIXTURE_DIGEST, scopes(write(REVISION_FIXTURE)).heldRevision());
+    }
+
+    @Test
+    void aGatewayWithNoUsableListHoldsNoRevision() throws IOException {
+        assertEquals(CallerScopes.NO_REVISION, scopes(null).heldRevision());
+        assertEquals(CallerScopes.NO_REVISION, scopes(dir.resolve("absent.json")).heldRevision());
+        assertEquals(CallerScopes.NO_REVISION, scopes(write("{\"callers\":[]}")).heldRevision());
+        assertEquals(CallerScopes.NO_REVISION, scopes(write("not json {")).heldRevision());
+    }
+
+    @Test
+    void theRevisionFollowsAReloadedList() throws IOException {
+        Path file = write(REVISION_FIXTURE);
+        CallerScopes scopes = scopes(file);
+        String first = scopes.heldRevision();
+
+        write(LIST);
+        Files.setLastModifiedTime(file, FileTime.from(Instant.now().plusSeconds(60)));
+
+        assertFalse(first.equals(scopes.heldRevision()), "a changed list has another revision");
+        Files.delete(file);
+        assertEquals(CallerScopes.NO_REVISION, scopes.heldRevision());
+    }
 }
