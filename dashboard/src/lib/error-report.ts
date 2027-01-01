@@ -31,7 +31,7 @@ export function buildErrorReport(input: ReportInput): string {
 		'Kubemoot dashboard error report',
 		`Error:     ${failure.message}`,
 		`Attempted: ${attempted}`,
-		`Status:    ${failure.status === undefined ? 'none (no answer from the server)' : failure.status}`,
+		`Status:    ${failure.status ?? 'none (no answer from the server)'}`,
 		`Likely:    ${likelyReason(failure)}`,
 		`Page:      ${pathOnly(input.page)}`,
 		`Time:      ${input.now.toISOString()}`,

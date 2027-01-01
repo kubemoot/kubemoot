@@ -43,7 +43,7 @@ describe('the scheduling policy page and the crews that use it', () => {
 	it('lists the crews that name the policy, as links, and reads no crewRef', async () => {
 		serve([crew('beta', 'shared'), crew('alpha', 'shared'), crew('gamma', 'other'), crew('delta')]);
 		const { container } = render(Page);
-		await waitFor(() => expect(container.querySelectorAll('ul.used-by a').length).toBe(2));
+		await waitFor(() => expect(container.querySelectorAll('ul.used-by a')).toHaveLength(2));
 		const links = [...container.querySelectorAll('ul.used-by a')];
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/crews/alpha?namespace=team-a', '/crews/beta?namespace=team-a']);
 		expect(screen.queryByText('old')).toBeNull();

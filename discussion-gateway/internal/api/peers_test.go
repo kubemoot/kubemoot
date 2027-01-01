@@ -337,12 +337,12 @@ func TestStoppingTheCallersThreadEndsTheCall(t *testing.T) {
 	start["metadata"].(map[string]interface{})[metaRequestID] = got.RequestID
 	data, _ := json.Marshal(start)
 	publish(t, m.js, "kubemoot.discuss.ns."+crewB+".broadcast.tb", data)
-	close := func(crew, thread string) {
+	closeThread := func(crew, thread string) {
 		d, _ := json.Marshal(msgOf(thread, thread+"-close", msgThreadClose, ""))
 		publish(t, m.js, "kubemoot.discuss.ns."+crew+".broadcast."+thread, d)
 	}
 	waitFor(t, func() bool { return joined(t, m) })
-	close(crewA, callerTid)
+	closeThread(crewA, callerTid)
 	waitFor(t, func() bool {
 		r := recordsOf(t, m)
 		return len(r) == 1 && r[0].StopRequested && r[0].Outcome == ""
@@ -351,7 +351,7 @@ func TestStoppingTheCallersThreadEndsTheCall(t *testing.T) {
 		t.Fatal("the callee's thread was not asked to stop")
 	}
 	// the call is canceled once the callee's thread has closed, and not before
-	close(crewB, "tb")
+	closeThread(crewB, "tb")
 	waitFor(t, func() bool {
 		r := recordsOf(t, m)
 		return len(r) == 1 && r[0].Outcome == lineage.OutcomeCanceled

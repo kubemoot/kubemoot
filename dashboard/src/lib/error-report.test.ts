@@ -68,7 +68,7 @@ describe('issueUrl', () => {
 			expect(() => decodeURIComponent(url)).not.toThrow();
 		}
 		const title = new URL(issueUrl('\u{1F600}'.repeat(200), 'r')).searchParams.get('title') ?? '';
-		expect(Array.from(title).length).toBe(120);
+		expect(Array.from(title)).toHaveLength(120);
 	});
 
 	it('stays under 6000 characters and says the report was cut', () => {
