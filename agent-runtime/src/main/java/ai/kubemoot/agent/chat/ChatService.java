@@ -3297,12 +3297,9 @@ public class ChatService {
 
     /** Takes the gateway's changed tool list as the agent's tools. */
     private void adoptGatewayTools() {
-        ToolSet refreshed;
-        // Read and set as one step, so a turn that read an earlier list cannot set it over a later one.
-        synchronized (toolSet) {
-            refreshed = ToolSet.of(mcpClient.getToolSpecifications());
-            toolSet.set(refreshed);
-        }
+        // Read and set as one step: when another turn set the list meanwhile, this reads it again, so a
+        // turn that read an earlier list cannot set it over a later one.
+        var refreshed = toolSet.updateAndGet(previous -> ToolSet.of(mcpClient.getToolSpecifications()));
         contextMeter.toolsOffered(refreshed.specs());
         log.info("Tools refreshed for agent {}: {} MCP tools", properties.agentName(), refreshed.specs().size());
         // The person's tools follow the shared list. The caller is the one bound for the tool loop; before that
