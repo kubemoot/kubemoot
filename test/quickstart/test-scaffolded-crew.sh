@@ -63,18 +63,23 @@ diagnose() {
   kubectl logs -n "$NS" -l "kubemoot.ai/crew=$CREW" --all-containers --prefix --tail=80 >&2 || true
 }
 
-# gateway_state: "true" when the crew's tools can be asked for: every tool server has its tools
-# recorded, and every gateway is Ready with at least that many servers registered. A gateway is Ready
-# only once it holds the callers list the operator last wrote, so an agent's first tool list is not
-# refused or empty.
+# gateway_state: "true" when the crew's tools can be asked for: every tool server of the namespace has
+# its tools recorded, and every gateway is Ready with each of them, by name, among its registered
+# servers (a count would also be met by core servers from the operator's namespace). A gateway is
+# Ready only once it holds the callers list the operator last wrote, so an agent's first tool list is
+# not refused or empty.
 gateway_state() {
   local servers gateways
   servers="$(kubectl get mcpservers -n "$NS" -o jsonpath='{range .items[*]}{.metadata.name}={.status.tools[0].name}{"\n"}{end}')"
-  gateways="$(kubectl get mcpgateways -n "$NS" -o jsonpath='{range .items[*]}{.status.ready}:{.status.registeredServers}{"\n"}{end}')"
+  gateways="$(kubectl get mcpgateways -n "$NS" -o jsonpath='{range .items[*]}{.status.ready}:{range .status.mcpServers[*]}{@}{","}{end}{"\n"}{end}')"
   if [ -z "$servers" ] || [ -z "$gateways" ] || grep -q '=$' <<<"$servers"; then
     echo false; return
   fi
-  awk -F: -v want="$(grep -c . <<<"$servers")" '$1 != "true" || $2 + 0 < want { bad = 1 } END { print bad ? "false" : "true" }' <<<"$gateways"
+  awk -F: -v names="$(cut -d= -f1 <<<"$servers" | paste -sd,)" '
+    BEGIN { count = split(names, want, ",") }
+    $1 != "true" { bad = 1 }
+    { for (i = 1; i <= count; i++) if (index("," $2, "," want[i] ",") == 0) bad = 1 }
+    END { print bad ? "false" : "true" }' <<<"$gateways"
 }
 
 # wait_until STATE WHAT: poll the state function until it prints "true"; WHAT names it for a failure.
