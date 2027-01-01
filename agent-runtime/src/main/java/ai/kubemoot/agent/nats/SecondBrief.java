@@ -42,7 +42,7 @@ final class SecondBrief {
 
     SecondBrief(DiscussionOrchestrator coordinator, Optional<Integer> maxRounds) {
         this.coordinator = coordinator;
-        this.maxRounds = maxRounds == null ? 0 : Math.max(0, Math.min(1, maxRounds.orElse(0)));
+        this.maxRounds = Math.max(0, Math.min(1, maxRounds.orElse(0)));
     }
 
     boolean enabled() {
