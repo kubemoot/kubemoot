@@ -23,6 +23,7 @@ import java.security.cert.CertificateFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Asks the cluster's API server for a TokenReview with the JDK's HTTP client: no Kubernetes
@@ -32,7 +33,8 @@ import java.util.List;
  */
 public class KubernetesTokenReviewer implements TokenReviewer {
 
-    static final String REVIEW_PATH = "/apis/authentication.k8s.io/v1/tokenreviews";
+    private static final String API_VERSION = "authentication.k8s.io/v1";
+    static final String REVIEW_PATH = "/apis/" + API_VERSION + "/tokenreviews";
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final String HTTP_SCHEME = "http://";
 
@@ -40,7 +42,7 @@ public class KubernetesTokenReviewer implements TokenReviewer {
     private final String apiServer;
     private final Path ownTokenFile;
     private final Path caFile;
-    private volatile HttpClient client;
+    private final AtomicReference<HttpClient> client = new AtomicReference<>();
 
     public KubernetesTokenReviewer(ObjectMapper mapper, String apiServer, Path ownTokenFile, Path caFile) {
         this.mapper = mapper;
@@ -73,7 +75,7 @@ public class KubernetesTokenReviewer implements TokenReviewer {
 
     private static ObjectNode body(String token, String audience) {
         ObjectNode root = new ObjectNode(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance);
-        root.put("apiVersion", "authentication.k8s.io/v1");
+        root.put("apiVersion", API_VERSION);
         root.put("kind", "TokenReview");
         ObjectNode spec = root.putObject("spec");
         spec.put("token", token);
@@ -97,14 +99,14 @@ public class KubernetesTokenReviewer implements TokenReviewer {
     }
 
     private HttpClient http() throws IOException, GeneralSecurityException {
-        HttpClient current = client;
+        HttpClient current = client.get();
         if (current == null) {
             HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(TIMEOUT);
             if (!apiServer.startsWith(HTTP_SCHEME)) {
                 builder.sslContext(trusting(caFile));
             }
             current = builder.build();
-            client = current;
+            client.set(current);
         }
         return current;
     }
