@@ -91,7 +91,21 @@ var _ = Describe("The ephemeral crew admission policy", func() {
 	}
 
 	It("refuses an ephemeral crew from anyone but the operator, and leaves a standing crew alone", func() {
-		for _, o := range render() {
+		objs := render()
+		// Registered first, so it runs last: after the Crews, the binding and the policy are deleted. The
+		// API server keeps enforcing a deleted policy for a while, and a later spec that creates an
+		// ephemeral Crew would be refused, so wait until it no longer does.
+		DeferCleanup(func() {
+			Eventually(func() error {
+				c := crew("policy-lifted-probe", true)
+				err := k8sClient.Create(ctx, c)
+				if err == nil {
+					Expect(k8sClient.Delete(ctx, c)).To(Succeed())
+				}
+				return err
+			}, 30*time.Second, 250*time.Millisecond).Should(Succeed())
+		})
+		for _, o := range objs {
 			Expect(k8sClient.Create(ctx, o)).To(Succeed())
 			DeferCleanup(func(o client.Object) { _ = k8sClient.Delete(ctx, o) }, o)
 		}
