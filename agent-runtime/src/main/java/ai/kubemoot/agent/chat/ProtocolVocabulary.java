@@ -23,9 +23,12 @@ final class ProtocolVocabulary {
             "REVIEW READY", "STAND ASIDE", "STORED RESULT", "TOOL GAP", "USER QUESTION", "USER REPLY",
             "WORKING", "WORKSPACE");
 
+    /** The log kind that names the one step no message kind, signal or phase is named after: convening. */
+    private static final String CONVENING = "subcommittee_convened";
+
     /** The kinds of the coordinator log, each a subject and what happened to it. */
     static final Set<String> LOG_KINDS = Set.of(
-            "thread_opened", "phase_entered", "subcommittee_convened", "evaluation_started", "review_started",
+            "thread_opened", "phase_entered", CONVENING, "evaluation_started", "review_started",
             "signal_applied", "failure_recorded", "settled", "synthesis_started", "synthesis_done",
             "thread_reopened", "thread_closed", "coordinator_resumed", "question_asked", "question_answered",
             "reading_decided", "reading_sent", "briefed_again");
@@ -43,9 +46,6 @@ final class ProtocolVocabulary {
 
     private static final Set<String> NAMES = Stream.of(TABLE_TAGS, STEP_NAMES, LOG_KINDS)
             .flatMap(Set::stream).map(ProtocolVocabulary::asTag).collect(Collectors.toUnmodifiableSet());
-
-    /** The log kind that names the one step no message kind, signal or phase is named after: convening. */
-    private static final String CONVENING = "subcommittee_convened";
 
     /** The stems of the one-word names and of convening, such as SYNTHESIZ and CONVEN. */
     private static final Set<String> STEMS = Stream.concat(

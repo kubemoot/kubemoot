@@ -39,6 +39,7 @@ final class ReadingDecision {
     private static final String KEY_KEYS = "keys";
     private static final String KEY_KEY = "key";
     private static final String KEY_TOOL = "tool";
+    private static final String KEY_BYTES = "bytes";
 
     private ReadingDecision() {
     }
@@ -61,13 +62,13 @@ final class ReadingDecision {
         return group.keys().stream().limit(KEYS_SHOWN)
                 .flatMap(key -> UnreadResults.held(key, source).stream().map(held -> "\n" + PromptFiles.render(FILE,
                         "group-result", Map.of(KEY_KEY, key, "rows", held.rowsShown(),
-                                "bytes", Long.toString(held.bytes())))))
+                                KEY_BYTES, Long.toString(held.bytes())))))
                 .collect(Collectors.joining());
     }
 
     private static String line(UnreadResults.Unread group) {
         return PromptFiles.render(FILE, "group", Map.of("agent", group.agent(), KEY_TOOL, group.tool(),
-                "count", Integer.toString(group.count()), "bytes", Long.toString(group.bytes()),
+                "count", Integer.toString(group.count()), KEY_BYTES, Long.toString(group.bytes()),
                 "pattern", group.pattern(),
                 KEY_KEYS, group.keys().stream().limit(KEYS_SHOWN).collect(Collectors.joining(", "))));
     }
@@ -86,7 +87,7 @@ final class ReadingDecision {
                         KEY_KEY, key, KEY_TOOL, CallManifest.neutralize(held.first().tool()),
                         "args", CallManifest.argsSummary(held.first().args()),
                         "count", Integer.toString(held.count()), "rows", held.rowsShown(),
-                        "bytes", Long.toString(held.bytes()))))
+                        KEY_BYTES, Long.toString(held.bytes()))))
                 .orElseGet(() -> PromptFiles.render(FILE, "stored-unknown", Map.of(KEY_KEY, key)));
     }
 

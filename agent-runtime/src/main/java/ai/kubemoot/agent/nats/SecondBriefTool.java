@@ -33,6 +33,8 @@ final class SecondBriefTool implements OfferedTool {
     private static final Logger log = LoggerFactory.getLogger(SecondBriefTool.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private static final String PLACEHOLDER_AGENTS = "agents";
+
     private final Set<String> agents;
     private final Map<String, SecondBriefState.Ask> taken = new LinkedHashMap<>();
 
@@ -50,15 +52,15 @@ final class SecondBriefTool implements OfferedTool {
     public ToolSpecification spec() {
         var names = String.join(", ", agents);
         var ask = JsonObjectSchema.builder()
-                .addStringProperty("agent", words("agent", Map.of("agents", names)))
-                .addStringProperty("task", words("task-argument", Map.of()))
-                .addStringProperty("shown", words("shown", Map.of()))
-                .addStringProperty("missing", words("missing", Map.of()))
-                .required("agent", "task")
+                .addStringProperty(SecondBriefState.FIELD_AGENT, words(SecondBriefState.FIELD_AGENT, Map.of(PLACEHOLDER_AGENTS, names)))
+                .addStringProperty(SecondBriefState.FIELD_TASK, words("task-argument", Map.of()))
+                .addStringProperty(SecondBriefState.FIELD_SHOWN, words(SecondBriefState.FIELD_SHOWN, Map.of()))
+                .addStringProperty(SecondBriefState.FIELD_MISSING, words(SecondBriefState.FIELD_MISSING, Map.of()))
+                .required(SecondBriefState.FIELD_AGENT, SecondBriefState.FIELD_TASK)
                 .build();
         return ToolSpecification.builder()
                 .name(NAME)
-                .description(words("description", Map.of("agents", names)))
+                .description(words("description", Map.of(PLACEHOLDER_AGENTS, names)))
                 .parameters(JsonObjectSchema.builder()
                         .addProperty(ARGUMENT, JsonArraySchema.builder().items(ask).build())
                         .required(ARGUMENT)
@@ -70,7 +72,7 @@ final class SecondBriefTool implements OfferedTool {
     public Optional<String> take(List<ToolExecutionRequest> calls) {
         calls.stream().filter(c -> NAME.equals(c.name())).forEach(c -> read(c.arguments()));
         return taken.isEmpty()
-                ? Optional.of(words("refused", Map.of("agents", String.join(", ", agents))))
+                ? Optional.of(words("refused", Map.of(PLACEHOLDER_AGENTS, String.join(", ", agents))))
                 : Optional.empty();
     }
 
@@ -94,15 +96,16 @@ final class SecondBriefTool implements OfferedTool {
     static String briefText(String question, SecondBriefState.Ask ask) {
         var values = new ArrayList<>(List.of(question, ask.task(), ask.shown(), ask.missing()));
         values.replaceAll(SecondBriefTool::oneLine);
-        return words("brief", Map.of("query", values.get(0), "task", values.get(1), "shown", values.get(2),
-                "missing", values.get(3)));
+        return words("brief", Map.of("query", values.get(0), SecondBriefState.FIELD_TASK, values.get(1),
+                SecondBriefState.FIELD_SHOWN, values.get(2), SecondBriefState.FIELD_MISSING, values.get(3)));
     }
 
     /** What the synthesis is told about the second brief: each ask, and whether its agent reported. */
     static String context(SecondBriefState state) {
         var out = new StringBuilder();
         for (var ask : state.asks()) {
-            var values = Map.of("agent", ask.agent(), "task", oneLine(ask.task()), "missing", oneLine(ask.missing()));
+            var values = Map.of(SecondBriefState.FIELD_AGENT, ask.agent(), SecondBriefState.FIELD_TASK, oneLine(ask.task()),
+                    SecondBriefState.FIELD_MISSING, oneLine(ask.missing()));
             out.append("  - ").append(words("asked-again", values)).append(' ')
                     .append(words(state.reported(ask.agent()) ? "reported" : "nothing-back", values)).append('\n');
         }

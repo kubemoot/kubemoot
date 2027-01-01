@@ -28,23 +28,6 @@ final class SharedSession<C> {
         return new Lease(current);
     }
 
-    private synchronized void retire(Holder<C> holder) {
-        holder.retired = true;
-        if (current == holder) {
-            current = null;
-        }
-    }
-
-    private void release(Holder<C> holder) {
-        boolean last;
-        synchronized (this) {
-            last = --holder.users == 0 && holder.retired;
-        }
-        if (last) {
-            close.accept(holder.session);
-        }
-    }
-
     private static final class Holder<C> {
         private final C session;
         private int users;
@@ -69,12 +52,31 @@ final class SharedSession<C> {
 
         /** The call failed for a reason that is not the server's answer. */
         void failed() {
-            retire(holder);
+            retire();
         }
 
         @Override
         public void close() {
-            release(holder);
+            release();
+        }
+
+        private void retire() {
+            synchronized (SharedSession.this) {
+                holder.retired = true;
+                if (current == holder) {
+                    current = null;
+                }
+            }
+        }
+
+        private void release() {
+            boolean last;
+            synchronized (SharedSession.this) {
+                last = --holder.users == 0 && holder.retired;
+            }
+            if (last) {
+                close.accept(holder.session);
+            }
         }
     }
 }

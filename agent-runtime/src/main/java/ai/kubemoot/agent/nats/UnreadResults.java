@@ -35,7 +35,7 @@ final class UnreadResults {
     private static final String GROUP_SECTION = "unread-group";
     private static final String SILENT_SECTION = "unreported-group";
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[A-Za-z]++}");
-    private static final Pattern NOTHING = Pattern.compile("(?!)");
+    private static final Pattern NOTHING = Pattern.compile("\\b\\B");
     /** What could break a log line or forge one. */
     private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
 
@@ -97,13 +97,13 @@ final class UnreadResults {
     }
 
     private static Optional<UnreadResult> entry(JsonNode node, String sender) {
-        String key = text(node, UnreadResult.KEY, UnreadResult.MAX_KEY_CHARS);
-        String tool = text(node, UnreadResult.TOOL, UnreadResult.MAX_TOOL_CHARS);
-        long bytes = node.path(UnreadResult.BYTES).canConvertToLong() ? node.path(UnreadResult.BYTES).asLong() : -1;
+        String key = text(node, UnreadResult.KEY_FIELD, UnreadResult.MAX_KEY_CHARS);
+        String tool = text(node, UnreadResult.TOOL_FIELD, UnreadResult.MAX_TOOL_CHARS);
+        long bytes = node.path(UnreadResult.BYTES_FIELD).canConvertToLong() ? node.path(UnreadResult.BYTES_FIELD).asLong() : -1;
         if (tool.isEmpty() || bytes < 0 || !ownKey(key, sender)) {
             return Optional.empty();
         }
-        return Optional.of(new UnreadResult(key, tool, bytes, node.path(UnreadResult.ROWS).asInt(-1)));
+        return Optional.of(new UnreadResult(key, tool, bytes, node.path(UnreadResult.ROWS_FIELD).asInt(-1)));
     }
 
     /** The field's text, or empty when it is absent, not text or longer than {@code max}. */

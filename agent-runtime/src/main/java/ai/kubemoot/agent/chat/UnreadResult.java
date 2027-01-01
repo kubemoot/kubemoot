@@ -17,11 +17,11 @@ public record UnreadResult(String key, String tool, long bytes, int rows) {
 
     /** The metadata field of a signal that lists them. A signal without it says nothing about them. */
     public static final String METADATA_KEY = "unreadResults";
-    public static final String KEY = "key";
-    public static final String TOOL = "tool";
-    public static final String BYTES = "bytes";
+    public static final String KEY_FIELD = "key";
+    public static final String TOOL_FIELD = "tool";
+    public static final String BYTES_FIELD = "bytes";
     /** Absent when the row count is unknown. */
-    public static final String ROWS = "rows";
+    public static final String ROWS_FIELD = "rows";
 
     /** The most entries one signal lists. */
     public static final int MAX_ENTRIES = 64;
@@ -37,11 +37,11 @@ public record UnreadResult(String key, String tool, long bytes, int rows) {
 
     private Map<String, Object> toMap() {
         var map = new LinkedHashMap<String, Object>();
-        map.put(KEY, key);
-        map.put(TOOL, tool);
-        map.put(BYTES, bytes);
+        map.put(KEY_FIELD, key);
+        map.put(TOOL_FIELD, tool);
+        map.put(BYTES_FIELD, bytes);
         if (rows >= 0) {
-            map.put(ROWS, rows);
+            map.put(ROWS_FIELD, rows);
         }
         return map;
     }

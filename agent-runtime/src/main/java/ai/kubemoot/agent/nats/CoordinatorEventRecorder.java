@@ -49,6 +49,7 @@ import static ai.kubemoot.agent.nats.CoordinatorWire.*;
 final class CoordinatorEventRecorder {
 
     private static final String FIELD_METADATA = "metadata";
+    private static final String FIELD_TOKENS = "tokens";
 
     /** The setting that turns the log on: environment variable {@code KUBEMOOT_COORDINATOR_EVENT_LOG}. */
     static final String CONFIG_KEY = "kubemoot.coordinator.event-log";
@@ -369,7 +370,7 @@ final class CoordinatorEventRecorder {
             tasks.forEach(task -> listed.addObject().put(READING, task.id()).put(READER, task.reader())
                     .put(FIND, task.find()).set(KEYS, strings(task.keys())));
             // the decision call's tokens are in the selection totals by now
-            d.putObject("tokens").put("triageIn", s.triageInputTokens).put("triageOut", s.triageOutputTokens);
+            d.putObject(FIELD_TOKENS).put("triageIn", s.triageInputTokens).put("triageOut", s.triageOutputTokens);
             return emit(s, READING_DECIDED, keyed(s, "reading-decided"), d);
         });
     }
@@ -452,7 +453,7 @@ final class CoordinatorEventRecorder {
             d.put("outcome", outcome);
             d.put(CHANNEL, channel);
             d.put("response", DiscussionOrchestrator.publishedContent("synthesis", response));
-            ObjectNode tokens = d.putObject("tokens");
+            ObjectNode tokens = d.putObject(FIELD_TOKENS);
             tokens.put("in", s.synthesisInputTokens);
             tokens.put("out", s.synthesisOutputTokens);
             d.put("promptTooLarge", s.synthesisPromptTooLarge);
@@ -564,7 +565,7 @@ final class CoordinatorEventRecorder {
         d.set("skills", strings(s.selectedSkills));
         d.put("confidence", s.triageConfidence);
         putText(d, "primaryChannel", s.primaryChannel);
-        ObjectNode tokens = d.putObject("tokens");
+        ObjectNode tokens = d.putObject(FIELD_TOKENS);
         tokens.put("advisoryIn", s.advisoryInputTokens);
         tokens.put("advisoryOut", s.advisoryOutputTokens);
         tokens.put("triageIn", s.triageInputTokens);
