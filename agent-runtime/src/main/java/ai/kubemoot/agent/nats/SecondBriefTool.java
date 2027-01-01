@@ -52,7 +52,8 @@ final class SecondBriefTool implements OfferedTool {
     public ToolSpecification spec() {
         var names = String.join(", ", agents);
         var ask = JsonObjectSchema.builder()
-                .addStringProperty(SecondBriefState.FIELD_AGENT, words(SecondBriefState.FIELD_AGENT, Map.of(PLACEHOLDER_AGENTS, names)))
+                .addStringProperty(SecondBriefState.FIELD_AGENT,
+                        words(SecondBriefState.FIELD_AGENT, Map.of(PLACEHOLDER_AGENTS, names)))
                 .addStringProperty(SecondBriefState.FIELD_TASK, words("task-argument", Map.of()))
                 .addStringProperty(SecondBriefState.FIELD_SHOWN, words(SecondBriefState.FIELD_SHOWN, Map.of()))
                 .addStringProperty(SecondBriefState.FIELD_MISSING, words(SecondBriefState.FIELD_MISSING, Map.of()))
