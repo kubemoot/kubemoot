@@ -429,11 +429,14 @@ public class ChatService {
     private ToolAvailability currentAvailability(List<String> enabled, boolean tooler) {
         refreshTools();
         var availability = availabilityOf(enabled);
-        if (availability.unmet(tooler) && mcpClient != null && mcpClient.reloadGatewayTools()) {
-            adoptGatewayTools();
-            return availabilityOf(enabled);
+        if (!availability.unmet(tooler) || mcpClient == null) {
+            return availability;
         }
-        return availability;
+        // Whether this read changed the list says nothing: another turn's read may have replaced it
+        // between the check above and now, so the answer comes from the list as it is after the read.
+        mcpClient.reloadGatewayTools();
+        adoptGatewayTools();
+        return availabilityOf(enabled);
     }
 
     private ToolAvailability availabilityOf(List<String> enabled) {
@@ -3294,8 +3297,12 @@ public class ChatService {
 
     /** Takes the gateway's changed tool list as the agent's tools. */
     private void adoptGatewayTools() {
-        var refreshed = ToolSet.of(mcpClient.getToolSpecifications());
-        toolSet.set(refreshed);
+        ToolSet refreshed;
+        // Read and set as one step, so a turn that read an earlier list cannot set it over a later one.
+        synchronized (toolSet) {
+            refreshed = ToolSet.of(mcpClient.getToolSpecifications());
+            toolSet.set(refreshed);
+        }
         contextMeter.toolsOffered(refreshed.specs());
         log.info("Tools refreshed for agent {}: {} MCP tools", properties.agentName(), refreshed.specs().size());
         // The person's tools follow the shared list. The caller is the one bound for the tool loop; before that

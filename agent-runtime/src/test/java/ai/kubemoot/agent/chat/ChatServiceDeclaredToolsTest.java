@@ -206,4 +206,18 @@ class ChatServiceDeclaredToolsTest {
 
         verify(mcpClient, never()).reloadGatewayTools();
     }
+
+    @Test
+    void aToolAnotherTurnBroughtInIsUsedThoughThisReloadChangedNothing() {
+        var service = service("tooler", List.of(SEARCH), List.of());
+        when(mcpClient.reloadGatewayTools()).thenAnswer(call -> {
+            offer(SEARCH);
+            return false;
+        });
+
+        var result = service.directChat(question(), true);
+
+        assertNotNull(result.response());
+        verify(chatModel, atLeastOnce()).chat(any(ChatRequest.class));
+    }
 }
