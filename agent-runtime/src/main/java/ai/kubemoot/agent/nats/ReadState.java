@@ -286,28 +286,43 @@ final class ReadState {
         return Set.copyOf(keys);
     }
 
-    synchronized void copyFrom(ReadState other) {
-        synchronized (other) {
-            question = other.question;
-            keyPrefix = other.keyPrefix;
-            decided = other.decided;
-            deciding = other.deciding;
-            settledPhase = other.settledPhase;
-            settledBasis = other.settledBasis;
-            open.clear();
-            open.putAll(other.open);
-            sent.clear();
-            sent.addAll(other.sent);
-            deadlines.clear();
-            deadlines.putAll(other.deadlines);
-            askedTasks = other.askedTasks;
-            askedReaders.clear();
-            askedReaders.addAll(other.askedReaders);
-            roundOver = other.roundOver;
-            readKeys.clear();
-            readKeys.addAll(other.readKeys);
-            silentKeys.clear();
-            silentKeys.addAll(other.silentKeys);
-        }
+    /** Takes what {@code other} holds. Only one of the two is locked at a time, so no lock order can deadlock. */
+    void copyFrom(ReadState other) {
+        take(other.detached());
+    }
+
+    /** A copy of what this holds now, taken under its own lock; nothing else refers to it. */
+    private synchronized ReadState detached() {
+        var copy = new ReadState();
+        copy.fill(this);
+        return copy;
+    }
+
+    private synchronized void take(ReadState from) {
+        fill(from);
+    }
+
+    /** Fills this with what {@code from} holds; the caller holds the lock that guards the one that is shared. */
+    private void fill(ReadState from) {
+        question = from.question;
+        keyPrefix = from.keyPrefix;
+        decided = from.decided;
+        deciding = from.deciding;
+        settledPhase = from.settledPhase;
+        settledBasis = from.settledBasis;
+        open.clear();
+        open.putAll(from.open);
+        sent.clear();
+        sent.addAll(from.sent);
+        deadlines.clear();
+        deadlines.putAll(from.deadlines);
+        askedTasks = from.askedTasks;
+        askedReaders.clear();
+        askedReaders.addAll(from.askedReaders);
+        roundOver = from.roundOver;
+        readKeys.clear();
+        readKeys.addAll(from.readKeys);
+        silentKeys.clear();
+        silentKeys.addAll(from.silentKeys);
     }
 }

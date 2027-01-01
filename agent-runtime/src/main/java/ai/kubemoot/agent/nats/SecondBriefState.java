@@ -20,10 +20,10 @@ final class SecondBriefState {
     record Ask(String agent, String task, String shown, String missing) {
     }
 
-    private static final String FIELD_AGENT = "agent";
-    private static final String FIELD_TASK = "task";
-    private static final String FIELD_SHOWN = "shown";
-    private static final String FIELD_MISSING = "missing";
+    static final String FIELD_AGENT = "agent";
+    static final String FIELD_TASK = "task";
+    static final String FIELD_SHOWN = "shown";
+    static final String FIELD_MISSING = "missing";
 
     private static final Set<String> WITHOUT_REPORT = Set.of(CoordinatorWire.FAILURE, CoordinatorWire.STAND_ASIDE,
             DiscussionOrchestrator.MSG_DECLINE);
@@ -118,20 +118,33 @@ final class SecondBriefState {
         tokensOut = 0;
     }
 
+    /** Takes what {@code other} holds. Only one of the two is locked at a time, so no lock order can deadlock. */
     void copyFrom(SecondBriefState other) {
-        synchronized (other) {
-            synchronized (this) {
-                asks = other.asks;
-                earlier.clear();
-                earlier.putAll(other.earlier);
-                earlierMessageIds.clear();
-                earlierMessageIds.putAll(other.earlierMessageIds);
-                reported.clear();
-                reported.addAll(other.reported);
-                tokensIn = other.tokensIn;
-                tokensOut = other.tokensOut;
-            }
-        }
+        take(other.detached());
+    }
+
+    /** A copy of what this holds now, taken under its own lock; nothing else refers to it. */
+    private synchronized SecondBriefState detached() {
+        var copy = new SecondBriefState();
+        copy.asks = asks;
+        copy.earlier.putAll(earlier);
+        copy.earlierMessageIds.putAll(earlierMessageIds);
+        copy.reported.addAll(reported);
+        copy.tokensIn = tokensIn;
+        copy.tokensOut = tokensOut;
+        return copy;
+    }
+
+    private synchronized void take(SecondBriefState from) {
+        asks = from.asks;
+        earlier.clear();
+        earlier.putAll(from.earlier);
+        earlierMessageIds.clear();
+        earlierMessageIds.putAll(from.earlierMessageIds);
+        reported.clear();
+        reported.addAll(from.reported);
+        tokensIn = from.tokensIn;
+        tokensOut = from.tokensOut;
     }
 
     /** Writes the asks into a log event's list. */
