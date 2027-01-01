@@ -14,6 +14,7 @@ import java.util.Optional;
 public final class ToolCallRules {
 
     private static final String PREFIX_KEY = "workspacePrefix";
+    private static final String REFUSED_TOOL = "refused: tool ";
 
     private ToolCallRules() {
     }
@@ -21,14 +22,14 @@ public final class ToolCallRules {
     /** Why a call of one of the gateway's own tools is not made, one sentence, or empty when it is. */
     public static Optional<String> metaRefusal(Caller caller, String tool) {
         return caller.mayUseMeta(tool) ? Optional.empty()
-                : Optional.of("refused: tool " + tool + " is not in the tool list of " + caller.subject()
+                : Optional.of(REFUSED_TOOL + tool + " is not in the tool list of " + caller.subject()
                         + "; a tool server names a gateway tool in spec.callsTools to use it");
     }
 
     /** Why the call is not made, one sentence, or empty when it is. */
     public static Optional<String> refusal(Caller caller, String server, String tool, boolean workspace, Object meta) {
         if (!caller.scope().allows(server, tool)) {
-            return Optional.of("refused: tool " + tool + " of server " + server + " is not in the tool list of "
+            return Optional.of(REFUSED_TOOL + tool + " of server " + server + " is not in the tool list of "
                     + caller.subject() + "; add it to the agent's enabledTools or the server's spec.callsTools");
         }
         return caller.operator() ? Optional.empty() : folderRefusal(caller, tool, workspace, meta);
@@ -38,12 +39,12 @@ public final class ToolCallRules {
         Object prefix = RequesterMeta.sanitize(meta).get(PREFIX_KEY);
         if (prefix == null) {
             return workspace
-                    ? Optional.of("refused: tool " + tool + " reads the crew's workspace, so the call names its "
+                    ? Optional.of(REFUSED_TOOL + tool + " reads the crew's workspace, so the call names its "
                             + "discussion folder in _meta." + PREFIX_KEY + " as namespace/crew/thread/")
                     : Optional.empty();
         }
         return ownFolder(caller, prefix.toString()) ? Optional.empty()
-                : Optional.of("refused: tool " + tool + " was called with a discussion folder of another "
+                : Optional.of(REFUSED_TOOL + tool + " was called with a discussion folder of another "
                         + "namespace or crew than " + caller.subject() + "'s");
     }
 

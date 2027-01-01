@@ -129,7 +129,7 @@ public class CallerScopes {
         }
     }
 
-    private synchronized Snapshot reload(Path real, FileTime modified, long size) throws IOException {
+    private synchronized Snapshot reload(Path real, FileTime modified, long size) {
         Snapshot held = snapshot.get();
         if (held.matches(real, modified, size)) {
             return held;

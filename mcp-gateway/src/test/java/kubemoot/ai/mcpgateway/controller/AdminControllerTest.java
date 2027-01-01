@@ -94,7 +94,7 @@ class AdminControllerTest {
         when(manager.getServer("s1")).thenReturn(org.mockito.Mockito.mock(
                 kubemoot.ai.mcpgateway.model.ServerRegistration.class));
         var caller = new kubemoot.ai.mcpgateway.service.Caller("system:serviceaccount:crew-a:agent-one",
-                (server, tool) -> "t".equals(tool), java.util.Set.of(), false);
+                (serverName, tool) -> "t".equals(tool), java.util.Set.of(), false);
 
         assertEquals(1, controller.listTools(caller).get("count"));
         assertEquals(List.of("t"),
