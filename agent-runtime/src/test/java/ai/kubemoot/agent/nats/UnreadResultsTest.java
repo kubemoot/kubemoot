@@ -89,9 +89,9 @@ class UnreadResultsTest {
         for (String key : keys) {
             unread.add(new UnreadResult(key, "claimed", 1, -1));
         }
-        var record = new DiscussionOrchestrator.MessageRecord(agent, "agree", "found", "general", Instant.EPOCH,
+        var message = new DiscussionOrchestrator.MessageRecord(agent, "agree", "found", "general", Instant.EPOCH,
                 false, null, unread);
-        return replaced ? record.asReplaced() : record;
+        return replaced ? message.asReplaced() : message;
     }
 
     private static ThreadCatalog.Entry stored(String agent, String name, String tool, long bytes) {

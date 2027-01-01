@@ -41,10 +41,10 @@ class SignalVerdictsTest {
         var v = SignalVerdicts.of(new SignalCall("agree", "", statement, reason, ""),
                 new SignalVerdicts.Finding(reply, FILES), true);
         var meta = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(v.metadata());
-        var record = new DiscussionOrchestrator.MessageRecord("a", "agree", v.content(), "general",
+        var message = new DiscussionOrchestrator.MessageRecord("a", "agree", v.content(), "general",
                 java.time.Instant.EPOCH, false, null, List.of(),
                 SignalVerdicts.loneStatement(v.signal(), (com.fasterxml.jackson.databind.JsonNode) meta));
-        return DiscussionFacts.wroteFindings(record.findingText());
+        return DiscussionFacts.wroteFindings(message.findingText());
     }
 
     @Test
