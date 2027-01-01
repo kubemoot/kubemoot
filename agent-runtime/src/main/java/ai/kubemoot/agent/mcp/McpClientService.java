@@ -44,6 +44,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -77,7 +78,8 @@ public class McpClientService {
     private final Map<String, McpSchema.Tool> tools = new ConcurrentHashMap<>();
     // Gateway tools stored separately (from REST API, not MCP protocol), keyed by server and name
     // Never changed in place: a new list is swapped in whole, so a reader sees one list or the other.
-    private volatile Map<ToolRef, GatewayClient.ToolInfo> gatewayTools = Map.of();
+    private final AtomicReference<Map<ToolRef, GatewayClient.ToolInfo>> gatewayTools =
+            new AtomicReference<>(Map.of());
     private boolean gatewayMode = false;
 
     /** How long a loaded gateway tool list is trusted before an evaluation reads it again. */
@@ -127,7 +129,7 @@ public class McpClientService {
                 }
             }
         }
-        int totalTools = gatewayMode ? gatewayTools.size() : tools.size();
+        int totalTools = gatewayMode ? gatewayTools.get().size() : tools.size();
         log.info("MCP client initialized: {} servers, {} tools, gateway={}",
                 clients.size(), totalTools, gatewayMode);
     }
@@ -144,8 +146,8 @@ public class McpClientService {
             gatewayToolsLoadedAt = Stopwatch.monotonicNow();
             if (toolsList != null) {
                 toolsList.forEach(tool -> log.debug("Loaded gateway tool: {}", tool.name()));
-                gatewayTools = byRef(toolsList);
-                log.info("Loaded {} tools from gateway via REST API", gatewayTools.size());
+                gatewayTools.set(byRef(toolsList));
+                log.info("Loaded {} tools from gateway via REST API", gatewayTools.get().size());
             } else {
                 log.warn("Gateway returned null tool list");
             }
@@ -200,18 +202,17 @@ public class McpClientService {
     }
 
     private boolean isGatewayToolListStale(Instant now) {
-        var trustedFor = gatewayTools.isEmpty() ? EMPTY_TOOL_LIST_RETRY : TOOL_LIST_TTL;
+        var trustedFor = gatewayTools.get().isEmpty() ? EMPTY_TOOL_LIST_RETRY : TOOL_LIST_TTL;
         return !now.isBefore(gatewayToolsLoadedAt.plus(trustedFor));
     }
 
     /** Replace the known gateway tools with a non-empty fresh list; true when anything differs. */
-    private synchronized boolean replaceGatewayTools(List<GatewayClient.ToolInfo> fresh) {
+    private boolean replaceGatewayTools(List<GatewayClient.ToolInfo> fresh) {
         var freshByRef = byRef(fresh);
-        if (freshByRef.equals(gatewayTools)) {
+        if (freshByRef.equals(gatewayTools.getAndSet(freshByRef))) {
             return false;
         }
-        gatewayTools = freshByRef;
-        log.info("Gateway tool list changed: now {} tools", gatewayTools.size());
+        log.info("Gateway tool list changed: now {} tools", freshByRef.size());
         return true;
     }
 
@@ -380,7 +381,7 @@ public class McpClientService {
         log.debug("Calling tool {} via gateway REST API", reportedName);
 
         try {
-            var listed = gatewayTools.get(ref);
+            var listed = gatewayTools.get().get(ref);
             var meta = callMeta(ref.name(), listed != null && listed.workspace());
             var result = ref.hasServer()
                     ? gatewayClient.callTool(ref.server(), ref.name(), arguments, meta)
@@ -424,7 +425,7 @@ public class McpClientService {
 
     public Map<String, Boolean> healthCheck() {
         if (gatewayMode) {
-            return Map.of("gateway", gatewayClient != null && gatewayClient.isConfigured() && !gatewayTools.isEmpty());
+            return Map.of("gateway", gatewayClient != null && gatewayClient.isConfigured() && !gatewayTools.get().isEmpty());
         }
         return clients.keySet().stream().collect(Collectors.toMap(k -> k, k -> true));
     }
@@ -459,7 +460,7 @@ public class McpClientService {
         var result = new LinkedHashMap<ToolSpecification, ToolExecutor>();
 
         if (gatewayMode) {
-            return gatewaySpecifications(gatewayTools.values());
+            return gatewaySpecifications(gatewayTools.get().values());
         } else {
             for (var entry : tools.entrySet()) {
                 if (!isServerToolAllowed(entry.getKey(), enabled, disabled)) continue;
@@ -524,7 +525,7 @@ public class McpClientService {
             return held.tools();
         }
         log.warn("The gateway could not list this person's tools; offering only the tools that are the same for everyone");
-        return gatewayTools.values().stream().filter(tool -> !tool.perPerson()).toList();
+        return gatewayTools.get().values().stream().filter(tool -> !tool.perPerson()).toList();
     }
 
     private void rememberPersonList(PersonKey key, PersonList list) {
@@ -574,7 +575,7 @@ public class McpClientService {
 
     /** The tools the gateway offers this agent, by the name its model sees. */
     private ToolCatalog catalog(List<String> enabled, List<String> disabled) {
-        return ToolCatalog.build(gatewayTools.values(), enabled, disabled);
+        return ToolCatalog.build(gatewayTools.get().values(), enabled, disabled);
     }
 
     private ToolCatalog agentCatalog() {
