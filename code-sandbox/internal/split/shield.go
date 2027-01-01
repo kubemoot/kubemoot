@@ -35,7 +35,9 @@ func NewShield(stop func()) *Shield {
 // process of the program is left. A nil shield does nothing.
 func (s *Shield) raise() func() {
 	if s == nil {
-		return func() {}
+		return func() {
+			// Nothing to restore: a nil shield raised nothing.
+		}
 	}
 	signal.Notify(s.busy, ending...)
 	signal.Stop(s.idle)
