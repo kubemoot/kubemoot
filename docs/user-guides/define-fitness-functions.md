@@ -220,6 +220,8 @@ them beside the crew's own, so a crew does not copy them:
 | `general-sort-letters` | Sort the letters in the word foobar. | a, b, f, o, o, r in that order |
 | `general-product` | What is 17 times 23? | 391 |
 
+The two computed questions check only the result. A crew with an agent that runs programs may send them to that agent, and a crew without one answers from the coordinator; both pass within the same time limit.
+
 Each also fails when the answer describes the question instead of answering it, or carries the
 crew's internal markers. A failure shows under the scenario's name in the suite status, like any
 other. A crew adds its own general questions as ordinary scenarios with a `TIERS` constant; a
