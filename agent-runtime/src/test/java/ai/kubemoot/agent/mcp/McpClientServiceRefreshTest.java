@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -199,5 +202,27 @@ class McpClientServiceRefreshTest {
 
         assertFalse(service.reloadGatewayTools());
         verify(gateway, times(1)).listTools();
+    }
+
+    @Test
+    void aReaderSeesOneWholeListWhileAnotherReplacesIt() throws Exception {
+        var first = List.of(tool("fetch"), tool("search"));
+        var second = List.of(tool("pods_list"), tool("pods_log"));
+        when(gateway.listTools()).thenReturn(first);
+        service.initialize();
+        var turn = new AtomicInteger();
+        when(gateway.listTools()).thenAnswer(call -> turn.incrementAndGet() % 2 == 0 ? first : second);
+
+        var writer = CompletableFuture.runAsync(() -> {
+            for (int i = 0; i < 2_000; i++) {
+                service.reloadGatewayTools();
+            }
+        });
+        var whole = Set.of(List.of("fetch", "search"), List.of("pods_list", "pods_log"));
+        while (!writer.isDone()) {
+            var seen = names(service);
+            assertTrue(whole.contains(seen), seen.toString());
+        }
+        writer.get();
     }
 }

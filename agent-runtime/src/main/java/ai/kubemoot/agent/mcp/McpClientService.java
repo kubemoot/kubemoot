@@ -29,6 +29,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.Objects;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -74,7 +76,8 @@ public class McpClientService {
     private final Map<String, McpSyncClient> clients = new ConcurrentHashMap<>();
     private final Map<String, McpSchema.Tool> tools = new ConcurrentHashMap<>();
     // Gateway tools stored separately (from REST API, not MCP protocol), keyed by server and name
-    private final Map<ToolRef, GatewayClient.ToolInfo> gatewayTools = new ConcurrentHashMap<>();
+    // Never changed in place: a new list is swapped in whole, so a reader sees one list or the other.
+    private volatile Map<ToolRef, GatewayClient.ToolInfo> gatewayTools = Map.of();
     private boolean gatewayMode = false;
 
     /** How long a loaded gateway tool list is trusted before an evaluation reads it again. */
@@ -140,10 +143,8 @@ public class McpClientService {
             var toolsList = gatewayClient.listTools();
             gatewayToolsLoadedAt = Stopwatch.monotonicNow();
             if (toolsList != null) {
-                for (var tool : toolsList) {
-                    gatewayTools.put(ToolCatalog.refOf(tool), tool);
-                    log.debug("Loaded gateway tool: {}", tool.name());
-                }
+                toolsList.forEach(tool -> log.debug("Loaded gateway tool: {}", tool.name()));
+                gatewayTools = byRef(toolsList);
                 log.info("Loaded {} tools from gateway via REST API", gatewayTools.size());
             } else {
                 log.warn("Gateway returned null tool list");
@@ -204,16 +205,20 @@ public class McpClientService {
     }
 
     /** Replace the known gateway tools with a non-empty fresh list; true when anything differs. */
-    private boolean replaceGatewayTools(List<GatewayClient.ToolInfo> fresh) {
-        var freshByRef = new LinkedHashMap<ToolRef, GatewayClient.ToolInfo>();
-        fresh.forEach(tool -> freshByRef.put(ToolCatalog.refOf(tool), tool));
+    private synchronized boolean replaceGatewayTools(List<GatewayClient.ToolInfo> fresh) {
+        var freshByRef = byRef(fresh);
         if (freshByRef.equals(gatewayTools)) {
             return false;
         }
-        gatewayTools.keySet().retainAll(freshByRef.keySet());
-        gatewayTools.putAll(freshByRef);
+        gatewayTools = freshByRef;
         log.info("Gateway tool list changed: now {} tools", gatewayTools.size());
         return true;
+    }
+
+    private static Map<ToolRef, GatewayClient.ToolInfo> byRef(List<GatewayClient.ToolInfo> listed) {
+        var byRef = new HashMap<ToolRef, GatewayClient.ToolInfo>();
+        listed.forEach(tool -> byRef.put(ToolCatalog.refOf(tool), tool));
+        return Collections.unmodifiableMap(byRef);
     }
 
     private String getGatewayEndpoint() {
