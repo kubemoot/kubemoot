@@ -35,7 +35,8 @@ final class UnreadResults {
     private static final String GROUP_SECTION = "unread-group";
     private static final String SILENT_SECTION = "unreported-group";
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[A-Za-z]++}");
-    private static final Pattern NOTHING = Pattern.compile("\\b\\B");
+    /** Matches no text at all: no position is both a word boundary and not one. */
+    static final Pattern NOTHING = Pattern.compile("\\b\\B");
     /** What could break a log line or forge one. */
     private static final Pattern UNPRINTABLE = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}]");
 
