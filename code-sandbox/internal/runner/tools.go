@@ -79,8 +79,8 @@ func (r *Runner) hiddenUnder(dir string) string {
 
 // resolved is the path with its links followed, or the cleaned path when it cannot be resolved.
 func resolved(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	if followed, err := filepath.EvalSymlinks(path); err == nil {
+		return followed
 	}
 	return filepath.Clean(path)
 }

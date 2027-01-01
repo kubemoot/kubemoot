@@ -81,7 +81,9 @@ func (a *Agent) stoppable(ctx context.Context) (context.Context, context.CancelF
 // Handler serves the calls, and a health answer that needs no key.
 func (a *Agent) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+healthPath, func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET "+healthPath, func(http.ResponseWriter, *http.Request) {
+		// Empty on purpose: the health answer is the 200 that net/http sends when nothing is written.
+	})
 	mux.HandleFunc("POST "+runPath, a.keyed(a.serveRun))
 	mux.HandleFunc("POST "+stopPath, a.keyed(func(http.ResponseWriter, *http.Request) { a.Stop() }))
 	return mux

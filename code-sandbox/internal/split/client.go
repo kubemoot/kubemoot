@@ -38,13 +38,16 @@ func NewClient(addr, key string) *Client {
 // stopWait bounds the call that stops the runner: a safety net, the runner answers at once.
 const stopWait = 5 * time.Second
 
+// scheme is how the runner is reached: the two containers share the pod's loopback.
+const scheme = "http://"
+
 // Stop refuses the calls that wait and every later one, and tells the runner to end the program that
 // runs, clear up and exit. It does not wait for the running call, which gets the runner's answer.
 func (c *Client) Stop(ctx context.Context) error {
 	c.turn.close()
 	ctx, cancel := context.WithTimeout(ctx, stopWait)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.addr+stopPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scheme+c.addr+stopPath, nil)
 	if err != nil {
 		return err
 	}
@@ -92,7 +95,7 @@ func (c *Client) stream(call runner.Call) (*io.PipeReader, <-chan error) {
 }
 
 func (c *Client) post(ctx context.Context, body io.Reader) (runner.Result, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.addr+runPath, io.NopCloser(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, scheme+c.addr+runPath, io.NopCloser(body))
 	if err != nil {
 		return runner.Result{}, err
 	}
@@ -118,7 +121,7 @@ func (c *Client) post(ctx context.Context, body io.Reader) (runner.Result, error
 
 // Ready reports whether the runner answers.
 func (c *Client) Ready(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+c.addr+healthPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, scheme+c.addr+healthPath, nil)
 	if err != nil {
 		return err
 	}
