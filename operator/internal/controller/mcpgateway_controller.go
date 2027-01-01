@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -89,6 +90,8 @@ type MCPGatewayReconciler struct {
 
 	// registrationWaits spaces the tries at gateways that cannot be connected to.
 	registrationWaits registrationBackoff
+	// noRevisionRoute holds the UIDs of the gateways already reported as not saying which callers list they hold.
+	noRevisionRoute sync.Map
 }
 
 // +kubebuilder:rbac:groups=kubemoot.ai,resources=mcpgateways,verbs=get;list;watch;create;update;patch;delete
@@ -152,7 +155,7 @@ func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	// Check if deployment is ready before registering MCPServers
 	if deployment.Status.ReadyReplicas == 0 {
-		return r.updateStatusFromDeployment(ctx, gateway, deployment, nil)
+		return r.updateStatusFromDeployment(ctx, gateway, deployment, nil, "")
 	}
 
 	// List MCPServers matching selector
@@ -170,15 +173,17 @@ func (r *MCPGatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 // syncCallers writes who may call the gateway: the Kubemoot gateway's own list, and the tool gateway
 // product's rules when tool authorization is on. A cluster without the product's CRDs is a state.
+// It returns the revision of the gateway's list, empty when that list was not written.
 func (r *MCPGatewayReconciler) syncCallers(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
-	servers []kubemootv1alpha1.MCPServer) error {
-	if err := r.syncCallerList(ctx, gw, servers); err != nil {
-		return err
+	servers []kubemootv1alpha1.MCPServer) (string, error) {
+	revision, err := r.syncCallerList(ctx, gw, servers)
+	if err != nil {
+		return "", err
 	}
 	if err := r.syncToolAuthz(ctx, gw, servers); err != nil && !meta.IsNoMatchError(err) {
-		return err
+		return revision, err
 	}
-	return nil
+	return revision, nil
 }
 
 // registerAndReport registers the MCPServers and reports status from the deployment state.
@@ -188,12 +193,13 @@ func (r *MCPGatewayReconciler) registerAndReport(ctx context.Context, gateway *k
 		return r.failRegistration(ctx, gateway, registration)
 	}
 	r.syncToolInventory(ctx, gateway, mcpServers, registeredServers)
-	if err := r.syncCallers(ctx, gateway, mcpServers); err != nil {
+	revision, err := r.syncCallers(ctx, gateway, mcpServers)
+	if err != nil {
 		logf.FromContext(ctx).Error(err, "Applying the gateway's callers failed; they are applied again")
-		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+		_, _ = r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers, revision)
 		return ctrl.Result{}, err
 	}
-	result, err := r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers)
+	result, err := r.updateStatusFromDeployment(ctx, gateway, deployment, registeredServers, revision)
 	return r.registrationWaits.next(client.ObjectKeyFromObject(gateway), result, registration), err
 }
 
@@ -1345,8 +1351,10 @@ func (r *MCPGatewayReconciler) handleDeletion(ctx context.Context, gateway *kube
 	return ctrl.Result{}, nil
 }
 
-// updateStatusFromDeployment updates MCPGateway status based on Deployment state
-func (r *MCPGatewayReconciler) updateStatusFromDeployment(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway, deployment *appsv1.Deployment, registeredServers map[string]string) (ctrl.Result, error) {
+// updateStatusFromDeployment updates MCPGateway status based on Deployment state. A gateway whose
+// replicas are ready is Ready once it holds the callers list of revision.
+func (r *MCPGatewayReconciler) updateStatusFromDeployment(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway,
+	deployment *appsv1.Deployment, registeredServers map[string]string, revision string) (ctrl.Result, error) {
 	port := defaultGatewayPort
 	if gateway.Spec.Port != 0 {
 		port = gateway.Spec.Port
@@ -1364,6 +1372,10 @@ func (r *MCPGatewayReconciler) updateStatusFromDeployment(ctx context.Context, g
 	} else if deployment.Status.ReadyReplicas > 0 {
 		phase = "Degraded"
 		message = fmt.Sprintf("%d/%d replicas ready", deployment.Status.ReadyReplicas, deployment.Status.Replicas)
+	}
+
+	if ready && !r.callersLoaded(ctx, gateway, revision) {
+		phase, ready, message = phaseDeploying, false, messageCallersNotLoaded
 	}
 
 	// Build endpoints

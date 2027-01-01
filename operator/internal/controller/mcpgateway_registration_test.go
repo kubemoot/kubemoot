@@ -45,6 +45,17 @@ func refusedTransport(t *testing.T) http.RoundTripper {
 	}}
 }
 
+// withoutRevisionRoute answers as a gateway image that does not say which callers list it holds, so the
+// timing under test does not depend on the callers list, and sends every other request on.
+func withoutRevisionRoute(next http.RoundTripper) http.RoundTripper {
+	return roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == callersRevisionPath {
+			return reply(http.StatusNotFound, ""), nil
+		}
+		return next.RoundTrip(req)
+	})
+}
+
 // registerOnce registers one ready server with a ready gateway that answers as the transport does, and returns when
 // the gateway is reconciled again and how many servers its status lists.
 func registerOnce(t *testing.T, transport http.RoundTripper) (time.Duration, int) {
@@ -57,7 +68,7 @@ func registerOnce(t *testing.T, transport http.RoundTripper) (time.Duration, int
 		Data:       map[string][]byte{gatewayAdminTokenKey: []byte("tok")},
 	}
 	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(gw, token).WithStatusSubresource(gw).Build()
-	r := &MCPGatewayReconciler{Client: cli, Scheme: scheme, HTTPClient: &http.Client{Transport: transport}}
+	r := &MCPGatewayReconciler{Client: cli, Scheme: scheme, HTTPClient: &http.Client{Transport: withoutRevisionRoute(transport)}}
 	deployment := &appsv1.Deployment{Status: appsv1.DeploymentStatus{Replicas: 1, ReadyReplicas: 1}}
 	servers := []kubemootv1alpha1.MCPServer{*coreServer(coreTestCrewNS, "own-mcp", true, crewLabel)}
 	result, err := r.registerAndReport(context.Background(), gw, deployment, servers)
