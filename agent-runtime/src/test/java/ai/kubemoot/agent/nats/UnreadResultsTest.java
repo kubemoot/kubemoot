@@ -282,4 +282,11 @@ class UnreadResultsTest {
         assertEquals("", UnreadResults.forLog(null));
         assertTrue(UnreadResults.forLog("x".repeat(10_000)).length() < 2 * UnreadResult.MAX_KEY_CHARS);
     }
+
+    @Test
+    void thePatternForAViewWithNoWordsMatchesNothing() {
+        for (String text : List.of("", " ", "a", "a b", "line one\nline two")) {
+            assertFalse(UnreadResults.NOTHING.matcher(text).find(), text);
+        }
+    }
 }
