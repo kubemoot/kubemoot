@@ -91,25 +91,34 @@ func (r *MCPGatewayReconciler) syncToolInventory(ctx context.Context, gateway *k
 // fetchGatewayTools reads the gateway's tool list with the admin token.
 func (r *MCPGatewayReconciler) fetchGatewayTools(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway) (gatewayToolList, error) {
 	var list gatewayToolList
-	token, err := r.getAdminAPIToken(ctx, gateway)
-	if err != nil {
-		return list, err
-	}
-	url := fmt.Sprintf("http://%s.%s.svc:%d/admin/tools", gateway.Name, gateway.Namespace, gatewayAdminPort(gateway))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return list, err
-	}
-	if token != "" {
-		req.Header.Set("Authorization", bearerPrefix+token)
-	}
-	resp, err := r.httpClientOrDefault().Do(req)
+	resp, err := r.adminGet(ctx, gateway, "/admin/tools")
 	if err != nil {
 		return list, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return list, fmt.Errorf("the gateway answered %s", resp.Status)
+		return list, fmt.Errorf(gatewayAnswered, resp.Status)
 	}
 	return list, json.NewDecoder(resp.Body).Decode(&list)
+}
+
+// gatewayAnswered is the error of an admin request the gateway did not answer with success.
+const gatewayAnswered = "the gateway answered %s"
+
+// adminGet reads a route of the gateway's admin port with the admin token. The caller closes the body.
+func (r *MCPGatewayReconciler) adminGet(ctx context.Context, gateway *kubemootv1alpha1.MCPGateway,
+	path string) (*http.Response, error) {
+	token, err := r.getAdminAPIToken(ctx, gateway)
+	if err != nil {
+		return nil, err
+	}
+	url := fmt.Sprintf("http://%s.%s.svc:%d%s", gateway.Name, gateway.Namespace, gatewayAdminPort(gateway), path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", bearerPrefix+token)
+	}
+	return r.httpClientOrDefault().Do(req)
 }

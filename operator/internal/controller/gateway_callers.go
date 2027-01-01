@@ -72,27 +72,33 @@ func (r *MCPGatewayReconciler) applyCallerScope(gw *kubemootv1alpha1.MCPGateway,
 }
 
 // syncCallerList writes the callers of a Kubemoot gateway from the live Agents, MCPServers and
-// ServiceAccounts. It is written from the same callers as the tool gateway product's rules.
+// ServiceAccounts. It is written from the same callers as the tool gateway product's rules. It returns
+// the revision of what it wrote, empty for a gateway that reads no list.
 func (r *MCPGatewayReconciler) syncCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway,
-	servers []kubemootv1alpha1.MCPServer) error {
+	servers []kubemootv1alpha1.MCPServer) (string, error) {
 	if !isKubemootGateway(gw) {
-		return nil
+		return "", nil
 	}
 	fronted := authzServers(servers)
 	callers, err := r.authzCallers(ctx, gw.Namespace, servers, fronted)
 	if err != nil {
-		return fmt.Errorf("finding the gateway's callers: %w", err)
+		return "", fmt.Errorf("finding the gateway's callers: %w", err)
 	}
 	return r.applyCallerList(ctx, gw, gateway.Input{Servers: fronted, Callers: callers})
 }
 
 // applyCallerList writes the list of callers and their tools the gateway reads. It is written from the
-// same input as the product's rules, so the two cannot disagree.
-func (r *MCPGatewayReconciler) applyCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, in gateway.Input) error {
+// same input as the product's rules, so the two cannot disagree. It returns the list's revision.
+func (r *MCPGatewayReconciler) applyCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, in gateway.Input) (string, error) {
 	body, err := gateway.CallerListJSON(in)
 	if err != nil {
-		return err
+		return "", err
 	}
+	return callerListRevision(body), r.writeCallerList(ctx, gw, body)
+}
+
+// writeCallerList puts the list in the ConfigMap the gateway mounts, creating or updating it.
+func (r *MCPGatewayReconciler) writeCallerList(ctx context.Context, gw *kubemootv1alpha1.MCPGateway, body []byte) error {
 	want := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: callersConfigMapName(gw), Namespace: gw.Namespace, Labels: authzLabels(gw)},
 		Data:       map[string]string{callersKey: string(body)},
@@ -101,7 +107,7 @@ func (r *MCPGatewayReconciler) applyCallerList(ctx context.Context, gw *kubemoot
 		return err
 	}
 	have := &corev1.ConfigMap{}
-	err = r.Get(ctx, client.ObjectKeyFromObject(want), have)
+	err := r.Get(ctx, client.ObjectKeyFromObject(want), have)
 	switch {
 	case apierrors.IsNotFound(err):
 		return r.Create(ctx, want)

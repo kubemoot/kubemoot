@@ -332,7 +332,7 @@ func TestAnSSEServerIsReachedAtItsService(t *testing.T) {
 func syncOnce(t *testing.T, r *MCPGatewayReconciler, servers ...kubemootv1alpha1.MCPServer) *kubemootv1alpha1.MCPGateway {
 	t.Helper()
 	gw := authzGatewayObject()
-	if err := r.syncCallers(context.Background(), gw, servers); err != nil {
+	if _, err := r.syncCallers(context.Background(), gw, servers); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	return gw
