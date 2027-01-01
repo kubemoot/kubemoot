@@ -223,7 +223,7 @@ Credential policies define how dynamically discovered MCP servers get authentica
 | `toolIndex` | ToolIndexStatus | Tool index readiness and count |
 | `catalogSync` | CatalogSyncStatus | Catalog sync progress |
 
-A Kubemoot gateway is `Ready` only when its replicas are ready and it holds the callers list the operator last wrote. The operator reads the held list's digest from `GET /admin/callers/revision` on the admin port; while the digest differs, which is usual for a minute or so after a change, `phase` is `Deploying` and `message` says the gateway has not yet loaded the current callers list. A gateway image without that route is reported `Ready` from its replicas alone.
+A Kubemoot gateway is `Ready` only when its replicas are ready and it holds the callers list the operator last wrote. The operator reads the held list's digest from `GET /admin/callers/revision` on the admin port; while the digest differs, which is usual for a minute or so after a change, `phase` is `Deploying` and `message` says the gateway has not yet loaded the current callers list. The operator asks through the gateway's Service, so with more than one replica the check sees one of them. A gateway image without that route is reported `Ready` from its replicas alone.
 
 ## Server Selection
 
