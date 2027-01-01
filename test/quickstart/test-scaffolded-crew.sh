@@ -63,15 +63,34 @@ diagnose() {
   kubectl logs -n "$NS" -l "kubemoot.ai/crew=$CREW" --all-containers --prefix --tail=80 >&2 || true
 }
 
-wait_for_crew() {
-  local deadline=$(( $(date +%s) + READY_TIMEOUT ))
-  until [ "$(crew_state 2>/dev/null)" = "true" ]; do
+# gateway_state: "true" when the crew's tools can be asked for: every tool server has its tools
+# recorded, and every gateway is Ready with at least that many servers registered. A gateway is Ready
+# only once it holds the callers list the operator last wrote, so an agent's first tool list is not
+# refused or empty.
+gateway_state() {
+  local servers gateways
+  servers="$(kubectl get mcpservers -n "$NS" -o jsonpath='{range .items[*]}{.metadata.name}={.status.tools[0].name}{"\n"}{end}')"
+  gateways="$(kubectl get mcpgateways -n "$NS" -o jsonpath='{range .items[*]}{.status.ready}:{.status.registeredServers}{"\n"}{end}')"
+  if [ -z "$servers" ] || [ -z "$gateways" ] || grep -q '=$' <<<"$servers"; then
+    echo false; return
+  fi
+  awk -F: -v want="$(grep -c . <<<"$servers")" '$1 != "true" || $2 + 0 < want { bad = 1 } END { print bad ? "false" : "true" }' <<<"$gateways"
+}
+
+# wait_until STATE WHAT: poll the state function until it prints "true"; WHAT names it for a failure.
+wait_until() {
+  local state="$1" what="$2" deadline=$(( $(date +%s) + READY_TIMEOUT ))
+  until [ "$("$state" 2>/dev/null)" = "true" ]; do
     if [ "$(date +%s)" -gt "$deadline" ]; then
-      echo "scaffolded-crew: crew $CREW not Ready with capacity after ${READY_TIMEOUT}s" >&2
+      echo "scaffolded-crew: $what after ${READY_TIMEOUT}s" >&2
       diagnose; return 1
     fi
     sleep 5
   done
+}
+
+wait_for_crew() {
+  wait_until crew_state "crew $CREW not Ready with capacity" || return 1
   echo "crew $CREW is Ready and has capacity"
 }
 
@@ -157,6 +176,8 @@ main() {
     echo "scaffolded-crew: a deployment's rollout did not finish" >&2
     diagnose; exit 1
   fi
+  # A running gateway is not yet a serving one: the crew's Ready phase does not wait on it.
+  wait_until gateway_state "the crew's tool gateway is not serving its tools"
 
   step "4/4 Ask: $QUESTION"
   answer_file="$work/answer.txt"

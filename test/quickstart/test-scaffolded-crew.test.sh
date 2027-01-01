@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for pods, crew_state and check_answer in test-scaffolded-crew.sh, with kubectl
+# Tests for pods, crew_state, gateway_state and check_answer in test-scaffolded-crew.sh, with kubectl
 # stubbed by a shell function.
 # Usage: bash test/quickstart/test-scaffolded-crew.test.sh   (exit 0 = all passed)
 set -euo pipefail
@@ -18,6 +18,8 @@ check() {
 # kubectl stub: pods come from $PODS; the crew's phase and capacity from $PHASE and $CAPACITY.
 kubectl() {
   case "$*" in
+    "get mcpservers"*) printf '%s' "$SERVERS" ;;
+    "get mcpgateways"*) printf '%s' "$GATEWAYS" ;;
     "get pods"*) # shellcheck disable=SC2086 # PODS is a word list
       printf 'pod/%s\n' $PODS ;;
     *"jsonpath={.status.phase}"*) printf '%s' "$PHASE" ;;
@@ -44,6 +46,16 @@ PHASE=Ready CAPACITY=False; check "Ready without capacity is not ready" false "$
 PHASE=WaitingForCapacity CAPACITY=False; check "WaitingForCapacity is not ready" false "$(crew_state)"
 PHASE=Pending CAPACITY=;    check "Pending is not ready" false "$(crew_state)"
 PHASE=Ready CAPACITY=;      check "Ready before the capacity condition exists is not ready" false "$(crew_state)"
+
+SERVERS="k8s-mcp=pods_list" GATEWAYS="true:1"
+check "a Ready gateway with the tools recorded serves" true "$(gateway_state)"
+GATEWAYS="false:1";  check "a gateway that is not Ready does not serve" false "$(gateway_state)"
+GATEWAYS="true:";    check "a gateway with no server registered does not serve" false "$(gateway_state)"
+GATEWAYS="";         check "no gateway does not serve" false "$(gateway_state)"
+GATEWAYS="true:1" SERVERS="k8s-mcp="; check "a server with no tools recorded is waited on" false "$(gateway_state)"
+SERVERS="";          check "no tool server does not serve" false "$(gateway_state)"
+SERVERS=$'a=x\nb=y' GATEWAYS="true:1"; check "every server must be registered" false "$(gateway_state)"
+GATEWAYS="true:2";   check "every server registered and listed serves" true "$(gateway_state)"
 
 status() { if "$@" >/dev/null 2>&1; then echo pass; else echo fail; fi; }
 DEPLOYS="moot-door starter-guide-coordinator" STUCK=none
